@@ -6,7 +6,6 @@ left behind: sections.SectionStates[0].CoveragePercent
 left behind: sections.SectionStates[0].IsInBoundary
 left behind: sections.SectionStates[0].IsMappingOn
 left behind: sections.SectionStates[0].MappingOffTimer
-left behind: vm.BoundaryItems
 left behind: vm.FieldsRootDirectory
 left behind: vm.HitchEasting
 left behind: vm.HitchNorthing
@@ -39,7 +38,6 @@ left behind: vm.RecordedPathTracks[0].Points
 left behind: vm.RecordedPathTracks[0].Type
 left behind: vm.RecordedPathTracks[0].UnknownProperties
 left behind: vm.RecordedPathTracks[0].WorkedPaths
-left behind: vm.SelectedBoundaryIndex
 left behind: vm.State.Field.HeadlandProximityDistance
 left behind: vm.State.Field.HeadlandProximityWarning
 left behind: vm.State.Field.LocalPlane
@@ -98,11 +96,9 @@ showing through: sections.SectionStates[0].CoveragePercent
 showing through: sections.SectionStates[0].IsInBoundary
 showing through: sections.SectionStates[0].IsMappingOn
 showing through: sections.SectionStates[0].MappingOffTimer
-showing through: vm.BoundaryItems
 showing through: vm.HitchEasting
 showing through: vm.HitchNorthing
 showing through: vm.RecordedPathName
-showing through: vm.SelectedBoundaryIndex
 showing through: vm.State.Guidance.CurrentLineLabel
 showing through: vm.State.Guidance.IsHeadingSameWay
 showing through: vm.ToolEasting

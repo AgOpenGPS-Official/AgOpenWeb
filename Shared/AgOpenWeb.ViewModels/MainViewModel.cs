@@ -2826,14 +2826,19 @@ public partial class MainViewModel : ObservableObject
     // filled again: the web projector reads it on the broadcaster thread, and a tick that fell
     // between the clear and the refill (the field file is read in between) sent the panel an
     // empty or half list, which threw the panel's scroll back to the top.
-    private volatile IReadOnlyList<BoundaryListItem> _boundaryItems = Array.Empty<BoundaryListItem>();
-    public IReadOnlyList<BoundaryListItem> BoundaryItems => _boundaryItems;
+    // The list and its selection are the field session's: a close drops them. Read here on the
+    // broadcaster thread too, so the session's data is read as the host loop last wrote it.
+    public IReadOnlyList<BoundaryListItem> BoundaryItems => Volatile.Read(ref _sessionData).BoundaryItems;
 
-    private int _selectedBoundaryIndex = -1;
     public int SelectedBoundaryIndex
     {
-        get => _selectedBoundaryIndex;
-        set => SetProperty(ref _selectedBoundaryIndex, value);
+        get => _sessionData.SelectedBoundaryIndex;
+        set
+        {
+            if (_sessionData.SelectedBoundaryIndex == value) return;
+            _sessionData.SelectedBoundaryIndex = value;
+            OnPropertyChanged();
+        }
     }
 
     private bool _isBoundaryPlayerPanelVisible;
@@ -3490,7 +3495,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (!keepSelection) SelectedBoundaryIndex = -1;
         var items = ReadBoundaryListItems();
-        _boundaryItems = items;
+        _sessionData.BoundaryItems = items;
         if (SelectedBoundaryIndex >= items.Count) SelectedBoundaryIndex = -1;
     }
 

@@ -320,6 +320,7 @@
   vm.ActiveField = null
   vm.ActiveFieldName = null
   vm.BoundaryAreaDisplay = 0.00 ha
+  vm.BoundaryItems = count 0 #00000011
   vm.CurrentBoundary = null
   vm.CurrentFieldAndJobLabel = 
   vm.CurrentFieldName = 
@@ -656,6 +657,7 @@
   vm.StatusMessage = Opened field: <field>
   vm.StatusStripRotatingLine = Field: <field>
 == list again
+  vm.BoundaryItems = count 2 #a6e37487
 == import a KML with two polygons
   vm.AvailableKmlFiles = count 2 #ae0aa7b1
   vm.BoundaryAreaDisplay = 4.69 ha
@@ -754,6 +756,7 @@
   vm.ActiveField = null
   vm.ActiveFieldName = null
   vm.BoundaryAreaDisplay = 0.00 ha
+  vm.BoundaryItems = count 0 #00000011
   vm.CurrentBoundary = null
   vm.CurrentFieldAndJobLabel = 
   vm.CurrentFieldName = 
@@ -1133,6 +1136,7 @@
   vm.StatusStripRotatingLine = Field: <field>
 == import a KML bow-tie
   vm.BoundaryAreaDisplay = 0.00 ha
+  vm.BoundaryItems = count 3 #749b6dc2
   vm.FieldBoundaryAreaSqM = 0
   vm.KmlBoundaryPointCount = 4
   vm.KmlImportFieldName = bowtie
