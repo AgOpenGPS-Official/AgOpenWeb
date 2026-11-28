@@ -23,6 +23,10 @@ internal sealed class FieldSessionData(IUiDispatcher host)
     /// <summary>The field's headland segments, the lines the headland is built from.</summary>
     public Services.Headland.FieldHeadland Headland { get; } = new(host);
 
+    /// <summary>The headland builder's selected segment: one of <see cref="Headland"/>'s, so it goes
+    /// with them. Left on the view model, it outlived its field and showed in the next one.</summary>
+    public Models.Headland.HeadlandSegment? SelectedHeadlandSegment { get; set; }
+
     /// <summary>The field's tracks (AB lines and curves), mirrored into <c>State.Field.Tracks</c>
     /// for the page and the guidance by the view model.</summary>
     public ObservableCollection<Track> Tracks { get; } = new();

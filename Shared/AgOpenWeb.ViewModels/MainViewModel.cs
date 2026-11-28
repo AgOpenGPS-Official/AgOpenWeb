@@ -3336,11 +3336,16 @@ public partial class MainViewModel : ObservableObject
     // The field's headland segments are the session's (FieldHeadland).
     public ObservableCollection<Models.Headland.HeadlandSegment> HeadlandSegments => _sessionData.Headland.Segments;
 
-    private Models.Headland.HeadlandSegment? _selectedHeadlandSegment;
+    // The builder's selected segment is the session's, as the segments are: a close drops it.
     public Models.Headland.HeadlandSegment? SelectedHeadlandSegment
     {
-        get => _selectedHeadlandSegment;
-        set => SetProperty(ref _selectedHeadlandSegment, value);
+        get => _sessionData.SelectedHeadlandSegment;
+        set
+        {
+            if (EqualityComparer<Models.Headland.HeadlandSegment?>.Default.Equals(_sessionData.SelectedHeadlandSegment, value)) return;
+            _sessionData.SelectedHeadlandSegment = value;
+            OnPropertyChanged();
+        }
     }
 
     public int TramPasses => ConfigStore.Tram.Passes;
