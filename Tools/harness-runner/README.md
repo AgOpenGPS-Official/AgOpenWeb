@@ -66,7 +66,7 @@ harnesses on a development machine, where the app and other runs share its ports
   itself an hour after its round if nobody came for the results (they stay on the volume) and after
   `SPOT_MAX_HOURS` (default 4) whatever happens; a spot instance taken back mid-round loses the
   round: run it again. Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
-  the harnesses are paced. About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
+  the harnesses are paced, and the working day at pace 4 (`AGOPENWEB_DAY_PACE`, 25x). About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
   piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
   (selected by the harness's own rule, so the base commit's harness runs them too; the longest about
   16 minutes on a spot instance; a comparison with a base from before the implement type row had a

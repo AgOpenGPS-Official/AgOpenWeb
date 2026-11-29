@@ -297,6 +297,9 @@ EOF
     git -C /data/src checkout -q --force --detach $fixsha && git -C /data/src clean -qfd Tools" \
     || exit 1
   ( cd "$repo" && COPYFILE_DISABLE=1 tar -cf - Tools/harness-runner $(find Tools -maxdepth 1 -type f) ) | on "$ip" tar -C /data/src -xf - --warning=no-unknown-keyword
+  # The working day at 4 ms a fix (25x, about 21 minutes), not its 8 (the nightly's, for GitHub's two
+  # cores): measured on spot 28 Nov 2026 against rounds at 8, the same findings and no run behind.
+  export AGOPENWEB_DAY_PACE="${AGOPENWEB_DAY_PACE:-4}"
   {
     { env | grep -E '^(AGOPENWEB_[A-Z0-9_]+|BASE_CACHE|RUN_TIMEOUT|CONFIG|MIN_FREE_GB|MAX_RUNS|SHARDS|CPUS)=' || true; } \
       | while IFS='=' read -r k v; do printf '%s=%q\n' "$k" "$v"; done
