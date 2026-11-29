@@ -256,6 +256,10 @@ that follow from it:
   where its order is explained, and adds no allocation per fix.
 - `MainViewModelSurfaceTests` lists the public members the rest of the app uses; change it on
   purpose, never as a side effect.
+- `ArchitectureTests` hold these rules against `TestData/ArchitectureBudgets.txt`: MainViewModel's
+  lines and fields may not grow, no new uses of the static instances, no service built or started
+  by the view model, and a new service states its thread. Counts only go down; a change the file
+  should take is made on purpose (`AGOPENWEB_UPDATE_ARCHITECTURE=1`) and its diff reviewed.
 
 It is a partial class split by domain:
 
