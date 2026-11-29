@@ -57,6 +57,7 @@ public partial class MainViewModel
         _sessionData.Tracks.CollectionChanged += MirrorTracksToState;
         _appState.Field.Tracks.Clear();
         OnPropertyChanged(nameof(SelectedHeadlandSegment)); // the new session has none
+        OnPropertyChanged(nameof(SelectedBoundaryIndex));
     }
 
     private sealed record OpenStep(string Name, string Why, Func<FieldOpening, Task> Run);
