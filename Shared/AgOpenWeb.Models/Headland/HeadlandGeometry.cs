@@ -11,7 +11,7 @@ namespace AgOpenWeb.Models.Headland;
 
 /// <summary>
 /// The headland's geometry: plain functions on the points and numbers they are given, not the
-/// open field or the configuration (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md, item 2). Moved from
+/// open field or the configuration (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md, item 2). Moved from
 /// MainViewModel.Headland, MainViewModel.Headland.Remote and MainViewModel unchanged. No state,
 /// so any thread. (The largest whole-boundary offset stays in the view model: it uses
 /// PolygonOffsetService, in Services.)

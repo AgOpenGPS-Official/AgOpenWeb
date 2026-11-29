@@ -8,7 +8,7 @@ using AgOpenWeb.Models.Job;
 namespace AgOpenWeb.ViewModels;
 
 /// <summary>
-/// The field session (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md, item 6): what opening a field does and
+/// The field session (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md, item 6): what opening a field does and
 /// what closing it does, each in one declared order with the reason for each place. The steps are
 /// in MainViewModel.FieldSteps.cs, each domain's open beside its close. OpenFieldCoreAsync runs the
 /// open steps inside its busy overlay and error handling; ClearFieldState runs the close steps,

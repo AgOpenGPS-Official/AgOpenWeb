@@ -21,7 +21,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <summary>
 /// The GPS cycle's U-turn: the turn planned, triggered and driven (<see cref="YouTurnStateMachine"/>
 /// on the working state it keeps), the turn line it turns at, and the field a curve's opening
-/// gives it. One of the cycle's steps (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its working
+/// gives it. One of the cycle's steps (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its working
 /// state is its own, changed only through the methods here.
 ///
 /// <para><b>Thread.</b> The GPS cycle's worker only.</para>

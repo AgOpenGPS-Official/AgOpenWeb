@@ -11,7 +11,7 @@ namespace AgOpenWeb.Services.Headland;
 
 /// <summary>
 /// The open field's headland segments: the lines its headland is built from (Plans/
-/// MAINVIEWMODEL_REFACTOR_PLAN.md item 3). Building the headland from them is
+/// Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 3). Building the headland from them is
 /// <see cref="HeadlandSegmentBuilder"/>'s; selecting one, the preview, and showing and saving them
 /// are the view model's. An undo of their edits is #978.
 ///

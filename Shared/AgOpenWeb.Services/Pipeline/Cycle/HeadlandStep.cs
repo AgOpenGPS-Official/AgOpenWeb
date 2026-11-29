@@ -16,7 +16,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <summary>
 /// The GPS cycle's headland: whether the tool is in it (the lift and the tram lights), PGN 239's
 /// hydraulic-lift byte, and the distance to the headland line the operator sees, held across
-/// gaps. One of the cycle's steps (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its
+/// gaps. One of the cycle's steps (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its
 /// own: the last lift byte, the last distance shown and the headland line's index.
 ///
 /// <para><b>Thread.</b> The GPS cycle's worker only.</para>

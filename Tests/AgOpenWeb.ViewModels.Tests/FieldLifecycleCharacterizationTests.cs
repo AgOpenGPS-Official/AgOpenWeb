@@ -16,7 +16,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 
 /// <summary>
 /// What a field leaves behind when it is closed, and what of one field shows in the next, held
-/// in <c>TestData/FieldLifecycle.txt</c>. The refactor in <c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c>
+/// in <c>TestData/FieldLifecycle.txt</c>. The refactor in <c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c>
 /// (item 6) gives each domain an open and a close step run by a field session, with the same steps
 /// in the same order as today: the same things must be left behind after it, no more and no fewer.
 ///

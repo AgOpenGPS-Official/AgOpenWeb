@@ -7,7 +7,7 @@
     compare-measured.py BASE.md FIX.md [BASE2.md]
 
 Findings are compared by compare-reports.py; this is the other half of a refactor round's pass
-mark (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md): the numbers the reports measure (area sprayed, misses,
+mark (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md): the numbers the reports measure (area sprayed, misses,
 turns, timings, positions) within the spread the base showed. Rows are matched by the heading they
 sit under and their first cell. With BASE2 (a second run of the base) a row is marked when the fix
 lies outside what the two base runs showed, and the base's own differences are listed as the

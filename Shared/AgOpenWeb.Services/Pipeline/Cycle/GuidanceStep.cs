@@ -24,7 +24,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// The GPS cycle's guidance: the line shown (the pass, the tool's band, the guidelines), the
 /// steering along the track, a U-turn, the contour or a recorded path, and in free drive the
 /// nearest pass and where the steering would aim. One of the cycle's steps (Plans/
-/// MAINVIEWMODEL_REFACTOR_PLAN.md item 8). Its state is its own: the guidance working state (the
+/// Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8). Its state is its own: the guidance working state (the
 /// pass, the nudge, the way along the track, this fix's results), the steering's memory between
 /// fixes (nearest point, integral, last cross-track error), the simulator's steer angle and the
 /// caches of the lines shown.

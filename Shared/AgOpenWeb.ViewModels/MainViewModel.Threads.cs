@@ -10,7 +10,7 @@ namespace AgOpenWeb.ViewModels;
 
 /// <summary>
 /// The view model's control-path glue and the threads it is called on, in one place
-/// (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 7, rule 4). The view model's state is the host
+/// (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 7, rule 4). The view model's state is the host
 /// loop's (<c>HostLoopDispatcher</c>); a handler raised on another thread crosses to it by a post,
 /// or keeps a single value for the host loop to read. The 100 Hz tick and the 30 Hz render pull
 /// are not here: <c>ControlTick</c> and <see cref="RenderPose"/> state their own.

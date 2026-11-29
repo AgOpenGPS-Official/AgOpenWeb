@@ -460,7 +460,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // ══════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// One GPS cycle (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 8): the steps in their order. Each
+    /// One GPS cycle (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8): the steps in their order. Each
     /// step's state is its own (PoseStep, UTurnStep, AutoSteerRules, ContourStep, GuidanceStep,
     /// HeadlandStep); what one works out reaches the next as a declared argument or result.
     /// <list type="number">

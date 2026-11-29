@@ -15,7 +15,7 @@ namespace AgOpenWeb.ViewModels;
 /// The map's pose between fixes: at 30 Hz (20 Hz on mobile) the vehicle, hitch and tool,
 /// dead-reckoned to now from the estimator, into <c>State.Vehicle</c>'s <c>Render*</c> fields
 /// (the web Tick reads them) and the map service. Moved out of the view model (Plans/
-/// MAINVIEWMODEL_REFACTOR_PLAN.md item 7); started by the backend (<c>WebBackend.StartServices</c>,
+/// Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 7); started by the backend (<c>WebBackend.StartServices</c>,
 /// before the view model's own start), and stopped with the host loop, as before.
 ///
 /// <para><b>Thread.</b> The host loop: its timer fires there, and debug and test builds fail a

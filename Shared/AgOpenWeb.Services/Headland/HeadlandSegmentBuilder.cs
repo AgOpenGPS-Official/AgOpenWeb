@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace AgOpenWeb.Services.Headland;
 
 /// <summary>
-/// Building the headland from its segments (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 3): each
+/// Building the headland from its segments (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 3): each
 /// segment's offset line against the field's outer boundary, and the headland the offset lines
 /// cut out of the boundary. Moved from MainViewModel.Headland (ComputeSegmentOffset, and the body
 /// of BuildHeadlandFromSegments between the boundary check and applying the result); the

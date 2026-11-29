@@ -20,7 +20,7 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 
 /// <summary>
 /// The work of one 100 Hz control tick (<see cref="ControlTick"/>, moved out of the view model,
-/// Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 7): its order, its start before the first fix, a
+/// Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 7): its order, its start before the first fix, a
 /// section button reaching the PGNs on the next tick (#311), one tick at a time, and what a tick
 /// allocates on the real services: the ground a real-time loop builds on.
 /// </summary>

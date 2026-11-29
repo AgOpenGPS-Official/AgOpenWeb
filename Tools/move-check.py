@@ -3,7 +3,7 @@
 # Copyright (C) 2026 AgOpenWeb Contributors
 # SPDX-License-Identifier: Apache-2.0
 """The lines of a commit a reviewer has to read: every added line that is not a copy of a
-removed one (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md, migration guard 1, "moves are moves").
+removed one (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md, migration guard 1, "moves are moves").
 
     Tools/move-check.py <commit> [<commit> ...]     each commit against its parent
     Tools/move-check.py <base>..<head>               each commit in the range, oldest first

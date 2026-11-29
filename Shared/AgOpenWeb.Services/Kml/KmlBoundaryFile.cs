@@ -18,7 +18,7 @@ public sealed record KmlBoundaryRead(
     int PointCount);
 
 /// <summary>
-/// Reading a KML or KMZ file's boundary polygons (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 4:
+/// Reading a KML or KMZ file's boundary polygons (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 4:
 /// file parsing out of the view model). Moved from MainViewModel.ParseKmlFile and OpenKmlText;
 /// the view model keeps what it does with the result. No state, so any thread.
 /// </summary>

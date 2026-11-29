@@ -15,7 +15,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// Closing a field exports it as ISO-XML (AgOpenGPS ExportFieldAs_ISOXMLv4, #110) with its
 /// boundary and its tracks. The export is a close step that reads the field's tracks, and the
-/// field session drops the tracks with the field (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md, item 6):
+/// field session drops the tracks with the field (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md, item 6):
 /// it must run before they go. The characterization of the field's files leaves the export out
 /// (it is written in the background), so it is held here.
 /// </summary>

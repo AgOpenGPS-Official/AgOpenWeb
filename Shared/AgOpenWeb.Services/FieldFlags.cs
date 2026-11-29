@@ -14,7 +14,7 @@ namespace AgOpenWeb.Services;
 
 /// <summary>
 /// The open field's marker flags: the list, its numbering and the edits to it. Showing and
-/// saving them is the caller's job (the view model's, Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 1).
+/// saving them is the caller's job (the view model's, Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 1).
 /// From Richard Klasens' FieldFlags (#953).
 ///
 /// State: <see cref="Items"/> and the next number. Owned by the host loop: written there only

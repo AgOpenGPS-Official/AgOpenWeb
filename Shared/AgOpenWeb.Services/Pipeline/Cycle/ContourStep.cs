@@ -16,7 +16,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// The GPS cycle's contour (#110, AgOpenGPS AddContourPoints + DistanceFromContourLine): the
 /// strips recorded while a section paints, the guidance line built from them with the contour
 /// button on, the steering along it, and what the map shows of it. One of the cycle's steps
-/// (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its own.
+/// (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its own.
 ///
 /// <para><b>Threads.</b> <see cref="ProcessContour"/> runs on the GPS cycle's worker. The host
 /// loop switches the contour on and off, locks it to the line, loads, resets and takes the strips

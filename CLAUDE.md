@@ -227,7 +227,37 @@ DTOs in `Contracts.cs`, `WireCodec` encodes them, `MapBroadcaster` schedules the
 ### MainViewModel is the control brain
 `MainViewModel` has no view. It runs on the single `HostLoopDispatcher` thread (the "UI
 thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only through
-`RemoteServerWiring`. It is a large partial class split by domain:
+`RemoteServerWiring`. The refactor of November 2026 (`Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`)
+set where it is going: **the VM is a consumer of the application, not the application**. The rules
+that follow from it:
+- **A new feature does not add to MainViewModel.** Its state and logic go in a service of its own
+  (built by DI, its config and state injected: no new `ConfigurationStore.Instance` or
+  `ApplicationState.Instance` users); the VM only forwards the web command to it, until the
+  commands move to the services themselves.
+- **The backend owns lifetimes.** Services are registered once in `RemoteWiring/BackendServices.cs`
+  (a head adds only its own few), joined in `WebBackend.WireCrossServices`, started by
+  `WebBackend.StartServices` in a stated order and stopped in reverse by `StopServices`. The VM
+  constructor only subscribes; it starts nothing.
+- **A field's state lives in the field session.** `FieldSessionData` (flags, headland segments,
+  boundary list, tracks) is made new on every open and close. Opening and closing are each one
+  declared list of steps with the reason for each place (`MainViewModel.FieldSession.cs`); each
+  domain's open sits beside its close (`MainViewModel.FieldSteps.cs`). A new domain adds both;
+  `BusyFieldLifecycleTests` (a busy field on the real services, then closed) shows what a missing
+  close leaves. Work that finishes after the field changed is dropped: the field's NTRIP switch
+  carries the session number, the boundary imagery the field it was started in.
+- **Every service states its thread.** Who owns its state, who reads it from where, and how a
+  change crosses (a post, a snapshot, an intent); writes are checked with `OwnerThread` /
+  `IUiDispatcher.CheckAccess` in debug and test builds. The VM's own are in `MainViewModel.Threads.cs`;
+  the 100 Hz tick is `ControlTick`, the 30 Hz render pull `RenderPose`.
+- **The GPS cycle is its list of steps** (`GpsPipelineService.RunCycle`, on the pipeline's
+  worker thread): `PoseStep`, `UTurnStep`, `GuidanceStep`, `ContourStep`, `HeadlandStep`,
+  `AutoSteerRules` (`Services/Pipeline/Cycle/`), each owning its state. The host loop's changes are
+  taken at the cycle's start (intents in, the snapshot the one way out). A new step goes in the list
+  where its order is explained, and adds no allocation per fix.
+- `MainViewModelSurfaceTests` lists the public members the rest of the app uses; change it on
+  purpose, never as a side effect.
+
+It is a partial class split by domain:
 
 | File | Domain |
 |------|--------|
@@ -250,10 +280,14 @@ thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only thr
 | `MainViewModel.Simulator.cs` | GPS simulator state |
 | `MainViewModel.ViewSettings.cs` | Display/view settings |
 | `MainViewModel.FieldData.cs` | Field data card: trip distance, boundary area |
+| `MainViewModel.FieldSession.cs` | The field session: its number, its data, the open and close steps in order |
+| `MainViewModel.FieldSteps.cs` | Each domain's open step beside its close step |
+| `MainViewModel.Threads.cs` | The control-path glue and the thread each handler is raised on |
 | `MainViewModel.*.Remote.cs` | Web-client-only flows (field builder edits, headland, KML, tram) |
 
 ### ConfigurationStore
 `ConfigurationStore` is a reactive singleton holding all runtime configuration (vehicle, tool, guidance, hotkeys, etc.). It syncs to/from `AppSettings` JSON via `ConfigurationService`.
+A new service takes it (and `ApplicationState`) by injection; `ConfigurationStore.Instance` is only for the code that already uses it.
 
 ```csharp
 ConfigStore.Vehicle.AntennaHeight    // Vehicle config
@@ -311,7 +345,10 @@ AgOpenWeb may use different/improved formats from AgOpenGPS when it benefits cod
 | File | Purpose |
 |------|---------|
 | `Shared/AgOpenWeb.ViewModels/MainViewModel.cs` | Control brain, constructor, DI |
-| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses |
+| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses: joins, starts and stops the services |
+| `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs` | The one registration of the services all three heads share |
+| `Shared/AgOpenWeb.Services/Pipeline/GpsPipelineService.cs` | The GPS cycle: its steps (`Pipeline/Cycle/`) in order |
+| `Shared/AgOpenWeb.Services/Pipeline/ControlTick.cs` | One 100 Hz control tick: tool, sections, PGN 254/239 |
 | `Shared/AgOpenWeb.RemoteWiring/RemoteServerWiring.cs` | Web command → VM routing |
 | `Shared/AgOpenWeb.RemoteServer/RemoteServerHost.cs` | Embedded web server, routes, static assets |
 | `Shared/AgOpenWeb.RemoteServer/SceneProjector.cs` | Host state → DTOs |

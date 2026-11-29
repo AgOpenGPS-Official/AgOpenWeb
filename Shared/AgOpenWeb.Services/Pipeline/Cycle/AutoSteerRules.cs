@@ -16,7 +16,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// The GPS cycle's rules that stop AutoSteer or tell the machine to, with what each keeps from
 /// one fix to the next: out of bounds (#494, PGN 239's geoStop), the steering speed limits
 /// (#106) and the RTK fix alarm (#106). One of the cycle's steps (Plans/
-/// MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its own.
+/// Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8); its state is its own.
 ///
 /// <para><b>Thread.</b> The GPS cycle's worker only. <see cref="NowMs"/> is set by tests before
 /// the cycle runs.</para>
