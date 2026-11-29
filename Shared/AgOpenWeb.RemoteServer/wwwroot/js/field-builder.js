@@ -114,6 +114,8 @@ function renderFbHeadland() {
   const hs = (scene && scene.headlandSegs) || [];
   if (fbHlSel >= hs.length) fbHlSel = -1;
   const offrow = document.getElementById('fb-hl-offrow');
+  // Undo (#978): the host says when there is an edit to undo, also with the list empty after Delete All.
+  document.getElementById('fb-hl-undo').classList.toggle('disabled', !(scene && scene.headlandCanUndo));
   if (!hs.length) { list.innerHTML = '<div class="trk-empty">No headland yet. Add a line along each edge (or Whole Boundary). Where the lines cross they enclose the headland.</div>'; offrow.hidden = true; return; }
   list.innerHTML = '';
   hs.forEach((s, i) => {
@@ -180,9 +182,14 @@ document.getElementById('fb-hl-delete').addEventListener('pointerdown', e => {
   const hs = scene && scene.headlandSegs; if (fbHlSel < 0 || !hs || !hs[fbHlSel]) return;
   transport.send('headland.delete|' + hs[fbHlSel].index); fbHlSel = -1;
 });
+document.getElementById('fb-hl-undo').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  if (!(scene && scene.headlandCanUndo)) return;
+  transport.send('headland.undo'); fbHlSel = -1;
+});
 document.getElementById('fb-hl-deleteall').addEventListener('pointerdown', e => {
   e.stopPropagation();
-  showConfirm(tr('Delete All Headland'), tr('Delete all headland segments? The headland reverts to the boundary.'),
+  showConfirm(tr('Delete All Headland'), tr('Delete all headland segments? The field is left with no headland.'),
     () => { transport.send('headland.deleteAll'); fbHlSel = -1; });
 });
 document.getElementById('fb-hl-rename').addEventListener('pointerdown', e => {

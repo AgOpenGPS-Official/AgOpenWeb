@@ -1035,6 +1035,8 @@ tool.defaultSectionWidth
   app      MainViewModel.WarnSectionsWithoutRelay  (via ConfigurationStore.NumSections)
   app      MainViewModel.ctor  (via ConfigurationStore.NumSections)
   app      ModuleCommunicationService.CheckRemoteSwitches  (via ConfigurationStore.NumSections)
+  app      PassEnds.RigHalfWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PassEnds.RigHalfWidth  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
@@ -1292,6 +1294,8 @@ tool.numSections
   app      MainViewModel.WarnSectionsWithoutRelay
   app      MainViewModel.ctor
   app      ModuleCommunicationService.CheckRemoteSwitches
+  app      PassEnds.RigHalfWidth  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      PassEnds.RigHalfWidth  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
@@ -1361,6 +1365,7 @@ tool.offset
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
+  app      PassEnds.RigHalfWidth
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      SectionControlService.RecalculateSectionPositions
@@ -1389,6 +1394,7 @@ tool.offsetSide
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
+  app      PassEnds.RigHalfWidth
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      SectionControlService.RecalculateSectionPositions
@@ -1534,6 +1540,7 @@ tool.sectionWidth
   app      MainViewModel.SteeringGeometry  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.SwapTrackAB  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.TramValueRefused  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
+  app      PassEnds.RigHalfWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1950,6 +1957,7 @@ vehicle.trackWidth
   writes   VehicleConfig.TrackWidth
   app      AckermannTestStepViewModel.ProcessGpsUpdate
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
+  app      PassEnds.RigHalfWidth
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      TramLineService.DetectTramWheels
   app      TramLineService.GenerateBoundaryTramTracks

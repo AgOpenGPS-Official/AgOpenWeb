@@ -127,7 +127,6 @@
   "Delete All Flags": "Poista kaikki liput",
   "Delete all flags? This cannot be undone.": "Poistetaanko kaikki liput? Tätä toimintoa ei voi kumota.",
   "Delete All Headland": "Poista kaikki päisteet",
-  "Delete all headland segments? The headland reverts to the boundary.": "Poistetaanko kaikki päisteet? Päiste palautuu rajaviivaksi.",
   "Delete field '{name}' and all its jobs?": "Poistetaanko pelto ”{name}” ja kaikki siihen liittyvät tehtävät?",
   "Delete flag": "Poista lippu",
   "Delete Job": "Poista tehtävä",

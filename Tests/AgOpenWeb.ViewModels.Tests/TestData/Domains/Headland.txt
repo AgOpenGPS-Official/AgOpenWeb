@@ -220,6 +220,7 @@
   vm.StatusMessage = Opened field: <field>
   vm.StatusStripRotatingLine = Field: <field>
 == whole boundary at 12 m
+  vm.CanUndoHeadland = True
   vm.CurrentHeadlandLine = count 9 #06cef1e8
   vm.CurrentHeadlandLineForPreview = count 9 #06cef1e8
   vm.HasHeadland = True
@@ -308,6 +309,7 @@
   vm.ActiveField = null
   vm.ActiveFieldName = null
   vm.BoundaryAreaDisplay = 0.00 ha
+  vm.CanUndoHeadland = False
   vm.CurrentBoundary = null
   vm.CurrentFieldAndJobLabel = 
   vm.CurrentFieldName = 
@@ -817,6 +819,7 @@
   vm.StatusStripRotatingLine = Field: <field>
   files: HeadlandSegments.json#6f0ffebd TramConfig.json#cc8c5326 field.geojson#c5217a0e
 == whole boundary at 8 m
+  vm.CanUndoHeadland = True
   vm.CurrentHeadlandLine = count 11 #c83c94de
   vm.CurrentHeadlandLineForPreview = count 11 #c83c94de
   vm.HeadlandSegments = count 4 #9f0b1691
@@ -934,6 +937,7 @@
   vm.ActiveField = null
   vm.ActiveFieldName = null
   vm.BoundaryAreaDisplay = 0.00 ha
+  vm.CanUndoHeadland = False
   vm.CurrentBoundary = null
   vm.CurrentFieldAndJobLabel = 
   vm.CurrentFieldName = 

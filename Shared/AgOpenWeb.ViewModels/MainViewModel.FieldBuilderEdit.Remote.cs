@@ -81,6 +81,7 @@ public partial class MainViewModel
         int idx2 = HeadlandGeometry.FindNearestBoundaryVertex(boundary.Points, e2, n2);
         if (idx1 < 0 || idx2 < 0 || idx1 == idx2) return;
 
+        var before = _sessionData.Headland.Copy();
         if (seg.Type == HeadlandSegmentType.Curve)
         {
             var ring = HeadlandGeometry.ExtractBoundaryRing(boundary.Points, idx1, idx2);
@@ -99,6 +100,7 @@ public partial class MainViewModel
         }
         seg.BoundaryStartIndex = idx1;
         seg.BoundaryEndIndex = idx2;
+        _sessionData.Headland.Remember(before);
 
         ComputeSegmentOffset(seg);
         SelectedHeadlandSegment = seg;

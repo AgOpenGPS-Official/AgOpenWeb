@@ -96,4 +96,66 @@ public class HostLoopDispatcherTests
 
         Assert.DoesNotThrow(() => context!.Post(_ => { }, null));
     }
+    /// <summary>
+    /// Work posted from another thread while the loop is being disposed is dropped, as work
+    /// posted after it is. <see cref="HostLoopDispatcher.Post"/> checked that the loop was running
+    /// and then added to its queue; a dispose between the two closed the queue, the add threw,
+    /// and from a timer's thread-pool callback that ended the process (the Steer Wizard
+    /// harness's test host, at the end of its run, 29 Nov 2026).
+    /// </summary>
+    [Test]
+    public void Work_posted_from_another_thread_while_the_loop_is_disposed_is_dropped()
+    {
+        Exception? thrown = null;
+        for (int round = 0; round < 300 && thrown == null; round++)
+        {
+            var loop = new HostLoopDispatcher();
+            using var started = new ManualResetEventSlim();
+            var posting = new Thread(() =>
+            {
+                started.Set();
+                try
+                {
+                    for (int i = 0; i < 200_000; i++) loop.Post(() => { });
+                }
+                catch (Exception ex) { thrown = ex; }
+            });
+            posting.Start();
+            started.Wait();
+            loop.Dispose();
+            posting.Join();
+        }
+
+        Assert.That(thrown, Is.Null, () => "Post threw while the loop was disposed: " + thrown);
+    }
+
+    /// <summary>The same for <see cref="HostLoopDispatcher.InvokeAsync"/>: its task is cancelled,
+    /// as after the dispose, and the caller is not thrown at.</summary>
+    [Test]
+    public void Work_invoked_from_another_thread_while_the_loop_is_disposed_is_cancelled()
+    {
+        Exception? thrown = null;
+        Task? last = null;
+        for (int round = 0; round < 300 && thrown == null; round++)
+        {
+            var loop = new HostLoopDispatcher();
+            using var started = new ManualResetEventSlim();
+            var posting = new Thread(() =>
+            {
+                started.Set();
+                try
+                {
+                    for (int i = 0; i < 200_000; i++) last = loop.InvokeAsync(() => { });
+                }
+                catch (Exception ex) { thrown = ex; }
+            });
+            posting.Start();
+            started.Wait();
+            loop.Dispose();
+            posting.Join();
+        }
+
+        Assert.That(thrown, Is.Null, () => "InvokeAsync threw while the loop was disposed: " + thrown);
+        Assert.That(last!.IsCanceled, Is.True, "the last call, after the dispose, is cancelled");
+    }
 }
