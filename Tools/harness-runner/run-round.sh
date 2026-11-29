@@ -66,7 +66,7 @@ cmp() { # name, then env assignments and runner-compare arguments
 rc="$here/runner-compare.sh"
 # Vehicle & Tool in pieces: whole it is about 2.5 hours (the settings sweep 1 h 45 of it, one group
 # after another), the longest harness by far. The operators run apart, and the sweep in the shards
-# of sweep-shards.txt (the longest about 40 minutes), checked against both sides' sweep tables
+# of sweep-shards.txt (the longest about 16 minutes), checked against both sides' sweep tables
 # first: a table that changed could leave a row in no shard. Only the scenario test, as the
 # workflow runs it: the project's hot-path budget test in every part ran ten times, on a busy host.
 V=Tests/AgOpenWeb.VehicleToolScenarios.Tests
@@ -77,7 +77,9 @@ on_github vt-sweep || for ref in "$fix" "$base"; do
   tables+=("$t")
 done
 [ ${#tables[@]} = 0 ] || python3 "$here/sweep-shards.py" check "${tables[@]}" || { echo "!! the sweep's shards do not split its table: fix sweep-shards.txt"; exit 2; }
-SWEEP=$(python3 "$here/sweep-shards.py" only)
+# Both sides in the same shards: sweep-shards-before.txt's when a side's table is from before the
+# implement type row had a group of its own (sweep-shards.py).
+if [ ${#tables[@]} = 0 ]; then SWEEP=$(python3 "$here/sweep-shards.py" only); else SWEEP=$(python3 "$here/sweep-shards.py" only "${tables[@]}"); fi
 # The longest start first (the working day, about 40 minutes, cannot be split), so they are not left
 # waiting for threads behind the short ones; the short ones fill the threads that are left.
 cmp WorkingDay "$rc" "$fix" "$base" Tests/AgOpenWeb.WorkingDayScenarios.Tests

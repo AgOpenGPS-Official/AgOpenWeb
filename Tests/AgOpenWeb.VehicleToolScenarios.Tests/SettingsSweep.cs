@@ -178,7 +178,10 @@ public static class SettingsSweep
         new("tool.workingPointFromHitch", "0", "2.5", Probe.Sections, Effect.Sections, "Hitch to working point (mounted)"),
         // AgOpenGPS uses the vehicle type for the picture and, for a combine, a header in front only.
         new("vehicle.type", "0", "1", Probe.Sections, Effect.Sections, "Vehicle type (tractor → combine: header in front)"),
-        new("tool.type", "rear", "front", Probe.Sections, Effect.Sections, "Implement type (rear → front)"),
+        // Its setup is the base value it has anyway: it puts the row in a group of its own name, so
+        // the sweep's shards can run it apart from the groups set up as another implement type
+        // (Tools/harness-runner/sweep-shards.txt).
+        new("tool.type", "rear", "front", Probe.Sections, Effect.Sections, "Implement type (rear → front)", "tool.type:rear"),
         new("tool.numSections", "8", "4", Probe.Sections, Effect.Sections, "Number of sections"),
         new("tool.isSectionsNotZones", "1", "0", Probe.Sections, Effect.None, "Sections, not zones (buttons and map colour only)"),
         new("tool.isMultiColoredSections", "0", "1", Probe.Sections, Effect.None, "Multi-coloured coverage (display)"),

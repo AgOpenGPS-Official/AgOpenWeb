@@ -7,8 +7,8 @@ name: Vehicle & Tool Scenarios
 # The run fails when the harness breaks; the findings are in the report, kept as an artifact
 # and shown in the run's summary. The settings sweep (every guidance, AutoSteer, tool and
 # vehicle setting flipped, 1 h 45 in one piece) runs in the shards of
-# Tools/harness-runner/sweep-shards.txt, each on its own runner beside the two operators: the
-# longest part is about 40 minutes.
+# Tools/harness-runner/sweep-shards.txt, each on its own runner beside the two operators (the
+# groups set up as another implement type, 40 minutes as one shard, are three).
 #
 #   - nightly (dispatched with nightly=true): only when develop has a commit from the last day;
 #   - manual dispatch: always, on the branch picked.
