@@ -11,7 +11,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// Every public property of a view model, and of the models and state under it, as
 /// <c>path = value</c>, for the characterization tests of the MainViewModel refactor
-/// (<c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c>). Models and state are read through (lists item by
+/// (<c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c>). Models and state are read through (lists item by
 /// item, the first <see cref="ItemsRead"/>); services and other objects only by their type. A time
 /// reads as "a time" and an id as "an id": they depend on the run, not on the code.
 /// </summary>

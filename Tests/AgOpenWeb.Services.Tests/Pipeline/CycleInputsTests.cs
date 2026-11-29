@@ -27,7 +27,7 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 /// <summary>
 /// The host loop's settings reach the GPS cycle as inputs it takes at its start, under the state
 /// lock, and never change the cycle's own state while a cycle runs (Plans/
-/// MAINVIEWMODEL_REFACTOR_PLAN.md item 8: each piece of the cycle's state has one owner). A track
+/// Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8: each piece of the cycle's state has one owner). A track
 /// chosen or AutoSteer switched off from the host loop used to write the cycle's guidance state
 /// directly: arriving during a cycle, the reset was undone by that cycle's guidance, and the next
 /// line was steered from the old one's memory. The tests reach the middle of a cycle through

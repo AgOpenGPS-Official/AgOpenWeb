@@ -17,7 +17,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// A field's NTRIP switch is work started for that field: it disconnects, then connects the
 /// field's caster. When another field is opened before the disconnect is done, the first switch
-/// must not connect the first field's caster over the second's (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md,
+/// must not connect the first field's caster over the second's (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md,
 /// item 6: a result can't land in another field). The same for the return to the default
 /// profile when a field is closed and another opened at once.
 /// </summary>

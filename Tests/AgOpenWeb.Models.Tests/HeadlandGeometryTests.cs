@@ -9,7 +9,7 @@ using AgOpenWeb.Models.Headland;
 namespace AgOpenWeb.Models.Tests;
 
 /// <summary>
-/// What valid output of the headland's geometry is (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md, item 2),
+/// What valid output of the headland's geometry is (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md, item 2),
 /// not only that it matches today's: on a bow-tie, duplicate and very close points, near-parallel
 /// lines, and a ring in either winding. Every number is finite; a point said to be on a line is
 /// on it; a ring said to be inside is inside.

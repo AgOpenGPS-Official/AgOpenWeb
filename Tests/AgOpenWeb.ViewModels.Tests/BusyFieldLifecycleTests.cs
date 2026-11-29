@@ -22,7 +22,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// <summary>
 /// A busy field closed, on the real services: what it leaves behind, and what of it shows in the
 /// next field, held in <c>TestData/BusyFieldLifecycle.txt</c>. The refactor in
-/// <c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 6) moves the open and close steps into a field
+/// <c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 6) moves the open and close steps into a field
 /// session; the same things must be left behind after it, no more and no fewer.
 ///
 /// <see cref="FieldLifecycleCharacterizationTests"/> opens a field on stand-in services and places

@@ -15,7 +15,7 @@ namespace AgOpenWeb.Services.Pipeline;
 
 /// <summary>
 /// Where the fix puts the vehicle, the first of the GPS cycle's steps after its inputs
-/// (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 8): the local plane (made from the first fix, or
+/// (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 8): the local plane (made from the first fix, or
 /// again after a long jump with no field open) and the far-from-field warning, the fused heading,
 /// reversing, the filtered roll, the antenna, and the pivot moved by the drift. Its state is its
 /// own: the plane it made until the host loop commits it, the latch of the far warning, the plane

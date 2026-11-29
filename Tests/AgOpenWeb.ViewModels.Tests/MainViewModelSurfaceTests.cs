@@ -12,7 +12,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 /// The MainViewModel members the rest of the app uses (the web wiring, the web host, the heads,
 /// the tests and the simulators), each with its signature, held in
 /// <c>TestData/MainViewModelSurface.txt</c>. The refactor in
-/// <c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c> moves code out of the view model but keeps these
+/// <c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c> moves code out of the view model but keeps these
 /// members as they are, so <c>RemoteServerWiring</c> does not change: a member gone or changed
 /// fails here. A member nothing outside uses is not listed, so removing dead code does not touch
 /// the file. When a change to the surface is wanted, the file is made again on purpose:

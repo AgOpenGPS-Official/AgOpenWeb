@@ -9,7 +9,7 @@ using AgOpenWeb.Services.Interfaces;
 namespace AgOpenWeb.Services.Threading;
 
 /// <summary>
-/// A service's state written only on the thread that owns it (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md,
+/// A service's state written only on the thread that owns it (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md,
 /// migration guard 4). In debug builds, the unit tests and a debug run, a write from another
 /// thread throws, so the tests fail where it happens; in a release build the check is not
 /// compiled in (never on the control tick or the GPS cycle).

@@ -11,7 +11,7 @@ using AgOpenWeb.Models.Base;
 namespace AgOpenWeb.Services.Track;
 
 /// <summary>
-/// Reading a field's tracks (Plans/MAINVIEWMODEL_REFACTOR_PLAN.md item 5: track persistence).
+/// Reading a field's tracks (Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md item 5: track persistence).
 /// Moved from MainViewModel.LoadTracksFromField, MigrateCurveTrack and SamePoints; the view
 /// model keeps adding them to its list, restoring the last track used, and saving (one call to
 /// GeoJsonFieldService.SaveTracks with its pass and nudge). No state, so any thread.

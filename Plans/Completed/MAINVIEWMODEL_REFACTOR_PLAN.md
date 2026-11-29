@@ -1,13 +1,9 @@
 # MainViewModel refactor plan
 
-**Status:** Agreed 26 Nov 2026: all items, under a total change freeze in early December 2026,
-before R1. Done by chriskinal and Claude. The GPS cycle (item 8) was added the same day. See
-[Decided](#decided). Revised after Richard's review (#961, 26 Nov): a target, the rules sorted
-into requirements and migration guards, startup and service lifetimes out of the VM, a field
-session that owns field state, a merge on the pass mark, not on a date, and the dead code removed
-ahead of the freeze as its own PR. The total freeze stays. A second pass against the code added:
-the startup order stated and its own round, the field lifecycle in two stages, a busy-field
-lifecycle test still to write, a move script, thread checks, a rehearsal, and thirty days, not 26.
+**Status:** Done. The freeze ran from F = `40ee9039` (27 Nov 2026) and ended on 29 Nov 2026, with
+every round merged (#977, #981, #983, #986, #987) and the final round passing the pass mark. See
+[What was done](#what-was-done) at the end. The plan below is as agreed on 26 Nov 2026, revised
+after Richard's review (#961).
 
 The whole plan in one picture, from today's problems through the steps to where it ends:
 [MAINVIEWMODEL_REFACTOR_MIGRATION.png](MAINVIEWMODEL_REFACTOR_MIGRATION.png).
@@ -434,3 +430,53 @@ Agreed 26 Nov 2026:
    and does the manual check on hardware.
 5. **Dead code:** first agreed as the first commit of round 1; after Richard's review (#961),
    removed ahead of the freeze as its own PR instead (see [Dead code removal](#dead-code-removal-before-the-freeze)).
+
+## What was done
+
+The freeze took three days, not thirty: from F (27 Nov) to the last merge (29 Nov). Each round
+was its own PR, tested against F on its own, and merged when it passed.
+
+| Round | PR | What moved |
+|---|---|---|
+| 0, 1-5, 6 | #977 | Startup out of the VM (`WebBackend.StartServices` / `StopServices`, one registration in `BackendServices`, the VM a singleton, the three casts in `WireCrossServices`); the dead code; `FieldFlags`, `HeadlandGeometry` (Models), `FieldHeadland` and `HeadlandSegmentBuilder`, `KmlBoundaryFile`, `TrackFile`; the field session (`MainViewModel.FieldSession.cs`, its steps in `FieldSteps.cs`, its data in `FieldSessionData`) |
+| 7 | #981 | `ControlTick` (the 100 Hz tick), `RenderPose` (the 30 Hz pull), the VM's threads stated in `MainViewModel.Threads.cs`; the backend builds the VM on the host loop |
+| 8 | #983 | The GPS cycle as its list of steps: `PoseStep`, `UTurnStep`, `GuidanceStep`, `ContourStep`, `HeadlandStep`, `AutoSteerRules`, each owning its state; the host loop's changes taken at the cycle's start |
+| 6 (rest) | #986, #987 | The headland builder's selected segment, the boundary list and its selection moved into the session |
+
+Measured against F: the core file 6,621 lines to 4,333, all the VM's partials 20,352 to 15,479,
+the constructor 462 lines to 357 and 44 parameters to 41, the VM's private fields 281 to 220,
+`GpsPipelineService` 2,673 lines to 1,127 (`RunCycle` 385). The heads keep 5 to 9 registrations of
+their own.
+
+**The final round** (on AWS spot, F and the refactor on one machine, and split between the
+harness host and GitHub): every harness 0 new and 0 gone against F, except the known web client
+`editDragIdx` flake, one late control tick (once on each side: the accepted trade-off), and a
+`SWEEP-PROBE-NOISY` on spot for a row whose own base runs disagreed (the same row passed on
+GitHub). Memory and allocation within F's spread. The manual check passed on the iPad and the
+Desktop head.
+
+**Behaviour changes (rule 2):** the field session's number, so a field's NTRIP switch can't
+connect its caster over the next field's; the imagery result kept to the field it was started in
+(#969, before the freeze).
+
+**Short of the wording:** `GuidanceStep` is one step of 1,107 lines (`Run` 309): the cycle is a
+list of steps, but the guidance is not split further, and won't be without a problem that needs
+it. The three cross-service setters are joined in `WebBackend.WireCrossServices`, out of the VM,
+but still through casts to `AutoSteerService`, not setters on its interface.
+
+**Recorded for after it:** the headland builder's undo (#978); the web client harness's
+`editDragIdx` flake; the look-ahead probe's unsteady base; splitting the web client harness; the
+.NET SDK to 10.0.404 and `ANDROID_WORKLOAD_VERSION` dropped. The next steps toward the target
+(the web commands to the domain services, the statics left) are in [Phase 3](#phase-3-after-the-merge).
+
+**Learned:**
+- The characterization and surface tests, written before the freeze against today's code,
+  passed every round with their recorded data unchanged since F: the moves were checked on the
+  VM's own surface before any harness ran.
+- `Tools/move-check.py` made the moves reviewable: what a person reads is the lines that are
+  not copies.
+- A harness round had to get fast to make rounds a day each possible: the split between the host
+  and GitHub, then a whole round on one AWS spot instance (about 30 minutes, about $1).
+- The busy-field lifecycle test on the real services, not stand-ins, is what holds the field
+  session: a new domain without a close step fails it.
+
