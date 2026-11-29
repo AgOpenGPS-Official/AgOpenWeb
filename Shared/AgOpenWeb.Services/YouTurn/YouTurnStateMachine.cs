@@ -1850,7 +1850,7 @@ public sealed class YouTurnStateMachine
         public Boundary? Boundary;
         public IReadOnlyList<Vec3>? TurnLine;
         public long FieldStamp;
-        public double RigHalfWidth;
+        public RigReach Rig;
         public List<Vec3> Points = new();
         public PassEnd? End;
         public int SearchedFrom = -1;
@@ -1874,14 +1874,15 @@ public sealed class YouTurnStateMachine
         long stamp = SnakeFieldStamp(ctx.Boundary, turnLine);
         // The fence, for a stretch outside the turn line that is driven through; asked only at a point
         // outside the turn line, and the end is kept, so not on the cycle. Beside a hard fence the
-        // rig must fit along the stretch (PassEnds.RigFits): its half width is part of what the end
-        // was found for, 0 with a soft fence.
+        // rig must fit along the stretch (PassEnds.RigFits): how far it reaches either side of this
+        // line, the implement's own (PassEnds.RigSides), is part of what the end was found for,
+        // nothing with a soft fence.
         var fence = ctx.Boundary?.OuterBoundary is { IsValid: true } f ? f : null;
-        double rigHalfWidth = fence is { IsHard: true } ? PassEnds.RigHalfWidth(_configStore) : 0;
+        var rig = fence is { IsHard: true } ? PassEnds.RigSides(_configStore, onToolLine: true) : default;
         var p = _passAhead;
         if (!ReferenceEquals(track, p.Track) || offset != p.Offset || headingSameWay != p.SameWay
             || !ReferenceEquals(ctx.Boundary, p.Boundary) || !ReferenceEquals(turnLine, p.TurnLine) || stamp != p.FieldStamp
-            || rigHalfWidth != p.RigHalfWidth)
+            || rig != p.Rig)
         {
             p.Track = track;
             p.Offset = offset;
@@ -1889,7 +1890,7 @@ public sealed class YouTurnStateMachine
             p.Boundary = ctx.Boundary;
             p.TurnLine = turnLine;
             p.FieldStamp = stamp;
-            p.RigHalfWidth = rigHalfWidth;
+            p.Rig = rig;
             var outer = ctx.Boundary?.OuterBoundary;
             p.Points = outer != null && outer.IsValid
                 ? YouTurnCreationService.PassForTurn(track, outer.Points, offset).Pass
@@ -1905,7 +1906,7 @@ public sealed class YouTurnStateMachine
         void Search(int from)
         {
             p.End = PassEnds.Find(p.Points, from, headingSameWay, q => _headlandIndex.Contains(turnLine, q.Easting, q.Northing), turnLine, insideField,
-                m => _logger.LogDebug("[YouTurn] Pass {Pass}: {What}", guidance.HowManyPathsAway, m), PassEnds.RigFits(fence, rigHalfWidth));
+                m => _logger.LogDebug("[YouTurn] Pass {Pass}: {What}", guidance.HowManyPathsAway, m), PassEnds.RigFits(fence, rig));
             p.SearchedFrom = from;
             if (p.End is { } e)
                 _logger.LogDebug("[YouTurn] End of pass {Pass} ahead at ({E:F1},{N:F1}), point {Idx} of {Count}, from point {From}",
