@@ -87,6 +87,7 @@ public partial class MainViewModel
         };
 
         ComputeSegmentOffset(segment);
+        _sessionData.Headland.Remember();
         _sessionData.Headland.Add(segment);
         SelectedHeadlandSegment = segment;
         BuildHeadlandFromSegments();
@@ -135,6 +136,7 @@ public partial class MainViewModel
 
         ComputeSegmentOffset(segment);
         if (!WholeBoundaryOffsetFits(segment)) return;
+        _sessionData.Headland.Remember();
         _sessionData.Headland.Add(segment);
         SelectedHeadlandSegment = segment;
         BuildHeadlandFromSegments();
@@ -151,6 +153,7 @@ public partial class MainViewModel
             return;
         }
         var seg = HeadlandSegments[index];
+        var before = _sessionData.Headland.Copy();
         double previousOffset = seg.Offset;
         var previousPoints = seg.OffsetPoints;
         seg.Offset = offset;
@@ -161,6 +164,7 @@ public partial class MainViewModel
             seg.OffsetPoints = previousPoints;
             return;
         }
+        _sessionData.Headland.Remember(before);
         BuildHeadlandFromSegments();
     }
 
@@ -219,6 +223,7 @@ public partial class MainViewModel
         if (index < 0 || index >= HeadlandSegments.Count) return;
         var seg = HeadlandSegments[index];
         if (SelectedHeadlandSegment == seg) SelectedHeadlandSegment = null;
+        _sessionData.Headland.Remember();
         _sessionData.Headland.Remove(seg);
         if (HeadlandSegments.Count == 0) ClearHeadland();
         else BuildHeadlandFromSegments();
@@ -229,9 +234,28 @@ public partial class MainViewModel
     {
         if (HeadlandSegments.Count == 0 && !HasHeadland) return;
         SelectedHeadlandSegment = null;
+        // Undone back to the segments. A headland with none (one the field's file carried) is
+        // not a builder edit and is not kept.
+        if (HeadlandSegments.Count > 0) _sessionData.Headland.Remember();
         _sessionData.Headland.Clear();
         ClearHeadland();
     }
+
+    /// <summary>
+    /// Undo the builder's last edit (#978): the segments as they were before it, and the headland
+    /// built from them again (or none, with no segments left), saved as an edit is. Kept until the
+    /// field closes or its outer boundary changes (<see cref="OuterBoundaryChanged"/>).
+    /// </summary>
+    public void RemoteUndoHeadland()
+    {
+        if (!_sessionData.Headland.Undo()) return;
+        SelectedHeadlandSegment = null;
+        if (HeadlandSegments.Count == 0) ClearHeadland();
+        else BuildHeadlandFromSegments();
+    }
+
+    /// <summary>The builder has an edit to undo (the Field Builder's Undo button).</summary>
+    public bool CanUndoHeadland => _sessionData.Headland.CanUndo;
 
     /// <summary>Remove the built headland (line off, not present). Mirrors the
     /// "no boundary" else-branch of BuildHeadlandFromSegments, plus persists the now-empty
@@ -280,6 +304,8 @@ public partial class MainViewModel
     public void RemoteRenameHeadlandAt(int index, string name)
     {
         if (index < 0 || index >= HeadlandSegments.Count || string.IsNullOrWhiteSpace(name)) return;
+        if (HeadlandSegments[index].Name == name.Trim()) return;
+        _sessionData.Headland.Remember();
         HeadlandSegments[index].Name = name.Trim();
         SaveHeadlandSegments();
     }

@@ -397,6 +397,9 @@ public static partial class RemoteServerWiring
                                 case "headland.deleteAll":
                                     vm.RemoteDeleteAllHeadland();
                                     return;
+                                case "headland.undo": // the builder's last edit (#978)
+                                    vm.RemoteUndoHeadland();
+                                    return;
                                 case "headland.rename": // arg = "index,new name" (name may contain commas)
                                 {
                                     var hr = arg.IndexOf(',');
@@ -1109,6 +1112,7 @@ public static partial class RemoteServerWiring
                             steerSvc.GpsEpochs.IncompleteEpochs);
                     };
 
+                    server.HeadlandCanUndoProvider = () => vm.CanUndoHeadland; // #978
                     server.HeadlandSegsProvider = () =>
                     {
                         var segs = vm.HeadlandSegments;

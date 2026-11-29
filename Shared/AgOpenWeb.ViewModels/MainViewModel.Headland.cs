@@ -135,6 +135,8 @@ public partial class MainViewModel
     /// </summary>
     private string OuterBoundaryChanged()
     {
+        // The builder's undo goes: the lists it kept name points of the old boundary.
+        _sessionData.Headland.ForgetHistory();
         var done = new List<string>();
         var droppedNames = new List<string>();
         var outer = State.Field.CurrentBoundary?.OuterBoundary;
