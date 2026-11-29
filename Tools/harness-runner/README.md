@@ -41,7 +41,7 @@ harnesses on a development machine, where the app and other runs share its ports
     shows AgOpenWeb behind the fixes fails the comparison as starved (`!!`).
 
   - **Named shards.** An entry of `AGOPENWEB_SCENARIO_ONLY` may be `name=selector`: the selector is
-    the shard's ONLY, the name its container and folder (`sweep-type=tool.type`; a selector may hold
+    the shard's ONLY, the name its container and folder (`sweep-pivot=PivotLength:1|tool.type:tbt`; a selector may hold
     `|` and `.`, a container name cannot).
 - **A whole round** (every harness, a fix against its base): `run-round.sh <fix> <base> [out]`
   runs each harness once, in one of two places, so a round takes about 40 minutes. GitHub takes
@@ -69,8 +69,10 @@ harnesses on a development machine, where the app and other runs share its ports
   the harnesses are paced. About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
   piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
   (selected by the harness's own rule, so the base commit's harness runs them too; the longest about
-  40 minutes). `sweep-shards.py check` stops the round when the shards do not split both sides'
-  sweep tables, every row in one shard; the Vehicle & Tool workflow runs the same shards as its
+  16 minutes on a spot instance; a comparison with a base from before the implement type row had a
+  group of its own runs both sides in `sweep-shards-before.txt`'s, whose longest is 40 minutes).
+  `sweep-shards.py check` stops the round when the shards do not split both sides' sweep tables,
+  every row in one shard; the Vehicle & Tool workflow runs the same shards as its
   matrix. `github-compare.sh start <branch>` dispatches the eleven workflows on the branch (or those
   `WORKFLOWS` names), and `github-compare.sh compare <branch>` compares their reports with the
   nightly runs on develop (`BASE_SHAS` names the base commits). Both exit 1 on anything new, gone or
