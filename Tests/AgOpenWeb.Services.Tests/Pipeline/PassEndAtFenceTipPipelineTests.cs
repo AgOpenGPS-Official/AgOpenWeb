@@ -119,12 +119,13 @@ public class PassEndAtFenceTipPipelineTests
     }
 
     // A hard field from x -60 to 40 and y -150 to 150, with a bay from the east side whose tip is
-    // TipClear m east of pass 0 at y 0; U-turns on, turning west, AutoSteer on pass 0 going north.
-    private void Open(bool hard)
+    // at tipEasting at y 0 (TipClear m east of pass 0); U-turns on, turning west, AutoSteer on pass 0
+    // going north.
+    private void Open(bool hard, double tipEasting = PassEasting + TipClear)
     {
         var fence = new List<Vec3>
         {
-            new(-60, -150, 0), new(40, -150, 0), new(40, -40, 0), new(PassEasting + TipClear, 0, 0),
+            new(-60, -150, 0), new(40, -150, 0), new(40, -40, 0), new(tipEasting, 0, 0),
             new(40, 40, 0), new(40, 150, 0), new(-60, 150, 0),
         };
         _pipeline.SetHasActiveField(true);
@@ -162,12 +163,12 @@ public class PassEndAtFenceTipPipelineTests
         return _results[^1];
     }
 
-    // Drives pass 0 north from y -100, steered by the line, until AutoSteer goes off, a turn starts or
-    // y 140. Returns the cycle AutoSteer went off on (null if it stayed on), where the drive ended and
-    // whether a turn started there.
-    private (GpsCycleResult? Off, double Northing, bool TurnStarted) DrivePass()
+    // Drives pass 0 north from y -100 (the tractor at startEasting), steered by the line, until
+    // AutoSteer goes off, a turn starts or y 140. Returns the cycle AutoSteer went off on (null if it
+    // stayed on), where the drive ended and whether a turn started there.
+    private (GpsCycleResult? Off, double Northing, bool TurnStarted) DrivePass(double startEasting = PassEasting)
     {
-        double e = PassEasting, n = -100, h = 0, step = SpeedKmh / 3.6 * 0.1;
+        double e = startEasting, n = -100, h = 0, step = SpeedKmh / 3.6 * 0.1;
         while (n < 140)
         {
             var r = Cycle(e, n, h);
@@ -203,5 +204,22 @@ public class PassEndAtFenceTipPipelineTests
         Assert.That(off, Is.Null, $"AutoSteer went off at y {northing:F1}: {off?.DisengageReason}");
         Assert.That(started, Is.True, $"a U-turn started (the tractor got to y {northing:F1})");
         Assert.That(northing, Is.GreaterThan(100), "at the north end of the field");
+    }
+
+    // The implement offset 1.5 m left, away from the tip, which is 2 m right of the tractor's line:
+    // on that side only the tractor's wheels reach out (0.95 m), so the pass is driven past the tip
+    // with the wheels 1.05 m clear of it. Taken as 3 m either side (the offset added to both
+    // sides), the pass ended before the tip, as for the 0.7 m one.
+    [Test]
+    public void An_implement_offset_away_from_the_tip_is_driven_past_it_when_the_wheels_clear_it()
+    {
+        ConfigurationStore.Instance.Tool.Offset = -Reach;
+        double tractorLine = PassEasting + Reach; // the implement on pass 0, 1.5 m left of the tractor
+        Open(hard: true, tipEasting: tractorLine + 2.0);
+        var (off, northing, started) = DrivePass(tractorLine);
+
+        Assert.That(off, Is.Null, $"AutoSteer went off at y {northing:F1}: {off?.DisengageReason}");
+        Assert.That(started, Is.True, $"a U-turn started (the tractor got to y {northing:F1})");
+        Assert.That(northing, Is.GreaterThan(100), "at the north end of the field, past the tip");
     }
 }

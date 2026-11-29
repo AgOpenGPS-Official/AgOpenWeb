@@ -20,6 +20,16 @@ namespace AgOpenWeb.Services.YouTurn;
 public readonly record struct PassEnd(int OutsideIndex, int InsideIndex, Vec2 Crossing, double Heading);
 
 /// <summary>
+/// How far the rig reaches either side of a pass's line (m), looking the way the line is walked
+/// (<see cref="PassEnds.RigSides"/>).
+/// </summary>
+public readonly record struct RigReach(double Left, double Right)
+{
+    /// <summary>The same rig, its line walked the other way: the sides change places.</summary>
+    public RigReach Mirrored => new(Right, Left);
+}
+
+/// <summary>
 /// The one definition of where a pass ends, as AgOpenGPS finds it (CYouTurn.FindCurveTurnPoint:
 /// walking the pass from the tractor's point, the first point outside the turn line). Walking the
 /// pass itself, not a straight line along the heading: on the outside of a bend a straight line
@@ -42,7 +52,8 @@ public readonly record struct PassEnd(int OutsideIndex, int InsideIndex, Vec2 Cr
 /// </para>
 /// <para>
 /// Beside a hard fence the stretch is driven with the whole rig, not with a line: where the
-/// implement or the tractor's wheels would be across the fence (<see cref="RigFits"/>), the pass
+/// implement or the tractor's wheels would be across the fence (<see cref="RigFits"/>, each side of
+/// the pass as far as the rig reaches on that side: <see cref="RigSides"/>), the pass
 /// ends, as where it leaves the fence itself. On a tester's field (a 3 m drill, 27 Nov 2026) a
 /// pass runs 0.7 m from the tip of a bay of the fence, 60 m from one end of the pass and 500 m
 /// from the other: the line stays inside, so it was driven through, with the drill's end 0.8 m
@@ -176,54 +187,68 @@ public static class PassEnds
     }
 
     /// <summary>
-    /// How far either side of a pass the rig needs inside a hard fence to be driven along it: the
-    /// implement's offset, plus half the implement, or plus half the tractor's track when that is
-    /// more.
+    /// How far the rig reaches either side of a pass's line, looking the way the line is walked:
+    /// the implement (half its width either side of its own line) and the tractor's wheels (half
+    /// the track either side of the tractor's line), with the implement's offset (+ = right of the
+    /// tractor) between the two lines.
     /// <para>
-    /// The offset counts for both: the pass walked is the tool's own line where the end of the
-    /// pass is watched (the tractor runs the offset beside it) and the tractor's line where a turn
-    /// is planned (the tool runs the offset beside it), and one band has to hold the rig seen from
-    /// either. With a narrow implement shifted to one side, the wheels are what reaches furthest
-    /// from the tool's line. A measure that is no number counts as 0; never negative.
+    /// <paramref name="onToolLine"/>: the line walked is the implement's own, where the state
+    /// machine watches the end of the pass (the tractor runs the offset beside it); otherwise it is
+    /// the tractor's, where the turn builder plans the turn (the implement runs the offset beside
+    /// it). Either way the line is walked the way the tractor drives it; walked the other way (the
+    /// next pass of a turn), the sides are <see cref="RigReach.Mirrored"/>. A 6 m implement offset
+    /// 3 m to the right with a 1.9 m track reaches 6 m right and 0.95 m left of the tractor's line,
+    /// 3 m right and 3.95 m left of its own. A measure that is no number counts as 0; never negative.
     /// </para>
     /// </summary>
-    public static double RigHalfWidth(ConfigurationStore config)
+    public static RigReach RigSides(ConfigurationStore config, bool onToolLine)
     {
         static double Length(double value) => double.IsFinite(value) ? value : 0;
-        double tool = Length(config.ActualToolWidth) / 2;
-        double wheels = Length(config.Vehicle.TrackWidth) / 2;
-        return Math.Max(0, Math.Abs(Length(config.Tool.Offset)) + Math.Max(tool, wheels));
+        double tool = Math.Max(0, Length(config.ActualToolWidth) / 2);
+        double wheels = Math.Max(0, Length(config.Vehicle.TrackWidth) / 2);
+        double offset = Length(config.Tool.Offset);
+        // Where the implement's and the tractor's lines are, + = right, from the line walked.
+        double toolAt = onToolLine ? 0 : offset;
+        double tractorAt = onToolLine ? -offset : 0;
+        double right = Math.Max(toolAt + tool, tractorAt + wheels);
+        double left = Math.Max(tool - toolAt, wheels - tractorAt);
+        return new RigReach(Math.Max(0, left), Math.Max(0, right));
     }
 
     /// <summary>
     /// The test a stretch outside the turn line must pass, piece by piece, to be driven through
-    /// beside <paramref name="fence"/>: from one point of the pass to the next, the band
-    /// <paramref name="halfWidth"/> either side of it lies inside the fence. Null for a soft
-    /// fence (an implement may hang over it) or no width: the stretch is then judged by the
-    /// pass's line alone, as before.
+    /// beside <paramref name="fence"/>: from one point of the pass to the next, the band from
+    /// <see cref="RigReach.Left"/> on the left to <see cref="RigReach.Right"/> on the right of the
+    /// way it is walked lies inside the fence. Null for a soft fence (an implement may hang over
+    /// it) or no width: the stretch is then judged by the pass's line alone, as before.
     /// </summary>
-    public static Func<Vec3, Vec3, bool>? RigFits(BoundaryPolygon? fence, double halfWidth)
+    public static Func<Vec3, Vec3, bool>? RigFits(BoundaryPolygon? fence, RigReach reach)
     {
-        if (fence is not { IsHard: true, IsValid: true } || !(halfWidth > 0) || !double.IsFinite(halfWidth)) return null;
-        return (a, b) => FitsBetween(fence, a, b, halfWidth);
+        double left = reach.Left, right = reach.Right;
+        if (fence is not { IsHard: true, IsValid: true } || !double.IsFinite(left) || !double.IsFinite(right)
+            || left < 0 || right < 0 || !(left + right > 0)) return null;
+        return (a, b) => FitsBetween(fence, a, b, left, right);
     }
 
     /// <summary>
-    /// Whether the band <paramref name="half"/> either side of a–b is inside the fence: its two
-    /// edges and the bar across each end. The fence is one ring and the pass's points are inside
-    /// it, so the fence gets into the band only across one of those four lines.
+    /// Whether the band from <paramref name="left"/> on the left of a–b to <paramref name="right"/>
+    /// on its right is inside the fence: its two edges and the bar across each end. The fence is
+    /// one ring and the pass's points are inside it, so the fence gets into the band only across
+    /// one of those four lines.
     /// </summary>
-    private static bool FitsBetween(BoundaryPolygon fence, Vec3 a, Vec3 b, double half)
+    private static bool FitsBetween(BoundaryPolygon fence, Vec3 a, Vec3 b, double left, double right)
     {
         double de = b.Easting - a.Easting, dn = b.Northing - a.Northing;
         double len = Math.Sqrt(de * de + dn * dn);
         if (len < 1e-6) return true;
-        // To the right of a -> b, the band's half width long.
-        double re = dn / len * half, rn = -de / len * half;
-        return LineInside(fence, a.Easting - re, a.Northing - rn, a.Easting + re, a.Northing + rn)
-            && LineInside(fence, b.Easting - re, b.Northing - rn, b.Easting + re, b.Northing + rn)
-            && LineInside(fence, a.Easting - re, a.Northing - rn, b.Easting - re, b.Northing - rn)
-            && LineInside(fence, a.Easting + re, a.Northing + rn, b.Easting + re, b.Northing + rn);
+        // A metre to the right of a -> b.
+        double ue = dn / len, un = -de / len;
+        double ale = a.Easting - ue * left, aln = a.Northing - un * left, are = a.Easting + ue * right, arn = a.Northing + un * right;
+        double ble = b.Easting - ue * left, bln = b.Northing - un * left, bre = b.Easting + ue * right, brn = b.Northing + un * right;
+        return LineInside(fence, ale, aln, are, arn)
+            && LineInside(fence, ble, bln, bre, brn)
+            && LineInside(fence, ale, aln, ble, bln)
+            && LineInside(fence, are, arn, bre, brn);
     }
 
     /// <summary>Whether the line from (e1, n1) to (e2, n2) is wholly inside the fence.</summary>
