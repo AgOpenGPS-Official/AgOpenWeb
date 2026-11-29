@@ -17,7 +17,7 @@
 # for each report. It exits 1 when a side did not pass, a report is on one side only, or there is none.
 #
 # The jobs AGOPENWEB_SCENARIO_ONLY names run one per container (a shard), on each side, as many at
-# once as the host's cores allow: a job runs on one core, so the wait is the longest job, not the
+# once as the host's threads allow, counting every comparison running on it (CPU_BUDGET): a job runs on one core, so the wait is the longest job, not the
 # sum of them (SHARDS=0 runs the list in one container, as a run without ONLY does). The base side
 # is cached on the host by commit and settings (RESULT_CACHE in run-harness.sh; BASE_CACHE=0 to
 # run it again): a second fix against the same base runs the fix side only.
@@ -41,14 +41,21 @@ while IFS='=' read -r k _; do [ "$k" = AGOPENWEB_SCENARIO_ONLY ] || envs+=(-e "$
 # every finding the same. A shard that lags is reported below.
 [ -n "${AGOPENWEB_SCENARIO_PACE:-}" ] || envs+=(-e AGOPENWEB_SCENARIO_PACE=2)
 
-# The shards: the codes in AGOPENWEB_SCENARIO_ONLY, or "all" for one container a side.
+# The shards: the entries of AGOPENWEB_SCENARIO_ONLY (comma-separated), or "all" for one container
+# a side. An entry is a job code (J1) or name=selector, the selector passed as the shard's ONLY and
+# the name used for its container and folder: the Vehicle & Tool sweep's selectors hold "|" and "."
+# (sweep-type=tool.type, sweep-module=Module|Approach), which a container name cannot.
 only="${AGOPENWEB_SCENARIO_ONLY:-}"
 shards=()
 if [ -n "$only" ] && [ "${SHARDS:-1}" != 0 ]; then
-  for c in $(echo "$only" | tr ',' ' '); do shards+=("$c"); done
+  IFS=',' read -r -a entries <<< "$only"
+  for e in "${entries[@]}"; do shards+=("${e%%=*}"); done
 else
   shards=(all)
 fi
+selector() { # the ONLY a shard runs with
+  local e; for e in "${entries[@]}"; do [ "${e%%=*}" = "$1" ] && { echo "${e#*=}"; return; }; done
+}
 
 # Each run is held to CPUS cores, so runs share the host's threads without starving one another:
 # a starved run misses its watchdogs and reports false findings (a false AUTOSTEER-DROPPED,
@@ -56,13 +63,22 @@ fi
 # one core) 2; at most MAX_RUNS (default the host's threads over CPUS) run at once, the rest wait.
 ncpu=$(dk info --format '{{.NCPU}}')
 if [ "${shards[0]}" = all ]; then cpus="${CPUS:-4}"; else cpus="${CPUS:-2}"; fi
-max="${MAX_RUNS:-$(( ncpu / cpus ))}"; [ "$max" -ge 1 ] || max=1
+# The host's threads are shared by every comparison running on it, not shared out per comparison: a
+# container starts when the threads of all the harness containers on the host plus its own fit in
+# CPU_BUDGET (default the host's), so several comparisons run at once and fill the host without
+# starving a run. MAX_RUNS still caps this comparison's own containers when set.
+budget="${CPU_BUDGET:-$ncpu}"
+max="${MAX_RUNS:-0}"
 
+# The containers' /cache (the mirror, the builds, the base results, NuGet): the Docker volume
+# aow-cache, or CACHE_VOLUME, a folder on the host (a spot instance keeps Docker's own data on its
+# local disk, which goes with the instance, and the cache on the volume that stays).
+cache_volume="${CACHE_VOLUME:-aow-cache}"
 start() { # side code
   local side=$1 code=$2; shift 2
   local ref=$fix; [ "$side" = base ] && ref=$base
-  local args=(run -d --cpus "$cpus" --name "$name-$side-$code" -v aow-cache:/cache "${envs[@]}")
-  if [ "$code" != all ]; then args+=(-e "AGOPENWEB_SCENARIO_ONLY=$code"); elif [ -n "$only" ]; then args+=(-e AGOPENWEB_SCENARIO_ONLY); fi
+  local args=(run -d --cpus "$cpus" --name "$name-$side-$code" -v "$cache_volume:/cache" "${envs[@]}")
+  if [ "$code" != all ]; then args+=(-e "AGOPENWEB_SCENARIO_ONLY=$(selector "$code")"); elif [ -n "$only" ]; then args+=(-e AGOPENWEB_SCENARIO_ONLY); fi
   [ "$side" = base ] && [ "${BASE_CACHE:-1}" != 0 ] && args+=(-e RESULT_CACHE=1)
   dk "${args[@]}" aow-harness:latest "$ref" "$proj" "$@" >/dev/null
 }
@@ -83,6 +99,7 @@ cleanup() {
   local left; left=$(dk ps -aq --filter "name=^$name-" 2>/dev/null || true)
   [ -z "$left" ] || dk rm -f $left >/dev/null 2>&1 || true
   rm -rf "$running"
+  [ -z "$ticket" ] || rm -f "$ticket"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -134,25 +151,88 @@ reap() {
     fi
   done
 }
+# Threads held by the harness containers running on the host now (their --cpus).
+used_cpus() {
+  local ids; ids=$(dk ps --filter ancestor=aow-harness:latest -q)
+  [ -n "$ids" ] || { echo 0; return; }
+  dk inspect -f '{{.HostConfig.NanoCpus}}' $ids | awk '{ s += $1 } END { printf "%d", s / 1000000000 }'
+}
+# Two comparisons must not both see room for their next container at the same moment: the check
+# and the start are made under a lock on this machine (every comparison is started from it). A lock
+# older than 5 minutes was left by a comparison that was killed. Two comparisons can find such a lock
+# at once, and the second then removes the lock the first has just taken: the first's release finds
+# nothing, which must not end it (set -e ended it with an empty log, 28 Nov 2026, the Field
+# comparison of a round started after a killed one). At worst one container starts beside another
+# in the same moment, one over the budget until the next ends.
+lock=${TMPDIR:-/tmp}/aow-runner-slot.lock
+release_lock() { rmdir "$lock" 2>/dev/null || true; }
+take_lock() {
+  until mkdir "$lock" 2>/dev/null; do
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null)" ] && release_lock
+    sleep 2
+  done
+}
+# The run that has waited longest, across every comparison on this machine, has its threads kept for
+# it: a ticket each in the queue folder (when it began to wait, its comparison, its threads), and a
+# run that is not the oldest starts only if it leaves room for the oldest. Without it a whole harness
+# (4 threads) waited behind the job harness's shards (2 each), which took every pair of threads as
+# it came free (round 5's web client waited 50 minutes, 28 Nov 2026). Only the oldest is waited for,
+# so the shards fill what is left: strictly first-come (only the oldest may start) left threads
+# idle behind a 4-thread run and sent every shard, and every base result from the cache, to the
+# back of the queue after each start (the final round's job harness, 9 jobs of 59 in 55 minutes).
+# A ticket whose comparison is gone (killed) is removed by the next one to look.
+queue=${TMPDIR:-/tmp}/aow-runner-queue
+mkdir -p "$queue"
+ticket=""
+kept_for_oldest() { # threads to leave free for the oldest waiting run: 0 when it is this one
+  local t p oldest
+  for t in "$queue"/*; do
+    [ -e "$t" ] || continue
+    p=$(basename "$t" | cut -d- -f2)
+    kill -0 "$((10#$p))" 2>/dev/null || rm -f "$t"
+  done
+  oldest=$(ls "$queue" | sort | head -1)
+  if [ -z "$oldest" ] || [ "$oldest" = "$(basename "$ticket")" ]; then echo 0; else echo "$oldest" | cut -d- -f3; fi
+}
 free_kb() { dk run --rm --entrypoint df aow-harness:latest -Pk / 2>/dev/null | awk 'NR==2 {print $4}'; }
+# The host's free disk is looked at once a minute, not before every start: a look runs a container
+# (10 s from a Mac to a spot instance over SSH), under the lock every start waits for, and the
+# round's containers then started one every 16 s (28 Nov 2026). The look is shared by every
+# comparison on this machine (made under the lock); a failed look is not kept.
+free_file=${TMPDIR:-/tmp}/aow-runner-free-$ctx
+free_kb_recent() {
+  if [ -z "$(find "$free_file" -mmin -1 2>/dev/null)" ]; then
+    local kb; kb=$(free_kb || true)
+    [ -z "$kb" ] || echo "$kb" > "$free_file"
+    [ -n "$kb" ] || { echo 0; return; }
+  fi
+  cat "$free_file"
+}
 
 runs=()
 for code in "${shards[@]}"; do runs+=("fix/$code" "base/$code"); done
 for item in "${runs[@]}"; do
   waited=0
+  ticket="$queue/$(date +%s)-$(printf %07d $$)-$cpus-$name-${item%/*}.${item#*/}"
+  touch "$ticket"
   while :; do
     reap
-    busy=$(dk ps --filter ancestor=aow-harness:latest -q | wc -l | tr -d ' ')
-    if [ "$busy" -lt "$max" ]; then
-      free=$(free_kb); free=${free:-0}
+    take_lock
+    used=$(used_cpus); mine=$(ls "$running" | wc -l | tr -d ' ')
+    keep=$(kept_for_oldest)
+    if [ $(( used + cpus + keep )) -le "$budget" ] && { [ "$max" = 0 ] || [ "$mine" -lt "$max" ]; }; then
+      free=$(free_kb_recent); free=${free:-0}
       [ "$free" -ge "$min_free_kb" ] && break
       [ $waited = 2 ] || { echo "-- the host has $(( free / 1024 / 1024 )) GB free, under ${MIN_FREE_GB:-10}; $item waits"; waited=2; }
     else
-      [ $waited = 1 ] || { echo "-- the host runs $busy of $max harness containers; $item waits for a slot"; waited=1; }
+      [ $waited = 1 ] || { echo "-- the host's harness containers hold $used of $budget threads ($keep kept for a run waiting longer); $item ($cpus) waits"; waited=1; }
     fi
+    release_lock
     sleep 15
   done
   start "${item%/*}" "${item#*/}" "$@"
+  rm -f "$ticket"; ticket=""
+  release_lock
   date +%s > "$running/${item%/*}.${item#*/}"
   echo "== $item started: $name-${item%/*}-${item#*/}"
 done

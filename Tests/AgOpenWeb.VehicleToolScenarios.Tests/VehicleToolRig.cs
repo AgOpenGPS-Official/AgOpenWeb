@@ -132,7 +132,7 @@ public sealed class VehicleToolRig : IAsyncDisposable
         WebBackend.WireCrossServices(sp);
         // WireCrossServices finds the UDP service by its type; behind the tap it is one level in.
         sp.GetRequiredService<UdpCommunicationService>().SetAutoSteerService(sp.GetRequiredService<IAutoSteerService>());
-        var vm = await OnLoop(hostLoop, () => sp.GetRequiredService<MainViewModel>());
+        var vm = await OnLoop(hostLoop, () => WebBackend.CreateViewModel(sp));
 
         var server = new AgOpenWeb.RemoteServer.RemoteServerHost { BroadcastLoop = broadcastLoop };
         await server.StartAsync(
@@ -243,7 +243,7 @@ public sealed class VehicleToolRig : IAsyncDisposable
         services.AddSingleton<ApplicationState>();
         services.AddSingleton(_ => AgOpenWeb.Models.Configuration.ConfigurationStore.Instance);
         services.AddSingleton(_ => PersistentAppState.Instance);
-        services.AddTransient<MainViewModel>();
+        services.AddSingleton<MainViewModel>(); // one per backend: it subscribes to the singletons it shows
         services.AddTransient<ConfigurationViewModel>();
         services.AddSingleton<ILocalNetworkInfoProvider, NoNetworkInterfaces>();
         services.AddSingleton<AgOpenWeb.Services.Network.INetworkWatcher, AgOpenWeb.Services.Network.NetworkWatcher>();
@@ -297,6 +297,8 @@ public sealed class VehicleToolRig : IAsyncDisposable
         services.AddSingleton<IGpsHeadingFusionService, GpsHeadingFusionService>();
         services.AddSingleton<IPositionEstimator, PositionEstimator>();
         services.AddSingleton<ISteerMachineLoopService>(_ => new SteerMachineLoopService(frequencyHz: 100.0));
+        services.AddSingleton<AgOpenWeb.Services.Pipeline.ControlTick>();
+        services.AddSingleton<AgOpenWeb.ViewModels.RenderPose>();
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
         services.AddSingleton<IMapService, NullMapService>();
     }

@@ -260,6 +260,13 @@ public sealed class RemoteServerHost
     }
     private Func<IReadOnlyList<HeadlandSegInfoDto>>? _headlandSegsProvider;
 
+    public Func<bool>? HeadlandCanUndoProvider
+    {
+        get => _broadcaster?.Projector.HeadlandCanUndoProvider;
+        set { _headlandCanUndoProvider = value; if (_broadcaster is not null) _broadcaster.Projector.HeadlandCanUndoProvider = value; }
+    }
+    private Func<bool>? _headlandCanUndoProvider;
+
     /// <summary>Host-supplied projector for the generated tram lines (rides the Scene frame).
     /// Set after <see cref="StartAsync"/>.</summary>
     public Func<IReadOnlyList<IReadOnlyList<Vec2Dto>>>? TramLinesProvider
@@ -341,6 +348,7 @@ public sealed class RemoteServerHost
         _broadcaster.BoundaryProvider = _boundaryProvider;
         _broadcaster.ViewPrefsProvider = _viewPrefsProvider;
         _broadcaster.Projector.HeadlandSegsProvider = _headlandSegsProvider;
+        _broadcaster.Projector.HeadlandCanUndoProvider = _headlandCanUndoProvider;
         _broadcaster.Projector.HeadingChartProvider = _headingChartProvider;
         _broadcaster.Projector.GpsSourceProvider = _gpsSourceProvider;
         _broadcaster.Projector.IsobusProvider = _isobusProvider;

@@ -35,6 +35,15 @@ namespace AgOpenWeb.Models.YouTurn
         /// </summary>
         public Func<Vec3, bool>? IsPointDrivenThrough { get; set; }
 
+        /// <summary>
+        /// Whether the rig fits beside a hard fence from one point of the next pass to the next
+        /// point (the implement's ends and the tractor's wheels inside it), that pass walked from
+        /// abreast of the tractor towards this end, against the way it will be driven: a stretch
+        /// outside the turn line is driven through only where it does, as on the tractor's own pass.
+        /// Null with a soft fence: the stretch is judged by the pass's line alone.
+        /// </summary>
+        public Func<Vec3, Vec3, bool>? RigFitsBetween { get; set; }
+
         // Guidance line data
         /// <summary>
         /// For curves: List of curve points.

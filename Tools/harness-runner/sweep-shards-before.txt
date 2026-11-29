@@ -1,0 +1,12 @@
+# The sweep's shards for a SettingsSweep.cs from before the implement type row had a group of its
+# own (sweep-shards.txt): sweep-shards.py splits a comparison as this when either side's table does
+# not split as sweep-shards.txt, so both sides run the same shards. Its sweep-type is all five
+# groups set up as an implement type, about 40 minutes.
+sweep-type=tool.type
+sweep-module=Module|Approach|tool.numSections|None
+sweep-drive=Nudge|ManualTurn|Deadzone|Slope|SingleImu|SingleNoImu|Reverse|Slow|Fast|RtkDrop|FreeDrive
+sweep-lookahead=tool.lookAheadOn|tool.turnOffDelay
+sweep-zones=tool.isSectionsNotZones|tool.isMultiColoredSections|tool.singleCoverageColor|tool.sectionColor
+sweep-hitch=vehicle.threePointHitchLength|tool.workingPointFromHitch|vehicle.type
+sweep-shifted=SectionsShifted
+sweep-switches=Switches

@@ -98,11 +98,30 @@ public sealed class HostLoopDispatcher : IUiDispatcher, IUiTimerFactory, IDispos
 
     public void Post(Action action, UiDispatcherPriority priority = UiDispatcherPriority.Default)
     {
-        if (!_running) return;
         // Priority is ignored: the host loop is FIFO. The VM only uses priority
         // to yield until a frame paints (Render) or to defer bookkeeping
         // (Background); with no renderer those degrade harmlessly to "run next".
-        _queue.Add(action);
+        TryEnqueue(action);
+    }
+
+    /// <summary>
+    /// Queue work for the loop; false, and the work dropped, once the loop is disposed. The
+    /// running check alone is not enough: work comes from other threads (a timer's callback, the
+    /// GPS cycle's result), and <see cref="Dispose"/> can close the queue between the check and the
+    /// add. The add then throws, and on a thread-pool thread that ends the process.
+    /// </summary>
+    private bool TryEnqueue(Action work)
+    {
+        if (!_running) return false;
+        try
+        {
+            _queue.Add(work);
+            return true;
+        }
+        catch (InvalidOperationException) when (_queue.IsAddingCompleted)
+        {
+            return false; // disposed meanwhile: dropped, as after the dispose
+        }
     }
 
     public Task InvokeAsync(Action action, UiDispatcherPriority priority = UiDispatcherPriority.Default)
@@ -113,16 +132,12 @@ public sealed class HostLoopDispatcher : IUiDispatcher, IUiTimerFactory, IDispos
             return Task.CompletedTask;
         }
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_running)
-        {
-            tcs.SetCanceled();
-            return tcs.Task;
-        }
-        _queue.Add(() =>
-        {
-            try { action(); tcs.SetResult(); }
-            catch (Exception ex) { tcs.SetException(ex); }
-        });
+        if (!TryEnqueue(() =>
+            {
+                try { action(); tcs.SetResult(); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            }))
+            tcs.SetCanceled(); // the loop is disposed: cancelled, not thrown at the caller
         return tcs.Task;
     }
 
