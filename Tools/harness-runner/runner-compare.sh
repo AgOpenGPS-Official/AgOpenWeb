@@ -70,10 +70,14 @@ if [ "${shards[0]}" = all ]; then cpus="${CPUS:-4}"; else cpus="${CPUS:-2}"; fi
 budget="${CPU_BUDGET:-$ncpu}"
 max="${MAX_RUNS:-0}"
 
+# The containers' /cache (the mirror, the builds, the base results, NuGet): the Docker volume
+# aow-cache, or CACHE_VOLUME, a folder on the host (a spot instance keeps Docker's own data on its
+# local disk, which goes with the instance, and the cache on the volume that stays).
+cache_volume="${CACHE_VOLUME:-aow-cache}"
 start() { # side code
   local side=$1 code=$2; shift 2
   local ref=$fix; [ "$side" = base ] && ref=$base
-  local args=(run -d --cpus "$cpus" --name "$name-$side-$code" -v aow-cache:/cache "${envs[@]}")
+  local args=(run -d --cpus "$cpus" --name "$name-$side-$code" -v "$cache_volume:/cache" "${envs[@]}")
   if [ "$code" != all ]; then args+=(-e "AGOPENWEB_SCENARIO_ONLY=$(selector "$code")"); elif [ -n "$only" ]; then args+=(-e AGOPENWEB_SCENARIO_ONLY); fi
   [ "$side" = base ] && [ "${BASE_CACHE:-1}" != 0 ] && args+=(-e RESULT_CACHE=1)
   dk "${args[@]}" aow-harness:latest "$ref" "$proj" "$@" >/dev/null
@@ -191,6 +195,19 @@ kept_for_oldest() { # threads to leave free for the oldest waiting run: 0 when i
   if [ -z "$oldest" ] || [ "$oldest" = "$(basename "$ticket")" ]; then echo 0; else echo "$oldest" | cut -d- -f3; fi
 }
 free_kb() { dk run --rm --entrypoint df aow-harness:latest -Pk / 2>/dev/null | awk 'NR==2 {print $4}'; }
+# The host's free disk is looked at once a minute, not before every start: a look runs a container
+# (10 s from a Mac to a spot instance over SSH), under the lock every start waits for, and the
+# round's containers then started one every 16 s (28 Nov 2026). The look is shared by every
+# comparison on this machine (made under the lock); a failed look is not kept.
+free_file=${TMPDIR:-/tmp}/aow-runner-free-$ctx
+free_kb_recent() {
+  if [ -z "$(find "$free_file" -mmin -1 2>/dev/null)" ]; then
+    local kb; kb=$(free_kb || true)
+    [ -z "$kb" ] || echo "$kb" > "$free_file"
+    [ -n "$kb" ] || { echo 0; return; }
+  fi
+  cat "$free_file"
+}
 
 runs=()
 for code in "${shards[@]}"; do runs+=("fix/$code" "base/$code"); done
@@ -204,7 +221,7 @@ for item in "${runs[@]}"; do
     used=$(used_cpus); mine=$(ls "$running" | wc -l | tr -d ' ')
     keep=$(kept_for_oldest)
     if [ $(( used + cpus + keep )) -le "$budget" ] && { [ "$max" = 0 ] || [ "$mine" -lt "$max" ]; }; then
-      free=$(free_kb); free=${free:-0}
+      free=$(free_kb_recent); free=${free:-0}
       [ "$free" -ge "$min_free_kb" ] && break
       [ $waited = 2 ] || { echo "-- the host has $(( free / 1024 / 1024 )) GB free, under ${MIN_FREE_GB:-10}; $item waits"; waited=2; }
     else

@@ -56,12 +56,17 @@ harnesses on a development machine, where the app and other runs share its ports
 - **A round on AWS spot** (`spot-round.sh`): the same round on one 64-core spot instance, started for
   the round and terminated when it ends, fix and base on the same machine and nothing on GitHub.
   `spot-round.sh setup` once (a key pair, a security group, a launch template, and an EBS volume
-  holding Docker's data: the image, the base results and the build caches, kept between rounds),
-  then `spot-round.sh run <fix> <base> [out]`; `status` and `down` show and end an instance. SSH is
-  opened to this machine's address only, the instance shuts itself down after `SPOT_MAX_HOURS`
-  (default 4) whatever happens, and a spot instance taken back mid-round leaves its containers
-  marked `!!`: run the round again. About a dollar a round; still as long as its longest piece,
-  the working day (about 40 minutes at its pace). The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
+  holding the cache: the base results, the builds and NuGet, kept between rounds; Docker's own data
+  is on the instance's local NVMe disk, so the instance types are the "d" ones),
+  then `spot-round.sh run <fix> <base> [out]`; `status` and `down` show and end an instance. The
+  round runs on the instance itself (a clone of the repository on the volume, at the fix, with this
+  checkout's harness tooling over it; the refs must be pushed), so this machine only follows its log:
+  Ctrl-C or a lost network leave it running, and `spot-round.sh watch` follows it again, copies the
+  results and ends the instance. SSH is opened to this machine's address only; the instance ends
+  itself an hour after its round if nobody came for the results (they stay on the volume) and after
+  `SPOT_MAX_HOURS` (default 4) whatever happens; a spot instance taken back mid-round loses the
+  round: run it again. Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
+  the harnesses are paced. About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
   piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
   (selected by the harness's own rule, so the base commit's harness runs them too; the longest about
   40 minutes). `sweep-shards.py check` stops the round when the shards do not split both sides'
