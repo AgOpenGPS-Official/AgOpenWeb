@@ -1626,8 +1626,11 @@ namespace AgOpenWeb.Services.YouTurn
                     // refused as malformed, with the next pass's real end 16 m from the turn's start.
                     // AgOpenGPS walks the turn line from the tractor's crossing instead, in the
                     // turn's direction (CYouTurn.FindCurveOutTurnPoint), and finds that end too.
+                    // Beside a hard fence only where the rig fits along the stretch, as on the
+                    // tractor's own pass.
                     if (_currentInput.IsPointDrivenThrough is { } drivenThrough
-                        && PassEnds.IsDrivenThrough(nextCurve, j, count, p => _currentInput.IsPointInsideTurnArea(p) == 0, drivenThrough, out int on))
+                        && PassEnds.IsDrivenThrough(nextCurve, j, count, p => _currentInput.IsPointInsideTurnArea(p) == 0, drivenThrough, out int on,
+                            _currentInput.RigFitsBetween))
                     {
                         _logger.LogDebug("[YouTurn] The next pass runs outside the turn line from point {J} to {On}, inside the fence: driven through, its end is beyond",
                             j, on);
