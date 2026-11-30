@@ -12,7 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libicu74 git xz-utils util-linux \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/i.sh \
-    && bash /tmp/i.sh --version 10.0.401 --install-dir /opt/dotnet && rm /tmp/i.sh
+    && bash /tmp/i.sh --version 10.0.404 --install-dir /opt/dotnet && rm /tmp/i.sh
 # Node 22 (Playwright 1.64 needs 20 or later; Ubuntu 24.04 packages 18), for its installer only.
 RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
     && curl -sSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-$arch.tar.xz | tar -xJ -C /opt \
