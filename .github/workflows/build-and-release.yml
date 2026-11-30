@@ -20,15 +20,12 @@ permissions:
   contents: read   # CI only — no releases here
 
 env:
-  # Pinned: workload set 10.0.402.1 names an iOS manifest (27.1.10018) that is not
-  # on NuGet yet, so 'dotnet workload install android' fails. Back to 10.0.x and drop
-  # ANDROID_WORKLOAD_VERSION once that is published.
+  # One number for the SDK and the workload sets the Android and iOS jobs install (iOS 27.2.10000
+  # in 10.0.404 needs Xcode 27.2, the build-ios job's image). A workload set is pinned, not the
+  # newest: 10.0.402.1 named an iOS manifest not yet on NuGet and broke the Android install.
   # global.json holds dotnet to SDK 10 (runner images from 2026-11-11 carry SDK 11.0.100,
   # which dotnet would otherwise pick, and its workload install fails); change both together.
-  DOTNET_VERSION: '10.0.401'
-  ANDROID_WORKLOAD_VERSION: '10.0.401.1'
-  # The iOS job's workload set: iOS 27.2.10000, which needs Xcode 27.2 (the build-ios job's image).
-  IOS_WORKLOAD_VERSION: '10.0.404'
+  DOTNET_VERSION: '10.0.404'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -322,7 +319,7 @@ jobs:
       - name: Install Android workload
         run: |
           for i in 1 2 3; do
-            dotnet workload install android --version "$ANDROID_WORKLOAD_VERSION" && break
+            dotnet workload install android --version "$DOTNET_VERSION" && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
           done
@@ -353,15 +350,14 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Setup .NET
-        # The SDK of the same number as the workload set (global.json's 10.0.401 rolls forward to it).
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ env.IOS_WORKLOAD_VERSION }}
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Install iOS workload (workload set 10.0.404, iOS 27.2.10000)
         run: |
           for i in 1 2 3; do
-            dotnet workload install ios --version "$IOS_WORKLOAD_VERSION" \
+            dotnet workload install ios --version "$DOTNET_VERSION" \
               && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
