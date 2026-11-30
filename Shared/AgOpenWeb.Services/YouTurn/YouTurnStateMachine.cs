@@ -1636,7 +1636,7 @@ public sealed class YouTurnStateMachine
         if (TurnLanding.PastLineEnd(result.Path, turn.NextTrack))
         {
             // The turn would hand over past the end of the line it is for: no turn (#694).
-            _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.ReturnPassTargetPath);
+            _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.PlannedNextPath);
             return result with { Path = null, LandsPastLineEnd = true };
         }
         _creationFailSounded = false;
