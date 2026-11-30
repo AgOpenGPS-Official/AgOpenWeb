@@ -39,7 +39,8 @@ function saveProfile() {
 // panel. cfg-typebtn active state compares the config value to data-active (falling
 // back to data-val) so name-valued buttons (tool type) can match an int field.
 // Slider readout formatter (data-fmt): f0/f1/f2 fixed decimals, p0 = value×100 %,
-// pct = value %, deg = value °. Used by generic .cfg-slider controls.
+// pct = value %, deg = value °, lr = a side and its value (◀ 10 the left side, 10 ▶ the right, 0 both
+// alike: the left / right balance). Used by generic .cfg-slider controls.
 function fmtRo(v, fmt) {
   const n = Number(v);
   switch (fmt) {
@@ -49,6 +50,7 @@ function fmtRo(v, fmt) {
     case 'p0': return Math.round(n * 100) + '%';
     case 'pct': return Math.round(n) + '%';
     case 'deg': return Math.round(n) + '°';
+    case 'lr': { const r = Math.round(n); return r < 0 ? '◀ ' + -r : r > 0 ? r + ' ▶' : '0'; }
     default: return String(v);
   }
 }

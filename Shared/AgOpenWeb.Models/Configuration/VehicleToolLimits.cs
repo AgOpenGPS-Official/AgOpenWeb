@@ -94,6 +94,8 @@ public static class VehicleToolLimits
         ["autosteer.stanleyOvershootReduction"] = new(0, 10, Unit.None, "Stanley overshoot reduction"),
         ["autosteer.maxPwm"] = new(50, 255, Unit.None, "Max PWM"),
         ["autosteer.minPwm"] = new(1, 200, Unit.None, "Min PWM"),
+        ["autosteer.sideBalance"] = new(-50, 50, Unit.None, "Left / right balance"),
+        ["autosteer.sideMinExtra"] = new(-50, 50, Unit.None, "Left / right Min PWM"),
         ["autosteer.turnSensorCounts"] = new(0, 255, Unit.None, "Turn sensor counts"),
         ["autosteer.pressureTripPoint"] = new(0, 99, Unit.Percent, "Pressure trip point"),
         ["autosteer.currentTripPoint"] = new(0, 99, Unit.Percent, "Current trip point"),

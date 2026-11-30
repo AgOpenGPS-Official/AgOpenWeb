@@ -132,6 +132,34 @@ public class AutoSteerConfig : ObservableObject
         set => SetProperty(ref _minPwm, value);
     }
 
+    /// <summary>The most either left / right value can be, either way (the firmware holds them there too).</summary>
+    public const int SideLimit = 50;
+
+    private int _sideBalance;
+    /// <summary>
+    /// Left / right balance, for steering that turns faster one way at the same PWM (a single-rod
+    /// cylinder). +n: the drive to the right above its Minimum To Move is (100 - n) %; -n: the
+    /// same for the left. -50 to 50, 0 = both sides the same. Sent in PGN 251 byte 10, where
+    /// AgOpenGPS sends 0 (Docs/PGN.md); a module that does not read it ignores it.
+    /// </summary>
+    public int SideBalance
+    {
+        get => _sideBalance;
+        set => SetProperty(ref _sideBalance, Math.Clamp(value, -SideLimit, SideLimit));
+    }
+
+    private int _sideMinExtra;
+    /// <summary>
+    /// Minimum To Move of one side above the other's, for a valve that needs more to start one
+    /// way. +n: the right side's Minimum To Move is <see cref="MinPwm"/> + n; -n: the left side's.
+    /// -50 to 50, 0 = both sides the same. Sent in PGN 251 byte 11, as <see cref="SideBalance"/>.
+    /// </summary>
+    public int SideMinExtra
+    {
+        get => _sideMinExtra;
+        set => SetProperty(ref _sideMinExtra, Math.Clamp(value, -SideLimit, SideLimit));
+    }
+
     // ============================================
     // Tab 5: Turn Sensors
     // ============================================
@@ -540,6 +568,8 @@ public class AutoSteerConfig : ObservableObject
             ProportionalGain = ProportionalGain,
             MaxPwm = MaxPwm,
             MinPwm = MinPwm,
+            SideBalance = SideBalance,
+            SideMinExtra = SideMinExtra,
             TurnSensorEnabled = TurnSensorEnabled,
             PressureSensorEnabled = PressureSensorEnabled,
             CurrentSensorEnabled = CurrentSensorEnabled,
@@ -585,6 +615,8 @@ public class AutoSteerConfig : ObservableObject
         ProportionalGain = dto.ProportionalGain;
         MaxPwm = dto.MaxPwm;
         MinPwm = dto.MinPwm;
+        SideBalance = dto.SideBalance;
+        SideMinExtra = dto.SideMinExtra;
         TurnSensorEnabled = dto.TurnSensorEnabled;
         PressureSensorEnabled = dto.PressureSensorEnabled;
         CurrentSensorEnabled = dto.CurrentSensorEnabled;
@@ -640,6 +672,8 @@ public class AutoSteerConfig : ObservableObject
         ProportionalGain = 50;
         MaxPwm = 180;
         MinPwm = 25;
+        SideBalance = 0;
+        SideMinExtra = 0;
 
         // Tab 5: Turn Sensors
         TurnSensorEnabled = false;
@@ -700,6 +734,10 @@ public record AutoSteerConfigDto
     public int ProportionalGain { get; init; } = 50;
     public int MaxPwm { get; init; } = 180;
     public int MinPwm { get; init; } = 25;
+    /// <summary>Left / right balance (<see cref="AutoSteerConfig.SideBalance"/>); 0 in a file saved before it.</summary>
+    public int SideBalance { get; init; }
+    /// <summary>One side's extra Minimum To Move (<see cref="AutoSteerConfig.SideMinExtra"/>); 0 in a file saved before it.</summary>
+    public int SideMinExtra { get; init; }
 
     // Tab 5: Turn Sensors
     public bool TurnSensorEnabled { get; init; } = false;

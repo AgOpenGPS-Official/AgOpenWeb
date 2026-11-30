@@ -347,6 +347,15 @@ autosteer.refNudgeDistance
   js       refNudgeDistance: tracks.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
 
+autosteer.sideBalance
+  writes   AutoSteerConfig.SideBalance
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  page     SceneProjector.BuildAutoSteer -> SideBalance
+  page     SceneProjector.ConfigFingerprint
+  js       sideBalance: used by no script; shown in index.html
+  save     ConfigurationService
+
 autosteer.sideHillCompensation
   writes   AutoSteerConfig.SideHillCompensation
   app      ContourStep.ContourParamsFor
@@ -357,6 +366,15 @@ autosteer.sideHillCompensation
   page     SceneProjector.ConfigFingerprint
   js       sideHillCompensation: wizards.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.sideMinExtra
+  writes   AutoSteerConfig.SideMinExtra
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  js       sideMinExtra: used by no script; shown in index.html
+  save     ConfigurationService
 
 autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
