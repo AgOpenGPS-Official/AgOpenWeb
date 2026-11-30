@@ -46,4 +46,30 @@ public class SteerSideBalanceTests
         b.ResetToDefaults();
         Assert.That((b.SideBalance, b.SideMinExtra), Is.EqualTo((0, 0)));
     }
+
+    // The Gain tab's Minimum To Move Right and Left: MinPwm is the lower (PGN 252), the difference
+    // the extra (PGN 251 byte 11), + the right side.
+    [TestCase(true, 39, 36, 3, 39, 36)]     // right needs 3 more
+    [TestCase(false, 39, 36, -3, 36, 39)]   // left needs 3 more (a Puma: 36 right, 39 left)
+    [TestCase(true, 30, 30, -6, 30, 36)]    // right lowered under the left: it is the lower now
+    [TestCase(true, 120, 36, 50, 86, 36)]   // held within 50 of the other side
+    [TestCase(false, 0, 1, 35, 36, 1)]      // within Min PWM's range, 1 to 200
+    public void Each_side_s_minimum_sets_the_lower_one_and_the_difference(
+        bool right, int value, int minPwm, int extra, int shownRight, int shownLeft)
+    {
+        var a = new AutoSteerConfig { MinPwm = 36 };
+        a.SetSideMinPwm(right, value);
+        Assert.That((a.MinPwm, a.SideMinExtra, a.MinPwmRight, a.MinPwmLeft), Is.EqualTo((minPwm, extra, shownRight, shownLeft)));
+    }
+
+    [Test]
+    public void Setting_one_side_keeps_the_other()
+    {
+        var a = new AutoSteerConfig { MinPwm = 36 };
+        a.SetSideMinPwm(right: false, 39);
+        a.SetSideMinPwm(right: true, 41);
+        Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm, a.SideMinExtra), Is.EqualTo((41, 39, 39, 2)));
+        a.SetSideMinPwm(right: true, 39);
+        Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm, a.SideMinExtra), Is.EqualTo((39, 39, 39, 0)), "both alike: the frame AgOpenGPS sends");
+    }
 }

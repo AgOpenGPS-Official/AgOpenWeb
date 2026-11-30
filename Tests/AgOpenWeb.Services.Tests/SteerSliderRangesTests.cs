@@ -13,8 +13,10 @@ namespace AgOpenWeb.Services.Tests;
 [TestFixture]
 public class SteerSliderRangesTests
 {
-    // AgOpenGPS FormSteer: hsbarMinPWM 0..200, hsbarProportionalGain 1..200.
-    [TestCase("autosteer.minPwm", 200)]
+    // AgOpenGPS FormSteer: hsbarMinPWM 0..200, hsbarProportionalGain 1..200. Min PWM is set per
+    // side on the Gain tab (AutoSteerConfig.SetSideMinPwm); each side reaches AgOpenGPS's maximum.
+    [TestCase("autosteer.minPwmRight", 200)]
+    [TestCase("autosteer.minPwmLeft", 200)]
     [TestCase("autosteer.proportionalGain", 200)]
     public void Slider_ReachesAgOpenGpsMaximum(string key, int agOpenGpsMax)
     {

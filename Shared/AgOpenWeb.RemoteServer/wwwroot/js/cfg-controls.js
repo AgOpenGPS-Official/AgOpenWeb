@@ -17,6 +17,13 @@ function cfgGet(key) {
     const d = config.tool && config.tool.trailingToolToPivotLength;
     return typeof d !== 'number' ? undefined : d > 0.005 ? 'behind' : d < -0.005 ? 'ahead' : 'zero';
   }
+  // Each side's Minimum To Move, from the lower one and the other side's extra (AutoSteerConfig
+  // MinPwmRight / MinPwmLeft); the host sets both from either (config.set, SetSideMinPwm).
+  if (key === 'autosteer.minPwmRight' || key === 'autosteer.minPwmLeft') {
+    const a = config.autosteer;
+    if (!a || typeof a.minPwm !== 'number' || typeof a.sideMinExtra !== 'number') return undefined;
+    return key === 'autosteer.minPwmRight' ? a.minPwm + Math.max(a.sideMinExtra, 0) : a.minPwm - Math.min(a.sideMinExtra, 0);
+  }
   const p = key.split('.'); return config[p[0]] && config[p[0]][p[1]];
 }
 // A setting changed since the settings panel opened: closing the Vehicle, Tool or AutoSteer
@@ -39,7 +46,7 @@ function saveProfile() {
 // panel. cfg-typebtn active state compares the config value to data-active (falling
 // back to data-val) so name-valued buttons (tool type) can match an int field.
 // Slider readout formatter (data-fmt): f0/f1/f2 fixed decimals, p0 = value×100 %,
-// pct = value %, deg = value °, lr = a side and its value (◀ 10 the left side, 10 ▶ the right, 0 both
+// pct = value %, deg = value °, lr = a side and its value in words (Left 10, Right 10, 0 both
 // alike: the left / right balance). Used by generic .cfg-slider controls.
 function fmtRo(v, fmt) {
   const n = Number(v);
@@ -50,7 +57,7 @@ function fmtRo(v, fmt) {
     case 'p0': return Math.round(n * 100) + '%';
     case 'pct': return Math.round(n) + '%';
     case 'deg': return Math.round(n) + '°';
-    case 'lr': { const r = Math.round(n); return r < 0 ? '◀ ' + -r : r > 0 ? r + ' ▶' : '0'; }
+    case 'lr': { const r = Math.round(n); return r < 0 ? tr('Left') + ' ' + -r : r > 0 ? tr('Right') + ' ' + r : '0'; }
     default: return String(v);
   }
 }

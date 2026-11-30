@@ -1216,8 +1216,10 @@ Some steering does not answer the same way to each side. A single-rod cylinder t
 wheels faster one way at the same PWM (the rod side holds less oil), and a valve can need
 more PWM to start moving one way. AgOpenWeb sends two values in PGN 251 bytes that
 AgOpenGPS sends as 0, so a module that knows them can drive each side alike. They are set on
-the AutoSteer page's Gain tab and kept in the vehicle profile, 0 by definition. With both at
-0 the frame is the one AgOpenGPS sends, and a module that does not read them ignores them.
+the AutoSteer page's Gain tab (Minimum To Move Right and Left, Slow the Faster Side) and kept
+in the vehicle profile, 0 by definition. PGN 252 carries the lower Minimum To Move, so a
+module that does not read byte 11 uses that one for both sides. With both at 0 the frame is
+the one AgOpenGPS sends, and a module that does not read them ignores them.
 
 | Byte | Name | Type | Meaning |
 |---|---|---|---|

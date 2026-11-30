@@ -160,6 +160,27 @@ public class AutoSteerConfig : ObservableObject
         set => SetProperty(ref _sideMinExtra, Math.Clamp(value, -SideLimit, SideLimit));
     }
 
+    /// <summary>The Minimum To Move to the right, as the Gain tab shows it: <see cref="MinPwm"/>, plus <see cref="SideMinExtra"/> when that is the right side's.</summary>
+    public int MinPwmRight => MinPwm + Math.Max(SideMinExtra, 0);
+
+    /// <summary>The Minimum To Move to the left, as <see cref="MinPwmRight"/>.</summary>
+    public int MinPwmLeft => MinPwm - Math.Min(SideMinExtra, 0);
+
+    /// <summary>
+    /// Sets one side's Minimum To Move and keeps the other's (the Gain tab's two sliders). The lower of
+    /// the two is <see cref="MinPwm"/>, which PGN 252 carries and a module that does not read PGN 251
+    /// byte 11 uses for both sides; the difference is <see cref="SideMinExtra"/>. The side set is held
+    /// within <see cref="SideLimit"/> of the other, and within Min PWM's own range (1 to 200,
+    /// VehicleToolLimits "autosteer.minPwm").
+    /// </summary>
+    public void SetSideMinPwm(bool right, int value)
+    {
+        int other = right ? MinPwmLeft : MinPwmRight;
+        int v = Math.Clamp(value, Math.Max(1, other - SideLimit), Math.Min(200, other + SideLimit));
+        MinPwm = Math.Min(v, other);
+        SideMinExtra = right ? v - other : other - v;
+    }
+
     // ============================================
     // Tab 5: Turn Sensors
     // ============================================
