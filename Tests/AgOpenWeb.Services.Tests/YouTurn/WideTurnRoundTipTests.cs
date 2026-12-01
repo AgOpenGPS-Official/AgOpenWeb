@@ -36,12 +36,14 @@ public class WideTurnRoundTipTests
     // Passes run north, 20 m apart, pass 0 along x = 10 (the line along x = 0). The end of the
     // field slants up to a tip at (20, 145), 25° to the passes, and the east side runs back down
     // from it at 20° to them: the pass three over to the east (x = 70) ends 120 m before pass 0.
-    private static List<Vec2> Wedge(bool clockwise)
+    // With a neck: a second piece of field south of it, joined by a strip 8 m wide, where the turn
+    // area is narrower than twice the U-turn radius.
+    private static List<Vec2> Wedge(bool clockwise, bool neck = false)
     {
-        var fence = new List<Vec2>
-        {
-            new(20, 145), new(80, -20), new(80, -200), new(-60, -200), new(-60, 0),
-        };
+        var fence = new List<Vec2> { new(20, 145), new(80, -20), new(80, -200) };
+        if (neck)
+            fence.AddRange(new Vec2[] { new(4, -200), new(4, -260), new(80, -260), new(80, -400), new(-60, -400), new(-60, -260), new(-4, -260), new(-4, -200) });
+        fence.AddRange(new Vec2[] { new(-60, -200), new(-60, 0) });
         if (!clockwise) fence.Reverse();
         return fence;
     }
@@ -64,11 +66,11 @@ public class WideTurnRoundTipTests
     }
 
     /// <summary>Pass 0 (x = 10) north from y = 40, two rows skipped to the right: the turn lands on x = 70.</summary>
-    private static YouTurnCreationService.TurnPathResult TurnAtTheTip(ListLogger log, bool clockwise)
+    private static YouTurnCreationService.TurnPathResult TurnAtTheTip(ListLogger log, bool clockwise, bool neck = false)
     {
         const double x = Width / 2, y = 40;
         var creation = NewCreation(log);
-        var fence = Wedge(clockwise);
+        var fence = Wedge(clockwise, neck);
         var field = new Boundary
         {
             OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() },
@@ -84,12 +86,14 @@ public class WideTurnRoundTipTests
             uTurnSkipRows: 2, headlandCalculatedWidth: 20, headlandDistance: toEnd);
     }
 
-    [TestCase(false, TestName = "Round the tip of a field the wide turn bends no tighter than the U-turn radius (fence anticlockwise)")]
-    [TestCase(true, TestName = "Round the tip of a field the wide turn bends no tighter than the U-turn radius (fence clockwise)")]
-    public void The_wide_turn_rounds_the_tip(bool clockwise)
+    [TestCase(false, false, TestName = "Round the tip of a field the wide turn bends no tighter than the U-turn radius (fence anticlockwise)")]
+    [TestCase(true, false, TestName = "Round the tip of a field the wide turn bends no tighter than the U-turn radius (fence clockwise)")]
+    [TestCase(false, true, TestName = "Round the tip of a field with a narrow neck elsewhere the wide turn bends no tighter than the U-turn radius (fence anticlockwise)")]
+    [TestCase(true, true, TestName = "Round the tip of a field with a narrow neck elsewhere the wide turn bends no tighter than the U-turn radius (fence clockwise)")]
+    public void The_wide_turn_rounds_the_tip(bool clockwise, bool neck)
     {
         var log = new ListLogger();
-        var turn = TurnAtTheTip(log, clockwise);
+        var turn = TurnAtTheTip(log, clockwise, neck);
 
         Assert.That(turn.Path, Is.Not.Null, "a turn");
         var path = turn.Path!;
@@ -104,7 +108,7 @@ public class WideTurnRoundTipTests
             // Walked corner to corner, the turn bent round the tip's corner at under a metre.
             Assert.That(tightest, Is.GreaterThan(0.9 * Radius),
                 "no bend of the path tighter than the U-turn radius");
-            Assert.That(path.All(p => InsideTurnLine(clockwise, p)), Is.True, "inside the turn line all the way");
+            Assert.That(path.All(p => InsideTurnLine(clockwise, neck, p)), Is.True, "inside the turn line all the way");
         });
     }
 
@@ -140,9 +144,9 @@ public class WideTurnRoundTipTests
             line[i - 1].Northing + t * (line[i].Northing - line[i - 1].Northing));
     }
 
-    private static bool InsideTurnLine(bool clockwise, Vec3 p)
+    private static bool InsideTurnLine(bool clockwise, bool neck, Vec3 p)
     {
-        var line = new PolygonOffsetService().CreateInwardOffset(Wedge(clockwise), FromBoundary - 0.05)!;
+        var line = new PolygonOffsetService().CreateInwardOffset(Wedge(clockwise, neck), FromBoundary - 0.05)!;
         return GeometryMath.IsPointInPolygon(line.Select(q => new Vec3(q.Easting, q.Northing, 0)).ToList(), p);
     }
 
