@@ -47,3 +47,30 @@ public class BoundaryRepairTests
         Assert.That(bow.Points, Has.Count.EqualTo(4));
     }
 }
+
+[TestFixture]
+public class BoundaryRepairProposerTests
+{
+    private static BoundaryPolygon Ring(params (double E, double N)[] p) =>
+        new() { Points = p.Select(q => new BoundaryPoint(q.E, q.N, 0)).ToList() };
+
+    [Test]
+    public void ProposalRepairsTheCrossingRing_AndLeavesTheGivenBoundaryAlone()
+    {
+        var pond = Ring((40, 40), (60, 40), (60, 60), (40, 60));
+        var boundary = new Boundary
+        {
+            OuterBoundary = Ring((0, 0), (100, 100), (100, 0), (0, 100)),
+            InnerBoundaries = { pond },
+        };
+        var p = BoundaryRepairProposer.Propose(boundary)!;
+        Assert.That(BoundaryChecks.Describe(p.Draft), Is.Null);
+        Assert.That(p.Draft.InnerBoundaries[0], Is.SameAs(pond));
+        Assert.That(boundary.OuterBoundary!.Points, Has.Count.EqualTo(4));
+        Assert.That(p.NewHectares, Is.LessThan(p.OldHectares + 1));
+    }
+
+    [Test]
+    public void SoundBoundary_GetsNoProposal() =>
+        Assert.That(BoundaryRepairProposer.Propose(new Boundary { OuterBoundary = Ring((0, 0), (100, 0), (100, 100), (0, 100)) }), Is.Null);
+}

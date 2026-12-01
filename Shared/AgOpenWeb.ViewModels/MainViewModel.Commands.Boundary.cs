@@ -180,6 +180,7 @@ public partial class MainViewModel
         CancelConfirmationDialogCommand = new RelayCommand(() =>
         {
             var prev = _previousDialogBeforeConfirmation;
+            var onCancel = _confirmationDialogCancelCallback; _confirmationDialogCancelCallback = null;
             _confirmationDialogCallback = null;
             _confirmationDialogCheckboxCallback = null;
             _previousDialogBeforeConfirmation = Models.State.DialogType.None;
@@ -187,6 +188,7 @@ public partial class MainViewModel
                 State.UI.ShowDialog(prev);
             else
                 State.UI.CloseDialog();
+            onCancel?.Invoke();
         });
 
         ConfirmConfirmationDialogCommand = new RelayCommand(() =>
@@ -194,6 +196,7 @@ public partial class MainViewModel
             var callback = _confirmationDialogCallback;
             var checkboxCallback = _confirmationDialogCheckboxCallback;
             var checkboxState = ConfirmationDialogCheckboxChecked;
+            _confirmationDialogCancelCallback = null;
             var prev = _previousDialogBeforeConfirmation;
             _confirmationDialogCallback = null;
             _confirmationDialogCheckboxCallback = null;

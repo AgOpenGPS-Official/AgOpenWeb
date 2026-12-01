@@ -2617,6 +2617,7 @@ public partial class MainViewModel : ObservableObject
     // checkbox variant receives the checkbox state at the time the user
     // clicked Confirm.
     private Action? _confirmationDialogCallback;
+    private Action? _confirmationDialogCancelCallback; // set only by the overload with an Undo choice
     private Action<bool>? _confirmationDialogCheckboxCallback;
     private Models.State.DialogType _previousDialogBeforeConfirmation;
 
@@ -2668,6 +2669,14 @@ public partial class MainViewModel : ObservableObject
         _previousDialogBeforeConfirmation = State.UI.ActiveDialog;
         PromptSeq++;
         State.UI.ShowDialog(Models.State.DialogType.Confirmation);
+    }
+
+    /// <summary>The two-label dialog, also running <paramref name="onCancel"/> when the operator
+    /// declines (the dismiss button or a backdrop tap).</summary>
+    public void ShowConfirmationDialog(string title, string message, string confirmLabel, string cancelLabel, Action onConfirm, Action onCancel)
+    {
+        ShowConfirmationDialog(title, message, confirmLabel, cancelLabel, onConfirm);
+        _confirmationDialogCancelCallback = onCancel;
     }
 
     /// <summary>
