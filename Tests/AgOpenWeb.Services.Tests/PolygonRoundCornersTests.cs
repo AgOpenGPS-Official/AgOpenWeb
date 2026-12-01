@@ -74,4 +74,56 @@ public class PolygonRoundCornersTests
         var square = new List<Vec2> { new(0, 0), new(10, 0), new(10, 10), new(0, 10) };
         Assert.That(_service.RoundCorners(square, 0), Is.EqualTo(square));
     }
+
+    // RoundOutsideCorners: the opening alone, for the wide U-turn's walk along the turn line.
+
+    [Test]
+    public void RoundOutsideCorners_RoundsAnOutsideCornerAndLeavesAnInsideOne()
+    {
+        var l = new List<Vec2> { new(0, 0), new(200, 0), new(200, 100), new(100, 100), new(100, 200), new(0, 200) };
+
+        var r = _service.RoundOutsideCorners(l, 8);
+
+        Assert.That(r, Is.Not.Null);
+        Assert.That(DistanceToRing(r!, 0, 0), Is.EqualTo(8 * (Math.Sqrt(2) - 1)).Within(0.05), "outside corner rounded");
+        Assert.That(DistanceToRing(r!, 100, 100), Is.LessThan(0.05), "inside corner as it was");
+        Assert.That(DistanceToRing(r!, 150, 0), Is.LessThan(0.01), "a side stays put");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RoundOutsideCorners_KeepsTheWinding(bool clockwise)
+    {
+        var square = new List<Vec2> { new(0, 0), new(200, 0), new(200, 200), new(0, 200) };
+        if (clockwise) square.Reverse();
+
+        var r = _service.RoundOutsideCorners(square, 8);
+
+        Assert.That(r, Is.Not.Null);
+        Assert.That(SignedArea(r!) > 0, Is.EqualTo(SignedArea(square) > 0));
+    }
+
+    [Test]
+    public void RoundOutsideCorners_IsNullWhereANeckNarrowerThanTwiceTheRadiusSplitsTheArea()
+    {
+        // Two squares joined by a neck 10 m wide: opened at 8 m the neck goes, two rings are left.
+        var dumbbell = new List<Vec2>
+        {
+            new(0, 0), new(100, 0), new(100, 45), new(140, 45), new(140, 0), new(240, 0),
+            new(240, 100), new(140, 100), new(140, 55), new(100, 55), new(100, 100), new(0, 100),
+        };
+
+        Assert.That(_service.RoundOutsideCorners(dumbbell, 8), Is.Null);
+    }
+
+    private static double SignedArea(List<Vec2> ring)
+    {
+        double a = 0;
+        for (int i = 0; i < ring.Count; i++)
+        {
+            var p = ring[i]; var q = ring[(i + 1) % ring.Count];
+            a += p.Easting * q.Northing - q.Easting * p.Northing;
+        }
+        return a / 2;
+    }
 }

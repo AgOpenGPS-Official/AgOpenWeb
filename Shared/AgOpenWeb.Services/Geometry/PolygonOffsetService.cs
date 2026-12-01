@@ -77,6 +77,35 @@ public class PolygonOffsetService : IPolygonOffsetService
         return result;
     }
 
+    /// <inheritdoc />
+    public List<Vec2>? RoundOutsideCorners(List<Vec2> ring, double radius)
+    {
+        WorkCounters.PolygonOffsetPoints += ring?.Count ?? 0;
+        if (ring == null || ring.Count < 3) return null;
+        if (radius < 0.05) return new List<Vec2>(ring);
+
+        var path = new Path64(ring.Count);
+        foreach (var pt in ring)
+            path.Add(new Point64((long)(pt.Easting * Scale), (long)(pt.Northing * Scale)));
+        bool positive = Clipper.Area(path) > 0;
+        var paths = new Paths64 { path };
+        foreach (double delta in new[] { -radius, radius })
+        {
+            var offset = new ClipperOffset { ArcTolerance = Scale * 0.02 }; // arcs within 2 cm
+            offset.AddPaths(paths, JoinType.Round, EndType.Polygon);
+            var next = new Paths64();
+            offset.Execute(delta * Scale, next);
+            if (next.Count != 1 || next[0].Count < 3) return null;
+            paths = next;
+        }
+
+        var opened = paths[0];
+        if (Clipper.Area(opened) > 0 != positive) opened.Reverse();
+        var result = new List<Vec2>(opened.Count);
+        foreach (var pt in opened) result.Add(new Vec2(pt.X / Scale, pt.Y / Scale));
+        return result;
+    }
+
     /// <summary>
     /// Create inward offset using Clipper library directly.
     /// Best for straight-edge boundaries where we want clean, sharp corners.

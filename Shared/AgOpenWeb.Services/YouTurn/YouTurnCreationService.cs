@@ -787,11 +787,25 @@ namespace AgOpenWeb.Services.YouTurn
                     double firstHeadingDifference = Math.Abs(inClosestTurnPt.TurnLineHeading - ytList[ytList.Count - 1].Heading);
                     if (firstHeadingDifference > PI_BY_2 && firstHeadingDifference < 3 * PI_BY_2) isFirstTurnLineSameWay = false;
 
-                    FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay);
+                    // The turn line is walked with its outside corners rounded to the turn radius
+                    // (WalkedTurnLine): walked corner to corner, a tip of the field turned the path
+                    // 135° in 2 m, which no tractor follows (the farm job harness, 30 Nov 2026).
+                    var walked = WalkedTurnLine(input, inClosestTurnPt.TurnLineNum);
+                    FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay, walked);
                     TurnClosePoint startClosestTurnPt = new TurnClosePoint(closestTurnPt);
 
-                    FindInnerTurnPoints(ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, !isFirstTurnLineSameWay);
+                    FindInnerTurnPoints(ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, !isFirstTurnLineSameWay, walked);
                     TurnClosePoint goalClosestTurnPt = new TurnClosePoint(closestTurnPt);
+                    if (walked != null && (startClosestTurnPt.TurnLineIndex < 0 || goalClosestTurnPt.TurnLineIndex < 0
+                        || startClosestTurnPt.TurnLineNum != goalClosestTurnPt.TurnLineNum))
+                    {
+                        // An arc's end the rounded line is not across from: the turn line as it is.
+                        walked = null;
+                        FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay);
+                        startClosestTurnPt = new TurnClosePoint(closestTurnPt);
+                        FindInnerTurnPoints(ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, !isFirstTurnLineSameWay);
+                        goalClosestTurnPt = new TurnClosePoint(closestTurnPt);
+                    }
 
                     if (startClosestTurnPt.TurnLineNum != goalClosestTurnPt.TurnLineNum)
                     {
@@ -809,7 +823,8 @@ namespace AgOpenWeb.Services.YouTurn
                     else
                     {
                         Vec3 tPoint = new Vec3();
-                        int turnCount = input.BoundaryTurnLines[startClosestTurnPt.TurnLineNum].Points.Count;
+                        var walkLine = walked ?? input.BoundaryTurnLines[startClosestTurnPt.TurnLineNum].Points;
+                        int turnCount = walkLine.Count;
 
                         // The turn line is walked the shorter way from the first arc to the second
                         // (ours). AgOpenGPS takes the way from the turn line's heading where the PASS
@@ -819,15 +834,14 @@ namespace AgOpenWeb.Services.YouTurn
                         // the end of the pass, meets the side's turn line, not the end's: the way
                         // read at the end's led into the corner, and the path came straight back
                         // out of it (a tester's field, 25 Nov 2026: 27 m into the tip and back).
-                        bool walkForward = WalkTurnLineForward(input.BoundaryTurnLines[startClosestTurnPt.TurnLineNum].Points,
-                            startClosestTurnPt, goalClosestTurnPt, out int loops);
+                        bool walkForward = WalkTurnLineForward(walkLine, startClosestTurnPt, goalClosestTurnPt, out int loops);
 
                         if (walkForward)
                         {
                             for (int i = 0; i < loops; i++)
                             {
                                 if ((startClosestTurnPt.TurnLineIndex + 1) >= turnCount) startClosestTurnPt.TurnLineIndex = -1;
-                                tPoint = input.BoundaryTurnLines[startClosestTurnPt.TurnLineNum].Points[startClosestTurnPt.TurnLineIndex + 1];
+                                tPoint = walkLine[startClosestTurnPt.TurnLineIndex + 1];
                                 startClosestTurnPt.TurnLineIndex++;
                                 if (startClosestTurnPt.TurnLineIndex >= turnCount)
                                     startClosestTurnPt.TurnLineIndex = 0;
@@ -838,7 +852,7 @@ namespace AgOpenWeb.Services.YouTurn
                         {
                             for (int i = 0; i < loops; i++)
                             {
-                                tPoint = input.BoundaryTurnLines[startClosestTurnPt.TurnLineNum].Points[startClosestTurnPt.TurnLineIndex];
+                                tPoint = walkLine[startClosestTurnPt.TurnLineIndex];
                                 startClosestTurnPt.TurnLineIndex--;
                                 if (startClosestTurnPt.TurnLineIndex == -1)
                                     startClosestTurnPt.TurnLineIndex = turnCount - 1;
@@ -1486,7 +1500,7 @@ namespace AgOpenWeb.Services.YouTurn
             return CurveProcessing.ExtendPassForTurn(CurveProcessing.CurvePass(reference, distAway));
         }
 
-        private void FindInnerTurnPoints(Vec3 fromPt, double heading, TurnClosePoint turnPt, bool isSameWay)
+        private void FindInnerTurnPoints(Vec3 fromPt, double heading, TurnClosePoint turnPt, bool isSameWay, List<Vec3>? line = null)
         {
             double sin = Math.Sin(heading);
             double cos = Math.Cos(heading);
@@ -1495,7 +1509,7 @@ namespace AgOpenWeb.Services.YouTurn
             int bndNum = turnPt.TurnLineNum;
             if (bndNum < 0 || bndNum >= _currentInput.BoundaryTurnLines.Count) return;
 
-            var turnLine = _currentInput.BoundaryTurnLines[bndNum].Points;
+            var turnLine = line ?? _currentInput.BoundaryTurnLines[bndNum].Points;
 
             if (!isSameWay)
             {
@@ -1547,6 +1561,36 @@ namespace AgOpenWeb.Services.YouTurn
                 }
             }
         }
+
+        /// <summary>
+        /// The outer turn line as the wide turn walks it between its two arcs: its outside corners
+        /// rounded to the turn radius (<see cref="IPolygonOffsetService.RoundOutsideCorners"/>), so
+        /// the walk bends no tighter than a turn of that radius, and it only ever moves inward, into
+        /// the turn area. Null for an obstacle's turn line (walked as it is: its corners are the
+        /// area's inside corners) and where the rounding is not one ring (a part of the turn area
+        /// narrower than twice the radius): the turn line as it is then. Kept for the line and the
+        /// radius it was made for: a turn is built many times over in one plan.
+        /// </summary>
+        private List<Vec3>? WalkedTurnLine(YouTurnCreationInput input, int turnLineNum)
+        {
+            if (turnLineNum != 0 || input.BoundaryTurnLines.Count == 0) return null;
+            var line = input.BoundaryTurnLines[0].Points;
+            if (line.Count < 3 || input.TurnRadius < 0.5) return null;
+            if (ReferenceEquals(line, _walkedFor) && _walkedCount == line.Count && _walkedRadius == input.TurnRadius)
+                return _walked;
+            _walkedFor = line;
+            _walkedCount = line.Count;
+            _walkedRadius = input.TurnRadius;
+            var rounded = _polygonOffsetService.RoundOutsideCorners(
+                line.Select(p => new Vec2(p.Easting, p.Northing)).ToList(), input.TurnRadius);
+            _walked = rounded is { Count: >= 3 } ? _polygonOffsetService.CalculatePointHeadings(rounded) : null;
+            return _walked;
+        }
+
+        private List<Vec3>? _walkedFor;
+        private int _walkedCount;
+        private double _walkedRadius;
+        private List<Vec3>? _walked;
 
         /// <summary>
         /// Which way to walk a closed turn line from <paramref name="from"/> to <paramref name="to"/>
