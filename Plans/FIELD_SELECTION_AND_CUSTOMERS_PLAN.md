@@ -1,10 +1,12 @@
-# Field Selection screen, minimap, and ISOXML Client / Farm per field
+# Field Selection screen, minimap, and ISOXML Customer / Farm per field
 
-**Status:** proposed 2026-11-01, for maintainer approval. Nothing is built.
-**Hierarchy:** customer → farm → field, as in ISOXML (`CTR`, `FRM`). A field carries only a
-`farmId`; its customer is the farm's customer (a farm may have none). Where this plan says
-`customerId` on the field, read: derived from the farm. This plan stands on its own and does not
-depend on any cloud service.
+**Status:** proposed 2026-11-01, revised after the maintainer's review. Nothing is built.
+**Hierarchy:** customer → farm → field, as in ISOXML (`CTR`, `FRM`). A field carries both
+`customerId` and `farmId`, each optional, as a `PFD` carries `E` and `F` independently (an FMIS
+exports fields with a customer and no farm). The UI defaults the customer from the farm when a
+farm is picked. This plan stands on its own and does not depend on any cloud service.
+**Terms:** *customer* throughout, never *client*: in this codebase a client is a connected
+browser (`ControlAuthority`, the observer rules).
 **Prompted by:** the Fields and Jobs dialog is crowded, and a contractor who works for several
 farms or customers cannot record or filter on who a field belongs to.
 **Builds on:** [Completed/FIELDS_AND_JOBS_PLAN.md](Completed/FIELDS_AND_JOBS_PLAN.md) (Field/Job
@@ -28,17 +30,21 @@ locked jobs). Format consumers: [Docs/FIELD_FILE_FORMATS.md](../Docs/FIELD_FILE_
 ## Decisions to approve
 
 1. **Two steps, not one dialog.** *Field Selection* (choose and manage a field) → *Jobs* (as
-   today, for the chosen field). No wizard: both are plain screens with a Back arrow, as
-   `JOB_FINISH_LOCK_IMPLEMENT_PLAN.md` decision 1 requires.
+   today, for the chosen field). No wizard: both are plain screens with a Back arrow. **This
+   replaces decision 1 of `JOB_FINISH_LOCK_IMPLEMENT_PLAN.md`** (the screen stays single), as
+   that plan replaces decision 3 of the Fields and Jobs plan: picking a field and working on a
+   job are not mixed and matched the way vehicles and implements are, and each gets the room it
+   needs.
 2. **Customers and Farms are a shared list, referenced by id from the field.** Entered once,
    picked per field. Not typed into every field.
 3. **Order of work: data first, UI once.** Phase 1 adds the ISOXML values (model, storage,
    import, export, wire, tests, docs) with no new screens. Phase 2 builds both screens in one
    change. Between the two the dialog looks as it does today.
-4. **Existing fields fall back to *No Customer* / *No Farm*.** Fields saved before this change
-   have no owner data and show those two built-in entries. It is not a migration: nothing is
-   rewritten on disk until the field is saved for any reason, and then the built-in ids are
-   written with it. Existing fields stay assignable to a real customer and farm at any time.
+4. **No owner means absent, never a placeholder.** A field with no `customerId` / `farmId` has
+   none; the UI shows the built-in *No Customer* / *No Farm* entries for it, and they are filter
+   choices only. They are never written to `field.geojson` or `job.json`, so there is no
+   first-save rule and no placeholder id in a format other programs read. Existing fields need no
+   migration and stay assignable to a real customer and farm at any time.
 5. **Jobs snapshot the customer and farm** when they start, as the implement plan does for the
    implement. A finished job keeps the names it was done for even if the field changes owner.
 
@@ -60,34 +66,34 @@ may belong to a customer (`FRM` attribute `I`, CustomerIdRef), or stand alone.
 
 ### Built-in *No Customer* / *No Farm*
 
-- Two fixed entries, ids `no-customer` and `no-farm`, always available, never stored in
-  `clients.json`, not editable or deletable. Shown translated (`tr('No Customer')`,
-  `tr('No Farm')`); `customerName`/`farmName` in the files are written in English.
-- A field with no owner properties reads as these. The first time its `field.geojson` metadata is
-  saved (any save, not only an owner change), the properties are written with the built-in ids.
-  Reading never writes.
+- Two fixed entries, shown translated (`tr('No Customer')`, `tr('No Farm')`), always available in
+  the UI, never stored in `customers.json` and never written to any file; not editable or
+  deletable. They stand for a field's missing `customerId` / `farmId`.
 - They are real filter choices in Field Selection, so "fields without a customer" is one click.
-- A real customer or farm can be assigned later and removed again (back to the built-ins).
-  A customer or farm that has fields **cannot be deleted**: move or reassign those fields first.
+- A real customer or farm can be assigned later and removed again (the property is dropped).
+  A customer or farm that fields refer to (by `customerId` or `farmId`) **cannot be deleted**:
+  move or reassign those fields first.
   The delete button is disabled with the field count ("Used by 4 fields"), and the host checks
   again (every field on disk, open or closed) and refuses with a message. A customer whose farms
   hold fields is blocked the same way; a customer with only unused farms asks first and deletes
   them with it. Jobs keep their own copy of the names, so they never block a delete.
-- ISOXML: the built-ins write no `CTR`/`FRM` and no `PFD` reference. A `PFD` imported without
-  references gets the built-ins.
+- ISOXML: a field without an owner writes no `CTR`/`FRM` and no `PFD` reference, and a `PFD`
+  imported without references gives a field without owner properties.
 
 ### Storage
 
-- **Registry:** one `clients.json` (camelCase, invariant culture) beside the other profiles,
-  behind a new `IClientRegistryService` (CRUD, same shape as `IVehicleProfileService` /
-  `INtripProfileService`). Exact folder follows those services; confirm in implementation.
-- **On the field:** `field.geojson` `metadata` gains `farmId` and, as copies, `farmName` and
-  `customerName` (the customer comes from the farm). The names are a copy so a field folder is readable alone (copied to another
-  machine) without the registry. The registry wins when both are present.
+- **Registry:** one `customers.json` (camelCase, invariant culture), a file beside the profiles
+  (as `NtripProfiles` and `Tools`, under `AppDataRoot.Documents`), not in `AppSettings`. It sits
+  behind a new `ICustomerRegistryService` (CRUD, same shape as `IVehicleProfileService` /
+  `INtripProfileService`).
+- **On the field:** `field.geojson` `metadata` gains `customerId`, `farmId` and, as copies,
+  `customerName` and `farmName`, each written only when set. The names are a copy so a copied
+  field folder is readable alone, without the registry (kept, as the job snapshot does). The
+  registry wins when both are present.
 - **On opening** a field whose ids are not in the registry (copied from another machine), the
-  entities are added from the copied names. No dialog. The built-in ids are never added.
-- **On the job:** `job.json` gets the same four properties, written when the job starts and not
-  changed afterwards. `schemaVersion` stays 1 (no installed base).
+  entities are added from the copied names. No dialog.
+- **On the job:** `job.json` gets the same four properties, written when the job starts (only
+  those set) and not changed afterwards. `schemaVersion` stays 1 (no installed base).
 - Unknown metadata properties are already preserved by the field writer; keep that.
 
 ### ISOXML
@@ -95,22 +101,25 @@ may belong to a customer (`FRM` attribute `I`, CustomerIdRef), or stand alone.
 - **Import** (`MainViewModel.Commands.Fields.cs`, `ConfirmIsoXmlImportDialog`): read `CTR` and
   `FRM` from `TASKDATA.XML`, follow the `PFD`'s `E`/`F` references, and match into the registry
   by name (case-insensitive; farm also by customer) or add. Never overwrite an existing entry's
-  details. Today only the first `PFD` is imported (`SelectSingleNode("//PFD")`); see open
-  question 3.
-- **Export** (`IsoXmlExporter`): write `CTR` and `FRM` for the field's customer/farm and set
-  `PartfieldCustomerIdRef` / `PartfieldFarmIdRef`. ISOXML ids (`CTR1`, `FRM1`) are assigned at
-  export; our GUIDs stay internal. Fields with neither export as today.
-- The `Dev4Agriculture.ISO11783` library should already model `ISOCustomer` / `ISOFarm`; verify
-  before relying on it. If a property is missing, add the attribute by hand and say so in the PR.
+  details. Today only the first `PFD` is imported (`SelectSingleNode("//PFD")`); several `PFD`s
+  are a follow-up (see Not in this plan).
+- **Export** (`IsoXmlExporter`): write `CTR` and `FRM` for the field's customer and farm and set
+  the Partfield's `CustomerIdRef` / `FarmIdRef` (each only when set). ISOXML ids (`CTR1`,
+  `FRM1`) are assigned at export; our GUIDs stay internal. Fields with neither export as today.
+- The pinned `Dev4Agriculture.ISO11783.ISOXML` 0.23.1.1 has `ISOCustomer` and `ISOFarm` with
+  every `CTR` / `FRM` attribute, so no hand-written attributes are needed.
 
 ### Wire and wiring
 
 - `FieldEntryDto` gains `CustomerId`, `FarmId`, `LastOpened` (the client needs them to list and
-  filter without a second request).
-- New `Clients` frame: customers and farms, sent on connect and when the registry changes.
+  filter without a second request). `LastOpened` is the `lastOpenedAt` of the field's newest job:
+  no new property and no write on open. A field with no job has none and sorts last by it (so
+  opening a field only, without a job, is not counted).
+- New `Customers` frame: customers and farms, sent on connect and when the registry changes.
   Encode in `WireCodec`, decode in `transport.js` in the same order.
-- New commands (all need control): `client.save`, `client.delete`, `farm.save`, `farm.delete`,
-  `field.setOwner|field \t farmId` (moving a farm to another customer is `farm.save`). `client.delete` and `farm.delete` are
+- New commands (all need control): `customer.save`, `customer.delete`, `farm.save`, `farm.delete`,
+  `field.setOwner|field \t customerId \t farmId` (an empty id drops that property; moving a farm
+  to another customer is `farm.save`). `customer.delete` and `farm.delete` are
   refused while any field uses the customer or farm (see the built-ins section); only an unused
   one is deleted, after a browser confirm as in `field.deleteField`.
   `field.setOwner` works on a closed field (writes `field.geojson` metadata) and on the open one.
@@ -119,9 +128,10 @@ may belong to a customer (`FRM` attribute `I`, CustomerIdRef), or stand alone.
 
 - `Services.Tests`: registry CRUD and persistence; ISOXML round trip (export, re-import, same
   customer/farm, no duplicates on a second import); import with unresolved reference; import
-  without `CTR`/`FRM`; a field without owner data reads as the built-ins, is not changed by
-  opening, and gets the built-in ids on its first save; assigning a real customer to such a field
-  and removing it again; opening a field with unknown ids adds them; job snapshot is not changed by
+  without `CTR`/`FRM`; a `PFD` with a customer and no farm keeps its customer; a field without
+  owner data has none, is not changed by opening or saving (no built-in id reaches a file);
+  assigning a real customer to such a field and removing it again; opening a field with unknown
+  ids adds them; job snapshot is not changed by
   a later `field.setOwner`; deleting a customer or farm is refused while any field (open or
   closed) uses it, allowed once it is unused, and a customer with only unused farms deletes them too.
 - `Docs/FIELD_FILE_FORMATS.md`: new `metadata` properties (section 3) and `job.json` properties
@@ -202,9 +212,9 @@ the longest translation.
 
 | Step | Content | Rough size |
 |---|---|---|
-| 1 | Models, `IClientRegistryService`, `field.geojson`/`job.json` properties, tests | small |
+| 1 | Models, `ICustomerRegistryService`, `field.geojson`/`job.json` properties, tests | small |
 | 2 | ISOXML import + export of `CTR`/`FRM`/`PFD` refs, round-trip tests | medium |
-| 3 | `Clients` frame, DTO fields, commands, `Docs/FIELD_FILE_FORMATS.md` | small |
+| 3 | `Customers` frame, DTO fields, commands, `Docs/FIELD_FILE_FORMATS.md` | small |
 | 4 | Field Selection + Jobs screens, minimap, Rename, owner pickers, strings | large |
 
 Steps 1–3 are one PR (or one per step, same branch rules as always); step 4 is one PR. Merge 4
@@ -218,19 +228,18 @@ only after 1–3 are on `develop`.
 - Any other program reading the owner. The new properties are in `field.geojson`, documented in
   `Docs/FIELD_FILE_FORMATS.md`; nothing else is done for them here.
 - Billing, invoices, reports per customer.
+- Importing several `PFD`s from one ISOXML file with a picker (a follow-up, see above).
 
-## Open questions for the maintainers
+## Decided with the maintainer
 
-1. **Storage of the registry:** `clients.json` beside the profiles (proposed), or inside
-   `AppSettings`? A separate file is easier to back up and share between machines.
-2. **Copy of names in `field.geojson`:** keep (proposed, self-contained folders) or ids only
-   (no duplicate data, but a copied field loses its owner)?
-3. **ISOXML files with several `PFD`:** FMIS exports often hold dozens. Today only the first is
-   imported. Should the importer list them and import the ones picked? It belongs in the same
-   screen as the owner work, but it is extra scope; propose to leave it for a follow-up unless
-   someone needs it now.
-4. **Minimap:** is a simple 2D canvas with boundary and headland enough, or should it show the
-   `background.png` satellite image behind it when the field has one? (Proposed: boundary only
-   for v1; the image is a later nicety.)
-5. **Fields count:** do we expect 100+ fields per user? If so the list needs virtual scrolling
-   in phase 2; if not, plain DOM rows as today are fine.
+These were the open questions; the answers are folded into the plan above.
+
+1. **Storage of the registry:** a file beside the profiles (`customers.json`, as `NtripProfiles`
+   and `Tools` under `AppDataRoot.Documents`), not `AppSettings`.
+2. **Copy of names in `field.geojson`:** kept. A copied folder stays readable, and it matches the
+   job snapshot.
+3. **ISOXML files with several `PFD`:** a follow-up. If customers are the point, a picker for
+   which fields to import is the natural next piece; phase 1 keeps importing the first `PFD`.
+4. **Minimap:** boundary only for v1 (the satellite image is a later nicety); `field.preview`
+   goes in `ObserverIds`.
+5. **Fields count:** plain DOM rows handle a few hundred fields; no virtual scrolling.
