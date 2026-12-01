@@ -930,7 +930,7 @@ public static partial class RemoteServerWiring
                     services.GetRequiredService<AgOpenWeb.Services.IFieldService>().BoundaryProblemFound += msg =>
                     {
                         server.ShowToast(msg);
-                        dispatcher.Post(vm.OfferBoundaryRepair);
+                        dispatcher.Post(() => BoundaryRepairFlow.Offer(vm));
                     };
 
                     // AiO board messages (PGN 221), when "AiO Board Msgs" is on (#110).

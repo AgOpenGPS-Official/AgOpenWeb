@@ -72,37 +72,3 @@ public static class BoundaryRepair
     }
 }
 
-/// <summary>A repaired copy of a boundary and what it changes, for the operator to check.</summary>
-public sealed record BoundaryRepairProposal(Boundary Draft, int PointsRemoved, double OldHectares, double NewHectares);
-
-public static class BoundaryRepairProposer
-{
-    /// <summary>A copy of <paramref name="boundary"/> with every self-crossing ring repaired
-    /// (<see cref="BoundaryRepair.Repair"/>), or null when no ring crosses itself. The boundary
-    /// given is not changed; rings that are sound are shared with the copy.</summary>
-    public static BoundaryRepairProposal? Propose(Boundary boundary)
-    {
-        int removed = 0;
-        BoundaryPolygon? Fix(BoundaryPolygon? ring)
-        {
-            if (ring == null || BoundaryRepair.Repair(ring.Points) is not { } points) return null;
-            removed += ring.Points.Count - points.Count;
-            return new BoundaryPolygon
-            {
-                Points = points, IsDriveThrough = ring.IsDriveThrough, IsHard = ring.IsHard,
-                UnknownProperties = ring.UnknownProperties,
-            };
-        }
-
-        var outer = Fix(boundary.OuterBoundary);
-        bool any = outer != null;
-        var inner = boundary.InnerBoundaries.Select(r => { var f = Fix(r); any |= f != null; return f ?? r; }).ToList();
-        if (!any) return null;
-        var draft = new Boundary
-        {
-            OuterBoundary = outer ?? boundary.OuterBoundary, InnerBoundaries = inner,
-            HeadlandPolygon = boundary.HeadlandPolygon, IsActive = boundary.IsActive,
-        };
-        return new BoundaryRepairProposal(draft, removed, boundary.AreaHectares, draft.AreaHectares);
-    }
-}
