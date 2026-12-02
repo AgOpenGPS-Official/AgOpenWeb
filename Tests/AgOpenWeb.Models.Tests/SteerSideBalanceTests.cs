@@ -72,4 +72,31 @@ public class SteerSideBalanceTests
         a.SetSideMinPwm(right: true, 39);
         Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm, a.SideMinExtra), Is.EqualTo((39, 39, 39, 0)), "both alike: the frame AgOpenGPS sends");
     }
+
+    // The side that needs more goes up to 250 (the lower at most 200, Min PWM's own range, and 50 more):
+    // a profile can hold one (Min PWM at 200 and the extra at 50), and changing either side kept it at
+    // 200 and took the difference away.
+    [TestCase(36, 1, 86)]
+    [TestCase(1, 1, 51)]
+    [TestCase(200, 150, 250)]
+    [TestCase(230, 180, 200)]   // the other side is the higher: this one is the lower, at most 200
+    [TestCase(250, 200, 200)]
+    public void A_side_s_range_beside_the_other(int other, int min, int max) =>
+        Assert.That(AutoSteerConfig.SideMinPwmRange(other), Is.EqualTo((min, max)));
+
+    [Test]
+    public void A_side_above_200_is_kept_when_either_side_is_changed()
+    {
+        var a = new AutoSteerConfig { MinPwm = 190, SideMinExtra = 40 };
+        Assert.That((a.MinPwmRight, a.MinPwmLeft), Is.EqualTo((230, 190)));
+
+        a.SetSideMinPwm(right: false, 185);
+        Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm, a.SideMinExtra), Is.EqualTo((230, 185, 185, 45)), "the left changed, the right kept");
+
+        a.SetSideMinPwm(right: true, 235);
+        Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm, a.SideMinExtra), Is.EqualTo((235, 185, 185, 50)), "the right itself set above 200");
+
+        a.SetSideMinPwm(right: false, 220);
+        Assert.That((a.MinPwmRight, a.MinPwmLeft, a.MinPwm), Is.EqualTo((235, 200, 200)), "the lower never above 200");
+    }
 }

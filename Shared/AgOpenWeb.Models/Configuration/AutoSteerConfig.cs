@@ -166,17 +166,31 @@ public class AutoSteerConfig : ObservableObject
     /// <summary>The Minimum To Move to the left, as <see cref="MinPwmRight"/>.</summary>
     public int MinPwmLeft => MinPwm - Math.Min(SideMinExtra, 0);
 
+    /// <summary>The most the lower side's Minimum To Move can be: Min PWM's own range (PGN 252, AgOpenGPS's 0 to 200).</summary>
+    public const int MaxLowerSideMinPwm = 200;
+
+    /// <summary>
+    /// The values one side's Minimum To Move can take beside the other side's <paramref name="other"/>:
+    /// within <see cref="SideLimit"/> of it, at least 1, and the lower of the two never above
+    /// <see cref="MaxLowerSideMinPwm"/>. So the side that needs more goes up to 250 (Min PWM at 200 and the extra at 50, as a profile can
+    /// hold them), and is kept when either side is changed. The
+    /// Gain tab's sliders take this range too (<c>cfgSideRange</c> in <c>js/cfg-controls.js</c>), so a
+    /// slider never asks for a value the host would not keep.
+    /// </summary>
+    public static (int Min, int Max) SideMinPwmRange(int other) =>
+        (Math.Max(1, other - SideLimit), other <= MaxLowerSideMinPwm ? other + SideLimit : MaxLowerSideMinPwm);
+
     /// <summary>
     /// Sets one side's Minimum To Move and keeps the other's (the Gain tab's two sliders). The lower of
     /// the two is <see cref="MinPwm"/>, which PGN 252 carries and a module that does not read PGN 251
     /// byte 11 uses for both sides; the difference is <see cref="SideMinExtra"/>. The side set is held
-    /// within <see cref="SideLimit"/> of the other, and within Min PWM's own range (1 to 200,
-    /// VehicleToolLimits "autosteer.minPwm").
+    /// to <see cref="SideMinPwmRange"/>.
     /// </summary>
     public void SetSideMinPwm(bool right, int value)
     {
         int other = right ? MinPwmLeft : MinPwmRight;
-        int v = Math.Clamp(value, Math.Max(1, other - SideLimit), Math.Min(200, other + SideLimit));
+        var (lo, hi) = SideMinPwmRange(other);
+        int v = Math.Clamp(value, lo, hi);
         MinPwm = Math.Min(v, other);
         SideMinExtra = right ? v - other : other - v;
     }

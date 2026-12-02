@@ -26,6 +26,18 @@ function cfgGet(key) {
   }
   const p = key.split('.'); return config[p[0]] && config[p[0]][p[1]];
 }
+// The range a side's Minimum To Move slider can take beside the other side's (AutoSteerConfig
+// SideMinPwmRange): within 50 of it, and the lower of the two at most 200. Set on every fill,
+// the dragged slider too, so it never asks for a value the host would not keep (a value the
+// host clamped stayed on the focused slider, which the fill leaves alone).
+function cfgSideRange(s) {
+  const k = s.dataset.key;
+  if (k !== 'autosteer.minPwmRight' && k !== 'autosteer.minPwmLeft') return;
+  const other = cfgGet(k === 'autosteer.minPwmRight' ? 'autosteer.minPwmLeft' : 'autosteer.minPwmRight');
+  if (typeof other !== 'number') return;
+  s.min = Math.max(1, other - 50);
+  s.max = other <= 200 ? other + 50 : 200;
+}
 // A setting changed since the settings panel opened: closing the Vehicle, Tool or AutoSteer
 // panel then saves the profile, as AgOpenGPS does when its settings form closes. Unsaved, a
 // change was lost when the key went off before the exit save (POWERCUT-UNSAVED-PROFILE-EDIT-LOST).
@@ -163,6 +175,7 @@ function populateCfgControls(panel, force) {
   for (const b of panel.querySelectorAll('.ln-seg .cfg-act[data-key][data-val]'))
     b.classList.toggle('active', String(cfgGet(b.dataset.key)) === b.dataset.val);
   for (const s of panel.querySelectorAll('.cfg-slider[data-fmt]')) {
+    cfgSideRange(s);
     if ((!force && document.activeElement === s) || s.dataset.nudging) continue;
     const val = cfgGet(s.dataset.key);
     if (typeof val === 'number') {
