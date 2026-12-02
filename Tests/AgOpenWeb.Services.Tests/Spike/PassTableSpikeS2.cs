@@ -89,7 +89,7 @@ public class PassTableSpikeS2
     }
 
     public static PassTable Build(IReadOnlyList<(double X, double Y)> fence, IReadOnlyList<(double X, double Y)> turnLine,
-        double width, double edgeOffset, bool hard, double reachLeft, double reachRight)
+        double width, double edgeOffset, bool hard, double reachLeft, double reachRight, Func<double, double, bool>? blocked = null)
     {
         var t = new PassTable();
         double minX = fence.Min(p => p.X), maxX = fence.Max(p => p.X);
@@ -119,6 +119,22 @@ public class PassTableSpikeS2
                     holes.Add(new Run(Math.Min(y1, y2) - 0.01, Math.Max(y1, y2) + 0.01));
                 }
                 drivable = Minus(drivable, holes);
+            }
+            if (blocked != null)
+            {
+                // Where an obstacle is in the rig's way the pass is not driven: looked at every quarter metre.
+                var stops = new List<Run>();
+                foreach (var d in drivable)
+                {
+                    double from = double.NaN;
+                    for (double y = d.From; y <= d.To + 0.25; y += 0.25)
+                    {
+                        bool b = y <= d.To && blocked(x, y);
+                        if (b && double.IsNaN(from)) from = y - 0.25;
+                        if (!b && !double.IsNaN(from)) { stops.Add(new Run(from, y)); from = double.NaN; }
+                    }
+                }
+                drivable = Minus(drivable, stops);
             }
             var inside = Cut(turnLine, x);
             var pieces = new List<Piece>(); var stubs = new List<Run>(); var all = new List<(Run, int)>();

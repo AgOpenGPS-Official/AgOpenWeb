@@ -121,6 +121,23 @@ public static class TurnSearchSpike
     private static (double A, double B)? MaxTurn => Environment.GetEnvironmentVariable("SPIKE_MAX_TURN") is { } t
         ? (double.Parse(t.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(t.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture)) : null;
 
+    /// <summary>
+    /// Is the pass blocked here by an obstacle: the tractor or any point of the implement's bar, driven either
+    /// way along the track, nearer one than the U-turn distance. The pass table ends a piece of pass there.
+    /// </summary>
+    public static bool ObstacleBlocks(Field f, Sdf s, double x, double y)
+    {
+        double need = f.FromBoundary - Margin;
+        if (s.ToObstacle(x, y) < need) return true;
+        int n = Math.Max(2, (int)Math.Ceiling(f.Width / 1.5));
+        for (int i = 0; i <= n; i++)
+        {
+            double px = x - f.Width / 2 + f.Width * i / n;
+            if (s.ToObstacle(px, y - Hitch) < need || s.ToObstacle(px, y + Hitch) < need) return true;
+        }
+        return false;
+    }
+
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce; }
@@ -301,7 +318,8 @@ public static class TurnSearchSpike
         // Against the plain turn between two passes this far apart (a half circle and the step across), not against
         // the direct curve to wherever the next pass can be landed on: that curve is itself absurd when the place is 400 m away.
         double plain = Math.PI * r + Math.Abs(x2 - x1);
-        if (MaxTurn is { } mt && plan.Length > mt.A * plain + mt.B)
+        double maxLen = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_LEN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ml) ? ml : double.MaxValue;
+        if (plan.Length > maxLen || MaxTurn is { } mt && plan.Length > mt.A * plain + mt.B)
         {
             plan.Miss = FormattableString.Invariant($"the only turn found is {plan.Length:F0} m long");
             plan.Found = false; plan.Path = null; plan.To = null;

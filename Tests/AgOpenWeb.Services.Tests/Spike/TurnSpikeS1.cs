@@ -59,6 +59,7 @@ public class TurnSpikeS1
         public string Name = "";
         public Wgs84 Origin;
         public List<Wgs84> Outer = new();
+        public List<List<Wgs84>> Inner = new();     // obstacles: inner boundaries, never driven through
         public List<(string Name, List<Wgs84> Points)> Tracks = new();
     }
 
@@ -67,7 +68,7 @@ public class TurnSpikeS1
     /// ends, an acute tip, a bay in an end, a neck, a bay in a side, a blob), each turned to a
     /// random heading, with one AB line at a random angle through its middle.
     /// </summary>
-    private static List<FieldData> Generated(int count, int seed)
+    private static List<FieldData> Generated(int count, int seed, bool islands = false)
     {
         var rnd = new Random(seed);
         double U(double a, double b) => a + rnd.NextDouble() * (b - a);
@@ -77,7 +78,7 @@ public class TurnSpikeS1
         var list = new List<FieldData>();
         for (int i = 0; i < count; i++)
         {
-            int kind = i % kinds.Length;
+            int kind = islands ? new[] { 0, 5, 2 }[i % 3] : i % kinds.Length;
             double w = U(150, 320), l = U(220, 420);
             var pts = new List<(double X, double Y)>();
             switch (kind)
@@ -124,7 +125,24 @@ public class TurnSpikeS1
                 return plane.ConvertGeoCoordToWgs84(new GeoCoord(dx * Math.Sin(rot) + dy * Math.Cos(rot), dx * Math.Cos(rot) - dy * Math.Sin(rot)));
             }
             double ab = U(0, Math.PI);
-            var fd = new FieldData { Name = $"G{i:00} {kinds[kind]}", Origin = origin, Outer = pts.Select(q => W(q.X, q.Y)).ToList() };
+            var fd = new FieldData { Name = $"{(islands ? "I" : "G")}{i:00} {kinds[kind]}", Origin = origin, Outer = pts.Select(q => W(q.X, q.Y)).ToList() };
+            if (islands)
+            {
+                // One or two obstacles (a pond, a pylon's base, a clump of trees) well inside the field.
+                double spanX = pts.Max(q => q.X) - pts.Min(q => q.X), spanY = pts.Max(q => q.Y) - pts.Min(q => q.Y);
+                int n = 1 + i % 2;
+                for (int o = 0; o < n; o++)
+                {
+                    double ox = cx + U(-0.2, 0.2) * spanX + (n == 2 ? (o == 0 ? -0.12 : 0.12) * spanX : 0), oy = cy + U(-0.2, 0.2) * spanY, rad = U(4, 22), ph = U(0, 6.28);
+                    var isl = new List<Wgs84>();
+                    for (int q = 0; q < 12; q++)
+                    {
+                        double th = q * 2 * Math.PI / 12, rr = rad * (1 + 0.25 * Math.Sin(2 * th + ph));
+                        isl.Add(W(ox + rr * Math.Cos(th), oy + rr * Math.Sin(th)));
+                    }
+                    fd.Inner.Add(isl);
+                }
+            }
             fd.Tracks.Add(($"AB {ab * 180 / Math.PI:F0} deg", new List<Wgs84>
             {
                 plane.ConvertGeoCoordToWgs84(new GeoCoord(-50 * Math.Cos(ab), -50 * Math.Sin(ab))),
@@ -141,6 +159,11 @@ public class TurnSpikeS1
         {
             var a = gen.Split(':');
             return Generated(int.Parse(a[1]), int.Parse(a[2]));
+        }
+        if (Environment.GetEnvironmentVariable("SPIKE_FIELDS") is { } isl && isl.StartsWith("isl:"))
+        {
+            var a = isl.Split(':');
+            return Generated(int.Parse(a[1]), int.Parse(a[2]), islands: true);
         }
         string dir = TestContext.CurrentContext.TestDirectory;
         while (!File.Exists(Path.Combine(dir, "AgOpenWeb.sln"))) dir = Path.GetDirectoryName(dir)!;
@@ -238,6 +261,7 @@ public class TurnSpikeS1
         public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
         public int PassesWorked;
         public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
+        public double WalkMinObstacle = 1e3, WalkImplMinObstacle = 1e3, UntoldMinObstacle = 1e3, UntoldImplMinObstacle = 1e3;   // Untold: before the operator was told there is no turn at this end   // nearest the tractor and the implement came to an obstacle while AutoSteer was on
         public int Searches, SearchPoses, SearchMaxPoses; public double SearchMs, SearchMaxMs;   // the search planner's work
     }
 
@@ -247,6 +271,7 @@ public class TurnSpikeS1
         private readonly Rig _rig; private readonly Mode _mode; private readonly bool _hard, _left;
         private readonly LocalPlane _plane;
         private readonly List<Vec2> _fence;
+        private readonly List<List<Vec2>> _holes;
         private readonly Vec2 _a; private readonly double _h;   // the AB line's A and heading (radians, 0 north)
         private readonly GpsService _gps; private readonly GpsPipelineService _pipeline;
         private readonly ToolPositionService _tool;
@@ -263,6 +288,7 @@ public class TurnSpikeS1
             _plane = new LocalPlane(f.Origin, new SharedFieldProperties());
             Vec2 L(Wgs84 p) { var g = _plane.ConvertWgs84ToGeoCoord(p); return new Vec2(g.Easting, g.Northing); }
             _fence = f.Outer.Select(L).ToList();
+            _holes = f.Inner.Select(h => h.Select(L).ToList()).ToList();
             _a = L(track[0]); var b = L(track[1]);
             _h = Math.Atan2(b.Easting - _a.Easting, b.Northing - _a.Northing);
 
@@ -304,6 +330,7 @@ public class TurnSpikeS1
                 {
                     Points = _fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(), IsHard = hard,
                 },
+                InnerBoundaries = _holes.Select(h => new BoundaryPolygon { Points = h.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() }).ToList(),
             });
             // The harness's headland: 16 m from the whole boundary.
             var head = offset.CreateInwardOffset(_fence, 16);
@@ -317,27 +344,36 @@ public class TurnSpikeS1
         }
 
         // ── geometry, on purpose not the app's ─────────────────────────────────────────────
-        private bool Inside(double e, double n)
+        /// <summary>Distance to a polygon's edge, positive inside it.</summary>
+        private static double Signed(List<Vec2> poly, double e, double n)
         {
-            bool inside = false;
-            for (int i = 0, j = _fence.Count - 1; i < _fence.Count; j = i++)
-                if ((_fence[i].Northing > n) != (_fence[j].Northing > n)
-                    && e < (_fence[j].Easting - _fence[i].Easting) * (n - _fence[i].Northing) / (_fence[j].Northing - _fence[i].Northing) + _fence[i].Easting)
-                    inside = !inside;
-            return inside;
-        }
-        /// <summary>Distance to the fence, negative outside the field.</summary>
-        private double Fence(double e, double n)
-        {
-            double best = double.MaxValue;
-            for (int i = 0; i < _fence.Count; i++)
+            double best = double.MaxValue; bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
             {
-                var a = _fence[i]; var b = _fence[(i + 1) % _fence.Count];
+                var a = poly[j]; var b = poly[i];
                 double dx = b.Easting - a.Easting, dy = b.Northing - a.Northing;
                 double t = Math.Clamp(((e - a.Easting) * dx + (n - a.Northing) * dy) / (dx * dx + dy * dy), 0, 1);
                 best = Math.Min(best, Math.Sqrt(Math.Pow(a.Easting + t * dx - e, 2) + Math.Pow(a.Northing + t * dy - n, 2)));
+                if ((b.Northing > n) != (a.Northing > n) && e < (a.Easting - b.Easting) * (n - b.Northing) / (a.Northing - b.Northing) + b.Easting) inside = !inside;
             }
-            return Inside(e, n) ? best : -best;
+            return inside ? best : -best;
+        }
+        /// <summary>Distance to the nearest obstacle's edge, negative inside one; large when there is none.</summary>
+        private double Obstacle(double e, double n) => _holes.Count == 0 ? 1e3 : _holes.Min(h => -Signed(h, e, n));
+        /// <summary>Distance to the fence or the nearest obstacle, negative outside the field or inside an obstacle.</summary>
+        private double Fence(double e, double n) => Math.Min(Signed(_fence, e, n), Obstacle(e, n));
+        /// <summary>Nearest any point of the implement's bar (every 1.5 m or less) is to an obstacle, the tractor at this pose.</summary>
+        private double ImplObstacle(double e, double n, double h)
+        {
+            if (_holes.Count == 0) return 1e3;
+            double be = e - Math.Sin(h) * Hitch, bn = n - Math.Cos(h) * Hitch, best = double.MaxValue;
+            int m = Math.Max(2, (int)Math.Ceiling(_rig.Width / 1.5));
+            for (int i = 0; i <= m; i++)
+            {
+                double o = -_rig.Width / 2 + _rig.Width * i / m;
+                best = Math.Min(best, Obstacle(be + Math.Cos(h) * o, bn - Math.Sin(h) * o));
+            }
+            return best;
         }
         private bool InTurnArea(double e, double n) => Fence(e, n) >= _rig.FromBoundary - 0.05;
         // Across the AB line (to its right, m) and along it from A.
@@ -412,16 +448,18 @@ public class TurnSpikeS1
                 {
                     Fence = _fence.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
                     FromBoundary = _rig.FromBoundary, Width = _rig.Width, Radius = _rig.Radius, Hard = _hard, Edge = _rig.Width / 2,
+                    Holes = _holes.Select(hl => hl.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
                 };
+                bool search = (Environment.GetEnvironmentVariable("SPIKE_PLANNER") ?? "").StartsWith("search");
+                var sdf = search ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
                 var offset = new PolygonOffsetService();
                 var turnLine = offset.CreateInwardOffset(_fence, _rig.FromBoundary) ?? new List<Vec2>();
                 var reach = PassEnds.RigSides(c, onToolLine: true);
                 f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
-                    _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right));
+                    _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right),
+                    sdf != null && f.Holes.Count > 0 ? (x, y) => TurnSearchSpike.ObstacleBlocks(f, sdf, x, y) : null);
                 var follower = new YouTurnGuidanceService();
                 var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
-                bool search = (Environment.GetEnvironmentVariable("SPIKE_PLANNER") ?? "").StartsWith("search");
-                var sdf = search ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
                 var stats = new TurnSearchSpike.Stats();
                 TurnPlannerSpikeS3.Plan PlanTo(int k, PassTableSpikeS2.Piece p, int dir, int k2) =>
                     memo.TryGetValue((k, p, dir, k2), out var known) ? known : memo[(k, p, dir, k2)] = search
@@ -433,6 +471,7 @@ public class TurnSpikeS1
                 (int K, PassTableSpikeS2.Piece P, int Dir)? planned = null;
                 TurnPlannerSpikeS3.Plan? plan = null; int sideAfter = side;
                 List<Vec3>? turnPath = null; TurnScore? cur = null; bool turning = false;
+                bool toldNoTurn = false; bool traced = false;
                 int offTicks = 0, engages = 0, lastTurnCycle = 0, turnSteps = 0; var driven = new List<(double, double)>();
                 const int MaxCycles = 400_000;
 
@@ -485,6 +524,18 @@ public class TurnSpikeS1
                     res.Cycles = i + 1;
                     double fd = Fence(e, n);
                     res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
+                    if (_holes.Count > 0)
+                    {
+                        double to = Obstacle(e, n), io = ImplObstacle(e, n, h);
+                        res.WalkMinObstacle = Math.Min(res.WalkMinObstacle, to);
+                        res.WalkImplMinObstacle = Math.Min(res.WalkImplMinObstacle, io);
+                        if (!toldNoTurn) { res.UntoldMinObstacle = Math.Min(res.UntoldMinObstacle, to); res.UntoldImplMinObstacle = Math.Min(res.UntoldImplMinObstacle, io); }
+                        if (!toldNoTurn && io < 0 && !traced && Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
+                        {
+                            traced = true;
+                            Console.Error.WriteLine($"TOUCH cycle {i} turning {turning} turns {res.Turns.Count} across {Across(e, n):F2} (pass {PassOf(Across(e, n))}, centre {PassAcross(PassOf(Across(e, n))):F1}) y {Along(e, n):F1} h-off {Math.IEEERemainder(h - _h, 2 * Math.PI) * 180 / Math.PI:F1} impl {io:F2} tractor {to:F2} planned {planned} plan {(plan == null ? "none" : "found")} pieces [{string.Join(" ", (f.Table.Pieces.GetValueOrDefault(PassOf(Across(e, n))) ?? new()).Select(q => $"{q.From:F0}..{q.To:F0}"))}]");
+                        }
+                    }
                     if (!turning)
                     {
                         var r = Cycle(e, n, h);
@@ -499,6 +550,7 @@ public class TurnSpikeS1
                             string why;
                             (plan, sideAfter, why) = Choose(k, piece, dir, (piece.End(dir) - y) * dir - 5);
                             if (plan == null) res.Notices.Add($"pass {k}: {why}");
+                            if (plan == null) toldNoTurn = true;   // told until a turn is driven: carrying on along the line is the operator's doing
                         }
                         if (plan != null && (plan.Path![0].Y - 4 * dir - y) * dir <= 0)
                         {
@@ -524,6 +576,7 @@ public class TurnSpikeS1
                             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
                                 Console.Error.WriteLine($"{i} TURN from pass {k} dir {dir} y {y:F1} piece {piece!.From:F0}..{piece.To:F0} -> pass {PassOf(last.X)} {plan.Word} back {plan.Back1}/{plan.Back2} start y {first.Y:F1} end y {last.Y:F1} len {plan.Length:F0}");
                             done.Add((cur.ToPass, plan.To!));   // taken: never the next pass of a later plan
+                            toldNoTurn = false;
                             turning = true; turnSteps = 0; driven.Clear(); side = sideAfter; turnNo++; plan = null;
                             continue;
                         }
@@ -628,7 +681,7 @@ public class TurnSpikeS1
                 using var trace = tracePath != null ? new StreamWriter(tracePath) : null;
                 trace?.WriteLine("FENCE " + string.Join(" ", _fence.Select(q => FormattableString.Invariant($"{q.Easting:F2},{q.Northing:F2}"))));
                 trace?.WriteLine(FormattableString.Invariant($"AB {_a.Easting:F2},{_a.Northing:F2} h {_h:F5} w {_rig.Width} d {_rig.FromBoundary} start {startPass}"));
-                int engages = 0, offTicks = 0, lastTurnCycle = 0;
+                int engages = 0, offTicks = 0, lastTurnCycle = 0; bool told = false;
                 const int MaxCycles = 400_000;
                 for (int i = 0; i < MaxCycles; i++)
                 {
@@ -636,6 +689,15 @@ public class TurnSpikeS1
                     res.Cycles = i + 1;
                     double fd = Fence(e, n);
                     res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
+                    if (r.YouTurnNotice is { Length: > 0 }) told = true;
+                    if (r.YouTurn?.IsExecuting == true) told = false;
+                    if (_holes.Count > 0 && _pipeline.IsAutoSteerEngaged)
+                    {
+                        double to = Obstacle(e, n), io = ImplObstacle(e, n, h);
+                        res.WalkMinObstacle = Math.Min(res.WalkMinObstacle, to);
+                        res.WalkImplMinObstacle = Math.Min(res.WalkImplMinObstacle, io);
+                        if (!told) { res.UntoldMinObstacle = Math.Min(res.UntoldMinObstacle, to); res.UntoldImplMinObstacle = Math.Min(res.UntoldImplMinObstacle, io); }
+                    }
                     if (r.YouTurnNotice is { Length: > 0 } note) res.Notices.Add($"pass {r.Guidance?.HowManyPathsAway}: {note}");
                     var yt = r.YouTurn;
                     bool executing = yt?.IsExecuting == true;
