@@ -91,6 +91,36 @@ document.getElementById('bn-abmenu').addEventListener('pointerdown', e => {
 });
 wireCfgControls(bnAb);
 
+// ---- Smooth Curve panel (#929, AgOpenGPS FormSmoothAB) ----
+// − and + ask the host for less or more smoothing of the selected curve; the host shows the result
+// on the map at once and keeps the curve as saved until Save (Cancel puts it back). The host
+// opens and closes the panel (tick.op.smoothOpen): nothing is computed or remembered here, so a
+// screen that reconnects finds the panel as it was.
+const smoothPanel = document.getElementById('smoothpanel');
+const smoothCount = document.getElementById('sm-count');
+const smoothName = document.getElementById('sm-name');
+const smoothLess = document.getElementById('sm-less');
+const smoothMore = document.getElementById('sm-more');
+const smoothSave = document.getElementById('sm-save');
+for (const b of smoothPanel.querySelectorAll('button[data-cmd]'))
+  b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!b.disabled) transport.send(b.dataset.cmd); });
+function renderSmoothPanel(hasTrack) {
+  const op = (tick && tick.op) || {};
+  const show = hasTrack && !!op.smoothOpen && iHoldControl;
+  if (smoothPanel.hidden === show) {
+    smoothPanel.hidden = !show;
+    if (show) abFlyoutClose();
+  }
+  if (!show) return;
+  const n = op.smoothCount || 0;
+  if (smoothCount.textContent !== String(n)) smoothCount.textContent = String(n);
+  const name = tick.activeTrackName || '';
+  if (smoothName.textContent !== name) smoothName.textContent = name;
+  smoothLess.disabled = n <= 0;
+  smoothMore.disabled = n >= 100;
+  smoothSave.disabled = n <= 0;
+}
+
 // ---- Ref Nudge panel (#489, AgOpenGPS FormRefNudge) ----
 // Moves the saved line itself (the AB flyout's nudge only offsets the guidance line). The panel
 // stays open: the right nav's track buttons pick the next line, each move is saved by the host
@@ -121,7 +151,9 @@ for (const b of refPanel.querySelectorAll('button[data-cmd]'))
   b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); transport.send(b.dataset.cmd); });
 wireCfgControls(refPanel);
 function renderRefNudge(hasTrack) {
-  const show = refNudgeOpen && hasTrack;
+  renderSmoothPanel(hasTrack);
+  const show = refNudgeOpen && hasTrack && smoothPanel.hidden; // the two share a place
+
   if (refPanel.hidden === show) refPanel.hidden = !show;
   if (!show) return;
   const m = (tick && tick.op && tick.op.refNudgeMoved) || 0;
@@ -190,6 +222,8 @@ function updateAbCursorLabel(x, y) {
 // frame from drawPts (world→screen); cleared when the draw ends. DOM (CanvasKit has no text).
 function renderAbDotLabels() {
   if (!abDotLabelsEl) return;
+  // Until CanvasKit is up there is no projection (perspM): no letters yet, and no error.
+  if (!perspM) { for (const span of abDotLabelsEl.children) span.style.display = 'none'; return; }
   // Letters for map-tap AND Drive-AB markers (drawMode may be null), else the active line's A/B.
   const active = activeAbPoints(), pts = drawPts.length ? drawPts : (active || []);
   const n = pts.length;
@@ -644,15 +678,13 @@ document.getElementById('dlg-quickab').querySelectorAll('[data-qab]').forEach(b 
   const m = b.dataset.qab;
   if (m === 'aPlus' || m === 'driveAB' || m === 'recordCurve') transport.send('track.refSide|' + qabSide);
   if (m === 'aPlus') {
-    // A+ builds an AB line from the vehicle's current position + heading. It needs a GPS
-    // fix; the host bails silently without one, so give feedback here (StatusMessage isn't
-    // on the wire). flashHint after a tick so it isn't cleared by the dialog close.
-    const p = tick && tick.pose;
-    if (!p || (!p.e && !p.n)) setTimeout(() => flashHint(tr('A+ needs a GPS position — start the simulator or GPS')), 0);
-    else {
-      const v = qabHeading.value.trim();
-      transport.send('track.aPlus' + (v !== '' && isFinite(+v) ? '|' + (+v) : ''));
-    }
+    // A+ builds an AB line from the vehicle's position and heading. Whether there is a
+    // position is the host's to say (MainViewModel.HasGpsPosition), and it tells the operator
+    // when there is none. The page used to judge it from the pose, and took east 0, north 0
+    // for "no GPS": that is the field's origin, where the tractor stands when the field was
+    // just created, so A+ made no line until it had moved (#931).
+    const v = qabHeading.value.trim();
+    transport.send('track.aPlus' + (v !== '' && isFinite(+v) ? '|' + (+v) : ''));
   }
   else if (m === 'latLonHeading' || m === 'latLonAB' || m === 'latLonPivot') openLatLonLine(m);
   else if (m === 'recordPivot') startRecordCurve(true);
@@ -676,7 +708,7 @@ function openTracksManager() { trkSel = -1; renderTracksList(); openDialog('dlg-
 function renderTracksList() {
   // Dim the guidance-affecting actions when we're not the operator. Delete/swap/activate
   // change the active line (every action needs control, #397; these are dimmed).
-  for (const id of ['trk-delete', 'trk-swap', 'trk-activate'])
+  for (const id of ['trk-delete', 'trk-swap', 'trk-activate', 'trk-rename'])
     document.getElementById(id).classList.toggle('disabled', !iHoldControl);
   const list = document.getElementById('trk-list');
   const tl = (scene && scene.trackList) || [];
@@ -700,7 +732,8 @@ function renderTracksList() {
       if (e.target.classList.contains('trk-vis')) return; // let the checkbox handle it
       e.stopPropagation();
       trkSel = t.visible ? i : -1;
-      if (t.visible && iHoldControl) transport.send('track.select|' + t.index);
+      if (!t.visible) showToast(tr('Hidden track: tick it in Tracks to use it'));
+      else if (iHoldControl) transport.send('track.select|' + t.index);
       renderTracksList();
     });
     const cb = row.querySelector('.trk-vis');
@@ -727,6 +760,23 @@ document.getElementById('trk-swap').addEventListener('pointerdown', e => {
   if (!t) { showToast(tr('Select a track first')); return; }
   transport.send('track.swapAB|' + t.index);
 });
+// Rename the highlighted track in its row, as in the Field Builder (AgOpenGPS: the Tracks
+// form's Edit Name, #695).
+document.getElementById('trk-rename').addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (!iHoldControl) return;
+  const t = (scene && scene.trackList || [])[trkSel];
+  if (!t) { showToast(tr('Select a track first')); return; }
+  const row = document.querySelectorAll('#trk-list .trk-row')[trkSel]; if (!row) return;
+  const nameEl = row.querySelector('.trk-name');
+  const input = document.createElement('input'); input.className = 'flg-nameedit'; input.value = t.name;
+  input.addEventListener('pointerdown', ev => ev.stopPropagation()); // not a row tap
+  nameEl.replaceWith(input); input.focus(); input.select();
+  let done = false;
+  const commit = () => { if (done) return; done = true; const v = input.value.trim(); if (v && v !== t.name) transport.send('track.rename|' + t.index + ',' + v); renderTracksList(); };
+  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') { done = true; renderTracksList(); } });
+  input.addEventListener('blur', commit);
+});
 // Activate = AgOpenGPS "Use": the highlighted track (or the first visible one) becomes
 // active and the dialog closes. On the already-active track it turns guidance off.
 document.getElementById('trk-activate').addEventListener('pointerdown', e => {
@@ -735,6 +785,11 @@ document.getElementById('trk-activate').addEventListener('pointerdown', e => {
   const t = (scene && scene.trackList || [])[trkSel];
   transport.send('track.activate|' + (t ? t.index : -1));
   closeDialog();
+});
+// New = AgOpenGPS's "New track" in its track manager: straight on to Quick AB (#694).
+document.getElementById('trk-new').addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  closeDialog(); qabHeadingReset(); qabSetSide('right'); openDialog('dlg-quickab');
 });
 document.getElementById('trk-recpaths').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); transport.send('track.toggleRecPaths'); });
 document.getElementById('trk-import').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); closeDialog(); lnOpen('importtracks'); });

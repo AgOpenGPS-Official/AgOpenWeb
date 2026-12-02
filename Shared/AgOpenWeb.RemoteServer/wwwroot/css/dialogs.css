@@ -58,6 +58,14 @@
   background: rgba(190,24,24,0.94); border: 2px solid #ff8a8a; color: #fff; text-align: center;
   pointer-events: none; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
 #gpslost.show { display: block; }
+/* Same box as GPS lost; above it (both can be up, and this one explains the other). */
+#linklost { position: fixed; top: 50%; left: calc(50% + var(--map-dx)); transform: translate(-50%, -50%); z-index: 10;
+  width: min(420px, calc(100 * var(--vw) - var(--map-l) - var(--map-r) - 32px)); padding: 26px 24px; border-radius: 14px; display: none;
+  background: rgba(190,24,24,0.94); border: 2px solid #ff8a8a; color: #fff; text-align: center;
+  pointer-events: none; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+#linklost.show { display: block; }
+#linklost .gl-title { font: 800 26px system-ui, sans-serif; letter-spacing: 0.02em; margin-bottom: 10px; }
+#linklost .gl-body { font: 500 16px/1.4 system-ui, sans-serif; }
 #gpslost .gl-title { font: 800 28px system-ui, sans-serif; letter-spacing: 0.02em; margin-bottom: 10px; }
 #gpslost .gl-body { font: 500 16px/1.4 system-ui, sans-serif; }
 #hwmsg { position: fixed; top: calc(var(--bar-bottom) + 50px); left: calc(50% + var(--map-dx)); transform: translateX(-50%);
@@ -181,6 +189,7 @@
 .fb-trkrow.sel { background: rgba(74,144,217,0.25); }
 .fb-trkrow .fb-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dot-off); }
 .fb-trkrow.active .fb-dot { background: #27AE60; }
+.fb-trkrow.hidden-trk .fb-tname { color: var(--text-muted); font-style: italic; }
 .fb-trkrow .fb-tname { color: var(--text); font: 500 14px system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Headland-tab segment list (Field Builder stage 2). Dot = effective (green) /
    no-effect (red, doesn't reach the boundary on both ends). Meta = type · offset. */
@@ -194,6 +203,7 @@
 .fb-hlrow .fb-hlmeta { color: var(--text-muted); font: 500 12px system-ui, sans-serif; white-space: nowrap; }
 .fb-offrow { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font: 600 13px system-ui, sans-serif; }
 .fb-offrow input { width: 96px; }
+.fb-offrow[hidden], .fb-addrow[hidden] { display: none; } /* display: flex would show them while hidden */
 /* AB flyout group separator (between groups). */
 .bn-flysep { height: 1px; background: rgba(var(--ov),0.14); margin: 4px 6px; }
 /* Control role (#397) — Operator / Observer / Disconnected.

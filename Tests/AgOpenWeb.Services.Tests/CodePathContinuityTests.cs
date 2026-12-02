@@ -75,9 +75,9 @@ public class CodePathContinuityTests
     [Test]
     public void ControlTick_HandsSectionBitsToTheSender_BeforeItSends()
     {
-        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Shared", "AgOpenWeb.ViewModels", "MainViewModel.cs"));
-        int start = src.IndexOf("void OnControlLoopTicked(", StringComparison.Ordinal);
-        Assert.That(start, Is.GreaterThan(0), "MainViewModel.OnControlLoopTicked not found; update this test");
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Shared", "AgOpenWeb.Services", "Pipeline", "ControlTick.cs"));
+        int start = src.IndexOf("void RunTick(", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0), "ControlTick.RunTick not found; update this test");
         var body = src.Substring(start, src.IndexOf("\n    }", start, StringComparison.Ordinal) - start);
         int set = body.IndexOf("_autoSteerService.SetSectionBits(", StringComparison.Ordinal);
         int send = body.IndexOf("_autoSteerService.SendPgnsForControlTick(", StringComparison.Ordinal);
@@ -85,6 +85,46 @@ public class CodePathContinuityTests
             "The 100 Hz control tick must call IAutoSteerService.SetSectionBits before " +
             "SendPgnsForControlTick. Without it PGN 254/239/229 repeat the section bits of the " +
             "last GPS cycle, and a section edge waits up to one GPS period (#311).");
+    }
+
+    // ── The broadcast loop ────────────────────────────────────────────────
+
+    /// <summary>
+    /// The fingerprints run every broadcast tick (10 Hz, browser or not). Loops are for work
+    /// that always needs doing; a list on disk changes only on a user action. Listing the
+    /// Fields folder and parsing every job.json here cost 15.7 ms and 5.7 MB a tick at
+    /// 100 fields × 5 jobs (#604). A fingerprint compares numbers (ListsWatch's versions,
+    /// the log's Version); the Build* methods read the disk when one moved.
+    /// </summary>
+    [Test]
+    public void BroadcastFingerprints_ReadNoDisk()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Shared", "AgOpenWeb.RemoteServer", "SceneProjector.cs"));
+        string[] banned =
+        {
+            "System.IO.", "Directory.", "File.", "GetAvailable", "ListAllJobs", "ListJobs",
+            "GetSnapshot", "Peek", "FindFieldsNear", "SuggestWorkTypes", "ScanImportFolder",
+        };
+        var offenders = new List<string>();
+        int found = 0;
+        foreach (Match m in Regex.Matches(src, @"public long (\w+Fingerprint)\(\)"))
+        {
+            found++;
+            int open = src.IndexOf('{', m.Index), depth = 0, end = open;
+            for (; end < src.Length; end++)
+            {
+                if (src[end] == '{') depth++;
+                else if (src[end] == '}' && --depth == 0) break;
+            }
+            var body = src[open..end];
+            foreach (var b in banned)
+                if (body.Contains(b, StringComparison.Ordinal))
+                    offenders.Add($"{m.Groups[1].Value}: {b}");
+        }
+        Assert.That(found, Is.GreaterThanOrEqualTo(8), "the fingerprints were not found");
+        Assert.That(offenders, Is.Empty,
+            "A broadcast fingerprint reads the disk every tick (#604). Compare a version " +
+            "(ListsWatch, LogStore.Version) and read the disk in the Build* method.");
     }
 
     // ── The web client ────────────────────────────────────────────────────
@@ -173,7 +213,7 @@ public class CodePathContinuityTests
         var textUses = lines.Select((l, i) => (l, i)).Where(x => x.l.Contains("WebSocketMessageType.Text")).ToList();
         Assert.That(textUses.Select(x => x.l.Trim()), Is.EqualTo(new[]
         {
-            "if (res.MessageType == WebSocketMessageType.Text && res.Count > 0)",
+            "if (res.MessageType != WebSocketMessageType.Text) continue;",
         }), "WebSocketHub uses WebSocketMessageType.Text somewhere new. Host → client goes out " +
             "as binary frames encoded by WireCodec (add a DTO in Contracts.cs, encode it in " +
             "WireCodec.cs, decode it in transport.js); client → host is the one id|arg text frame.");
@@ -204,9 +244,9 @@ public class CodePathContinuityTests
         var client = Regex.Matches(clientBlock.Groups[1].Value, @"'([^']+)'").Select(m => m.Groups[1].Value);
 
         // The hub answers these itself, before the gate.
-        var hub = new[] { "control.acquire", "control.release", "control.presence", "diag.ping" };
+        var hub = new[] { "control.acquire", "control.release", "control.presence", "diag.ping", "diag.client" };
         Assert.That(client.OrderBy(x => x), Is.EqualTo(host.Concat(hub).OrderBy(x => x)),
-            "The client's OBSERVER_IDS must be the host's ObserverIds plus the hub's control.* and diag.ping.");
+            "The client's OBSERVER_IDS must be the host's ObserverIds plus the hub's control.* and diag.*.");
     }
 
     [Test]
@@ -278,11 +318,13 @@ public class CodePathContinuityTests
         "appsettings.json", "appstate.json", "configuration.json", "runtime_state.json",
         "active_profile_name.txt", "user_notes.txt", "agshare.txt", "turn_path.json",
         "TramSystems.json", "TramConfig.json", "HeadlandSegments.json",
+        "window.json", // the desktop window's size, place and maximized state, as AgOpenGPS keeps them (#571)
         ".AutoSteer.json", ".tool.xml", ".env.xml",
         // Bug report dump
         "gps_data_log.csv", "logs.txt", "system_info.txt", "ntrip_rtcm.txt",
         "ntrip_session.txt", // what the NTRIP connection did and why it failed (Plans/Completed/NTRIP_MAIN_FALLBACK_PLAN.md, Phase 2)
         "contact.txt", // the reporter's email, maintainers only (#407 follow-up)
+        "device_info.txt", // the device, its networks and USB devices (#922: the dump could not say how the modules were connected)
         "appsettings_error.txt", "configuration_error.txt", "field_error.txt", "job_error.txt",
         "logs_error.txt", "save_error.txt", "screenshot_error.txt", "state_error.txt",
         "turn_path_error.txt", "gps_data_log_error.txt",
@@ -290,6 +332,8 @@ public class CodePathContinuityTests
         "Field.txt", "Boundary.txt", "Sections.txt", "RecPath.txt", "Elevation.txt", "Contour.txt",
         "TramLines.txt", "TrackLines.txt", "Headlines.txt", "Headland.txt", "Flags.txt",
         "BackPic.txt", "BackPic.png", "ActiveTrack.txt", "ABLines.txt",
+        "environment.xml", // AgOpenGPS 6.8.2+ Environment/ (AgOpenGpsProfileImport)
+        "DefaultEnvironment.xml", // the same on a fresh 6.8.2+ install, read when there is no environment.xml (as AgOpenGPS Settings.Load)
     };
 
     [Test]

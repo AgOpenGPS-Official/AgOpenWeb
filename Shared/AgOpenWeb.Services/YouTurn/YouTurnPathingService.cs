@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -86,9 +87,11 @@ public sealed class YouTurnPathingService
         double nextDistAway = PassGeometry.Offset(referenceTrack, nextPathsAway, widthMinusOverlap, guidance.NudgeOffset, -toolShift);
         double currentDistAway = PassGeometry.Offset(referenceTrack, guidance.HowManyPathsAway, widthMinusOverlap, guidance.NudgeOffset, toolShift);
 
-        // Authoritative perpendicular width for the U-turn arc — direction lives in IsTurnLeft:
-        // from the line steered now to the next, the passes apart ± twice the tool offset.
-        turn.NextTrackTurnOffset = Math.Abs(nextDistAway - currentDistAway);
+        // Authoritative perpendicular width for the U-turn arc: from the line steered now to the
+        // next, the passes apart ± twice the tool offset, signed in the turn direction as
+        // AgOpenGPS's turnOffset. A tool offset over half the pass spacing makes it negative:
+        // the tractor's next line is on the other side, and the arc goes round that way.
+        turn.NextTrackTurnOffset = (nextDistAway - currentDistAway) * (positiveOffset ? 1 : -1);
 
         Models.Track.Track nextTrack;
         if (referenceTrack.Points.Count == 2)
@@ -109,12 +112,12 @@ public sealed class YouTurnPathingService
             // next-track curve reaches the exit leg's end (no gap) and is the same
             // length as the magenta line that replaces it after the turn completes.
             // ExtendCurveEnds is a no-op on closed loops.
-            var offsetPoints = CurveProcessing.ExtendCurveEnds(
-                CurveProcessing.CreateOffsetCurve(referenceTrack.Points, nextDistAway));
+            var offsetPoints = CurveProcessing.ExtendPass(CurveProcessing.CurvePass(referenceTrack.Points, nextDistAway));
             nextTrack = Models.Track.Track.FromCurve($"Path {nextPathsAway}", offsetPoints, referenceTrack.IsClosed);
         }
         nextTrack.IsActive = false;
         turn.NextTrack = nextTrack;
+        turn.PlannedNextPath = nextPathsAway; // the turn lands here, whatever the skip is by then (#585)
 
         _logger.LogDebug("[YouTurn] Turn {Dir}, heading {Way} way",
             turn.IsTurnLeft ? "LEFT" : "RIGHT",
@@ -142,6 +145,12 @@ public sealed class YouTurnPathingService
     /// Returns (isInside, positiveDirection) where positiveDirection indicates which
     /// offset direction has cultivated area. With both sides inside, <paramref name="keepPositive"/>
     /// (the way the last turn stepped) wins; without it, the side away from the reference line.
+    /// Given the tractor's <paramref name="position"/> and its distance to the headland ahead, a
+    /// side only counts when its pass can be landed on from here (<see cref="IsPathLandable"/>).
+    /// Without the position, with <paramref name="minInside"/> a side counts only when its pass has
+    /// that much inside the area in all (<see cref="InsideLength"/>): the pass along the edge the
+    /// operator started beside has a sliver inside (15 m of pass -15 on Olival, J20), which made
+    /// both sides count and the tie-break sent the first turn at the edge.
     /// </summary>
     public (bool isInside, bool positiveDirection) WouldNextLineBeInsideBoundary(
         Models.Track.Track currentTrack,
@@ -150,7 +159,10 @@ public sealed class YouTurnPathingService
         Boundary? boundary,
         IReadOnlyList<Vec3>? headlandLine,
         int uTurnSkipRows,
-        bool? keepPositive = null)
+        bool? keepPositive = null,
+        Position? position = null,
+        double headlandAhead = 0,
+        double minInside = 0)
     {
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid)
             return (true, false);
@@ -162,10 +174,17 @@ public sealed class YouTurnPathingService
         int nextPathsAwayNeg = guidance.HowManyPathsAway - pathsToMove;
         int nextPathsAwayPos = guidance.HowManyPathsAway + pathsToMove;
 
-        bool negInside = CheckOffsetLineInsideCultivated(currentTrack, abHeading, nextPathsAwayNeg,
-                boundary, headlandLine, config);
-        bool posInside = CheckOffsetLineInsideCultivated(currentTrack, abHeading, nextPathsAwayPos,
-                boundary, headlandLine, config);
+        // With the tractor's position, a pass must also be long enough inside at this end to
+        // land a turn on (IsPathLandable); without it, inside anywhere.
+        bool Inside(int pathsAway) => minInside > 0
+            ? InsideLength(currentTrack, abHeading, pathsAway, boundary, headlandLine, stopAt: minInside) >= minInside
+            : CheckOffsetLineInsideCultivated(currentTrack, abHeading, pathsAway, boundary, headlandLine, config);
+        bool negInside = position is { } pn
+            ? IsPathLandable(currentTrack, abHeading, nextPathsAwayNeg, boundary, headlandLine, pn, guidance.IsHeadingSameWay, headlandAhead, guidance.HowManyPathsAway)
+            : Inside(nextPathsAwayNeg);
+        bool posInside = position is { } pp
+            ? IsPathLandable(currentTrack, abHeading, nextPathsAwayPos, boundary, headlandLine, pp, guidance.IsHeadingSameWay, headlandAhead, guidance.HowManyPathsAway)
+            : Inside(nextPathsAwayPos);
 
         if (negInside && posInside)
         {
@@ -180,6 +199,43 @@ public sealed class YouTurnPathingService
         return (false, false);
     }
 
+    /// <summary>
+    /// How much of pass <paramref name="pathsAway"/> lies inside the cultivated area, in metres,
+    /// over its whole rendered length (a curve: its points' segments; an AB line: 5 m samples),
+    /// counted up to <paramref name="stopAt"/>. Any part of a pass counts for whether the pass is
+    /// in the field at all (<see cref="IsPathInsideCultivated"/>); this says whether there is a
+    /// pass worth driving there, the landing length (<see cref="MinLandingLength"/>) or more.
+    /// </summary>
+    public double InsideLength(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, double stopAt = double.MaxValue)
+    {
+        if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid || track.Points.Count < 2) return stopAt;
+        var config = _configStore;
+        double distAway = PassGeometry.Offset(track, pathsAway, config.ActualToolWidth - config.Tool.Overlap);
+        double length = 0;
+        if (track.Points.Count > 2)
+        {
+            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            for (int i = 1; i < curve.Count && length < stopAt; i++)
+                if (IsPointInsideCultivatedArea(curve[i].Easting, curve[i].Northing, boundary, headlandLine))
+                    length += GeometryMath.Distance(curve[i - 1].Easting, curve[i - 1].Northing, curve[i].Easting, curve[i].Northing);
+            return length;
+        }
+        var a = track.Points[0];
+        var b = track.Points[track.Points.Count - 1];
+        double dx = b.Easting - a.Easting, dy = b.Northing - a.Northing, len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 0.01) return 0;
+        double nx = dx / len, ny = dy / len, perp = abHeading + Math.PI / 2;
+        double midE = (a.Easting + b.Easting) / 2 + Math.Sin(perp) * distAway;
+        double midN = (a.Northing + b.Northing) / 2 + Math.Cos(perp) * distAway;
+        const double Spacing = 5.0, Extent = 2000.0;
+        double total = len + 2 * Extent;
+        for (double t = -total / 2; t <= total / 2 && length < stopAt; t += Spacing)
+            if (IsPointInsideCultivatedArea(midE + nx * t, midN + ny * t, boundary, headlandLine))
+                length += Spacing;
+        return length;
+    }
+
     /// <summary>Would pass <paramref name="pathsAway"/> lie inside the cultivated area?
     /// True when there's no usable boundary (nothing to check against).</summary>
     public bool IsPathInsideCultivated(Models.Track.Track track, double abHeading, int pathsAway,
@@ -189,6 +245,363 @@ public sealed class YouTurnPathingService
         if (track.Points.Count < 2) return true;
         return CheckOffsetLineInsideCultivated(track, abHeading, pathsAway, boundary, headlandLine, _configStore);
     }
+
+    /// <summary>
+    /// The least of a pass, inside the cultivated area back from the end the turn is made at,
+    /// that a U-turn may land on. A pass counts as inside when any point of it is (an L-shaped
+    /// field's arm), but a turn onto a pass with only a few metres inside at THIS end drives out
+    /// of the field: the tractor comes off the arc in the headland, where no turn can be made,
+    /// and AutoSteer follows the line out through the boundary (an olive grove's 4 m corner
+    /// pass; an hourglass field's pass clipping the far lobe's bay, 40 % of the field left; a
+    /// pass entered at a corner the next pass leaves 15 m on). Twenty metres is room to settle
+    /// on the line and plan the next turn (turns are created from 10 m before the headland).
+    /// </summary>
+    public const double MinLandingLength = 20.0;
+
+    /// <summary>
+    /// Can a U-turn made at the end the tractor is heading for (<paramref name="headlandAhead"/> m
+    /// ahead of <paramref name="position"/>) land on pass <paramref name="pathsAway"/>: is it
+    /// inside the cultivated area, with at least <see cref="MinLandingLength"/> of it to drive
+    /// back on from there, or, given the pass the tractor is on (<paramref name="fromPath"/>), at
+    /// least as much as that one has at this end? True when there is no usable boundary.
+    /// </summary>
+    /// <remarks>
+    /// The second rule is for a field entered at a tapering corner: the first passes are short
+    /// and each is longer than the last, so the next one has less than 20 m but more than the
+    /// tractor is driving now. Twenty metres alone stopped the job at the first pass ("End of
+    /// field reached") on an olive grove whose corner pass runs 11 m and the next 19 m. A pass
+    /// shorter than both (the sliver at the far side) is still refused.
+    /// </remarks>
+    public bool IsPathLandable(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, Position position, bool headingSameWay, double headlandAhead,
+        int? fromPath = null)
+    {
+        if (!IsPathInsideCultivated(track, abHeading, pathsAway, boundary, headlandLine)) return false;
+        if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid) return true;
+        if (track.Points.Count < 2) return true;
+        // Only whether there is enough: stop counting there (the walk is up to 2 km of
+        // point-in-polygon tests, and an end of the field asks again every cycle).
+        double landing = LandingLength(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead,
+            stopAt: MinLandingLength, fromPath: fromPath);
+        if (landing >= MinLandingLength) return true;
+        // Widening, not narrowing: the pass driven now has no more at this end than the next.
+        double current = fromPath is int from && from != pathsAway
+            ? LandingLength(track, abHeading, from, boundary, headlandLine, position, headingSameWay, headlandAhead, stopAt: MinLandingLength)
+            : double.MaxValue;
+        if (landing > 0 && landing >= current) return true;
+        _logger.LogDebug("[NextTrack] nextPath={Next} has only {Len:F1}m inside the field at this end (this pass {Cur:F1}m) - no turn onto it",
+            pathsAway, landing, current);
+        return false;
+    }
+
+    /// <summary>
+    /// Metres of pass <paramref name="pathsAway"/> a turn made at the end the tractor is heading
+    /// for lands on: from the point of that pass abreast of the end (<paramref name="headlandAhead"/>
+    /// m ahead of the tractor), the run of it inside the cultivated area back the way the tractor
+    /// came, which is the way it drives after the turn. Inside the headland line; obstacles are
+    /// not counted. When that pass ends sooner, its first run back of the end, however far (a
+    /// wide turn lands in the headland and drives to it). 0 when there is none. With
+    /// <paramref name="stopAt"/> the run is measured no further than that.
+    /// </summary>
+    public double LandingLength(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, Position position, bool headingSameWay, double headlandAhead,
+        double stopAt = double.MaxValue, int? fromPath = null)
+        => Landing(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead, stopAt, fromPath).Length;
+
+    /// <summary>
+    /// The landing a turn at this end has on a pass (<see cref="LandingLength"/>), and why its run
+    /// ended short of <paramref name="stopAt"/>: <see cref="LandingRun.FenceGap"/> when the pass
+    /// leaves the cultivated area there but not the fence and comes back into the area further on
+    /// (it runs along the fence nearer than the U-turn distance: J9 and J18 on Olival, the next
+    /// pass 1.0 and 0.1 m from the fence 15 and 5 m after the turn), with how near it comes;
+    /// null when the pass ends there.
+    /// </summary>
+    public readonly record struct LandingRun(double Length, double? FenceGap);
+
+    /// <remarks>
+    /// Measured from where the turn lands. A U-turn lands abreast of the end. A wide turn (the step
+    /// from pass <paramref name="fromPath"/>, the one the tractor is on, more than twice the turn
+    /// radius: <see cref="YouTurnCreationService"/>) runs along the turn line and comes into the
+    /// next pass where that pass first leaves the turn area going on from abreast of the tractor
+    /// (from the headland, after it comes into it), which can be short of the end: a slit in the
+    /// fence (a track or ditch drawn into the boundary) cutting across the passes at a slant put
+    /// the point of the next pass abreast of the end on its far side; measured from there, the
+    /// walk back crossed the slit (0 m), and the turn was refused with the next pass on this side
+    /// of it (field job J11 on Couto Ribeira, 2026-11-16, a 42 m step and a 10 m radius; 24 % of
+    /// the field left).
+    /// </remarks>
+    public LandingRun Landing(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, Position position, bool headingSameWay, double headlandAhead,
+        double stopAt = double.MaxValue, int? fromPath = null)
+    {
+        var config = _configStore;
+        double widthMinusOverlap = config.ActualToolWidth - config.Tool.Overlap;
+        double distAway = PassGeometry.Offset(track, pathsAway, widthMinusOverlap);
+        bool wideTurn = fromPath is int from && from != pathsAway
+            && Math.Abs(distAway - PassGeometry.Offset(track, from, widthMinusOverlap)) > 2.0 * config.Guidance.UTurnRadius;
+        const double Step = 1.0;
+        const double RunBack = 2000.0;
+        double runLimit = Math.Min(RunBack, stopAt);
+        double ahead = Math.Clamp(double.IsFinite(headlandAhead) ? headlandAhead : 0, 0, 2000);
+
+        if (track.Points.Count > 2)
+        {
+            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            if (curve.Count < 2) return default;
+            int near = 0;
+            double best = double.MaxValue;
+            for (int i = 0; i < curve.Count; i++)
+            {
+                double de = curve[i].Easting - position.Easting, dn = curve[i].Northing - position.Northing;
+                double d = de * de + dn * dn;
+                if (d < best) { best = d; near = i; }
+            }
+            // Does the curve's point order run the way the tractor is heading?
+            int i1 = Math.Min(near + 1, curve.Count - 1), i0 = Math.Max(near - 1, 0);
+            double tdx = curve[i1].Easting - curve[i0].Easting, tdy = curve[i1].Northing - curve[i0].Northing;
+            double travel = headingSameWay ? abHeading : abHeading + Math.PI;
+            int fwd = tdx * Math.Sin(travel) + tdy * Math.Cos(travel) >= 0 ? 1 : -1;
+            bool InsideAt(int i) => IsPointInsideCultivatedArea(curve[i].Easting, curve[i].Northing, boundary, headlandLine);
+            double Dist(int a, int b)
+            {
+                double de = curve[a].Easting - curve[b].Easting, dn = curve[a].Northing - curve[b].Northing;
+                return Math.Sqrt(de * de + dn * dn);
+            }
+            // The point abreast of the end ahead.
+            int at = near;
+            for (double walked = 0; at + fwd >= 0 && at + fwd < curve.Count && walked < ahead; at += fwd)
+                walked += Dist(at, at + fwd);
+            if (wideTurn)
+            {
+                // A wide turn lands where the pass first leaves the turn area ahead (remarks); from
+                // the headland, after it comes into it.
+                int first = near;
+                while (first != at && !InsideAt(first)) first += fwd;
+                if (first != at)
+                {
+                    while (first != at && InsideAt(first + fwd)) first += fwd;
+                    at = first;
+                }
+            }
+            if (!InsideAt(at))
+            {
+                // As for an AB line below: outside the fence at first, but not out of the field again.
+                bool found = false, inField = false;
+                for (double walked = 0; at - fwd >= 0 && at - fwd < curve.Count && walked <= RunBack; at -= fwd)
+                {
+                    walked += Dist(at, at - fwd);
+                    if (InsideAt(at - fwd)) { at -= fwd; found = true; break; }
+                    bool inFence = InsideFence(curve[at - fwd].Easting, curve[at - fwd].Northing, boundary);
+                    if (inFence) inField = true;
+                    else if (inField) return default;
+                }
+                if (!found) return default;
+            }
+            double length = 0;
+            int stop = at - fwd;
+            for (; stop >= 0 && stop < curve.Count && length <= runLimit && InsideAt(stop); stop -= fwd)
+                length += Dist(stop, stop + fwd);
+            if (length > runLimit || stop < 0 || stop >= curve.Count) return new LandingRun(length, null);
+            // Why the run ended: along the fence nearer than the area allows, or the pass's end.
+            double nearest = double.MaxValue;
+            for (int i = stop; i >= 0 && i < curve.Count; i -= fwd)
+            {
+                if (InsideAt(i)) return new LandingRun(length, nearest);
+                if (!InsideFence(curve[i].Easting, curve[i].Northing, boundary)) break;
+                nearest = Math.Min(nearest, FenceDistance(curve[i].Easting, curve[i].Northing, boundary));
+            }
+            return new LandingRun(length, null);
+        }
+
+        var pointA = track.Points[0];
+        var pointB = track.Points[track.Points.Count - 1];
+        double abDx = pointB.Easting - pointA.Easting, abDy = pointB.Northing - pointA.Northing;
+        double abLen = Math.Sqrt(abDx * abDx + abDy * abDy);
+        if (abLen < 0.01) return default;
+        double abNx = abDx / abLen, abNy = abDy / abLen;
+        double perpAngle = abHeading + Math.PI / 2;
+        double midE = (pointA.Easting + pointB.Easting) / 2 + Math.Sin(perpAngle) * distAway;
+        double midN = (pointA.Northing + pointB.Northing) / 2 + Math.Cos(perpAngle) * distAway;
+        // Along the line, + towards B; s is the tractor's way along it.
+        double s = headingSameWay ? 1 : -1;
+        double t0 = (position.Easting - midE) * abNx + (position.Northing - midN) * abNy;
+        bool InsideAtT(double t) => IsPointInsideCultivatedArea(midE + abNx * t, midN + abNy * t, boundary, headlandLine);
+
+        // The point abreast of the end ahead; when the pass ends sooner, the first inside behind it.
+        double tAt = t0 + s * ahead;
+        double Edge(double tIn, double tOut)
+        {
+            // The inside point nearest tOut, to a few centimetres.
+            for (int k = 0; k < 6; k++)
+            {
+                double m = (tIn + tOut) / 2;
+                if (InsideAtT(m)) tIn = m; else tOut = m;
+            }
+            return tIn;
+        }
+        double tFront = tAt;
+        if (wideTurn)
+        {
+            // A wide turn lands where the pass first leaves the turn area ahead (remarks); from
+            // the headland, after it comes into it.
+            double t = t0;
+            while (s * (tAt - t) > Step && !InsideAtT(t)) t += s * Step;
+            if (s * (tAt - t) > Step)
+            {
+                while (s * (tAt - t) > Step && InsideAtT(t + s * Step)) t += s * Step;
+                if (s * (tAt - t) > Step) { tFront = Edge(t, t + s * Step); tAt = t; }
+            }
+        }
+        if (!InsideAtT(tAt))
+        {
+            // Back from the end to the first of the pass in the cultivated area: the turn lands in
+            // the headland and the tractor drives there. Outside the fence at first is the angled
+            // end of a field; once inside, the pass must not leave the field again on the way
+            // (a bay in the fence between, W1 on Baetas: AutoSteer drove out through it).
+            bool found = false, inField = false;
+            for (double d = Step; d <= RunBack; d += Step)
+            {
+                double t = tAt - s * d;
+                if (InsideAtT(t)) { tAt = t; found = true; break; }
+                bool inFence = InsideFence(midE + abNx * t, midN + abNy * t, boundary);
+                if (inFence) inField = true;
+                else if (inField) return default;
+            }
+            if (!found) return default;
+            tFront = Edge(tAt, tAt + s * Step);
+        }
+        // The run back from there.
+        double back = 0;
+        for (double d = Step; d <= runLimit + Step && InsideAtT(tAt - s * d); d += Step) back = d;
+        double tBack = Edge(tAt - s * back, tAt - s * (back + Step));
+        double run = Math.Abs(tFront - tBack);
+        if (back > runLimit) return new LandingRun(run, null);
+        // Why the run ended: along the fence nearer than the area allows, or the pass's end.
+        double closest = double.MaxValue;
+        for (double d = back + Step; d <= RunBack; d += Step)
+        {
+            double t = tAt - s * d, e = midE + abNx * t, n = midN + abNy * t;
+            if (InsideAtT(t)) return new LandingRun(run, closest);
+            if (!InsideFence(e, n, boundary)) break;
+            closest = Math.Min(closest, FenceDistance(e, n, boundary));
+        }
+        return new LandingRun(run, null);
+    }
+
+    /// <summary>
+    /// Why no turn can land on pass <paramref name="pathsAway"/> at this end, in the operator's
+    /// words, with what was needed and what was there, as the other refusals say it
+    /// (<see cref="YouTurnStateMachine.NoTurnFitsMessage"/>); null when it can (<see cref="IsPathLandable"/>).
+    /// The operator drives the pass to its end and takes over there.
+    /// </summary>
+    public string? NoLandingMessage(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, Position position, bool headingSameWay, double headlandAhead,
+        int? fromPath = null)
+    {
+        if (IsPathLandable(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead, fromPath))
+            return null;
+        var run = Landing(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead, MinLandingLength, fromPath);
+        return NoLandingMessage(run, _configStore.Guidance.UTurnDistanceFromBoundary);
+    }
+
+    /// <summary>The operator's words for a landing too short (<see cref="NoLandingMessage(Models.Track.Track, double, int, Boundary?, IReadOnlyList{Vec3}?, Position, bool, double, int?)"/>).</summary>
+    /// <remarks>Along the fence only when the pass comes nearer it than the U-turn distance: a gap
+    /// in the area further in (a bay of the headland line) leaves a short piece, said as such.</remarks>
+    public static string NoLandingMessage(LandingRun run, double distanceFromBoundary) => run.FenceGap is double gap && gap < distanceFromBoundary
+        ? string.Format(CultureInfo.InvariantCulture,
+            "No U-turn onto the next pass: {0:0} m in, it runs {1:0.0} m from the boundary, {2:0.0} m needed - take over manually at the end of this pass",
+            run.Length, Math.Max(gap, 0), distanceFromBoundary)
+        : run.Length < 0.5
+            ? "No U-turn onto the next pass: none of it is in the field at this end - take over manually at the end of this pass"
+            : string.Format(CultureInfo.InvariantCulture,
+                "No U-turn onto the next pass: only {0:0} m of it at this end, {1:0} m needed - take over manually at the end of this pass",
+                run.Length, MinLandingLength);
+
+    /// <summary>How far a point is from the outer boundary.</summary>
+    private static double FenceDistance(double e, double n, Boundary? boundary)
+    {
+        if (boundary?.OuterBoundary is not { IsValid: true } outer) return double.MaxValue;
+        var pts = outer.Points;
+        double best = double.MaxValue;
+        for (int i = 0, j = pts.Count - 1; i < pts.Count; j = i++)
+            best = Math.Min(best, GeometryMath.PointToSegmentDistance(e, n, pts[j].Easting, pts[j].Northing, pts[i].Easting, pts[i].Northing));
+        return best;
+    }
+
+    /// <summary>
+    /// Is any of pass <paramref name="pathsAway"/> in the cultivated area between
+    /// <paramref name="from"/> and <paramref name="upTo"/> metres ahead of the tractor (abreast of
+    /// <paramref name="position"/>, the way it is heading)? A pass that meets the headland line
+    /// and comes back into the cultivated area further on (a corner of the headland cut across) has
+    /// its end there; not when it leaves the field (outside the fence) on the way: the pass ends
+    /// at the headland ahead. Sampled every 2 m.
+    /// </summary>
+    public bool CultivatedAhead(Models.Track.Track track, double abHeading, int pathsAway,
+        Boundary? boundary, IReadOnlyList<Vec3>? headlandLine, Position position, bool headingSameWay,
+        double from, double upTo = 2000)
+    {
+        const double Step = 2.0;
+        var config = _configStore;
+        double widthMinusOverlap = config.ActualToolWidth - config.Tool.Overlap;
+        double distAway = PassGeometry.Offset(track, pathsAway, widthMinusOverlap);
+        if (track.Points.Count < 2) return false;
+
+        if (track.Points.Count > 2)
+        {
+            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            if (curve.Count < 2) return false;
+            int near = 0;
+            double best = double.MaxValue;
+            for (int i = 0; i < curve.Count; i++)
+            {
+                double de = curve[i].Easting - position.Easting, dn = curve[i].Northing - position.Northing;
+                double d = de * de + dn * dn;
+                if (d < best) { best = d; near = i; }
+            }
+            int i1 = Math.Min(near + 1, curve.Count - 1), i0 = Math.Max(near - 1, 0);
+            double tdx = curve[i1].Easting - curve[i0].Easting, tdy = curve[i1].Northing - curve[i0].Northing;
+            double travel = headingSameWay ? abHeading : abHeading + Math.PI;
+            int fwd = tdx * Math.Sin(travel) + tdy * Math.Cos(travel) >= 0 ? 1 : -1;
+            double walked = 0, lastTested = double.MinValue;
+            for (int i = near; i + fwd >= 0 && i + fwd < curve.Count && walked <= upTo; i += fwd)
+            {
+                double de = curve[i + fwd].Easting - curve[i].Easting, dn = curve[i + fwd].Northing - curve[i].Northing;
+                walked += Math.Sqrt(de * de + dn * dn);
+                if (walked < from || walked - lastTested < Step) continue;
+                lastTested = walked;
+                if (OutsideFence(curve[i + fwd].Easting, curve[i + fwd].Northing, boundary)) return false;
+                if (IsPointInsideCultivatedArea(curve[i + fwd].Easting, curve[i + fwd].Northing, boundary, headlandLine)) return true;
+            }
+            return false;
+        }
+
+        var pointA = track.Points[0];
+        var pointB = track.Points[track.Points.Count - 1];
+        double abDx = pointB.Easting - pointA.Easting, abDy = pointB.Northing - pointA.Northing;
+        double abLen = Math.Sqrt(abDx * abDx + abDy * abDy);
+        if (abLen < 0.01) return false;
+        double abNx = abDx / abLen, abNy = abDy / abLen;
+        double perpAngle = abHeading + Math.PI / 2;
+        double midE = (pointA.Easting + pointB.Easting) / 2 + Math.Sin(perpAngle) * distAway;
+        double midN = (pointA.Northing + pointB.Northing) / 2 + Math.Cos(perpAngle) * distAway;
+        double s = headingSameWay ? 1 : -1;
+        double t0 = (position.Easting - midE) * abNx + (position.Northing - midN) * abNy;
+        for (double d = Math.Max(from, 0); d <= upTo; d += Step)
+        {
+            double t = t0 + s * d;
+            if (OutsideFence(midE + abNx * t, midN + abNy * t, boundary)) return false;
+            if (IsPointInsideCultivatedArea(midE + abNx * t, midN + abNy * t, boundary, headlandLine)) return true;
+        }
+        return false;
+    }
+
+    // The pass leaves the field here: cultivated ground beyond is not the same pass going on, it
+    // can't be driven to (field job J3, pass 8 across a bay in Baetas's fence, 2026-11-15 nightly).
+    private static bool OutsideFence(double easting, double northing, Boundary? boundary) =>
+        boundary?.OuterBoundary is { IsValid: true } outer && !outer.IsPointInside(easting, northing);
+
+    private static bool InsideFence(double e, double n, Boundary? boundary)
+        => boundary?.OuterBoundary is { IsValid: true } outer && outer.IsPointInside(e, n);
 
     private bool CheckOffsetLineInsideCultivated(
         Models.Track.Track currentTrack, double abHeading, int nextPathsAway,
@@ -259,8 +672,9 @@ public sealed class YouTurnPathingService
     }
 
     /// <summary>
-    /// Build the snake-pattern sequence for the cultivated area and rotate it so the
-    /// tractor's current pass comes first. Stored on the state object.
+    /// Build the snake-pattern sequence for the cultivated area, starting on the tractor's
+    /// current pass, with <paramref name="step"/> passes from one pass to the next (the rows the
+    /// operator skips plus one, at least 2). Stored on the state object.
     /// </summary>
     public void BuildSnakeSequence(
         Models.Track.Track referenceTrack,
@@ -268,27 +682,19 @@ public sealed class YouTurnPathingService
         GuidanceWorkingState guidance,
         YouTurnWorkingState turn,
         Boundary? boundary,
-        IReadOnlyList<Vec3>? headlandLine)
+        IReadOnlyList<Vec3>? headlandLine,
+        int step = 2)
     {
         var config = _configStore;
         double widthMinusOverlap = config.ActualToolWidth - config.Tool.Overlap;
         if (widthMinusOverlap < 0.5) return;
 
         // Walk outwards perpendicular to the reference track to find the pass-number range
-        // that fits inside the cultivated area (tested at the track's middle).
-        var pointA = referenceTrack.Points[0];
-        var pointB = referenceTrack.Points[referenceTrack.Points.Count - 1];
-        double perpAngle = abHeading + Math.PI / 2;
-        double midE = (pointA.Easting + pointB.Easting) / 2;
-        double midN = (pointA.Northing + pointB.Northing) / 2;
-
-        bool Inside(int pass)
-        {
-            double offsetDist = PassGeometry.Offset(referenceTrack, pass, widthMinusOverlap);
-            return IsPointInsideCultivatedArea(
-                midE + Math.Sin(perpAngle) * offsetDist, midN + Math.Cos(perpAngle) * offsetDist,
-                boundary, headlandLine);
-        }
+        // in the cultivated area: a pass counts when it is inside anywhere along its length, as
+        // for the normal turn's next pass. Tested at one point abreast of the middle of A and B,
+        // the passes of an L-shaped field's arm were left out, and on a curve the chord's
+        // middle can be far from the curve.
+        bool Inside(int pass) => IsPathInsideCultivated(referenceTrack, abHeading, pass, boundary, headlandLine);
 
         // Start from the nearest pass inside the area. A line drawn on the fence (All Edges,
         // a boundary edge) has pass 0 half a tool in, inside a headland wider than that: the
@@ -304,23 +710,19 @@ public sealed class YouTurnPathingService
         while (maxPath - seed < 200 && Inside(maxPath + 1)) maxPath++;
         while (seed - minPath < 200 && Inside(minPath - 1)) minPath--;
 
-        var fullSequence = AgOpenWeb.Services.Track.SwathOrderingService.GeneratePathSequence(
-            minPath, maxPath, AgOpenWeb.Services.Track.SwathPattern.Snake);
-
-        // Rotate so the sequence starts at the current pass — the tractor may start anywhere in the field.
-        // A pass outside the order (its middle is outside the cultivated area) is put in front of
-        // it, so the plan still starts from the pass the tractor is on and goes on to the first
-        // one; otherwise the plan would be made again on every cycle.
-        int currentIdx = fullSequence.IndexOf(guidance.HowManyPathsAway);
-        turn.SnakeSequence = currentIdx > 0
-            ? fullSequence.Skip(currentIdx).Concat(fullSequence.Take(currentIdx)).ToList()
-            : currentIdx < 0
-                ? fullSequence.Prepend(guidance.HowManyPathsAway).ToList()
-                : fullSequence;
+        // Started on the current pass: the tractor may start anywhere in the field. A pass outside
+        // the order (its middle is outside the cultivated area) is put in front of it, so the plan
+        // still starts from the pass the tractor is on and goes on to the first one; otherwise the
+        // plan would be made again on every cycle. The step is the operator's: the order was the
+        // fixed snake (one pass in two), so the row count did nothing in this mode and changing it
+        // planned the same turn again (a tester's field, 25 Nov 2026).
+        step = Math.Max(2, step);
+        turn.SnakeSequence = AgOpenWeb.Services.Track.SwathOrderingService.SkipAndFillFrom(
+            minPath, maxPath, guidance.HowManyPathsAway, step);
         turn.SnakeIndex = 0;
 
-        _logger.LogDebug("[YouTurn] Built snake sequence (rotated from path {Cur}): [{Seq}]",
-            guidance.HowManyPathsAway, string.Join(", ", turn.SnakeSequence));
+        _logger.LogDebug("[YouTurn] Built snake sequence (every {Step} passes, from path {Cur}): [{Seq}]",
+            step, guidance.HowManyPathsAway, string.Join(", ", turn.SnakeSequence));
     }
 
     /// <summary>

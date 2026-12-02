@@ -25,6 +25,7 @@ public partial class MainViewModel
 
     // Backing fields for properties
     private bool _isSimulatorEnabled;
+    private bool _isSimulatorDrivingSteering;
     private double _simulatorSteerAngle;
     // The operator's steer while guidance drives the sim; restored when it stops (#411).
     private double _simManualSteerAngle;
@@ -33,6 +34,14 @@ public partial class MainViewModel
     private bool _isSimulatorSpeed10x;
 
     #endregion
+
+    /// <summary>The simulator can't be turned on while a receiver sends fixes: it is the GPS source.</summary>
+    public const string SimulatorRefusedMessage =
+        "Simulator not turned on: a GPS receiver is sending fixes, and it is the GPS source while it does";
+
+    /// <summary>A receiver's fixes arrived while the simulator ran: the simulator stops.</summary>
+    public const string SimulatorGivesWayMessage =
+        "Simulator off: a GPS receiver started sending fixes, and it is the GPS source now";
 
     #region Simulator Event Handlers
 
@@ -43,6 +52,9 @@ public partial class MainViewModel
         // sim and a live source must not drive the pipeline at once (see #478).
         if (_gpsService.IsGpsLive)
         {
+            // Said, not only done: the simulator went off with no word, and the operator
+            // could not tell why (the HAT on the bench, 2026-11-15).
+            ReportFailure(SimulatorGivesWayMessage);
             IsSimulatorEnabled = false; // stops the timer + emits a final stationary frame
             return;
         }
@@ -139,6 +151,8 @@ public partial class MainViewModel
             // while real (parsed) GPS data is arriving over UDP (see #478).
             if (value && !_isSimulatorEnabled && _gpsService.IsGpsLive)
             {
+                // The button did nothing on screen: the operator is told why.
+                ReportFailure(SimulatorRefusedMessage);
                 OnPropertyChanged(); // snap the bound toggle back to off
                 return;
             }
@@ -161,6 +175,20 @@ public partial class MainViewModel
 
             if (SetProperty(ref _isSimulatorEnabled, value))
             {
+                // A change of GPS source takes AutoSteer off, before the pipeline is told.
+                // Engaged on the simulator, it would go on steering the real tractor to the
+                // simulated line as soon as the receiver's fix takes over (the simulator
+                // stops by itself then, OnSimulatorTick): nobody engaged it on that tractor.
+                if (IsAutoSteerEngaged)
+                {
+                    string why = value ? "simulator turned on" : "simulator turned off";
+                    ToggleAutoSteerCommand?.Execute(why);
+                    ReportFailure("AutoSteer off: " + why);
+                }
+                // The bench choice ends with the simulator: the next time it is turned on
+                // the tablet may be on the tractor.
+                if (!value) IsSimulatorDrivingSteering = false;
+
                 State.Simulator.IsEnabled = value; // mirror for the web-UI projector
                 _gpsPipelineService.SetSimulatorEnabled(value); // no steer speed limits on the sim (#106)
                 // Persist the "simulator is the GPS source" preference through
@@ -188,6 +216,51 @@ public partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// The operator's choice, for a bench test (a steering motor on the desk): the simulator
+    /// moves the real steering, so PGN 254 says steer while AutoSteer is engaged on the
+    /// simulator. Off by default, when the simulator never asks the steer module to steer.
+    /// It is never saved, and it is dropped when the simulator is turned off (a receiver's fix
+    /// does that too) and when the steer module goes silent (the next one heard may be the
+    /// tractor's): it must not be left on when the tablet goes back to the tractor. A change
+    /// takes AutoSteer off first, so the steering never starts or stops under an engaged line.
+    /// </summary>
+    public bool IsSimulatorDrivingSteering
+    {
+        get => _isSimulatorDrivingSteering;
+        set
+        {
+            if (value && !_isSimulatorEnabled) value = false;   // only with the simulator on
+            if (_isSimulatorDrivingSteering == value) return;
+
+            if (IsAutoSteerEngaged)
+            {
+                string why = value ? "the simulator now moves the real steering"
+                                   : "the simulator no longer moves the real steering";
+                ToggleAutoSteerCommand?.Execute(why);
+                ReportFailure("AutoSteer off: " + why);
+            }
+
+            SetProperty(ref _isSimulatorDrivingSteering, value);
+            State.Simulator.SteersModule = value; // mirror for the web-UI projector (the steer bar)
+            _gpsPipelineService.SetSimulatorSteersModule(value);
+            _logger.LogInformation("[Simulator] The steer module is {What}",
+                value ? "driven by the simulator (bench test)" : "not driven by the simulator");
+            StatusMessage = value
+                ? "Simulator: AutoSteer now moves the real steering (bench test)"
+                : "Simulator: the steer module is not driven";
+        }
+    }
+
+    /// <summary>The steer module went silent (it answered until now): the simulator's leave to
+    /// move the steering ends with it. The next module heard may be the tractor's. Called with
+    /// the module check's result, before it is stored.</summary>
+    internal void DropBenchChoiceWhenSteerModuleGoesSilent(bool steerModuleOk)
+    {
+        if (State.Connections.IsAutoSteerDataOk && !steerModuleOk)
+            IsSimulatorDrivingSteering = false;
+    }
+
     public double SimulatorSteerAngle
     {
         get => _simulatorSteerAngle;
@@ -196,15 +269,12 @@ public partial class MainViewModel
             SetProperty(ref _simulatorSteerAngle, value);
             State.Simulator.SteerAngle = value; // mirror for the web-UI projector
             PersistentState.SimulatorSteerAngle = value; // persisted on close
-            OnPropertyChanged(nameof(SimulatorSteerAngleDisplay)); // Notify display property
             if (_isSimulatorEnabled)
             {
                 _simulatorService.SteerAngle = value;
             }
         }
     }
-
-    public string SimulatorSteerAngleDisplay => $"{_simulatorSteerAngle:F1}°";
 
     /// <summary>
     /// Simulator speed in kph. Range: -10 to +25 kph (or -100 to +250 with 10x enabled).
@@ -313,14 +383,6 @@ public partial class MainViewModel
         StatusMessage = saved
             ? $"Simulator reset to {latitude:F8}, {longitude:F8}"
             : $"Reset to {latitude:F8}, {longitude:F8} (save failed: {_settingsService.GetSettingsFilePath()})";
-    }
-
-    /// <summary>
-    /// Get current simulator position
-    /// </summary>
-    public AgOpenWeb.Models.Wgs84 GetSimulatorPosition()
-    {
-        return _simulatorService.CurrentPosition;
     }
 
     #endregion

@@ -18,8 +18,6 @@ public partial class MainViewModel
 {
     #region Guidance State
 
-    // Track guidance state (carried between iterations for track snapping/preview)
-    private TrackGuidanceState? _trackGuidanceState;
 
     #endregion
 
@@ -58,6 +56,22 @@ public partial class MainViewModel
         _logger.LogInformation("[AutoSteer] Off: {Reason}", reason);
 
     /// <summary>
+    /// Why the dual antenna's heading can't be steered with, from the last GPS cycle, or null.
+    /// Across the direction of travel: its offset doesn't match how the antennas are mounted.
+    /// Reversing while the operator engages: either the tractor is reversing (drive forward
+    /// first), or it isn't and the offset is 180° out. Either way guidance would steer the
+    /// wrong way.
+    /// </summary>
+    private string? WhyDualHeadingCannotSteer()
+    {
+        if (double.IsFinite(_dualHeadingOffTravelDeg))
+            return Services.Pipeline.GpsPipelineService.DualHeadingOffTravelText(_dualHeadingOffTravelDeg);
+        if (_dualReadsReverse)
+            return "the dual antenna reads reversing: drive forward, and if the tractor already is, its Heading offset is 180° out (GPS tab)";
+        return null;
+    }
+
+    /// <summary>
     /// Why the steer module stopped steering, as far as the app can tell. The module's own
     /// pressure or current kickout clears the same PGN 253 bit as its switch and button, so
     /// the latest sensor reading (PGN 250) goes with it when a sensor is in use.
@@ -76,9 +90,9 @@ public partial class MainViewModel
 
     private void OnAutoSteerStateUpdated(object? sender, VehicleStateSnapshot state)
     {
-        // AutoSteer fires StateUpdated at the unified control-loop rate
-        // (100 Hz, decoupled from GPS — see Plans/Completed/
-        // UNIFIED_CONTROL_LOOP_PLAN.md). Latency display can't sit on this
+        // AutoSteer fires StateUpdated on the module receive thread, at the GPS rate and on a
+        // PGN 253 switch change (MainViewModel.Threads.cs; it was 100 Hz when this was written,
+        // Plans/Completed/UNIFIED_CONTROL_LOOP_PLAN.md). Latency display can't sit on this
         // path — at 100 Hz the PropertyChanged → TextLayout cascade for
         // the status-bar "Lat: 0.00ms" readout was 5.9% main-thread CPU
         // (Phase 2b trace). We cache the latest value here and let
@@ -96,6 +110,7 @@ public partial class MainViewModel
 
     private void ApplyTramState(byte tramState)
     {
+        AssertHostLoop();
         TramControlByte = tramState;
         _mapService.SetTramControlByte(tramState);
         // The web tram lights: the detected bits, plus the manual overrides (#451).

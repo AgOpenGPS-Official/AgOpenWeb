@@ -16,6 +16,10 @@ namespace AgOpenWeb.Models;
 /// </summary>
 public class BoundaryPolygon
 {
+    /// <summary>The properties of this part's feature in field.geojson that this build does not
+    /// read (a newer build's, another tool's), written back as they were (FIELD_FILE_FORMATS.md).</summary>
+    public IReadOnlyDictionary<string, object?>? UnknownProperties { get; set; }
+
     /// <summary>
     /// Boundary points (Easting, Northing, Heading in local coordinates)
     /// Minimum 3 points required for valid polygon
@@ -33,6 +37,7 @@ public class BoundaryPolygon
         public required List<BoundaryPoint> Source { get; init; }
         public required int Count { get; init; }
         public required PolygonSlabIndex? Slabs { get; init; }
+        public required PolygonClearGrid? Clear { get; init; } // where the inside is clear of the outline
         public required double MinEasting { get; init; }
         public required double MaxEasting { get; init; }
         public required double MinNorthing { get; init; }
@@ -106,11 +111,13 @@ public class BoundaryPolygon
             }
         }
 
+        var slabs = PolygonSlabIndex.Build(points);
         return new Index
         {
             Source = points,
             Count = points.Count,
-            Slabs = PolygonSlabIndex.Build(points),
+            Slabs = slabs,
+            Clear = PolygonClearGrid.Build(slabs),
             MinEasting = minE, MaxEasting = maxE, MinNorthing = minN, MaxNorthing = maxN,
             Grid = grid, GridOffsetE = offsetE, GridOffsetN = offsetN,
         };
@@ -143,13 +150,6 @@ public class BoundaryPolygon
             }
         }
     }
-
-    /// <summary>
-    /// Check if point is definitely inside the bounding box with margin (potential fast accept)
-    /// </summary>
-    private static bool IsDeepInsideBounds(Index index, double easting, double northing, double margin) =>
-        easting > index.MinEasting + margin && easting < index.MaxEasting - margin &&
-        northing > index.MinNorthing + margin && northing < index.MaxNorthing - margin;
 
     /// <summary>
     /// Whether this is a drive-through boundary (true) or avoid boundary (false)
@@ -226,13 +226,26 @@ public class BoundaryPolygon
         if (Points.Count < 3)
             return BoundaryResult.FullyInside; // No boundary = always inside
 
-        // FAST PATH: If section center is deep inside bounding box (50m+ from any edge),
-        // skip expensive polygon intersection tests - we're definitely fully inside
-        const double DEEP_INSIDE_MARGIN = 50.0; // meters from bounding box edge
+        // FAST PATH: nothing of the outline is within the section's half width of its centre and
+        // the centre is inside, so the whole section is: skip the intersection tests. The
+        // bounding box moved in 50 m was used here, and a section in a notch of the fence (deep
+        // inside the box, outside the field) was answered "inside": the sections stayed on there.
         var index = Current();
-        if (IsDeepInsideBounds(index, sectionCenter.Easting, sectionCenter.Northing, DEEP_INSIDE_MARGIN + halfWidth))
+        if (index.Clear != null && index.Clear.IsClearInside(sectionCenter.Easting, sectionCenter.Northing, halfWidth))
         {
             return BoundaryResult.FullyInside;
+        }
+
+        // FAST PATH: the section's line, with a 1 m margin, lies wholly beside the bounding box: no edge can cross it and its ends and centre
+        // are outside, so the walk below would answer fully outside. An obstacle away from the
+        // tool is this case, every section three times a control tick (82 obstacles cost
+        // 0.8 ms and 1.5 MB a tick without it).
+        {
+            double reach = halfWidth + 1.0;
+            double dE = Math.Abs(Math.Cos(heading)) * reach, dN = Math.Abs(Math.Sin(heading)) * reach;
+            if (sectionCenter.Easting + dE < index.MinEasting || sectionCenter.Easting - dE > index.MaxEasting ||
+                sectionCenter.Northing + dN < index.MinNorthing || sectionCenter.Northing - dN > index.MaxNorthing)
+                return BoundaryResult.FullyOutside;
         }
 
         // Precompute transform
@@ -263,8 +276,12 @@ public class BoundaryPolygon
             var intercept = GeometryMath.GetXInterceptAtYZero(p1, p2);
             if (intercept.HasValue)
             {
-                // Only count crossings within section width (with margin)
-                if (intercept.Value >= -halfWidth - 1.0 && intercept.Value <= halfWidth + 1.0)
+                // Only crossings on the section itself: the walk below starts at its left end
+                // (inside or not), so a crossing beyond either end must not toggle it. Counted up to
+                // 1 m beyond the ends, an edge crossing the section's line just past its end turned
+                // a section wholly in the field to 0 % inside (path job scenarios P1, the outer
+                // section shut along the boundary on the first lap).
+                if (intercept.Value > -halfWidth && intercept.Value < halfWidth)
                 {
                     crossings.Add(intercept.Value);
                 }

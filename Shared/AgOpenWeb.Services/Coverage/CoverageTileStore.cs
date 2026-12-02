@@ -71,9 +71,36 @@ internal sealed class CoverageTileStore
 
     // ---------- manifest ----------
 
+    /// <summary>
+    /// The manifest version this build writes. A coverage folder in a newer version is never
+    /// read or written by this build (<see cref="IsNewerFormat"/>): reading it would set the
+    /// manifest aside as damaged, and the next save would replace it and delete the tiles it
+    /// doesn't know.
+    /// </summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>The manifest (or its backup) was written by a newer build.</summary>
+    public bool IsNewerFormat =>
+        ManifestVersionOf(ManifestPath) > CurrentSchemaVersion
+        || ManifestVersionOf(ManifestPath + AtomicJsonFile.BackupSuffix) > CurrentSchemaVersion;
+
+    private static int ManifestVersionOf(string path)
+    {
+        if (!File.Exists(path)) return CurrentSchemaVersion;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(nameof(Manifest.SchemaVersion), out var v) && v.TryGetInt32(out int n))
+                return n;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException) { }
+        return CurrentSchemaVersion;
+    }
+
     public sealed class Manifest
     {
-        public int SchemaVersion { get; set; } = 1;
+        public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public double DisplayCellSize { get; set; }
         public double TotalWorkedArea { get; set; }
         public double MinE { get; set; }
@@ -87,8 +114,10 @@ internal sealed class CoverageTileStore
 
     public Manifest? ReadManifest()
     {
+        if (IsNewerFormat)
+            return null; // never set a newer build's manifest aside as damaged
         var result = AtomicJsonFile.Read<Manifest>(ManifestPath, JsonOptions,
-            m => m.SchemaVersion == 1 && m.DisplayCellSize > 0 && m.MaxE > m.MinE && m.MaxN > m.MinN);
+            m => m.SchemaVersion == CurrentSchemaVersion && m.DisplayCellSize > 0 && m.MaxE > m.MinE && m.MaxN > m.MinN);
         return result.Loaded ? result.Value : null;
     }
 
@@ -295,15 +324,29 @@ internal sealed class CoverageTileStore
             File.Delete(path);
     }
 
-    /// <summary>Delete display folders other than the one in use.</summary>
+    /// <summary>
+    /// Delete display folders other than the one in use. Best effort: by now the tiles and the
+    /// manifest are written, and the manifest names the folder in use, so a folder that can't
+    /// be removed is only left over. A synced folder (OneDrive) can refuse it for a while (#544
+    /// logs); it is tried again at the next full save, and the save is not reported as failed.
+    /// </summary>
     public void DeleteOtherDisplayDirs(double keepCellSize)
     {
         if (!Directory.Exists(Root))
             return;
         var keep = Path.GetFileName(DisplayDir(keepCellSize));
         foreach (var dir in Directory.EnumerateDirectories(Root, "s*"))
-            if (Path.GetFileName(dir) != keep)
+        {
+            if (Path.GetFileName(dir) == keep) continue;
+            try
+            {
                 Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[Coverage] Old display folder {Path.GetFileName(dir)} not removed yet: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>

@@ -227,6 +227,23 @@ function updateHeadlandHud() {
   hlHud.style.display = 'block';
 }
 
+// Contour: the line ahead can't be driven as a lap, so the operator should take over before
+// it gets there (ContourAheadCheck on the host): it turns back where the field narrows, runs
+// onto ground already sprayed, or ends.
+const contourAheadHud = document.getElementById('contour-ahead-hud');
+function updateContourAheadHud() {
+  const op = tick && tick.op;
+  const what = op && op.contour ? op.contourAhead | 0 : 0;
+  if (!what) { contourAheadHud.style.display = 'none'; return; }
+  const m = Math.max(0, op.contourAheadM || 0);
+  const dist = fmtUnit(m, 'm', 0);
+  const text = what === 1 ? tr('The contour line turns back in {d}: take over', { d: dist })
+    : what === 2 ? tr('The contour line runs onto sprayed ground in {d}: take over', { d: dist })
+    : tr('The contour line ends in {d}: take over', { d: dist });
+  if (contourAheadHud.textContent !== text) contourAheadHud.textContent = text;
+  contourAheadHud.style.display = 'block';
+}
+
 // Top status bar — DOM overlay: a two-line
 // left stack (Fix dot + text + Age on top, a rotating Field/Stats/AB-line below
 // with a pause toggle), and a right cluster (aggregate Modules dot + per-module
@@ -236,7 +253,7 @@ const SB = {
   bar: document.getElementById('statusbar'),
   pause: document.getElementById('sb-pause'),
   fixDot: document.getElementById('sb-fixdot'), fix: document.getElementById('sb-fix'),
-  age: document.getElementById('sb-age'), rot: document.getElementById('sb-rot'),
+  age: document.getElementById('sb-age'), hz: document.getElementById('sb-hz'), rot: document.getElementById('sb-rot'),
   speed: document.getElementById('sb-speed'), unit: document.getElementById('sb-unit'),
   hdg: document.getElementById('sb-hdg'),
   modAgg: document.getElementById('sb-modagg'), modBtn: document.getElementById('sb-modbtn'),
@@ -283,19 +300,6 @@ function fmtArea(m2) { return fmtUnit(m2 * 0.0001, 'ha'); }
 function fmtRate(haPerHr) { return haPerHr == null ? '—' : fmtUnit(haPerHr, 'ha', 1) + '/hr'; }
 // Work rate from speed (m/s) × tool width; null without a tool width (#398).
 function workRateHa(speedMs) { const tw = toolWidthM(); return tw > 0 ? speedMs * 3600 * tw / 10000 : null; }
-// Workable area (m²) from the Scene the client already has: headland polygon if
-// present, else the outer boundary (shoelace) — matches WorkableAreaSqM.
-function shoelace(pts) {
-  let a = 0;
-  for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; a += pts[i].e * pts[j].n - pts[j].e * pts[i].n; }
-  return Math.abs(a / 2);
-}
-function workableAreaSqM() {
-  if (scene && scene.headland && scene.headland.length >= 3) return shoelace(scene.headland);
-  if (scene && scene.boundaries && scene.boundaries.length && scene.boundaries[0].length >= 3)
-    return shoelace(scene.boundaries[0]);
-  return 0;
-}
 // Active track heading (deg, 0 = north) from its first two Scene points.
 function activeTrackHeadingDeg() {
   if (!scene || !tick || !tick.activeTrackName) return null;
@@ -314,8 +318,12 @@ function rotatingLineText() {
   }
   if (sbPage === 1) { // Stats
     if (!scene || !scene.hasField) return '—';
-    const workable = workableAreaSqM(), worked = s.workedAreaSqM || 0;
-    const leftPct = workable > 0 ? ((workable - worked) * 100 / workable) : 100;
+    // Left: the field data card's Remaining, the field less its inner boundaries (AgOpenGPS
+    // CFieldData.WorkedAreaRemainPercentage; MainViewModel.RemainingPercent), never under 0. The
+    // headland's area was taken, while the worked area counts the headland passes too, so a
+    // tester's field read "Left -14%".
+    const fd = s.fieldData, total = fd ? fd.boundaryAreaSqM : 0, worked = s.workedAreaSqM || 0;
+    const leftPct = total > 0 ? Math.max(0, total - worked) * 100 / total : 100;
     const haPerHr = workRateHa(lastTick ? lastTick.speed : 0);
     return tr('Done {area}  Left {pct}%  Rate {rate}', { area: fmtArea(worked), pct: leftPct.toFixed(0), rate: fmtRate(haPerHr) });
   }
@@ -465,6 +473,14 @@ function renderStatusBar() {
   SB.fixDot.style.background = s.gpsLost ? '#6b7280' : fixColor(s.fixQuality);
   SB.fix.textContent = s.fixText || '—';
   SB.age.textContent = tr('Age {age}', { age: Number.isFinite(s.age) ? s.age.toFixed(1) : '—' }); // NaN: the sentence has no age ($KSXT)
+  // The rate the fixes arrive at, as AgOpenGPS shows it; red while the host judges them
+  // faulty (gaps or bursts: a link fault, #922). Nothing with the simulator or no GPS.
+  const fixes = (s.dataQuality || []).find(q => q.name === 'GPS positions');
+  const hz = fixes && !s.simEnabled && !s.gpsLost && fixes.rateHz > 0 ? fixes.rateHz : 0;
+  const hzText = hz ? (Math.abs(hz - Math.round(hz)) < 0.05 ? hz.toFixed(0) : hz.toFixed(1)) + ' Hz' : '';
+  if (SB.hz.textContent !== hzText) SB.hz.textContent = hzText;
+  // Red while any sensor on the receiver's data calls it faulty.
+  SB.hz.classList.toggle('bad', !!hz && s.dataQuality.some(q => q.faulty && q.name.startsWith('GPS ')));
   SB.rot.textContent = rotatingLineText();
   renderFieldCard();
   // Speed from the live tick (m/s), formatted per the host's unit preference.
@@ -592,10 +608,10 @@ function buildZoneRow(zones) {
   sectionBar.appendChild(row);
 }
 function renderSectionBar() {
-  // Only with a field open AND a master (auto or manual) engaged.
+  // Whenever a field is open, as AgOpenGPS shows them once a job starts (#681): each section
+  // runs by its own state (a tap cycles Off, Auto, On) and the master buttons set them all.
   const secs = tick && tick.sections;
-  const visible = !!(scene && scene.hasField && tick && tick.op
-    && (tick.op.sectionManual || tick.op.sectionAuto) && secs && secs.length);
+  const visible = !!(scene && scene.hasField && secs && secs.length);
   sectionBar.classList.toggle('open', visible);
   if (!visible) { _secCount = -1; return; } // force a rebuild when it reappears
   const zones = zoneLayout();
@@ -728,10 +744,11 @@ function renderRightNav() {
   RN.steerI.parentElement.classList.toggle('not-steering', !!(op.autoSteer && op.moduleNotSteering));
 }
 
-// Auto-U-turn approach indicator (upper-right): green direction arrow + distance to
-// trigger + turn-type glyph; shown while auto U-turn is
-// armed with a pending turn. Turn type comes from config (Omega / Sagitta); distance honours
-// the metric/imperial unit like the headland HUD.
+// Auto-U-turn approach indicator (upper-right): direction arrow + distance to trigger +
+// turn-type glyph; shown while auto U-turn is on with a field and a track, except during a
+// turn. Green with the distance while a turn is planned; orange with no distance when none is,
+// as AgOpenGPS's button, so the direction can still be swapped then (#693). Turn type comes
+// from config (Omega / Sagitta); distance honours the metric/imperial unit like the headland HUD.
 const UTI = {
   root: document.getElementById('uturn-indicator'),
   arrow: document.getElementById('uti-arrow'),
@@ -751,10 +768,13 @@ const UTURN_GLYPH = {
 function renderUTurnIndicator() {
   if (!UTI.root) return;
   const op = tick && tick.op;
-  const show = !!(scene && scene.hasField && op && op.youturn && op.distToTrigger > 0);
+  const planned = !!(op && op.distToTrigger > 0);
+  const turning = !planned && !!(scene && scene.uTurnPath && scene.uTurnPath.length);
+  const show = !!(scene && scene.hasField && op && op.youturn && tick.activeTrackName) && !turning;
   UTI.root.hidden = !show;
   if (!show) return;
-  UTI.dist.textContent = fmtUnit(op.distToTrigger, 'm', 0);
+  UTI.root.classList.toggle('none', !planned);
+  UTI.dist.textContent = planned ? fmtUnit(op.distToTrigger, 'm', 0) : '—';
   UTI.arrow.classList.toggle('left', !!op.turnLeft);
   const style = (config && config.uturn && config.uturn.style) || 0;
   UTI.typePath.setAttribute('d', UTURN_GLYPH[style] || UTURN_GLYPH[0]);

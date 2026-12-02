@@ -38,6 +38,11 @@ public class PersistentAppState : ObservableObject
     /// <summary>For testing — replace the singleton instance.</summary>
     public static void SetInstance(PersistentAppState state) => _instance = state;
 
+    /// <summary>The backend that used <paramref name="state"/> stopped: the static lets go of it
+    /// (<see cref="BackendStateLease"/>); the next backend reads appstate.json into a new one.</summary>
+    internal static void Release(PersistentAppState state) =>
+        System.Threading.Interlocked.CompareExchange(ref _instance, null, state);
+
     // ---- Window geometry (Desktop; ignored on mobile) ----
     private double _windowWidth = 1200;
     public double WindowWidth { get => _windowWidth; set => SetProperty(ref _windowWidth, value); }
@@ -72,7 +77,7 @@ public class PersistentAppState : ObservableObject
     private double _cameraPitch = -60.0;
     public double CameraPitch { get => _cameraPitch; set => SetProperty(ref _cameraPitch, Math.Clamp(value, -90, -20)); }
 
-    private CameraMode _cameraMode = CameraMode.Map;
+    private CameraMode _cameraMode = CameraMode.HeadingUp; // centred, heading up: AgOpenGPS's default (#730)
     public CameraMode CameraMode { get => _cameraMode; set => SetProperty(ref _cameraMode, value); }
 
     // ---- Web client camera view (browser / CanvasKit PWA) ----

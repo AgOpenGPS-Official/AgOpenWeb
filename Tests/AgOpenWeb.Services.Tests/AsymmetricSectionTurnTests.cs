@@ -70,7 +70,9 @@ public class AsymmetricSectionTurnTests
         config.Tool.SetSectionWidth(1, 500); // 5m right (outer during left turn)
 
         // Fixed rear at rear axle (worst case for inner edge reversal)
-        config.Tool.HitchLength = 0;
+        // A fixed tool's working point 0 m from the rear axle: the tractor's hitch there, the tool on it (#547).
+        config.Vehicle.ThreePointHitchLength = config.Vehicle.FrontHitchLength = System.Math.Abs(0);
+        config.Tool.WorkingPointFromHitch = 0;
         config.Tool.TrailingHitchLength = 0;
         config.Tool.IsToolRearFixed = true;
         config.Tool.IsToolTrailing = false;
@@ -129,19 +131,8 @@ public class AsymmetricSectionTurnTests
         // pipeline reads it for GpsCycleResult.
         _controlLoop = new ManualSteerMachineLoop(frequencyHz: 10.0);
         _sectionControl.TickHz = 10.0;
-        _controlLoop.Ticked += ts =>
-        {
-            if (_estimator.GetLatestSnapshot() is null) return;
-            var pose = _estimator.GetPose(ts);
-            _toolPosition.Update(
-                new Vec3(pose.Position.Easting, pose.Position.Northing, pose.Heading),
-                pose.Heading);
-            _sectionControl.Update(
-                _toolPosition.ToolPosition,
-                _toolPosition.ToolHeading,
-                pose.Heading,
-                pose.SpeedMps);
-        };
+        // The production tick (ControlTick), not a copy of it.
+        _controlLoop.Ticked += new ControlTick(_toolPosition, _sectionControl, _autoSteer, _estimator).Run;
         _controlLoop.Start();
         _pipeline.PoseEstimatorUpdated += ts => _controlLoop.Tick(ts);
         _pipeline.CycleCompleted += r => { lock (_results) _results.Add(r); };

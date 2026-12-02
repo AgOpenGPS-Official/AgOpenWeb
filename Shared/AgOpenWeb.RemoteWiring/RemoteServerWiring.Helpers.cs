@@ -15,13 +15,22 @@ namespace AgOpenWeb.RemoteWiring;
 public static partial class RemoteServerWiring
 {
     // A browser without control is an observer: it sees everything and changes nothing
-    // (#397). Only these ids run for it; the hub handles control.* and diag.ping itself.
+    // (#397). Only these ids run for it; the hub handles control.*, diag.ping and diag.client itself.
     // Fail-closed: a new id needs control unless it is added here, and only a request
     // that changes no setting, data or machine state belongs here.
     internal static readonly System.Collections.Generic.HashSet<string> ObserverIds = new()
     {
         "boundary.refresh", // rebuilds the boundary menu list from the open field
+        "lists.refresh",    // a panel showing fields, jobs or profiles opened: read them again (#604)
+        "import.scan",      // lists the Import folder for a picker that opened
     };
+
+    /// <summary>A number a command carries, finite only. "NaN" and "Infinity" parse as numbers and
+    /// pass every "more than" test and <c>Math.Clamp</c>: <c>offset.set|NaN,0</c> put every GPS
+    /// position at NaN. The page checks its numbers first; this is for any other sender.</summary>
+    internal static bool FiniteNumber(string text, out double d) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out d) && double.IsFinite(d);
 
     /// <summary>Parse a whole-number setting, rounding a decimal ("12.5" → 13) rather than
     /// rejecting it (#112).</summary>
@@ -34,6 +43,32 @@ public static partial class RemoteServerWiring
             return false;
         i = (int)Math.Round(d, MidpointRounding.AwayFromZero);
         return true;
+    }
+
+    // config.set as the web client sends it, with the Vehicle & Tool values no machine has
+    // refused (VehicleToolLimits: a negative wheelbase steers away from the line, an overlap as
+    // wide as the implement puts every pass on one line). Returns why a value was refused, or
+    // what the app changed on its own, for the operator; null when it was simply applied.
+    private static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
+        AgOpenWeb.Services.Interfaces.IConfigurationService cfg, string key, string val)
+    {
+        if (AgOpenWeb.Models.Configuration.VehicleToolLimits.Check(key, val, store) is { } refused)
+            return refused;
+
+        var tool = store.Tool;
+        bool harvester = store.Vehicle.Type == AgOpenWeb.Models.VehicleType.Harvester;
+        bool wasFront = tool.IsToolFrontFixed;
+
+        ApplyConfigSet(store, cfg, key, val);
+
+        if (AgOpenWeb.Models.Configuration.VehicleToolLimits.ApplySectionTiming(key, store) is { } timing)
+            return timing;
+        // A harvester's header is front-mounted (#111): say so rather than ignore the choice.
+        if (key == "tool.type" && harvester && !string.Equals(val, "front", System.StringComparison.OrdinalIgnoreCase))
+            return "A combine takes only a front implement (its header)";
+        if (key == "vehicle.type" && !harvester && store.Vehicle.Type == AgOpenWeb.Models.VehicleType.Harvester && !wasFront)
+            return "Implement set to front: a combine takes only a front implement";
+        return null;
     }
 
     // Config bridge (Phase 9a+): apply one "key:value" config write from the web client.
@@ -90,6 +125,8 @@ public static partial class RemoteServerWiring
                 return;
             case "vehicle.hitchType": if (I(out var ht)) veh.HitchType = ht; return;
             case "vehicle.hitchLength": if (D(out var d1)) veh.HitchLength = d1; return;
+            case "vehicle.threePointHitchLength": if (D(out var d1b)) veh.ThreePointHitchLength = d1b; return;
+            case "vehicle.frontHitchLength": if (D(out var d1c)) veh.FrontHitchLength = d1c; return;
             case "vehicle.wheelbase": if (D(out var d2)) veh.Wheelbase = d2; return;
             case "vehicle.trackWidth": if (D(out var d3)) veh.TrackWidth = d3; return;
             case "vehicle.antennaPivot": if (D(out var d4)) veh.AntennaPivot = d4; return;
@@ -124,7 +161,7 @@ public static partial class RemoteServerWiring
             case "tool.type": // front/rear/tbt/trailing; a harvester only takes front (#111)
                 tool.SetToolType(veh.Type == AgOpenWeb.Models.VehicleType.Harvester ? "front" : val); return;
             case "tool.hitchType": if (I(out var th)) tool.HitchType = th; return;
-            case "tool.hitchLength": if (D(out var t1)) tool.HitchLength = t1; return;
+            case "tool.workingPointFromHitch": if (D(out var t1)) tool.WorkingPointFromHitch = t1; return;
             case "tool.trailingHitchLength": if (D(out var t2)) tool.TrailingHitchLength = t2; return;
             case "tool.tankTrailingHitchLength": if (D(out var t3)) tool.TankTrailingHitchLength = t3; return;
             case "tool.length": if (D(out var t4)) tool.Length = t4; return;
@@ -136,9 +173,10 @@ public static partial class RemoteServerWiring
             case "tool.trailingToolToPivotLength": if (D(out var t10)) tool.TrailingToolToPivotLength = t10; return;
             case "tool.slowSpeedCutoff": if (D(out var t11)) tool.SlowSpeedCutoff = t11; return;
             case "tool.coverageMargin": if (D(out var t12)) tool.CoverageMargin = t12; return;
-            case "tool.defaultSectionWidth": if (D(out var t13)) tool.DefaultSectionWidth = t13; return;
+            // The operator's section count and default width set every section (#676).
+            case "tool.defaultSectionWidth": if (D(out var t13)) store.ApplyDefaultSectionWidth(t13); return;
             case "tool.minCoverage": if (I(out var t14)) tool.MinCoverage = t14; return;
-            case "tool.numSections": if (I(out var t15)) store.NumSections = t15; return;
+            case "tool.numSections": if (I(out var t15)) store.ApplySectionCount(t15); return;
             case "tool.zones": if (I(out var t16)) tool.Zones = t16; return;
             case "tool.isSectionsNotZones": tool.IsSectionsNotZones = B(); return;
             case "tool.isMultiColoredSections": tool.IsMultiColoredSections = B(); return;
@@ -245,7 +283,7 @@ public static partial class RemoteServerWiring
             case "autosteer.currentTripPoint": if (I(out var a18)) { ast.CurrentTripPoint = a18; store.MarkChanged(); } return;
             // Tab 6 — Hardware Config
             case "autosteer.danfossEnabled": ast.DanfossEnabled = B(); store.MarkChanged(); return;
-            case "autosteer.invertWas": ast.InvertWas = B(); store.MarkChanged(); return;
+            case "autosteer.invertWas": ast.SetInvertWasKeepingCentre(B()); store.MarkChanged(); return; // the offset flips with it
             case "autosteer.invertMotor": ast.InvertMotor = B(); store.MarkChanged(); return;
             case "autosteer.invertRelays": ast.InvertRelays = B(); store.MarkChanged(); return;
             case "autosteer.motorDriver": if (I(out var a19)) { ast.MotorDriver = a19; store.MarkChanged(); } return;
@@ -350,7 +388,7 @@ public static partial class RemoteServerWiring
         int GPi(string n) { var p = s?.GetType().GetProperty(n); return p?.GetValue(s) is { } v ? System.Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture) : 0; }
         var sb = w.StatusBar;
         string phaseResult = GPs("PhaseResult");
-        bool testActive = GPb("IsRecording") || GPb("IsMeasuring") || GPb("IsPhaseA1") || GPb("IsPhaseB1");
+        bool testActive = GPb("IsRecording") || GPb("IsMeasuring") || GPb("IsPhaseA1");
         return new AgOpenWeb.RemoteServer.WizardDto(
             w.CurrentStepIndex, w.TotalSteps, kind, step?.Title ?? "", step?.Description ?? "",
             w.CanGoBack, w.CanGoNext, w.CanSkip, w.IsOnLastStep, step?.ValidationMessage ?? "",
@@ -367,51 +405,6 @@ public static partial class RemoteServerWiring
     // orchestration against IConfigurationService (the VM is dialog-scoped + Avalonia-
     // bound, so the web can't use it). Confirmations happen client-side. Args are
     // tab-separated; the leading field (where present) is the kind "vehicle"/"tool".
-    private static void ApplyProfileCommand(AgOpenWeb.Models.Configuration.ConfigurationStore store,
-        AgOpenWeb.Services.Interfaces.IConfigurationService cfg, string cmd, string arg)
-    {
-        var a = arg.Split('\t');
-        switch (cmd)
-        {
-            case "profile.load": // <vehicle>\t<tool> — save the outgoing pair, then load
-                if (a.Length == 2)
-                {
-                    cfg.SaveProfiles(store.ActiveVehicleProfileName, store.ActiveToolProfileName);
-                    cfg.LoadProfiles(a[0], a[1]);
-                }
-                return;
-            case "profile.new": // <kind>\t<name> — duplicate the live store under a new name
-                if (a.Length == 2 && a[0] == "vehicle") cfg.SaveProfiles(a[1], store.ActiveToolProfileName);
-                else if (a.Length == 2 && a[0] == "tool") cfg.SaveProfiles(store.ActiveVehicleProfileName, a[1]);
-                return;
-            case "profile.delete": // <kind>\t<name>
-                if (a.Length == 2 && a[0] == "vehicle") cfg.DeleteVehicleProfile(a[1]);
-                else if (a.Length == 2 && a[0] == "tool") cfg.DeleteToolProfile(a[1]);
-                return;
-            case "profile.rename": // <kind>\t<old>\t<new>
-                if (a.Length == 3 && a[0] == "vehicle") cfg.RenameVehicleProfile(a[1], a[2]);
-                else if (a.Length == 3 && a[0] == "tool") cfg.RenameToolProfile(a[1], a[2]);
-                return;
-            case "profile.reset": // <kind> — reset only that column's Default profile (#111)
-                cfg.CreateProfile("Default", vehicle: a[0] != "tool", tool: a[0] != "vehicle");
-                return;
-            case "profile.configureVehicle": // <name> — make it active before the dialog opens
-                if (!string.Equals(arg, store.ActiveVehicleProfileName, System.StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.SaveProfiles(store.ActiveVehicleProfileName, store.ActiveToolProfileName);
-                    cfg.LoadProfiles(arg, store.ActiveToolProfileName);
-                }
-                return;
-            case "profile.configureTool": // <name>
-                if (!string.Equals(arg, store.ActiveToolProfileName, System.StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.SaveProfiles(store.ActiveVehicleProfileName, store.ActiveToolProfileName);
-                    cfg.LoadProfiles(store.ActiveVehicleProfileName, arg);
-                }
-                return;
-        }
-    }
-
     // NTRIP profile CRUD for the remote Network IO editor. Mirrors the native
     // MainViewModel NTRIP commands but calls INtripProfileService directly (the VM's
     // commands also drive Avalonia chain-dialog state we don't want here). The browser
@@ -546,8 +539,9 @@ public static partial class RemoteServerWiring
         if (cmd == "field.fromIsoXml") { if (a.Length >= 2) vm.RemoteCreateFromIsoXml(a[0], a[1]); return; } // file \t newName
         if (cmd == "field.fromKml") { if (a.Length >= 2) vm.RemoteCreateFromKml(a[0], a[1]); return; }       // file \t newName
         var sw = vm.EnsureRemoteStartWorkSession();
-        sw.SelectedField = sw.Fields.FirstOrDefault(f =>
-            string.Equals(f.Name, a[0], System.StringComparison.OrdinalIgnoreCase));
+        // The exact name first: on Linux two fields can differ only in capitals.
+        sw.SelectedField = sw.Fields.FirstOrDefault(f => f.Name == a[0])
+            ?? sw.Fields.FirstOrDefault(f => string.Equals(f.Name, a[0], System.StringComparison.OrdinalIgnoreCase));
         switch (cmd)
         {
             case "field.openOnly":
@@ -582,7 +576,8 @@ public static partial class RemoteServerWiring
 
     // File / Application Menu write-side. Reset (client-confirmed), hotkey edits, and bug-report
     // dump go straight to the services / ConfigStore (no native dialogs). Language rides the VM.
-    private static void ApplyAppCommand(IServiceProvider services, string cmd, string arg)
+    private static void ApplyAppCommand(IServiceProvider services, AgOpenWeb.ViewModels.MainViewModel vm, string cmd, string arg,
+        Func<string>? browsersSummary = null)
     {
         var configService = services.GetRequiredService<IConfigurationService>();
         var store = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
@@ -603,8 +598,9 @@ public static partial class RemoteServerWiring
                 var ci = arg.IndexOf(':');
                 if (ci > 0 && System.Enum.TryParse<AgOpenWeb.Models.Configuration.HotkeyAction>(arg[..ci], out var act))
                 {
-                    store.Hotkeys.SetKeyForAction(act, arg[(ci + 1)..]);
-                    configService.SaveAppSettings();
+                    var key = arg[(ci + 1)..];
+                    if (store.Hotkeys.SetKeyForAction(act, key)) configService.SaveAppSettings();
+                    else vm.ReportFailure($"{key} is already the key for {store.Hotkeys.BoundTo(key)}");
                 }
                 return;
             }
@@ -638,7 +634,9 @@ public static partial class RemoteServerWiring
                             services.GetService<INtripClientService>(), services.GetService<IGpsService>()),
                         ntripSessionReport: AgOpenWeb.Services.NtripSupportReport.Build(
                             services.GetService<INtripClientService>(), services.GetService<IGpsService>()),
-                        ntripSummary: AgOpenWeb.Services.NtripSupportReport.Summary(services.GetService<INtripClientService>()));
+                        ntripSummary: AgOpenWeb.Services.NtripSupportReport.Summary(services.GetService<INtripClientService>()),
+                        browsersSummary: browsersSummary?.Invoke(),
+                        dataQualityReport: vm.DataQualityReport());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);
@@ -655,9 +653,12 @@ public static partial class RemoteServerWiring
                             try { coverage.SaveToFile(j.FieldDir, j.Task); }
                             catch { /* the dump still carries the last autosave */ }
                         }
+                        string? device = null;
+                        try { device = AgOpenWeb.Services.DeviceReport.Build(services.GetService<IDeviceInfoProvider>()); }
+                        catch { /* the dump is written without it */ }
                         zip = AgOpenWeb.Services.DebugDumpService.WriteDump(snap,
                             additionalNotes: notes, outputDirectory: dir, filePrefix: "bugreport_" + slug,
-                            activeJobTaskName: job?.Task);
+                            activeJobTaskName: job?.Task, deviceInfo: device);
                         status = "Saved: " + zip;
                     }
                     catch (Exception ex) { status = "Error: " + ex.Message; }

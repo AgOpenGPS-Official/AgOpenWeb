@@ -25,6 +25,7 @@ public partial class MainViewModel
     /// </summary>
     public void ApplyGpsCycleResult(GpsCycleResult result)
     {
+        AssertHostLoop();
         // PERF-05 Phase 2a. Cycle = one ApplyGpsCycleResult invocation on
         // the UI thread (one per GpsCycleCompleted dispatch from the
         // background pipeline). Captures everything from GpsDataRecorder
@@ -56,6 +57,9 @@ public partial class MainViewModel
 
         // Field data card: trip distance (#321).
         if (result.GpsValid) AccumulateTripDistance(result.Easting, result.Northing);
+
+        // Speed, distance and distance off the line to the ISOBUS task controller (PGN 242, #921).
+        if (result.GpsValid) SendIsobusProcessData(result);
 
         // Sole writer to State.Vehicle — Phase B completion. Was previously
         // also written from MainViewModel.HandleGpsUiUpdates on the
@@ -114,6 +118,10 @@ public partial class MainViewModel
             _lastHydLiftState = result.HydLiftState;
         }
 
+        // What the dual antenna says about the direction of travel, for the engage check.
+        _dualHeadingOffTravelDeg = result.IsDualHeadingOffTravel ? result.DualHeadingOffTravelDeg : double.NaN;
+        _dualReadsReverse = result.IsReverse && ConfigStore.Connections.IsDualGps && !result.IsDualHeadingMissing;
+
         // Autosteer state
         if (result.AutoSteerDisengagedThisCycle)
         {
@@ -144,6 +152,7 @@ public partial class MainViewModel
             sy.PathIndex = yt.PathIndex;
             sy.ArcStart = yt.ArcStart;
             sy.IsTurnLeft = yt.IsTurnLeft;
+            sy.NextUTurnDirectionLeftOverride = yt.NextUTurnDirectionLeftOverride;
             sy.LastTurnWasLeft = yt.LastTurnWasLeft;
             sy.DistanceToHeadland = yt.DistanceToHeadland;
             sy.DistanceToTrigger = yt.DistanceToTrigger;
@@ -273,13 +282,16 @@ public partial class MainViewModel
         // pre-turn CurrentLocationIndex.
         if (result.YouTurn is { JustCompleted: true })
         {
-            _trackGuidanceState = null;
             SyncGuidanceStateToPipeline();
         }
 
         // Headland proximity
         State.Field.HeadlandProximityDistance = result.HeadlandProximityDistance;
         State.Field.HeadlandProximityWarning = result.HeadlandProximityWarning;
+
+        // Contour: a stretch ahead that can't be driven as a lap
+        State.Guidance.ContourAhead = result.ContourAhead;
+        State.Guidance.ContourAheadM = result.ContourAheadM;
 
         // Phase E E1: the cycle's first-fix LocalPlane auto-create arrives
         // here. The cycle already holds a cache of it for coord conversion;
@@ -342,7 +354,11 @@ public partial class MainViewModel
         if (result.StatusMessage != null)
             StatusMessage = result.StatusMessage;
 
-        // Map vehicle/tool/hitch positions are pushed by OnRenderPullTick at
+        // A manual U-turn that was refused, a turn that can't be made or was missed (a toast).
+        if (result.YouTurnNotice != null)
+            ReportFailure(result.YouTurnNotice);
+
+        // Map vehicle/tool/hitch positions are pushed by RenderPose.OnRenderPullTick at
         // 30 Hz (vehicle dead-reckoned to "now" from the estimator, tool/hitch
         // from the live ToolPositionService snapshot updated at 100 Hz by the
         // control loop). The pipeline result captures stale values at
@@ -400,4 +416,6 @@ public partial class MainViewModel
     }
 
     private byte _lastHydLiftState; // for the lift sounds (#110)
+    private double _dualHeadingOffTravelDeg = double.NaN; // dual heading across the travel, last cycle
+    private bool _dualReadsReverse;                      // the dual antenna read reversing, last cycle
 }

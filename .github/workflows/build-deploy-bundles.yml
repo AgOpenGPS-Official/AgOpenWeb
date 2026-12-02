@@ -58,11 +58,8 @@ permissions:
   contents: read    # build jobs only read; the release job grants itself write
 
 env:
-  # Pinned: workload set 10.0.402.1 names an iOS manifest (27.1.10018) that is not
-  # on NuGet yet, so 'dotnet workload install android' fails. Back to 10.0.x and drop
-  # ANDROID_WORKLOAD_VERSION once that is published.
-  DOTNET_VERSION: '10.0.401'
-  ANDROID_WORKLOAD_VERSION: '10.0.401.1'
+  # The SDK and the Android workload set, as build-and-release.yml (a workload set pinned, not the newest).
+  DOTNET_VERSION: '10.0.404'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -100,6 +97,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -129,6 +128,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -154,6 +155,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -177,6 +180,8 @@ jobs:
     runs-on: macos-26   # Apple silicon (arm64) — the .dmg is osx-arm64; needs macOS for hdiutil/codesign (macos-14 retired 2026-11-02)
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -202,6 +207,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -216,7 +223,7 @@ jobs:
       - name: Install Android workload
         run: |
           for i in 1 2 3; do
-            dotnet workload install android --version "$ANDROID_WORKLOAD_VERSION" && break
+            dotnet workload install android --version "$DOTNET_VERSION" && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
           done
@@ -353,6 +360,27 @@ jobs:
             echo "banner=> **Use the [Beta](${REPO_URL}/releases/tag/beta)** — it is rebuilt from \`${DEFAULT_BRANCH}\` on demand and daily when there are changes, and is the build to report issues against." >> "$GITHUB_OUTPUT"
           fi
 
+      # A numbered release lists every PR merged since the previous numbered tag (GitHub's
+      # generated notes, grouped by .github/release.yml). The previous tag is found among the
+      # version tags ("v26.7.1", and the older "26.7.0" spelling), not by GitHub's default,
+      # which would pick the rolling beta and list almost nothing.
+      - name: Changes since the previous release
+        if: steps.meta.outputs.beta != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          git fetch --tags --quiet origin
+          # The version tag just below this one (a rebuild of an older tag gets its own range).
+          PREV=$( { git tag; echo "$TAG"; } | sort -u | awk '/^v?[0-9]+\.[0-9]+\.[0-9]+$/ { v=$0; sub(/^v/, "", v); print v "\t" $0 }' \
+            | sort -V | awk -F'\t' -v cur="$TAG" '$2 == cur { print prev; exit } { prev=$2 }')
+          ARGS=(-f "tag_name=$TAG" -f "target_commitish=$GITHUB_SHA")
+          if [ -n "$PREV" ]; then ARGS+=(-f "previous_tag_name=$PREV"); fi
+          echo "Notes from ${PREV:-the first commit} to $TAG"
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${ARGS[@]}" --jq .body > "$RUNNER_TEMP/changes.md"
+          { echo 'body<<CHANGES_EOF'; cat "$RUNNER_TEMP/changes.md"; echo; echo 'CHANGES_EOF'; } >> "$GITHUB_OUTPUT"
+        id: changes
+
       - name: List bundles
         run: find dist -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.dmg' -o -name '*.apk' \)
 
@@ -401,6 +429,8 @@ jobs:
             | Android | `agopenweb-android.apk` | sideload |
 
             See each download's bundled `README` for full prerequisites and details.
+
+            ${{ steps.changes.outputs.body }}
           draft: false
           files: |
             dist/**/*.tar.gz

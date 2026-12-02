@@ -28,12 +28,22 @@ public static partial class RemoteServerWiring
         var dispatcher = services.GetRequiredService<IUiDispatcher>();
 
         // AgShareRemote marshals its async cloud-op results back to the UI thread via
-        // this dispatcher (set once; it's a process singleton).
+        // this dispatcher (this backend's; let go when it stops).
         AgShareRemote.Ui = dispatcher;
 
         // Send Report: the outbox retries reports queued while offline, from now on.
         BugReportRemote.Start(services.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>(), dispatcher,
             services.GetService<AgOpenWeb.Services.Network.INetworkWatcher>());
+
+        // The statics above hold this backend: they let go of it when it stops, or it stays
+        // alive after Exit, and on Android, where the process outlives the backend, beside the
+        // next one (BACKEND-NOT-FREED-AFTER-EXIT); the next backend then wires its own.
+        server.Stopped += () =>
+        {
+            WebBackend.StopServices(services, vm); // the view model's loops, then the services
+            if (ReferenceEquals(AgShareRemote.Ui, dispatcher)) AgShareRemote.Ui = null;
+            BugReportRemote.Stop();
+        };
 
         // Alert sounds play on the CLIENT, not the host (a headless box has no speaker).
         // The gating-aware WebClientAudioService raises an effect; forward it to clients.
@@ -56,6 +66,7 @@ public static partial class RemoteServerWiring
                     void CaptureBoundaryImagery(System.Collections.Generic.IReadOnlyList<(double E, double N)> pts)
                     {
                         if (vm.GetBoundaryImageryBounds(pts) is not { } bb) return;
+                        var startedIn = vm.ActiveField; // its result goes to this field only (#969)
                         _ = System.Threading.Tasks.Task.Run(async () =>
                         {
                             var outPath = System.IO.Path.Combine(
@@ -66,10 +77,10 @@ public static partial class RemoteServerWiring
                             dispatcher.Post(() =>
                             {
                                 if (!ok) { server.ShowToast("No aerial imagery: no internet?"); return; }
-                                vm.ApplyCapturedBackground(outPath,
-                                    bb.nwLat, bb.nwLon, bb.seLat, bb.seLon,
-                                    bb.mercMinX, bb.mercMaxX, bb.mercMinY, bb.mercMaxY);
-                                server.ShowToast("Aerial imagery saved");
+                                if (vm.ApplyCapturedBackground(startedIn, outPath,
+                                        bb.nwLat, bb.nwLon, bb.seLat, bb.seLon,
+                                        bb.mercMinX, bb.mercMaxX, bb.mercMinY, bb.mercMaxY))
+                                    server.ShowToast("Aerial imagery saved");
                             });
                         });
                     }
@@ -77,8 +88,10 @@ public static partial class RemoteServerWiring
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
+                            // A feature switched off (VT, web cards, AgShare) takes no
+                            // commands: its controls are gone, and an old page can't reach it.
+                            if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
-                            var num = System.Globalization.NumberStyles.Float;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).
                             if (vm.IsContourModeOn && cmd is "track.activate" or "track.aPlus" or "track.latLonHeading" or "track.latLonAB" or "track.latLonPivot" or "track.drawStraight"
@@ -103,14 +116,14 @@ public static partial class RemoteServerWiring
                                     return;
                                 }
                                 case "sim.setSteer":
-                                    if (double.TryParse(arg, num, inv, out var deg))
+                                    if (FiniteNumber(arg, out var deg))
                                         vm.SimulatorSteerAngle = deg;
                                     return;
                                 case "sim.setCoords":
                                     var parts = arg.Split(',');
                                     if (parts.Length == 2
-                                        && double.TryParse(parts[0], num, inv, out var lat)
-                                        && double.TryParse(parts[1], num, inv, out var lon))
+                                        && FiniteNumber(parts[0], out var lat)
+                                        && FiniteNumber(parts[1], out var lon))
                                         vm.SetSimulatorCoordinates(lat, lon);
                                     return;
                                 case "section.toggleZone": // Tier-2 (gated); arg = zone 1..8 (#111)
@@ -197,13 +210,19 @@ public static partial class RemoteServerWiring
                                     return;
                                 case "config.set": // config bridge (Phase 9a). arg = "key:value"
                                     var ci = arg.IndexOf(':');
-                                    if (ci > 0)
-                                        ApplyConfigSet(
+                                    if (ci > 0
+                                        && ApplyCheckedConfigSet(
                                             services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
-                                            configService, arg[..ci], arg[(ci + 1)..]);
+                                            configService, arg[..ci], arg[(ci + 1)..]) is { } setNote)
+                                    {
+                                        // Refused (or changed by the app): say why, and send the
+                                        // settings again so the box shows what is kept.
+                                        vm.ReportFailure(setNote);
+                                        server.ResendConfig();
+                                    }
                                     return;
                                 case "display.capResolution": // web auto-quality: arg = min multiplier
-                                    if (double.TryParse(arg, num, inv, out var capMult)) // (2.5 = Medium)
+                                    if (FiniteNumber(arg, out var capMult)) // (2.5 = Medium)
                                         vm.CapDisplayResolution(capMult); // only coarsens; idempotent
                                     return;
                                 case "display.maxTexture": // arg = the web view's largest texture side (px)
@@ -215,8 +234,8 @@ public static partial class RemoteServerWiring
                                 {                 // arg = "pitch|zoom[|mode]" (pitch radians, zoom px/m, client mode). Tier-1.
                                     var vparts = arg.Split('|');
                                     if (vparts.Length is 2 or 3
-                                        && double.TryParse(vparts[0], num, inv, out var vpitch)
-                                        && double.TryParse(vparts[1], num, inv, out var vzoom))
+                                        && FiniteNumber(vparts[0], out var vpitch)
+                                        && FiniteNumber(vparts[1], out var vzoom))
                                     {
                                         var ps = services.GetRequiredService<IPersistentStateService>();
                                         ps.State.WebCameraPitch = vpitch;
@@ -274,6 +293,11 @@ public static partial class RemoteServerWiring
                                     if (vm.DeleteRecordedPathCommand?.CanExecute(arg) == true)
                                         vm.DeleteRecordedPathCommand.Execute(arg);
                                     return;
+                                case "lists.refresh": // a list panel opened: the projector re-reads its lists (SceneProjector.OnCommand, #604)
+                                    return;
+                                case "import.scan": // a picker opened: list the Import folder, off the
+                                    server.RequestImportScan(); // host thread (observers too: a read)
+                                    return;
                                 case "boundary.refresh": // rebuild the menu list from the field (Tier-1)
                                     vm.RefreshBoundaryList();
                                     return;
@@ -281,7 +305,7 @@ public static partial class RemoteServerWiring
                                     if (int.TryParse(arg, out var bsi)) vm.SelectedBoundaryIndex = bsi;
                                     return;
                                 case "boundary.setOffset": // arg = recording offset cm (Tier-1)
-                                    if (double.TryParse(arg, num, inv, out var boff)) vm.BoundaryOffset = boff;
+                                    if (FiniteNumber(arg, out var boff)) vm.BoundaryOffset = boff;
                                     return;
                                 case "boundary.toggleSectionControl": // ToggleButton has no command (Tier-1)
                                     vm.IsBoundarySectionControlOn = !vm.IsBoundarySectionControlOn;
@@ -295,7 +319,7 @@ public static partial class RemoteServerWiring
                                 }
                                 case "track.aPlus": // Quick AB. arg = heading in degrees, or empty for
                                     // the vehicle's heading (#335). Ungated, like the other creators.
-                                    vm.CreateAPlusLine(double.TryParse(arg, num, inv, out var apd) ? apd : null);
+                                    vm.CreateAPlusLine(FiniteNumber(arg, out var apd) ? apd : null);
                                     return;
                                 case "track.refSide": // Quick AB. arg = left|right: the side of a driven
                                     // line its first pass lies on; sent before A+ / Drive AB / Curve (#345)
@@ -308,7 +332,7 @@ public static partial class RemoteServerWiring
                                     var llParts = arg.Split(',');
                                     var ll = new double[llParts.Length];
                                     for (int i = 0; i < llParts.Length; i++)
-                                        if (!double.TryParse(llParts[i], num, inv, out ll[i])) return;
+                                        if (!FiniteNumber(llParts[i], out ll[i])) return;
                                     if (cmd == "track.latLonHeading" && ll.Length == 3)
                                         vm.CreateLatLonHeadingLine(ll[0], ll[1], ll[2]);
                                     else if (cmd == "track.latLonAB" && ll.Length == 4)
@@ -346,24 +370,24 @@ public static partial class RemoteServerWiring
                                 {                              // "<line|curve>,offset,e1,n1,e2,n2"
                                     var hp = arg.Split(',');   // (m). Host snaps to boundary +
                                     if (hp.Length >= 6         // builds the segment + headland.
-                                        && double.TryParse(hp[1], num, inv, out var hoff)
-                                        && double.TryParse(hp[2], num, inv, out var he1)
-                                        && double.TryParse(hp[3], num, inv, out var hn1)
-                                        && double.TryParse(hp[4], num, inv, out var he2)
-                                        && double.TryParse(hp[5], num, inv, out var hn2))
+                                        && FiniteNumber(hp[1], out var hoff)
+                                        && FiniteNumber(hp[2], out var he1)
+                                        && FiniteNumber(hp[3], out var hn1)
+                                        && FiniteNumber(hp[4], out var he2)
+                                        && FiniteNumber(hp[5], out var hn2))
                                         vm.RemoteCreateHeadlandFromMapPoints(
                                             hp[0] == "curve", hoff, he1, hn1, he2, hn2);
                                     return;
                                 }
                                 case "headland.wholeBoundary": // arg = offset (m). Whole boundary
-                                    if (double.TryParse(arg, num, inv, out var hwb)) // offset inward.
+                                    if (FiniteNumber(arg, out var hwb)) // offset inward.
                                         vm.RemoteCreateHeadlandWholeBoundary(hwb);
                                     return;
                                 case "headland.setOffset": // arg = "index,offset" (m).
                                 {
                                     var so = arg.Split(',');
                                     if (so.Length == 2 && int.TryParse(so[0], out var hsi)
-                                        && double.TryParse(so[1], num, inv, out var hso))
+                                        && FiniteNumber(so[1], out var hso))
                                         vm.RemoteSetHeadlandOffsetAt(hsi, hso);
                                     return;
                                 }
@@ -372,6 +396,9 @@ public static partial class RemoteServerWiring
                                     return;
                                 case "headland.deleteAll":
                                     vm.RemoteDeleteAllHeadland();
+                                    return;
+                                case "headland.undo": // the builder's last edit (#978)
+                                    vm.RemoteUndoHeadland();
                                     return;
                                 case "headland.rename": // arg = "index,new name" (name may contain commas)
                                 {
@@ -390,8 +417,8 @@ public static partial class RemoteServerWiring
                                         {
                                             var en = teParts[k].Split(',');
                                             if (en.Length == 2
-                                                && double.TryParse(en[0], num, inv, out var pe)
-                                                && double.TryParse(en[1], num, inv, out var pn))
+                                                && FiniteNumber(en[0], out var pe)
+                                                && FiniteNumber(en[1], out var pn))
                                                 ep.Add((pe, pn));
                                         }
                                         if (ep.Count >= 2) vm.RemoteSaveTrackEdit(tei, ep);
@@ -402,10 +429,10 @@ public static partial class RemoteServerWiring
                                 {
                                     var hp = arg.Split(',');
                                     if (hp.Length >= 5 && int.TryParse(hp[0], out var hei)
-                                        && double.TryParse(hp[1], num, inv, out var he1)
-                                        && double.TryParse(hp[2], num, inv, out var hn1)
-                                        && double.TryParse(hp[3], num, inv, out var he2)
-                                        && double.TryParse(hp[4], num, inv, out var hn2))
+                                        && FiniteNumber(hp[1], out var he1)
+                                        && FiniteNumber(hp[2], out var hn1)
+                                        && FiniteNumber(hp[3], out var he2)
+                                        && FiniteNumber(hp[4], out var hn2))
                                         vm.RemoteSaveHeadlandEdit(hei, he1, hn1, he2, hn2);
                                     return;
                                 }
@@ -447,8 +474,8 @@ public static partial class RemoteServerWiring
                                     {
                                         var en = pair.Split(',');
                                         if (en.Length == 2
-                                            && double.TryParse(en[0], num, inv, out var pe)
-                                            && double.TryParse(en[1], num, inv, out var pn))
+                                            && FiniteNumber(en[0], out var pe)
+                                            && FiniteNumber(en[1], out var pn))
                                             bmp.Add((pe, pn));
                                     }
                                     vm.RemoteCreateBoundaryFromMapPoints(bmp);
@@ -464,8 +491,8 @@ public static partial class RemoteServerWiring
                                 {                       // arg = "e,n" (m, from s2w). Routes to the
                                     var tp = arg.Split(','); // native SetABPointCommand (DrawAB =
                                     if (tp.Length >= 2  // tap A then B; DrawCurve = tap N points).
-                                        && double.TryParse(tp[0], num, inv, out var te)
-                                        && double.TryParse(tp[1], num, inv, out var tn))
+                                        && FiniteNumber(tp[0], out var te)
+                                        && FiniteNumber(tp[1], out var tn))
                                     {
                                         var pos = new AgOpenWeb.Models.Position { Easting = te, Northing = tn };
                                         if (vm.SetABPointCommand?.CanExecute(pos) == true)
@@ -477,14 +504,14 @@ public static partial class RemoteServerWiring
                                 {                              // arg = "aE,aN,bE,bN[,viaE,viaN]" (m, from s2w):
                                     var bc = arg.Split(',');   // via = a point on the way round picked (#450)
                                     if (bc.Length >= 4
-                                        && double.TryParse(bc[0], num, inv, out var caE)
-                                        && double.TryParse(bc[1], num, inv, out var caN)
-                                        && double.TryParse(bc[2], num, inv, out var cbE)
-                                        && double.TryParse(bc[3], num, inv, out var cbN))
+                                        && FiniteNumber(bc[0], out var caE)
+                                        && FiniteNumber(bc[1], out var caN)
+                                        && FiniteNumber(bc[2], out var cbE)
+                                        && FiniteNumber(bc[3], out var cbN))
                                     {
                                         Models.Base.Vec2? via = bc.Length >= 6
-                                            && double.TryParse(bc[4], num, inv, out var cvE)
-                                            && double.TryParse(bc[5], num, inv, out var cvN)
+                                            && FiniteNumber(bc[4], out var cvE)
+                                            && FiniteNumber(bc[5], out var cvN)
                                             ? new Models.Base.Vec2(cvE, cvN) : null;
                                         vm.RemoteCreateBoundaryCurveSegment(caE, caN, cbE, cbN, via);
                                     }
@@ -494,8 +521,8 @@ public static partial class RemoteServerWiring
                                 {                     // (m, field-local, from s2w). Tier-1 marker.
                                     var fp = arg.Split(',');
                                     if (fp.Length >= 2
-                                        && double.TryParse(fp[0], num, inv, out var fe)
-                                        && double.TryParse(fp[1], num, inv, out var fn))
+                                        && FiniteNumber(fp[0], out var fe)
+                                        && FiniteNumber(fp[1], out var fn))
                                         vm.PlaceFlagAtWorldPosition(fe, fn);
                                     return;
                                 }
@@ -535,8 +562,8 @@ public static partial class RemoteServerWiring
                                 {
                                     var op = arg.Split(',');
                                     if (op.Length == 2
-                                        && double.TryParse(op[0], num, inv, out var oe)
-                                        && double.TryParse(op[1], num, inv, out var on))
+                                        && FiniteNumber(op[0], out var oe)
+                                        && FiniteNumber(op[1], out var on))
                                         vm.OffsetFixSet(oe, on);
                                     return;
                                 }
@@ -548,9 +575,10 @@ public static partial class RemoteServerWiring
                                 case "profile.load": case "profile.new": case "profile.delete":
                                 case "profile.rename": case "profile.reset":
                                 case "profile.configureVehicle": case "profile.configureTool":
-                                    ApplyProfileCommand(
+                                    if (AgOpenWeb.Services.Profile.ProfilePicker.Apply(
                                         services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
-                                        configService, cmd, arg);
+                                        configService, cmd, arg) is { } profileNote)
+                                        vm.ReportFailure(profileNote);
                                     return;
                                 // --- AutoSteer config hardware-push actions (Phase 9). All
                                 // route through the AutoSteerConfigViewModel so the PGN /
@@ -694,7 +722,7 @@ public static partial class RemoteServerWiring
                                     return;
                                 case "app.resetSettings": case "app.setHotkey":
                                 case "app.resetHotkeys": case "app.bugReport": case "app.bugReport.send":
-                                    ApplyAppCommand(services, cmd, arg);
+                                    ApplyAppCommand(services, vm, cmd, arg, server.ClientDiagnosticsSummary);
                                     return;
                             }
 
@@ -757,7 +785,11 @@ public static partial class RemoteServerWiring
                                 "track.shrinkB" => vm.ShrinkTrackBCommand,
                                 "track.cycle" => vm.CycleABLinesCommand,
                                 "track.cycleBack" => vm.CycleABLinesBackCommand,
-                                "track.smooth" => vm.SmoothABLineCommand,
+                                "track.smoothBegin" => vm.SmoothBeginCommand,   // Smooth Curve panel (#929)
+                                "track.smoothMore" => vm.SmoothMoreCommand,
+                                "track.smoothLess" => vm.SmoothLessCommand,
+                                "track.smoothSave" => vm.SmoothSaveCommand,
+                                "track.smoothCancel" => vm.SmoothCancelCommand,
                                 "track.deleteContours" => vm.DeleteContoursCommand,
                                 "track.autoTrack" => vm.ToggleAutoTrackCommand,
                                 "track.createFromBoundary" => vm.CreateTrackFromBoundaryCommand,
@@ -825,8 +857,10 @@ public static partial class RemoteServerWiring
 
                     // One operator, via the browser. When the control session ends —
                     // release, disconnect, or deadman — the machine must not keep
-                    // actuating with no interface: disengage autosteer and turn sections
-                    // off. (Headless target → control state lives in the browser.)
+                    // actuating with no interface: disengage autosteer, turn sections
+                    // off and close the steer wizard, which stops its motor test
+                    // (MainViewModel.OnBrowserControlEnded). (Headless target → control
+                    // state lives in the browser.)
                     // ControlAuthority raises Revoked just before Changed, on the same thread,
                     // so the failsafe's reason is here when the release below runs.
                     string? controlLostReason = null;
@@ -836,21 +870,21 @@ public static partial class RemoteServerWiring
                         if (held)
                         {
                             System.Diagnostics.Debug.WriteLine($"[remote] control taken by {name}");
+                            // What the last loss of control switched off, told to the screen
+                            // that has control now (the one that came back, or another).
+                            dispatcher.Post(() =>
+                            {
+                                if (vm.TakeControlLostNotice() is { } notice) vm.ReportFailure(notice);
+                            });
                             return;
                         }
+                        bool involuntary = controlLostReason != null;
                         string offReason = "browser control ended: " + (controlLostReason ?? "released");
                         controlLostReason = null;
                         dispatcher.Post(() =>
                         {
-                            if (vm.IsAutoSteerEngaged
-                                && vm.ToggleAutoSteerCommand?.CanExecute(offReason) == true)
-                                vm.ToggleAutoSteerCommand.Execute(offReason);
-                            if (vm.IsManualSectionMode
-                                && vm.ToggleManualModeCommand?.CanExecute(null) == true)
-                                vm.ToggleManualModeCommand.Execute(null);
-                            if (vm.IsSectionMasterOn
-                                && vm.ToggleSectionMasterCommand?.CanExecute(null) == true)
-                                vm.ToggleSectionMasterCommand.Execute(null);
+                            vm.OnBrowserControlEnded(offReason, involuntary);
+                            wizardActive = false;
                         });
                     };
 
@@ -863,12 +897,14 @@ public static partial class RemoteServerWiring
                     };
 
                     // Steer Wizard projector: while the remote wizard is open, project the
-                    // live SteerWizardViewModel to a WizardDto each broadcast tick. Read off
+                    // live SteerWizardViewModel to a WizardDto each broadcast tick; once the host
+                    // has closed it under the screens (control lost), the closed frame. Read off
                     // the broadcaster thread (read-only; tolerates the same transient races
                     // as the other projectors).
                     server.WizardProvider = () =>
-                        wizardActive && vm.SteerWizardViewModel is { } w
-                            ? BuildWizardDto(w) : null;
+                        wizardActive && vm.SteerWizardViewModel is { } w ? BuildWizardDto(w)
+                        : vm.SteerWizardClosedByHost ? AgOpenWeb.RemoteServer.WizardDto.ClosedByHost
+                        : null;
 
                     // Pending confirm/error projector (#109): the host's ShowConfirmationDialog /
                     // ShowErrorDialog used to open a native overlay the web never saw, so the
@@ -959,7 +995,8 @@ public static partial class RemoteServerWiring
                             vm.IsDrawRightSide,
                             vm.IsDrawAtPivot,
                             vm.IsBoundarySectionControlOn,
-                            bpts);
+                            bpts,
+                            vm.IsRecordingObstacle);
                     };
 
                     // Web-camera view seed: the last tilt+zoom the client sent
@@ -1029,6 +1066,19 @@ public static partial class RemoteServerWiring
                     // "System Data" forms — attitude, each heading source before fusion,
                     // the sentence rate and the module's latest raw sentences.
                     var steerSvc = services.GetRequiredService<AgOpenWeb.Services.Interfaces.IAutoSteerService>();
+                    // The data quality sensors, as judged in the last second.
+                    server.DataQualityProvider = () =>
+                    {
+                        var streams = vm.DataQuality;
+                        if (streams.Count == 0) return null;
+                        var list = new AgOpenWeb.RemoteServer.DataStreamDto[streams.Count];
+                        for (int i = 0; i < list.Length; i++)
+                        {
+                            var q = streams[i];
+                            list[i] = new AgOpenWeb.RemoteServer.DataStreamDto(q.Name, (int)q.Finding, q.Faulty, q.RateHz, q.NominalHz, q.Amount);
+                        }
+                        return list;
+                    };
                     server.SystemDataProvider = () =>
                     {
                         var d = gpsSvc.CurrentData;
@@ -1062,6 +1112,7 @@ public static partial class RemoteServerWiring
                             steerSvc.GpsEpochs.IncompleteEpochs);
                     };
 
+                    server.HeadlandCanUndoProvider = () => vm.CanUndoHeadland; // #978
                     server.HeadlandSegsProvider = () =>
                     {
                         var segs = vm.HeadlandSegments;

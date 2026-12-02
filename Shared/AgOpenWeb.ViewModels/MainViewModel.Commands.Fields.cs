@@ -30,53 +30,6 @@ public partial class MainViewModel
 {
     private void InitializeFieldCommands()
     {
-        // Start Work Session Dialog (#349 M3) — replaces the FieldSelection
-        // dialog conceptually, but the legacy dialog is left wired to its
-        // own button until M5 cleanup so this can revert without breaking
-        // the menu.
-        ShowStartWorkSessionDialogCommand = new RelayCommand(() =>
-        {
-            StartWorkSessionDialogVm = new StartWorkSessionDialogViewModel(
-                _fieldService,
-                _jobService,
-                _settingsService,
-                _appState,
-                close: () => State.UI.CloseDialog(),
-                openField: (path, name) => _ = OpenFieldOnlyAsync(path, name),
-                openFieldStartingNewJob: (path, name, workType, notes, taskName) =>
-                    _ = OpenFieldStartingNewJobAsync(path, name, workType, notes, taskName),
-                openFieldResumingJob: (path, name, taskName) =>
-                    _ = OpenFieldResumingJobAsync(path, name, taskName),
-                confirm: (msg, action) => ShowConfirmationDialog("Delete Job", msg, action),
-                confirmWithOption: (title, msg, checkboxLabel, defaultChecked, action) =>
-                    ShowConfirmationDialog(title, msg, checkboxLabel, defaultChecked, action));
-            StartWorkSessionDialogVm.Refresh();
-            OpenChainDialog(DialogType.StartWorkSession);
-        });
-
-        CancelStartWorkSessionDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
-        // Resume Job cross-field history dialog (#349 M4).
-        ShowResumeJobDialogCommand = new RelayCommand(() =>
-        {
-            ResumeJobDialogVm = new ResumeJobDialogViewModel(
-                _jobService,
-                _settingsService,
-                close: () => State.UI.CloseDialog(),
-                openFieldResumingJob: (path, name, taskName) =>
-                    _ = OpenFieldResumingJobAsync(path, name, taskName));
-            ResumeJobDialogVm.Refresh();
-            OpenChainDialog(DialogType.ResumeJob);
-        });
-
-        CancelResumeJobDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
         // Resume Last Job: one-tap reopen of the most recent job across
         // all fields. Short-circuits the picker when the operator just
         // wants to pick up where they left off.
@@ -98,108 +51,18 @@ public partial class MainViewModel
                 fieldsDir = Path.Combine(
                     AppDataRoot.Documents, "Fields");
             }
-            _fieldSelectionDirectory = fieldsDir;
             PopulateAvailableFields(fieldsDir);
             State.UI.ShowDialog(DialogType.FieldSelection);
         });
 
-        CancelFieldSelectionDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            SelectedFieldInfo = null;
-        });
-
-        ConfirmFieldSelectionDialogCommand = new AsyncRelayCommand(async () =>
-        {
-            if (SelectedFieldInfo == null) return;
-
-            var fieldPath = Path.Combine(_fieldSelectionDirectory, SelectedFieldInfo.Name);
-            var fieldName = SelectedFieldInfo.Name;
-
-            // Check if this is a legacy field that will be auto-converted
-            bool isLegacy = File.Exists(Path.Combine(fieldPath, "Field.txt"));
-
-            if (isLegacy)
-            {
-                State.UI.CloseDialog();
-                ShowConfirmationDialog(
-                    "Import Legacy Field",
-                    $"'{fieldName}' uses the legacy AgOpenGPS format. " +
-                    "It will be imported and converted to the new format. " +
-                    "Its AgOpenGPS files in this folder are deleted once imported. Continue?",
-                    () =>
-                    {
-                        SelectedFieldInfo = null;
-                        _ = OpenFieldAsync(fieldPath, fieldName).ContinueWith(_ =>
-                            _dispatcher.Post(() =>
-                                IsFieldOperationsPanelVisible = false));
-                    });
-                return;
-            }
-
-            State.UI.CloseDialog();
-            SelectedFieldInfo = null;
-
-            await OpenFieldAsync(fieldPath, fieldName);
-            IsFieldOperationsPanelVisible = false;
-        });
-
-        DeleteSelectedFieldCommand = new RelayCommand(() =>
-        {
-            if (SelectedFieldInfo == null) return;
-
-            var fieldPath = Path.Combine(_fieldSelectionDirectory, SelectedFieldInfo.Name);
-            try
-            {
-                if (Directory.Exists(fieldPath))
-                {
-                    Directory.Delete(fieldPath, true);
-                    StatusMessage = $"Deleted field: {SelectedFieldInfo.Name}";
-                    PopulateAvailableFields(_fieldSelectionDirectory);
-                    SelectedFieldInfo = null;
-                }
-            }
-            catch (Exception ex)
-            {
-                ReportFailure($"Error deleting field: {ex.Message}");
-            }
-        });
-
-        SortFieldsCommand = new RelayCommand(() =>
-        {
-            _fieldsSortedAZ = !_fieldsSortedAZ;
-            var sorted = _fieldsSortedAZ
-                ? AvailableFields.OrderBy(f => f.Name).ToList()
-                : AvailableFields.OrderByDescending(f => f.Name).ToList();
-            AvailableFields.Clear();
-            foreach (var field in sorted)
-            {
-                AvailableFields.Add(field);
-            }
-        });
-
-        // New Field Dialog
-        ShowNewFieldDialogCommand = new RelayCommand(() =>
-        {
-            NewFieldLatitude = Latitude != 0 ? Latitude : 40.7128;
-            NewFieldLongitude = Longitude != 0 ? Longitude : -74.0060;
-            NewFieldName = string.Empty;
-            OpenChainDialog(DialogType.NewField);
-        });
-
-        CancelNewFieldDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            NewFieldName = string.Empty;
-        });
-
         ConfirmNewFieldDialogCommand = new AsyncRelayCommand(async () =>
         {
-            if (string.IsNullOrWhiteSpace(NewFieldName))
+            if (!FieldNames.TryCheck(NewFieldName, out var checkedName, out var nameProblem))
             {
-                StatusMessage = "Please enter a field name";
+                ReportFailure(nameProblem);
                 return;
             }
+            NewFieldName = checkedName;
 
             var fieldsDir = _settingsService.Settings.FieldsDirectory;
             if (string.IsNullOrWhiteSpace(fieldsDir))
@@ -209,9 +72,9 @@ public partial class MainViewModel
             }
 
             var fieldPath = Path.Combine(fieldsDir, NewFieldName);
-            if (Directory.Exists(fieldPath))
+            if (FieldNames.ExistingTwin(fieldsDir, NewFieldName) is { } twin)
             {
-                StatusMessage = $"Field '{NewFieldName}' already exists";
+                ReportFailure(FieldNames.ExistsMessage(NewFieldName, twin));
                 return;
             }
 
@@ -230,40 +93,6 @@ public partial class MainViewModel
             }
         });
 
-        // From Existing Field Dialog
-        ShowFromExistingFieldDialogCommand = new RelayCommand(() =>
-        {
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
-            _fieldSelectionDirectory = fieldsDir;
-            PopulateAvailableFields(fieldsDir);
-
-            CopyFlags = true;
-            CopyMapping = true;
-            CopyHeadland = true;
-            CopyLines = true;
-            FromExistingFieldName = string.Empty;
-            FromExistingSelectedField = null;
-
-            if (AvailableFields.Count > 0)
-            {
-                FromExistingSelectedField = AvailableFields[0];
-            }
-
-            OpenChainDialog(DialogType.FromExistingField);
-        });
-
-        CancelFromExistingFieldDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            FromExistingSelectedField = null;
-            FromExistingFieldName = string.Empty;
-        });
-
         ConfirmFromExistingFieldDialogCommand = new AsyncRelayCommand(async () =>
         {
             if (FromExistingSelectedField == null)
@@ -272,10 +101,9 @@ public partial class MainViewModel
                 return;
             }
 
-            var newFieldName = FromExistingFieldName.Trim();
-            if (string.IsNullOrWhiteSpace(newFieldName))
+            if (!FieldNames.TryCheck(FromExistingFieldName, out var newFieldName, out var nameProblem))
             {
-                StatusMessage = "Please enter a field name";
+                ReportFailure(nameProblem);
                 return;
             }
 
@@ -291,7 +119,7 @@ public partial class MainViewModel
 
             if (Directory.Exists(newFieldPath))
             {
-                StatusMessage = $"Field '{newFieldName}' already exists";
+                ReportFailure($"Field '{newFieldName}' already exists");
                 return;
             }
 
@@ -309,69 +137,6 @@ public partial class MainViewModel
             {
                 ReportFailure($"Error creating field: {ex.Message}");
             }
-        });
-
-        // Field name helper commands
-        AppendVehicleNameCommand = new RelayCommand(() =>
-        {
-            var vehicleName = Vehicle.VehicleTypeDisplayName;
-            if (!string.IsNullOrWhiteSpace(vehicleName))
-            {
-                FromExistingFieldName = (FromExistingFieldName + " " + vehicleName).Trim();
-            }
-        });
-
-        AppendDateCommand = new RelayCommand(() =>
-        {
-            var dateStr = DateTime.Now.ToString("yyyy-MMM-dd", System.Globalization.CultureInfo.InvariantCulture); // becomes a folder name
-            FromExistingFieldName = (FromExistingFieldName + " " + dateStr).Trim();
-        });
-
-        AppendTimeCommand = new RelayCommand(() =>
-        {
-            var timeStr = DateTime.Now.ToString("HH-mm", System.Globalization.CultureInfo.InvariantCulture);
-            FromExistingFieldName = (FromExistingFieldName + " " + timeStr).Trim();
-        });
-
-        BackspaceFieldNameCommand = new RelayCommand(() =>
-        {
-            if (FromExistingFieldName.Length > 0)
-            {
-                FromExistingFieldName = FromExistingFieldName.Substring(0, FromExistingFieldName.Length - 1);
-            }
-        });
-
-        ToggleCopyFlagsCommand = new RelayCommand(() => CopyFlags = !CopyFlags);
-        ToggleCopyMappingCommand = new RelayCommand(() => CopyMapping = !CopyMapping);
-        ToggleCopyHeadlandCommand = new RelayCommand(() => CopyHeadland = !CopyHeadland);
-        ToggleCopyLinesCommand = new RelayCommand(() => CopyLines = !CopyLines);
-
-        // KML Import Dialog
-        ShowKmlImportDialogCommand = new RelayCommand(() =>
-        {
-            _kmlImportToExistingField = false;
-            PopulateAvailableKmlFiles();
-            KmlImportFieldName = string.Empty;
-            KmlBoundaryPointCount = 0;
-            KmlCenterLatitude = 0;
-            KmlCenterLongitude = 0;
-            _kmlBoundaryPoints.Clear();
-            _kmlParsedPolygons.Clear();
-            SelectedKmlFile = null;
-
-            if (AvailableKmlFiles.Count > 0)
-            {
-                SelectedKmlFile = AvailableKmlFiles[0];
-            }
-
-            OpenChainDialog(DialogType.KmlImport);
-        });
-
-        CancelKmlImportDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            SelectedKmlFile = null;
-            KmlImportFieldName = string.Empty;
         });
 
         ConfirmKmlImportDialogCommand = new AsyncRelayCommand(async () =>
@@ -396,10 +161,9 @@ public partial class MainViewModel
             }
 
             // Create new field mode (opened from field creation)
-            var newFieldName = KmlImportFieldName.Trim();
-            if (string.IsNullOrWhiteSpace(newFieldName))
+            if (!FieldNames.TryCheck(KmlImportFieldName, out var newFieldName, out var nameProblem))
             {
-                StatusMessage = "Please enter a field name";
+                ReportFailure(nameProblem);
                 return;
             }
 
@@ -411,9 +175,9 @@ public partial class MainViewModel
             }
 
             var newFieldPath = Path.Combine(fieldsDir, newFieldName);
-            if (Directory.Exists(newFieldPath))
+            if (FieldNames.ExistingTwin(fieldsDir, newFieldName) is { } twin)
             {
-                StatusMessage = $"Field '{newFieldName}' already exists";
+                ReportFailure(FieldNames.ExistsMessage(newFieldName, twin));
                 return;
             }
 
@@ -461,48 +225,6 @@ public partial class MainViewModel
             }
         });
 
-        KmlAppendDateCommand = new RelayCommand(() =>
-        {
-            var dateStr = DateTime.Now.ToString("yyyy-MMM-dd", System.Globalization.CultureInfo.InvariantCulture); // becomes a folder name
-            KmlImportFieldName = (KmlImportFieldName + " " + dateStr).Trim();
-        });
-
-        KmlAppendTimeCommand = new RelayCommand(() =>
-        {
-            var timeStr = DateTime.Now.ToString("HH-mm", System.Globalization.CultureInfo.InvariantCulture);
-            KmlImportFieldName = (KmlImportFieldName + " " + timeStr).Trim();
-        });
-
-        KmlBackspaceFieldNameCommand = new RelayCommand(() =>
-        {
-            if (KmlImportFieldName.Length > 0)
-            {
-                KmlImportFieldName = KmlImportFieldName.Substring(0, KmlImportFieldName.Length - 1);
-            }
-        });
-
-        // ISO-XML Import Dialog
-        ShowIsoXmlImportDialogCommand = new RelayCommand(() =>
-        {
-            PopulateAvailableIsoXmlFiles();
-            IsoXmlImportFieldName = string.Empty;
-            SelectedIsoXmlFile = null;
-
-            if (AvailableIsoXmlFiles.Count > 0)
-            {
-                SelectedIsoXmlFile = AvailableIsoXmlFiles[0];
-            }
-
-            OpenChainDialog(DialogType.IsoXmlImport);
-        });
-
-        CancelIsoXmlImportDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            SelectedIsoXmlFile = null;
-            IsoXmlImportFieldName = string.Empty;
-        });
-
         ConfirmIsoXmlImportDialogCommand = new AsyncRelayCommand(async () =>
         {
             if (SelectedIsoXmlFile == null)
@@ -511,10 +233,9 @@ public partial class MainViewModel
                 return;
             }
 
-            var newFieldName = IsoXmlImportFieldName.Trim();
-            if (string.IsNullOrWhiteSpace(newFieldName))
+            if (!FieldNames.TryCheck(IsoXmlImportFieldName, out var newFieldName, out var nameProblem))
             {
-                StatusMessage = "Please enter a field name";
+                ReportFailure(nameProblem);
                 return;
             }
 
@@ -526,9 +247,9 @@ public partial class MainViewModel
             }
 
             var newFieldPath = Path.Combine(fieldsDir, newFieldName);
-            if (Directory.Exists(newFieldPath))
+            if (FieldNames.ExistingTwin(fieldsDir, newFieldName) is { } twin)
             {
-                StatusMessage = $"Field '{newFieldName}' already exists";
+                ReportFailure(FieldNames.ExistsMessage(newFieldName, twin));
                 return;
             }
 
@@ -536,10 +257,7 @@ public partial class MainViewModel
             {
                 // Locate TASKDATA.XML inside the selected dataset folder (case-insensitive
                 // so real-world uppercase datasets work on Linux too).
-                var taskDataPath = Directory.Exists(SelectedIsoXmlFile.FullPath)
-                    ? Directory.EnumerateFiles(SelectedIsoXmlFile.FullPath)
-                        .FirstOrDefault(f => string.Equals(Path.GetFileName(f), "TASKDATA.XML", StringComparison.OrdinalIgnoreCase))
-                    : null;
+                var taskDataPath = IsoXmlImportCatalog.FindTaskData(SelectedIsoXmlFile.FullPath);
                 if (taskDataPath == null)
                 {
                     StatusMessage = "TASKDATA.XML not found in the selected folder";
@@ -548,12 +266,15 @@ public partial class MainViewModel
 
                 var doc = new XmlDocument();
                 doc.Load(taskDataPath);
-                var pfd = doc.SelectSingleNode("//PFD");
-                if (pfd == null)
+                // The partfield picked in the list: a TASKDATA.XML can hold a whole farm, and AgOpenGPS
+                // lists every PFD and imports the one chosen (IsoXmlImportCatalog).
+                var pfds = doc.GetElementsByTagName("PFD");
+                if (pfds.Count == 0)
                 {
                     ReportFailure("ISO-XML file contains no field (PFD)");
                     return;
                 }
+                var pfd = pfds[Math.Clamp(SelectedIsoXmlFile.FieldIndex, 0, pfds.Count - 1)]!;
                 var fieldParts = pfd.ChildNodes;
 
                 // The local plane needs an origin. ISO-XML stores absolute WGS84, so use
@@ -566,37 +287,43 @@ public partial class MainViewModel
                 var localPlane = new LocalPlane(new Wgs84(originLat, originLon), new SharedFieldProperties());
 
                 var parsedBoundaries = IsoXmlParserHelpers.ParseBoundaries(fieldParts, localPlane);
-                if (parsedBoundaries.Count == 0 || parsedBoundaries[0].FenceLine.Count < 3)
-                {
-                    ReportFailure("ISO-XML file has no usable boundary");
-                    return;
-                }
                 var parsedHeadland = IsoXmlParserHelpers.ParseHeadland(fieldParts, localPlane);
                 var parsedTracks = IsoXmlParserHelpers.ParseAllGuidanceLines(fieldParts, localPlane);
-
+                // AgOpenGPS imports a partfield with a boundary or with guidance lines ("Missing Outer
+                // Boundary or AB line" is its one refusal): lines alone make a field without a boundary.
+                bool hasBoundary = parsedBoundaries.Count > 0 && parsedBoundaries[0].FenceLine.Count >= 3;
+                if (!hasBoundary && parsedTracks.Count == 0)
+                {
+                    ReportFailure("ISO-XML field has no boundary and no guidance line");
+                    return;
+                }
                 Directory.CreateDirectory(newFieldPath);
                 WriteNewFieldSkeleton(newFieldPath, newFieldName, originLat, originLon);
 
-                // Build the boundary (first = outer, rest = inner holes).
-                var boundary = new Boundary();
-                for (int i = 0; i < parsedBoundaries.Count; i++)
+                // Build the boundary (first = outer, rest = inner holes); the headland goes with it.
+                Boundary? boundary = null;
+                if (hasBoundary)
                 {
-                    var poly = new BoundaryPolygon { IsDriveThrough = parsedBoundaries[i].IsDriveThru };
-                    foreach (var v in parsedBoundaries[i].FenceLine)
-                        poly.Points.Add(new BoundaryPoint(v.Easting, v.Northing, 0));
-                    poly.UpdateBounds();
-                    if (i == 0)
-                        boundary.OuterBoundary = poly;
-                    else
-                        boundary.InnerBoundaries.Add(poly);
-                }
-                if (parsedHeadland.Count >= 3)
-                {
-                    var hp = new BoundaryPolygon();
-                    foreach (var v in parsedHeadland)
-                        hp.Points.Add(new BoundaryPoint(v.Easting, v.Northing, 0));
-                    hp.UpdateBounds();
-                    boundary.HeadlandPolygon = hp;
+                    boundary = new Boundary();
+                    for (int i = 0; i < parsedBoundaries.Count; i++)
+                    {
+                        var poly = new BoundaryPolygon { IsDriveThrough = parsedBoundaries[i].IsDriveThru };
+                        foreach (var v in parsedBoundaries[i].FenceLine)
+                            poly.Points.Add(new BoundaryPoint(v.Easting, v.Northing, 0));
+                        poly.UpdateBounds();
+                        if (i == 0)
+                            boundary.OuterBoundary = poly;
+                        else
+                            boundary.InnerBoundaries.Add(poly);
+                    }
+                    if (parsedHeadland.Count >= 3)
+                    {
+                        var hp = new BoundaryPolygon();
+                        foreach (var v in parsedHeadland)
+                            hp.Points.Add(new BoundaryPoint(v.Easting, v.Northing, 0));
+                        hp.UpdateBounds();
+                        boundary.HeadlandPolygon = hp;
+                    }
                 }
 
                 // Convert guidance lines into Tracks.
@@ -623,21 +350,21 @@ public partial class MainViewModel
 
                 // Persist the boundary + tracks, then open through the normal path, which closes
                 // (and saves) the current field first and loads the new one (#107).
-                SaveFieldBoundary(boundary, newFieldPath);
+                if (boundary != null) SaveFieldBoundary(boundary, newFieldPath);
                 if (tracks.Count > 0)
                     GeoJsonFieldService.SaveTracks(newFieldPath, tracks);
                 await OpenCreatedFieldAsync(newFieldPath, newFieldName);
 
                 // The headland save writes to the ACTIVE field, so it runs once the new field is
                 // open; then reload it into the live state.
-                if (boundary.HeadlandPolygon != null)
+                if (boundary?.HeadlandPolygon != null)
                 {
                     SaveHeadlandToFile(boundary.HeadlandPolygon.Points
                         .Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList());
                     LoadHeadlandFromField(_fieldService.ActiveField);
                 }
 
-                var innerCount = parsedBoundaries.Count - 1;
+                var innerCount = hasBoundary ? parsedBoundaries.Count - 1 : 0;
                 var extras = new List<string>();
                 if (innerCount > 0) extras.Add($"{innerCount} inner");
                 if (tracks.Count > 0) extras.Add($"{tracks.Count} track{(tracks.Count == 1 ? "" : "s")}");
@@ -647,26 +374,6 @@ public partial class MainViewModel
             catch (Exception ex)
             {
                 ReportFailure($"Error importing ISO-XML: {ex.Message}");
-            }
-        });
-
-        IsoXmlAppendDateCommand = new RelayCommand(() =>
-        {
-            var dateStr = DateTime.Now.ToString("yyyy-MMM-dd", System.Globalization.CultureInfo.InvariantCulture); // becomes a folder name
-            IsoXmlImportFieldName = (IsoXmlImportFieldName + " " + dateStr).Trim();
-        });
-
-        IsoXmlAppendTimeCommand = new RelayCommand(() =>
-        {
-            var timeStr = DateTime.Now.ToString("HH-mm", System.Globalization.CultureInfo.InvariantCulture);
-            IsoXmlImportFieldName = (IsoXmlImportFieldName + " " + timeStr).Trim();
-        });
-
-        IsoXmlBackspaceFieldNameCommand = new RelayCommand(() =>
-        {
-            if (IsoXmlImportFieldName.Length > 0)
-            {
-                IsoXmlImportFieldName = IsoXmlImportFieldName.Substring(0, IsoXmlImportFieldName.Length - 1);
             }
         });
 
@@ -944,8 +651,11 @@ public partial class MainViewModel
     public void RemoteCreateFromIsoXml(string fileName, string newName)
     {
         PopulateAvailableIsoXmlFiles();
+        // The picker's entry; a bare dataset folder name (an older client, a script) is its first field.
         SelectedIsoXmlFile = AvailableIsoXmlFiles.FirstOrDefault(f =>
-            string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase));
+                string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase))
+            ?? AvailableIsoXmlFiles.FirstOrDefault(f =>
+                string.Equals(Path.GetFileName(f.FullPath), fileName, StringComparison.OrdinalIgnoreCase));
         IsoXmlImportFieldName = newName;
         ConfirmIsoXmlImportDialogCommand.Execute(null);
     }

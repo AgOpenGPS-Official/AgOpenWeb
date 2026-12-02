@@ -36,6 +36,12 @@ public static class PgnBuilder
     public const byte PGN_CORRECTED_POSITION = 0x64; // 100 - Corrected position (seed monitors, rate control)
     public const byte PGN_GPS_DATA = 0xD6;       // 214 - AgIO's GPS data (GPS_Out)
     public const byte SOURCE_GPS = 0x7C;         // AgIO sends PGN 214 as the GPS module
+    public const byte PGN_ISOBUS_PROCESS_DATA = 0xF2; // 242 - Speed, distance, deviation to the ISOBUS task controller (#921)
+    public const int ISOBUS_PROCESS_DATA_PGN_SIZE = 12;
+    /// <summary>ISO 11783-11 data dictionary identifiers AgOpenGPS sends in PGN 242 (CISOBUS.cs).</summary>
+    public const ushort DDI_ACTUAL_SPEED = 397;
+    public const ushort DDI_GUIDANCE_LINE_DEVIATION = 513;
+    public const ushort DDI_TOTAL_DISTANCE = 597;
     public const byte PGN_VEHICLE_GEOMETRY = 0xF7; // 247 - Vehicle geometry (AgOpenWeb, #387)
     public const byte PGN_SECTION_DIMENSIONS = 0xEB; // 235 - Section widths (rate controllers)
 
@@ -44,7 +50,7 @@ public static class PgnBuilder
     public const int MACHINE_PGN_SIZE = 14;         // 5 header + 8 data + 1 crc
     public const int SECTIONS_64_PGN_SIZE = 16;     // 5 header + 10 data + 1 crc
     public const int STEER_SETTINGS_PGN_SIZE = 14;  // 5 header + 8 data + 1 crc
-    public const int STEER_CONFIG_PGN_SIZE = 11;    // 5 header + 5 data + 1 crc
+    public const int STEER_CONFIG_PGN_SIZE = 14;    // 5 header + 8 data (5 used, 3 zero, as AgOpenGPS pads it) + 1 crc
     public const int MACHINE_CONFIG_PGN_SIZE = 14;  // 5 header + 8 data + 1 crc
     public const int MACHINE_PINS_PGN_SIZE = 30;    // 5 header + 24 data + 1 crc
     public const int CORRECTED_POSITION_PGN_SIZE = 30; // 5 header + 24 data + 1 crc
@@ -146,17 +152,20 @@ public static class PgnBuilder
             // AutosteerProcessor: status & 0x01; AIO v4: guidanceStatus == 1).
             // This used to put the module's own echoed steer state in bit 0 and
             // AgOpenWeb's engage in bit 2, which no firmware reads (#125).
-            buf[7] = (byte)(state.IsAutoSteerEngaged && !state.IsSteerPaused ? 1 : 0);
+            // Not 1 on the simulator: the module would steer a real tractor to a
+            // simulated line (VehicleState.SimulatorHoldsSteering).
+            buf[7] = (byte)(state.IsAutoSteerEngaged && !state.IsSteerPaused && !state.SimulatorHoldsSteering ? 1 : 0);
 
             // Steer angle * 100 (signed, 2 bytes)
             short angleInt = (short)(state.SteerAngle * 100);
             buf[8] = (byte)(angleInt & 0xFF);         // low byte
             buf[9] = (byte)(angleInt >> 8);           // high byte
 
-            // XTE - cross-track error (single byte, clamped to -127 to 127 cm)
-            int xte = (int)(state.CrossTrackError * 100); // meters to cm
-            xte = Math.Clamp(xte, -127, 127);
-            buf[10] = (byte)(sbyte)xte;
+            // XTE as AgOpenGPS sends it (Position.designer.cs): the distance in mm × 0.05, so half
+            // centimetres, clamped to ±127, plus 127; 255 with steering off or no guidance line
+            // (AgOpenGPS's 32020 / 32000). Used to go out as signed centimetres; no module reads
+            // the byte today (the AiO v26 and the Arduino v5 store it unused), but it is the wire format.
+            buf[10] = LineDistanceByte(ref state);
 
             // Section states (16 bits = 2 bytes)
             buf[11] = (byte)(state.SectionStates & 0xFF);         // Sections 1-8
@@ -164,6 +173,21 @@ public static class PgnBuilder
         }
 
         return WithCrc(buf);
+    }
+
+    /// <summary>
+    /// PGN 254 byte 10, AgOpenGPS's lightbar distance: mm × 0.05 clamped to ±127, plus 127, so 127
+    /// is on the line, 0 and 254 are 2.54 m or more either side; 255 means no line. The guidance
+    /// service's 32000 (no usable line) arrives as the cross-track error. The mm value is a short
+    /// as in AgOpenGPS, overflow included.
+    /// </summary>
+    private static byte LineDistanceByte(ref VehicleState state)
+    {
+        if (!state.IsAutoSteerEngaged || !state.GuidanceValid || Math.Abs(state.CrossTrackError) >= 32000)
+            return 255;
+        short mm = unchecked((short)Math.Round(state.CrossTrackError * 1000.0, MidpointRounding.AwayFromZero));
+        int distanceX2 = Math.Clamp((int)(mm * 0.05), -127, 127);
+        return (byte)(distanceX2 + 127);
     }
 
     /// <summary>
@@ -289,6 +313,31 @@ public static class PgnBuilder
         System.Buffers.Binary.BinaryPrimitives.WriteDoubleLittleEndian(buf.AsSpan(21, 8), headingDegrees);
 
         return WithCrc(buf);
+    }
+
+    /// <summary>
+    /// Write PGN 242 (0xF2), one process data value for the ISOBUS task controller, as
+    /// AgOpenGPS sends it (CISOBUS.SendProcessData): [0x80, 0x81, 0x7F, 0xF2, 6, DDI lo,
+    /// DDI hi, value (int32, little-endian), CRC]. AOG-TaskController reads DDI 397 (speed,
+    /// mm/s, negative in reverse) and 597 (distance, mm) into its tractor ECU's speed
+    /// messages, and 513 (guidance line deviation) into an NMEA 2000 cross-track message.
+    /// </summary>
+    /// <param name="buffer">At least <see cref="ISOBUS_PROCESS_DATA_PGN_SIZE"/> bytes; the caller may reuse it.</param>
+    public static byte[] WriteIsobusProcessDataPgn(byte[] buffer, ushort ddi, int value)
+    {
+        buffer[0] = HEADER1;
+        buffer[1] = HEADER2;
+        buffer[2] = SOURCE;
+        buffer[3] = PGN_ISOBUS_PROCESS_DATA;
+        buffer[4] = 6;
+        buffer[5] = (byte)(ddi & 0xFF);
+        buffer[6] = (byte)(ddi >> 8);
+        buffer[7] = (byte)value;
+        buffer[8] = (byte)(value >> 8);
+        buffer[9] = (byte)(value >> 16);
+        buffer[10] = (byte)(value >> 24);
+        buffer[11] = CalculateCrc(buffer, 2, ISOBUS_PROCESS_DATA_PGN_SIZE - 3);
+        return buffer;
     }
 
     /// <summary>
@@ -667,8 +716,8 @@ public static class PgnBuilder
         buf[3] = PGN_STEER_SETTINGS;
         buf[4] = 8;  // Data length
 
-        // Proportional gain (1-100)
-        buf[5] = (byte)Math.Clamp(config.ProportionalGain, 1, 100);
+        // Proportional gain (1-200, AgOpenGPS's slider)
+        buf[5] = (byte)Math.Clamp(config.ProportionalGain, 1, 200);
 
         // High PWM (max PWM, 50-255)
         buf[6] = (byte)Math.Clamp(config.MaxPwm, 50, 255);
@@ -676,8 +725,8 @@ public static class PgnBuilder
         // Low PWM (typically highPWM / 3)
         buf[7] = (byte)(buf[6] / 3);
 
-        // Min PWM to move (1-50)
-        buf[8] = (byte)Math.Clamp(config.MinPwm, 1, 50);
+        // Min PWM to move (1-200, AgOpenGPS's slider; #600)
+        buf[8] = (byte)Math.Clamp(config.MinPwm, 1, 200);
 
         // Counts per degree (1-255, sent as-is)
         // Round, not truncate: the CPD test can give 110.9, which must go out as 111 (#112).
@@ -696,7 +745,8 @@ public static class PgnBuilder
 
     /// <summary>
     /// Build PGN 251 (Steer Config) from AutoSteerConfig.
-    /// Format: [0x80, 0x81, 0x7F, 0xFB, 5, set0, pulseCount, minSpeed, set1, angVel, CRC]
+    /// Format: [0x80, 0x81, 0x7F, 0xFB, 8, set0, pulseCount, minSpeed, set1, angVel, 0, 0, 0, CRC]
+    /// (AgOpenGPS's framing: a length of 8 with the last three data bytes zero; the modules read five)
     ///
     /// Byte 5 (set0):
     ///   bit 0: Invert WAS
@@ -714,7 +764,8 @@ public static class PgnBuilder
     ///   bit 2: Current Sensor
     ///   bit 3-4: IMU Axis Swap
     /// Byte 9:  Angular velocity
-    /// Byte 10: CRC
+    /// Byte 10-12: 0
+    /// Byte 13: CRC
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte[] BuildSteerConfigPgn(AutoSteerConfig config)
@@ -727,7 +778,7 @@ public static class PgnBuilder
         buf[1] = HEADER2;
         buf[2] = SOURCE;
         buf[3] = PGN_STEER_CONFIG;
-        buf[4] = 5;  // Data length
+        buf[4] = 8;  // Data length, as AgOpenGPS sends it
 
         // Set0 byte (use helper from config)
         buf[5] = config.GetSetting0Byte();
@@ -745,6 +796,11 @@ public static class PgnBuilder
 
         // Angular velocity (not currently used, set to 0)
         buf[9] = 0;
+
+        // AgOpenGPS pads the frame to 8 data bytes
+        buf[10] = 0;
+        buf[11] = 0;
+        buf[12] = 0;
 
         return WithCrc(buf);
     }

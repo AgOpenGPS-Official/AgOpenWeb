@@ -10,6 +10,15 @@
 // editing buffer client-side; Save sends every field at once. ----
 const nioPanel = document.getElementById('networkio');
 nioPanel.addEventListener('pointerdown', e => e.stopPropagation());
+// A new element with its class and text. The text goes in as text, never as markup: what
+// the host, a receiver or a caster sends can't add elements or scripts to the page.
+function netEl(tag, cls, text, noTranslate) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (noTranslate) e.setAttribute('translate', 'no');
+  return e;
+}
 for (const cb of nioPanel.querySelectorAll('.nio-chk'))
   cb.addEventListener('change', () => cfgSend(cb.dataset.key, cb.checked ? '1' : '0'));
 document.getElementById('nio-scan').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('net.scan'); });
@@ -182,8 +191,11 @@ function renderNtripSession(s) {
   if (showChecks) {
     const rows = ntripChecks(s);
     document.getElementById('nio-checks-sum').textContent = tr('Checks: {ok} of {n} fine', { ok: rows.filter(x => x.cls === 'ok').length, n: rows.length });
-    if (box.open) document.getElementById('nio-checks-rows').innerHTML = rows.map(x =>
-      '<div class="nio-chk-row ' + x.cls + '"><span class="mark">' + (x.cls === 'ok' ? '✓' : x.cls === 'bad' ? '✕' : '…') + '</span><span>' + esc(x.text) + '</span></div>').join('');
+    if (box.open) document.getElementById('nio-checks-rows').replaceChildren(...rows.map(x => {
+      const row = netEl('div', 'nio-chk-row ' + x.cls);
+      row.append(netEl('span', 'mark', x.cls === 'ok' ? '✓' : x.cls === 'bad' ? '✕' : '…'), netEl('span', '', x.text));
+      return row;
+    }));
   }
 
   const mode = ns && ns.profilePerField ? 1 : 0;
@@ -302,9 +314,12 @@ function renderNtripRtcm(s) {
   // late only where lateness matters: observations and the base position.
   const bursty = t => t === 1019 || t === 1020 || (t >= 1041 && t <= 1046);
   const late = x => rtcmIsObs(x.type) ? x.last > 5 : (x.type === 1005 || x.type === 1006) && x.last > 60;
-  document.getElementById('nio-rtcm-rows').innerHTML = r.types.map(x =>
-    '<tr' + (late(x) ? ' class="stale"' : '') + '><td class="num" translate="no">' + x.type + '</td><td>' + esc(rtcmDescribe(x.type)) +
-    '</td><td class="num" translate="no">' + (bursty(x.type) ? '—' : secs(x.every)) + '</td><td class="num" translate="no">' + secs(x.last) + '</td></tr>').join('');
+  document.getElementById('nio-rtcm-rows').replaceChildren(...r.types.map(x => {
+    const row = netEl('tr', late(x) ? 'stale' : '');
+    row.append(netEl('td', 'num', x.type, true), netEl('td', '', rtcmDescribe(x.type)),
+      netEl('td', 'num', bursty(x.type) ? '—' : secs(x.every), true), netEl('td', 'num', secs(x.last), true));
+    return row;
+  }));
 }
 document.getElementById('nio-rtcm').addEventListener('toggle', () => { if (statusBar) renderNtripRtcm(statusBar); });
 
@@ -320,6 +335,52 @@ for (const id of ['lat', 'lon', 'e', 'n', 'alt', 'fix', 'sats', 'hdop', 'age', '
 document.getElementById('nio-gps-more').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('systemdata', 'ln-network', renderSystemData); });
 document.getElementById('sd-back').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('networkio', 'ln-network', renderNetworkIo); });
 document.getElementById('sd-x').addEventListener('pointerdown', e => { e.stopPropagation(); lnCloseAll(); });
+// The data quality sensors, as the host judged them in the last second: how each stream
+// arrives (its rate; gaps: some never came; bursts: held back and delivered together) and
+// whether the positions come in order. Red while the host calls it faulty. A new sensor
+// gets its name and its finding's text here.
+function dataStreamName(name) {
+  switch (name) {
+    case 'GPS positions': return tr('GPS positions');
+    case 'GPS position times': return tr('GPS position times');
+    case 'GPS position rate': return tr('GPS position rate');
+    case 'GPS sentences': return tr('GPS sentences');
+    case 'Steer module data (PGN 253)': return tr('Steer module (PGN 253)');
+    case 'Machine module data (PGN 237)': return tr('Machine module (PGN 237)');
+    case 'IMU data (PGN 211)': return tr('IMU (PGN 211)');
+    case 'ISOBUS task controller data (PGN 240)': return tr('Task controller (PGN 240)');
+    default: return name;
+  }
+}
+function dataStreamText(q) {
+  const hz = v => v.toFixed(1);
+  if (q.finding === 9) return tr('{n} damaged in the last minute', { n: Math.round(q.amount) });
+  if (q.finding === 8) return tr('Whole');
+  if (q.finding === 7) return tr('{rate} Hz, {nominal} Hz expected', { rate: hz(q.rateHz), nominal: hz(q.nominalHz) });
+  if (q.finding === 6) return hz(q.rateHz) + ' Hz';
+  if (q.finding === 5) return tr('{n} out of order or repeated in the last minute', { n: Math.round(q.amount) });
+  if (q.finding === 4) return tr('In order');
+  if (q.finding === 3) return tr('{rate} Hz, in bursts', { rate: hz(q.rateHz) });
+  if (q.finding === 2) return tr('{rate} of {nominal} Hz, {n}% missing', { rate: hz(q.rateHz), nominal: hz(q.nominalHz), n: Math.round(q.amount) });
+  if (q.finding === 1) return hz(q.rateHz) + ' Hz';
+  return '—';
+}
+let dataStreamsShown = '';
+function renderDataStreams(streams) {
+  const rows = streams.map(q => [dataStreamName(q.name), dataStreamText(q), q.faulty]);
+  const key = JSON.stringify(rows);
+  if (key === dataStreamsShown) return;
+  dataStreamsShown = key;
+  const grid = document.getElementById('sd-streams');
+  grid.textContent = '';
+  for (const [name, text, faulty] of rows) {
+    const row = document.createElement('div'); row.className = 'sd-row';
+    const k = document.createElement('span'); k.className = 'sd-k'; k.textContent = name;
+    const v = document.createElement('span'); v.className = 'sd-v' + (faulty ? ' sd-bad' : ''); v.textContent = text;
+    v.setAttribute('translate', 'no');
+    row.append(k, v); grid.append(row);
+  }
+}
 function renderSystemData() {
   const s = statusBar; if (!s) return;
   const d = s.systemData, t = lastTick;
@@ -352,6 +413,7 @@ function renderSystemData() {
   set(SD.dropped, d ? String(d.droppedBytes) : '—');
   set(SD.incomplete, d ? String(d.incompleteEpochs) : '—');
   set(SD.src, d && d.source ? d.source : '—');
+  renderDataStreams(s.dataQuality || []);
   set(SD.pitch, d ? num(d.pitch, 1, '°') : '—');
   set(SD.yaw, d ? num(d.yawRate, 1, ' °/s') : '—');
   set(SD.hdual, d ? deg(d.dualHeading) : '—');
@@ -359,15 +421,19 @@ function renderSystemData() {
   set(SD.hf2f, d ? deg(d.fixToFixHeading) : '—');
   SD.hdual.classList.toggle('sd-bad', !!s.dualHeadingMissing);
   const ago = v => tr('{n} s ago', { n: v < 10 ? v.toFixed(1) : Math.round(v) });
-  const rows = (d ? d.sentences : []).map(x =>
-    '<div class="sd-sent' + (x.age > 2 ? ' stale' : '') + '"><div class="sd-senthead"><span' + (x.type === 'REJECTED' ? '>' + esc(tr('Not accepted', {})) : ' translate="no">' + (x.type === 'INSPVAX' ? '#' : '$') + esc(x.type)) +
-    '</span><span>' + esc(ago(x.age)) + '</span></div><div class="sd-senttext" translate="no">' + esc(x.text) + '</div></div>');
-  const html = rows.length ? rows.join('')
-    : '<div class="sa-hint">' + esc(s.gpsSentence === 'SIM' ? tr('The simulator is supplying the position; no sentence is being received.', {})
-      : tr('No sentence has been received from the GPS module.', {})) + '</div>';
+  const rows = (d ? d.sentences : []).map(x => {
+    const head = netEl('div', 'sd-senthead');
+    head.append(x.type === 'REJECTED' ? netEl('span', '', tr('Not accepted', {}))
+      : netEl('span', '', (x.type === 'INSPVAX' ? '#' : '$') + (x.type == null ? '' : x.type), true), netEl('span', '', ago(x.age)));
+    const sent = netEl('div', 'sd-sent' + (x.age > 2 ? ' stale' : ''));
+    sent.append(head, netEl('div', 'sd-senttext', x.text, true));
+    return sent;
+  });
+  if (!rows.length) rows.push(netEl('div', 'sa-hint', s.gpsSentence === 'SIM' ? tr('The simulator is supplying the position; no sentence is being received.', {})
+    : tr('No sentence has been received from the GPS module.', {})));
   // Leave the block alone while text in it is selected, so a sentence can be copied.
   const sel = window.getSelection && window.getSelection();
-  if (!(sel && !sel.isCollapsed && SD.sentences.contains(sel.anchorNode))) SD.sentences.innerHTML = html;
+  if (!(sel && !sel.isCollapsed && SD.sentences.contains(sel.anchorNode))) SD.sentences.replaceChildren(...rows);
 }
 
 // NTRIP Profiles — chain sub-panel of Network IO.

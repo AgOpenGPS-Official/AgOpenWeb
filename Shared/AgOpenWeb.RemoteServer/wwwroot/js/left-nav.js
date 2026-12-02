@@ -19,7 +19,17 @@ const LN_NAV_PANELS = ['screenalerts', 'tools', 'rollcorr', 'fieldtools', 'field
 // moment a problem shows, since the dump holds only the last 60 s of GPS data.
 const NO_SCRIM = new Set(['smartwas', 'recpath', 'boundaryplayer', 'fieldbuilder', 'bugreport', 'ntripsettings', 'ntripprofiles', 'ntripeditor']);
 const lnScrim = document.getElementById('ln-scrim');
+// The panels whose settings belong to the vehicle and implement profiles.
+const PROFILE_PANELS = ['vehiclecfg', 'toolcfg', 'autosteercfg'];
 function lnCloseAll() {
+  if (PROFILE_PANELS.some(id => document.getElementById(id).classList.contains('open'))) {
+    // A box still being typed in sends its value when it loses focus, after this tap: blur it
+    // first so the value is in before the save (as Save Profile does).
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) a.blur();
+    if (cfgEditedSinceOpen) saveProfile();
+  }
+  cfgEditedSinceOpen = false;
   for (const id of LN_NAV_PANELS) document.getElementById(id).classList.remove('open');
   lnScrim.classList.remove('open');
   document.getElementById('ln-screenalerts').classList.remove('active');
@@ -31,6 +41,11 @@ function lnCloseAll() {
   document.getElementById('ln-tools').classList.remove('active');
   document.getElementById('ln-fieldtools').classList.remove('active');
 }
+// Panels that show fields, jobs, tracks or profiles from disk. The host reads those lists when
+// they change, not in its loop (#604); opening one asks it to read them again, which also shows
+// a folder copied in by hand. (The Import folder's pickers ask with import.scan, #603.)
+const LIST_PANELS = new Set(['fieldops', 'fieldsandjobs', 'newfield', 'fromexisting', 'resumejob',
+  'agupload', 'agdownload', 'importtracks', 'ntripprofiles', 'ntripeditor', 'vehtoolhub']);
 function lnOpen(panelId, navBtnId, onOpen) {
   // Opening a menu leaves an AB line being drawn on the map, like Esc (#399).
   if (abFlow === 'straight' || abFlow === 'curve') abCancel();
@@ -38,6 +53,7 @@ function lnOpen(panelId, navBtnId, onOpen) {
   document.getElementById(panelId).classList.add('open');
   if (!NO_SCRIM.has(panelId)) lnScrim.classList.add('open'); // transparent light-dismiss
   if (navBtnId) document.getElementById(navBtnId).classList.add('active');
+  if (LIST_PANELS.has(panelId)) transport.send('lists.refresh');
   if (onOpen) onOpen();
 }
 // Outside tap on the scrim closes the chain and is CONSUMED (stopPropagation keeps the

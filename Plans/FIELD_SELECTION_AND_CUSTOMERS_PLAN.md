@@ -1,6 +1,6 @@
 # Field Selection screen, minimap, and ISOXML Customer / Farm per field
 
-**Status:** proposed 2026-11-01, revised after the maintainer's review. Nothing is built.
+**Status:** Agreed, not started; Sprint 6. Proposed 2026-11-01, revised after the maintainer's review. Nothing is built.
 **Hierarchy:** customer → farm → field, as in ISOXML (`CTR`, `FRM`). A field carries both
 `customerId` and `farmId`, each optional, as a `PFD` carries `E` and `F` independently (an FMIS
 exports fields with a customer and no farm). The UI defaults the customer from the farm when a
@@ -37,9 +37,12 @@ locked jobs). Format consumers: [Docs/FIELD_FILE_FORMATS.md](../Docs/FIELD_FILE_
    needs.
 2. **Customers and Farms are a shared list, referenced by id from the field.** Entered once,
    picked per field. Not typed into every field.
-3. **Order of work: data first, UI once.** Phase 1 adds the ISOXML values (model, storage,
-   import, export, wire, tests, docs) with no new screens. Phase 2 builds both screens in one
-   change. Between the two the dialog looks as it does today.
+3. **One feature, one PR; data first inside it.** After Release 1 a feature arrives whole in one PR
+   (`CONTRIBUTION_GATE_PLAN.md`, rule 2), so its harness round and its review cover all of it. The
+   work is built data-first inside the branch: phase 1 adds the ISOXML values (model, storage,
+   import, export, wire, tests, docs) with no new screens, phase 2 builds both screens. Phase 1 is
+   not merged on its own; it changes nothing the user sees. The PR comes with a clean harness
+   round, as the gate plan describes.
 4. **No owner means absent, never a placeholder.** A field with no `customerId` / `farmId` has
    none; the UI shows the built-in *No Customer* / *No Farm* entries for it, and they are filter
    choices only. They are never written to `field.geojson` or `job.json`, so there is no
@@ -138,7 +141,7 @@ may belong to a customer (`FRM` attribute `I`, CustomerIdRef), or stand alone.
   (section 4), and a note that readers ignore properties they do not know (already the rule there). Update in the same PR as the code.
 - `Tools/i18n-extract.py` is not needed in phase 1 (no UI text).
 
-**Done when:** an ISOXML file with customers and farms imports with the right owner on each
+**Phase 1 is done, inside the branch, when:** an ISOXML file with customers and farms imports with the right owner on each
 field, the export of that field carries them again, and none of this changes what the user sees.
 
 ## Phase 2: Field Selection and Jobs screens (one change)
@@ -173,9 +176,9 @@ field, the export of that field carries them again, and none of this changes wha
   **Select field**. Select goes to Jobs.
 - **Rename (new):** field must be closed. Renames the folder, `metadata.name`, and
   `fieldName` in each `job.json`; rejects empty names, characters illegal in a folder name, and a
-  name already taken. Before building, grep for everything that stores a field name (last-opened
-  field and job in settings, `agshare.txt` is unaffected, coverage `manifest.json`) and update
-  each. Needs tests like `field.deleteField`.
+  name already taken. What holds a field name, and so changes: the last-opened field in persistent state, and
+  `fieldName` in each `job.json` (which already falls back to the folder name when missing). The
+  coverage manifest and `agshare.txt` hold no name. Needs tests like `field.deleteField`.
 - **Minimap:** the outer boundary, inner boundaries and headland, drawn on a small 2D canvas,
   fitted and north-up, in the field's colours. No CanvasKit instance for it. Data comes from a
   new `field.preview|name` request answered by its own `FieldPreview` frame (simplified polygons,
@@ -217,8 +220,9 @@ the longest translation.
 | 3 | `Customers` frame, DTO fields, commands, `Docs/FIELD_FILE_FORMATS.md` | small |
 | 4 | Field Selection + Jobs screens, minimap, Rename, owner pickers, strings | large |
 
-Steps 1–3 are one PR (or one per step, same branch rules as always); step 4 is one PR. Merge 4
-only after 1–3 are on `develop`.
+Steps 1–4 are **one PR**, built in this order inside the branch (rule 2 of
+`CONTRIBUTION_GATE_PLAN.md`: a feature arrives whole). Steps 1–3 are not merged on their own:
+they change nothing the user sees. The PR carries a clean harness round.
 
 ## Not in this plan
 

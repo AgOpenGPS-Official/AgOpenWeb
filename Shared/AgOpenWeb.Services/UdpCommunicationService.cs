@@ -112,6 +112,9 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
 
     private const int HELLO_TIMEOUT_MS = 3000; // 3 seconds for hello response (tolerates Wi-Fi jitter)
     private const int DATA_TIMEOUT_STEER_MACHINE_MS = 1500; // 50Hz data, allow 1500ms for Wi-Fi latency jitter
+    // The machine module's own PGN 237 (five times a second or more)
+    // counts in the same window as its hello reply.
+    private const int DATA_TIMEOUT_MACHINE_MS = HELLO_TIMEOUT_MS;
     private const int DATA_TIMEOUT_IMU_MS = 1500; // 10Hz data, allow 1500ms for Wi-Fi latency jitter
 
     // #169 diagnostics: log once when GPS NMEA or steer PGN 253 stops for over 2 s and once
@@ -119,6 +122,20 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
     private const string SourceGpsNmea = "GPS NMEA";
     private const string SourceSteerPgn253 = "steer PGN 253";
     private readonly SourceSilenceMonitor _silence = new();
+
+    // Whether each module's own periodic stream arrives as it is sent (gaps, bursts): a
+    // link that loses or holds back datagrams shows here before anything goes silent. The
+    // steer module, an IMU and the task controller send on a timer; the machine module's
+    // PGN 237 is measured and reported only, its firmwares not being known to.
+    private readonly DataQuality.StreamQualityMonitor _steerStream = new("Steer module data (PGN 253)");
+    private readonly DataQuality.StreamQualityMonitor _machineStream = new("Machine module data (PGN 237)", warns: false);
+    private readonly DataQuality.StreamQualityMonitor _imuStream = new("IMU data (PGN 211)");
+    private readonly DataQuality.StreamQualityMonitor _isobusStream = new("ISOBUS task controller data (PGN 240)");
+    private DataQuality.IDataSensor[]? _dataSensors;
+
+    /// <inheritdoc />
+    public IReadOnlyList<DataQuality.IDataSensor> DataSensors
+        => _dataSensors ??= new DataQuality.IDataSensor[] { _steerStream, _machineStream, _imuStream, _isobusStream };
     private readonly ILogger<UdpCommunicationService> _logger;
 
     public bool IsConnected { get; private set; }
@@ -242,6 +259,7 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
         _udpSocket = null;
         IsConnected = false;
         _silence.Reset();
+        foreach (var sensor in DataSensors) sensor.Reset();
 
         await Task.CompletedTask;
     }
@@ -313,6 +331,36 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
         SendPacket(data, _agIoGpsLoopbackEndpoint);
     }
 
+    // The task controller's own address, from its heartbeat (it binds <LAN-IP>:8888 only, so
+    // the localhost copy of the module PGNs never reaches it), and when it was last heard.
+    private IPEndPoint? _taskControllerEndpoint;
+    private long _taskControllerHeardAt;   // Environment.TickCount64
+    private const int TaskControllerTimeoutMs = 3000;
+
+    public bool IsTaskControllerHeard =>
+        Volatile.Read(ref _taskControllerEndpoint) != null
+        && Environment.TickCount64 - Volatile.Read(ref _taskControllerHeardAt) < TaskControllerTimeoutMs;
+
+    public void SendToTaskController(byte[] data)
+    {
+        if (!IsConnected || _udpSocket == null || Volatile.Read(ref _taskControllerEndpoint) is not { } endpoint) return;
+        SendPacket(data, endpoint);
+    }
+
+    private void NoteTaskController(IPAddress address)
+    {
+        var known = _taskControllerEndpoint;
+        if (known == null || !known.Address.Equals(address))
+            Volatile.Write(ref _taskControllerEndpoint, new IPEndPoint(address, 8888));
+        Volatile.Write(ref _taskControllerHeardAt, Environment.TickCount64);
+    }
+
+    // Each endpoint's serialised address, made once (an endpoint dropped is dropped from here too).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPEndPoint, SocketAddress> Addresses = new();
+
+    internal static SocketAddress Address(IPEndPoint endpoint) =>
+        Addresses.TryGetValue(endpoint, out var a) ? a : Addresses.GetValue(endpoint, static ep => ep.Serialize());
+
     private void SendPacket(byte[] data, IPEndPoint endpoint)
     {
         try
@@ -325,7 +373,10 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
             // that eventually triggers a Gen2 collection and produces a
             // 1-3 s UI thread freeze. UDP sends to a local socket are
             // microseconds; the kernel queues immediately.
-            _udpSocket!.SendTo(data, endpoint);
+            // Not SendTo(byte[], EndPoint): that serialises the endpoint on every call (64 bytes a
+            // send, six a control tick, against the comment above). The endpoint's address is
+            // serialised once and kept with it.
+            _udpSocket!.SendTo(data, SocketFlags.None, Address(endpoint));
         }
         catch { }
     }
@@ -356,7 +407,7 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
         return moduleType switch
         {
             ModuleType.AutoSteer => (now - _lastDataFromAutoSteer).TotalMilliseconds < DATA_TIMEOUT_STEER_MACHINE_MS,
-            ModuleType.Machine => (now - _lastDataFromMachine).TotalMilliseconds < DATA_TIMEOUT_STEER_MACHINE_MS,
+            ModuleType.Machine => (now - _lastDataFromMachine).TotalMilliseconds < DATA_TIMEOUT_MACHINE_MS,
             ModuleType.IMU => (now - _lastDataFromIMU).TotalMilliseconds < DATA_TIMEOUT_IMU_MS,
             _ => false
         };
@@ -567,7 +618,7 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
         _perfTxWindowStart = DateTime.UtcNow;
     }
 
-    private void UpdateModuleConnection(byte[] data, IPEndPoint remoteEndPoint)
+    internal void UpdateModuleConnection(byte[] data, IPEndPoint remoteEndPoint)
     {
         var now = DateTime.Now;
         var remoteIp = remoteEndPoint.Address.ToString();
@@ -608,13 +659,16 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
             case PgnNumbers.STEER_SETTINGS:       // 252
             case PgnNumbers.STEER_CONFIG:         // 251
                 if (pgn == PgnNumbers.AUTOSTEER_DATA)
+                {
                     MarkSourceSeen(SourceSteerPgn253, remoteEndPoint);
+                    _steerStream.Record();
+                }
                 _lastDataFromAutoSteer = now;
                 _autoSteerIp = remoteIp;
                 _lastModuleResponse = DateTime.UtcNow;
                 break;
 
-            // Machine PGNs (receive-only, only Hello matters)
+            // Machine module: its hello reply here, its own PGN 237 below.
             case PgnNumbers.HELLO_FROM_MACHINE:  // 123
                 _lastHelloFromMachine = now;
                 _machineIp = remoteIp;
@@ -633,12 +687,29 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
             case PgnNumbers.IMU_DATA: // 211 - external IMU roll/heading (#353)
                 _lastDataFromIMU = now;
                 _imuIp = remoteIp;
+                _imuStream.Record();
                 break;
 
             case PgnNumbers.ISOBUS_HEARTBEAT: // 240 - task controller; IsobusTaskControllerService reads it
+                if (data.Length > 2 && data[2] == Isobus.IsobusTaskControllerService.TaskControllerSource)
+                {
+                    NoteTaskController(remoteEndPoint.Address);
+                    _isobusStream.Record();
+                }
                 break;
 
             case PgnNumbers.SWITCH_CONTROL: // 234 - remote section switches; AutoSteerService reads it
+                break;
+
+            // The machine module talking on its own: present, as with its hello reply. Over Wi-Fi
+            // the hello and its reply are both broadcasts, which nothing resends, while 237 comes
+            // five times a second or more; on the hello alone the Modules dot went amber for
+            // seconds with the module working.
+            case PgnNumbers.FROM_MACHINE: // 237 - what the module's outputs do
+                _lastDataFromMachine = now;
+                _machineIp = remoteIp;
+                _lastModuleResponse = DateTime.UtcNow;
+                _machineStream.Record();
                 break;
 
             default:

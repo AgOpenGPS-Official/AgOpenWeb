@@ -13,8 +13,38 @@ const wzContent = document.getElementById('wz-content');
 // stepKind|index of the currently-built content (rebuild on change — and on a unit
 // flip, which onUnitsChanged forces by clearing this).
 let _wzKey = '';
-function openSteerWizard() { _wzKey = ''; wizard = null; transport.send('wizard.open'); wzOverlay.classList.add('open'); }
-function wzClose(send) { if (send) transport.send('wizard.cancel'); wzOverlay.classList.remove('open'); wizard = null; _wzKey = ''; }
+function openSteerWizard() { _wzKey = ''; wizard = null; wzGoneReset(); transport.send('wizard.open'); wzOverlay.classList.add('open'); }
+// Close on the closed message tells the host too (it stops saying so), from the screen in control.
+function wzClose(send) { if (send && (!_wzGone || iHoldControl)) transport.send('wizard.cancel'); wzOverlay.classList.remove('open'); wizard = null; _wzKey = ''; wzGoneReset(); }
+// The host closes the wizard when the screen in control goes away (its link quiet for 1.5 s, its
+// socket dropped), as it takes AutoSteer off (MainViewModel.OnBrowserControlEnded). This page can
+// come back from that with the wizard still on it (the window covered by another, a tablet that
+// slept), and then every button did nothing: the host had no wizard left to take them (a tester's
+// tractor, 18 Nov 2026). The host says it closed it (the Wizard frame's `closed`, once, and in the
+// seed of a screen that connects again): the page says so and leaves Close as the only button.
+let _wzGone = false;
+function wzHostClosed() {                                    // a closed Wizard frame (js/core.js)
+  if (!_wzGone && wzOverlay.classList.contains('open')) wzShowGone();
+}
+function wzGoneReset() {
+  if (!_wzGone) return;
+  _wzGone = false;
+  wzOverlay.classList.remove('gone');
+  asSetText('wz-cancel', tr('Cancel'));
+  wzContent.replaceChildren(); // not the old message on a wizard opened again: empty until its first frame
+}
+function wzShowGone() {
+  const w = wizard; // the last live frame: what is on the screen
+  _wzGone = true; _wzKey = '';
+  wzOverlay.classList.add('gone');
+  asSetText('wz-cancel', tr('Close'));
+  asSetText('wz-validation', '');
+  const el = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return d; };
+  wzContent.replaceChildren(el('wz-h1', tr('The steer wizard was closed')),
+    el('wz-desc', tr('The program closed the steer wizard: the screen in control stopped answering it for a moment (another window in front of it, the tablet asleep, the link lost).') +
+      (w && w.testActive ? ' ' + tr('The test that was running was stopped.') : '')),
+    el('wz-desc', tr('What the finished steps set is saved. Close this and open the wizard again to go on.')));
+}
 document.getElementById('wz-cancel').addEventListener('pointerdown', e => { e.stopPropagation(); wzClose(true); });
 document.getElementById('wz-skip').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('wizard.skip'); });
 document.getElementById('wz-back').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('wizard.back'); });
@@ -74,11 +104,11 @@ function buildWizardContent(w) {
   switch (w.stepKind) {
     case 'welcome': return head + '<div class="wz-center"><div class="wz-okcard"><div class="t">AutoSteer</div><div class="s">Configuration Wizard</div></div></div>';
     case 'vehicleType': {
-      const c = (i, ic, t) => '<div class="wz-card" data-cfg="vehicle.type:' + i + '" data-activekey="vehicle.type" data-activeval="' + i + '"><img src="/icons/' + ic + '.png"><div class="t">' + t + '</div></div>';
+      const c = (i, ic, t) => '<div class="wz-card" data-cfg="vehicle.type:' + i + '" data-activekey="vehicle.type" data-activeval="' + i + '"><img src="/icons/' + ic + '.png"><div class="t">' + esc(t) + '</div></div>';
       return head + '<div class="wz-cards">' + c(0, 'WheelbaseTractor', tr('Tractor')) + c(1, 'WheelbaseHarvester', tr('Harvester')) + c(2, 'WheelbaseArticulated', tr('4WD / Articulated')) + '</div>';
     }
     case 'hardware': {
-      const c = (i, ic, t, s) => '<div class="wz-card" data-hw="' + i + '" data-activehw="' + i + '"><img src="/icons/' + ic + '.png"><div class="t">' + t + '</div><div class="s">' + s + '</div></div>';
+      const c = (i, ic, t, s) => '<div class="wz-card" data-hw="' + i + '" data-activehw="' + i + '"><img src="/icons/' + ic + '.png"><div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>';
       return head + '<div class="wz-cards">' + c(0, 'NavigationSettings', tr('GPS Only'), tr('Light bar guidance only')) + c(1, 'AutoSteerConf', tr('AutoSteer'), tr('Motor/valve, WAS, IMU')) + c(2, 'Settings48', tr('Full Setup'), tr('Steering + section control')) + '</div>';
     }
     case 'dimensions':
@@ -108,12 +138,14 @@ function buildWizardContent(w) {
         '</svg></div>' +
         '<div class="wz-rows">' + wzTgl(tr('Invert roll'), null, 'roll.isRollInvert') +
         '<div class="wz-row"><div class="lbl">Zero Roll</div><button class="wz-testbtn" data-act="ZeroRoll">Zero Roll</button></div>' +
-        '<div class="wz-row"><div class="lbl">Roll Zero Offset</div><div class="lbl"><span data-live="rollzero">—</span></div></div></div>';
+        '<div class="wz-row"><div class="lbl">Roll Zero Offset</div><div class="lbl"><span data-live="rollzero">—</span></div></div></div>' +
+        '<div class="wz-desc" data-live="result"></div>';
     case 'was':
       return head + wzLive(tr('Live Steer Angle'), 'angle') +
         '<div class="wz-rows"><div class="wz-row"><div class="lbl">Zero WAS</div><button class="wz-testbtn" data-act="ZeroWas">Zero WAS</button></div>' +
         wzTgl(tr('Invert WAS'), tr('Enable if steering reads backwards'), 'autosteer.invertWas') +
-        '<div class="wz-row"><div class="lbl">WAS Offset</div><div class="lbl"><span data-live="wasoffset">—</span> counts</div></div></div>';
+        '<div class="wz-row"><div class="lbl">WAS Offset</div><div class="lbl"><span data-live="wasoffset">—</span> counts</div></div></div>' +
+        '<div class="wz-desc" data-live="result"></div>';
     case 'motor':
       return head + wzLive(tr('Live Steer Angle'), 'angle') + '<div class="wz-center"><button class="wz-testbtn" data-act="StartTest">Start Motor Test</button>' +
         '<div class="wz-hint" data-live="hint"></div><div class="wz-desc" data-live="phase"></div><div class="wz-desc" data-live="result"></div></div>';
@@ -144,13 +176,14 @@ function buildWizardContent(w) {
         wzTgl(tr('Steer in reverse'), tr('Allow steering while reversing'), 'autosteer.steerInReverse') +
         wzNum(tr('Deadzone heading'), tr('Heading error tolerance'), 'autosteer.deadzoneHeading', '0.01', 'deg') + '</div>';
     case 'finish':
-      return head + '<div class="wz-center"><div class="wz-okcard"><div class="ok">OK</div><div class="t">Configuration saved!</div><div class="s">Click Finish to close the wizard</div></div></div>';
+      // The result line names the tests not run (empty when all were).
+      return head + '<div class="wz-desc" data-live="result"></div><div class="wz-center"><div class="wz-okcard"><div class="ok">OK</div><div class="t">Ready to finish</div><div class="s">Click Finish to save the settings and close the wizard</div></div></div>';
     default: return head;
   }
 }
 function renderWizard() {
   const w = wizard;
-  if (!w) return;
+  if (!w || _wzGone) return;
   // Chrome (every frame).
   asSetText('wz-step', tr('Step {n} of {total}', { n: w.stepIndex + 1, total: w.totalSteps }));
   document.getElementById('wz-progressbar').style.width = (w.totalSteps ? (w.stepIndex + 1) / w.totalSteps * 100 : 0) + '%';
@@ -161,7 +194,10 @@ function renderWizard() {
   next.classList.toggle('disabled', !(w.isLast || w.canNext));
   document.getElementById('wz-back').classList.toggle('disabled', !w.canBack);
   document.getElementById('wz-skip').style.display = w.canSkip ? '' : 'none';
-  // Rebuild content only on step change.
+  // Why Next / Finish did nothing (the host's check of the step), until it passes.
+  asSetText('wz-validation', w.validation || '');
+  // Rebuild content only on step change. The step's markup is fixed; every text in it (the host's
+  // title and description, the labels) goes through esc() in buildWizardContent and its helpers.
   const key = w.stepKind + '|' + w.stepIndex;
   if (key !== _wzKey) { _wzKey = key; wzContent.innerHTML = buildWizardContent(w); }
   // Active states (selection cards / segments / toggles) + live values, every frame.
@@ -242,6 +278,12 @@ function renderSettings() {
     fieldOpsDirty = false;
     if (document.getElementById('fieldsandjobs').classList.contains('open')) renderFieldsAndJobs();
     if (document.getElementById('resumejob').classList.contains('open')) renderResumeJob();
+    // The Import folder's files: one copied in while a picker is open shows up in it.
+    if (fieldOps) {
+      if (document.getElementById('kmlimport').classList.contains('open')) fillSelect(document.getElementById('kml-file'), fieldOps.kmlFiles);
+      if (document.getElementById('isoimport').classList.contains('open')) fillSelect(document.getElementById('iso-file'), fieldOps.isoFiles);
+      if (document.getElementById('kmlboundary').classList.contains('open')) renderKmlBoundary();
+    }
   }
   if (agShareDirty) {
     agShareDirty = false;

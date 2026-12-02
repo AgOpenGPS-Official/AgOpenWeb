@@ -28,6 +28,7 @@ public class AckermannTestStepViewModel : WizardStepViewModel
     private double _startNorthing;
     private double _startAngle;
     private int _stableCounter;
+    private readonly CircleRun _run = new();
     private bool _sawNonRtkWhileRecording;
 
     public override string Title => "Ackermann Calibration";
@@ -153,6 +154,9 @@ public class AckermannTestStepViewModel : WizardStepViewModel
     // ratio. AgOpenGPS disables its test unless the value is 100; here Record sets it (#154),
     // waits for the module to apply it, and puts the old value back if nothing is measured.
     private int? _ackermannBeforeTest;
+
+    /// <summary>A circle was driven and Ackermann set from it, in this wizard.</summary>
+    public bool TestCompleted { get; private set; }
     private bool _isSettling;
     private long _settleStartTick;
 
@@ -237,6 +241,7 @@ public class AckermannTestStepViewModel : WizardStepViewModel
         _startEasting = easting;
         _startNorthing = northing;
         _startAngle = startAngle;
+        _run.Start(easting, northing, startAngle);
         _isSettling = false;
         Diameter = 0;
         _stableCounter = 0;
@@ -277,14 +282,16 @@ public class AckermannTestStepViewModel : WizardStepViewModel
         double dist = Math.Sqrt(
             Math.Pow(easting - _startEasting, 2) +
             Math.Pow(northing - _startNorthing, 2));
+        bool moving = _run.Add(easting, northing, _autoSteerService?.LastSteerData.ActualSteerAngle ?? _startAngle);
 
         if (dist > Diameter)
         {
             Diameter = dist;
             _stableCounter = 0;
         }
-        else
+        else if (moving)
         {
+            // Only while moving: a stop is not the far side of the circle.
             _stableCounter++;
         }
 
@@ -301,6 +308,13 @@ public class AckermannTestStepViewModel : WizardStepViewModel
                 TestResult = error + " Ackermann not changed.";
                 return;
             }
+            // The angle taken at Record must be the one held all the way round.
+            if (_run.Error(Diameter, rightHand: false) is { } runError)
+            {
+                RestoreAckermann();
+                TestResult = runError + " Ackermann not changed.";
+                return;
+            }
 
             int newAckermann = CalculateAckermann(wheelbase, trackWidth, Diameter, _startAngle);
 
@@ -312,6 +326,7 @@ public class AckermannTestStepViewModel : WizardStepViewModel
             _ackermannBeforeTest = null;
             _configService.Store.AutoSteer.Ackermann = newAckermann;
             SetUntouched(() => Ackermann = newAckermann);
+            TestCompleted = true;
 
             TestResult = $"Ackermann set to {newAckermann} — circle {Diameter:F1} m, calculated angle {calcAngle:F1}°, "
                 + $"sensor {Math.Abs(_startAngle):F1}°."
@@ -322,7 +337,12 @@ public class AckermannTestStepViewModel : WizardStepViewModel
 
     /// <summary>
     /// Pure math function for Ackermann calculation from circle test results.
-    /// Uses the ratio of calculated angle to the starting (initial) WAS angle.
+    /// Uses the ratio of calculated angle to the starting (initial) WAS angle, with the CPD
+    /// step's bias (<see cref="CpdCircleTestStepViewModel.CpdBias"/>): the CPD step leaves
+    /// the right side reading about 11 % high on purpose. AgOpenGPS (FormSteerWiz) matches the
+    /// left side to the true angle instead, so after both circles the same angle read 13 %
+    /// apart left and right and AutoSteer steered one way harder than the other (Steer wizard
+    /// scenarios, LEFT_RIGHT_READ_DIFFERENTLY). Here the left side reads high by the same.
     /// </summary>
     /// <param name="wheelbase">Vehicle wheelbase in meters</param>
     /// <param name="trackWidth">Vehicle track width in meters</param>
@@ -335,7 +355,7 @@ public class AckermannTestStepViewModel : WizardStepViewModel
         double leftAngle = Math.Atan(wheelbase / ((diameter - trackWidth * 0.5) / 2));
         leftAngle = leftAngle * 180.0 / Math.PI;
 
-        int ackermann = (int)((leftAngle / Math.Abs(startAngle)) * 100);
+        int ackermann = (int)(leftAngle / (CpdCircleTestStepViewModel.CpdBias * Math.Abs(startAngle)) * 100);
         return Math.Clamp(ackermann, 0, 200);
     }
 

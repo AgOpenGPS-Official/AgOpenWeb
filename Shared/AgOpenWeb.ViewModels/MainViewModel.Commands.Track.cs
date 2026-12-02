@@ -163,6 +163,8 @@ public partial class MainViewModel
         // hand-drawn curve tool (ExtendCurvePastBoundary) and an AB line. Without this the curve
         // stops inside the field and the U-turn generator has no boundary crossing to anchor the
         // turn at each pass end; with it, the ends run past the fence and turns fire normally.
+        // An end facing the other one (the curve the long way round) stays where it was tapped:
+        // the line ends there, and AutoSteer stops at it (#694).
         var curvePoints = ExtendCurvePastBoundary(headed, keepEndsApart: true);
         var track = new Models.Track.Track
         {
@@ -172,7 +174,7 @@ public partial class MainViewModel
             IsVisible = true,
             IsClosed = false,
         };
-        SavedTracks.Add(track);
+        AddSavedTrack(track);
         SelectedTrack = track;
         SaveTracksToFile();
         StatusMessage = $"Created boundary curve ({curvePoints.Count} points)";
@@ -181,6 +183,7 @@ public partial class MainViewModel
     private void InitializeTrackCommands()
     {
         InitializeRefNudgeCommands();
+        InitializeSmoothCommands();
 
         // AB Line Guidance Commands - Bottom Bar
         SnapLeftCommand = new RelayCommand(() =>
@@ -207,11 +210,6 @@ public partial class MainViewModel
             StatusMessage = "Moved one pass right";
         });
 
-        StopGuidanceCommand = new RelayCommand(() =>
-        {
-            StatusMessage = "Guidance Stopped";
-        });
-
         UTurnCommand = new RelayCommand(() =>
         {
             if (SelectedTrack == null)
@@ -234,116 +232,9 @@ public partial class MainViewModel
             TriggerManualYouTurnLeft();
         });
 
-        // AB Line Guidance Commands - Flyout Menu
-        ShowTracksDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.ShowDialog(DialogType.Tracks);
-        });
-
-        CloseTracksDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
-        // Track management commands
-        DeleteSelectedTrackCommand = new RelayCommand(() =>
-        {
-            if (SelectedTrack != null)
-            {
-                SavedTracks.Remove(SelectedTrack);
-                SelectedTrack = null;
-                SaveTracksToFile();
-                StatusMessage = "Track deleted";
-            }
-        });
-
-        DeleteAllTracksCommand = new RelayCommand(() =>
-        {
-            if (SavedTracks.Count == 0)
-            {
-                ReportFailure("No tracks to delete");
-                return;
-            }
-            ShowConfirmationDialog(
-                "Delete All Tracks",
-                $"Delete all {SavedTracks.Count} tracks? This cannot be undone.",
-                DeleteAllTracksConfirmed);
-        });
-
         SwapABPointsCommand = new RelayCommand(() =>
         {
             if (SelectedTrack != null) SwapTrackAB(SelectedTrack);
-        });
-
-        SelectTrackAsActiveCommand = new RelayCommand(() =>
-        {
-            if (SelectedTrack != null)
-            {
-                if (SelectedTrack.IsActive)
-                {
-                    SelectedTrack = null;
-                    StatusMessage = "Track deactivated";
-                }
-                else
-                {
-                    StatusMessage = $"Activated track: {SelectedTrack.Name}";
-                }
-                State.UI.CloseDialog();
-            }
-        });
-
-        // Quick AB Selector
-        ShowQuickABSelectorCommand = new RelayCommand(() =>
-        {
-            State.UI.ShowDialog(DialogType.QuickABSelector);
-        });
-
-        CloseQuickABSelectorCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
-        ShowDrawABDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.ShowDialog(DialogType.DrawAB);
-        });
-
-        CloseDrawABDialogCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
-        StartNewABLineCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            CurrentABCreationMode = ABCreationMode.DriveAB;
-            CurrentABPointStep = ABPointStep.SettingPointA;
-            PendingPointA = null;
-            StatusMessage = "Drive-in AB Line: tap to set Point A at current position";
-        });
-
-        StartNewABCurveCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-            CurrentABCreationMode = ABCreationMode.Curve;
-            _recordedCurvePoints.Clear();
-            _lastCurvePoint = null;
-
-            if (Easting != 0 || Northing != 0)
-            {
-                var headingRadians = Heading * Math.PI / 180.0;
-                var firstPoint = new Vec3(Easting, Northing, headingRadians);
-                _recordedCurvePoints.Add(firstPoint);
-                _lastCurvePoint = firstPoint;
-
-                var displayPoints = _recordedCurvePoints.Select(p => (p.Easting, p.Northing)).ToList();
-                _mapService.SetRecordingPoints(displayPoints);
-            }
-
-            StatusMessage = $"Curve recording started ({_recordedCurvePoints.Count} pts) - drive along path, tap when done";
-            OnPropertyChanged(nameof(IsRecordingCurve));
-            OnPropertyChanged(nameof(RecordedCurvePointCount));
-            OnPropertyChanged(nameof(ABCreationInstructions));
         });
 
         StartAPlusLineCommand = new RelayCommand(() => CreateAPlusLine(null));
@@ -375,10 +266,11 @@ public partial class MainViewModel
             _lastCurvePoint = null;
 
             // Capture first point immediately at current position
-            if (Easting != 0 || Northing != 0)
+            var v0 = State.Vehicle; // the cycle's pivot, as the points that follow (AgOpenGPS ptAa = pivotAxlePos)
+            if (v0.Easting != 0 || v0.Northing != 0)
             {
-                var headingRadians = Heading * Math.PI / 180.0;
-                var firstPoint = new Vec3(Easting, Northing, headingRadians);
+                var headingRadians = v0.Heading * Math.PI / 180.0;
+                var firstPoint = new Vec3(v0.Easting, v0.Northing, headingRadians);
                 _recordedCurvePoints.Add(firstPoint);
                 _lastCurvePoint = firstPoint;
 
@@ -445,6 +337,12 @@ public partial class MainViewModel
             // A driven curve is a pass: move the reference to the implement's edge (#345)
             var refPoints = Models.Guidance.CurveProcessing.CreateOffsetCurve(
                 Models.Guidance.CurveProcessing.CalculateHeadings(driven), RefSideOffset());
+            if (refPoints.Count < 2)
+            {
+                // The offset removed all of it (#694): a curve tighter everywhere than half the tool.
+                ReportFailure("Curve too tight to make a track from");
+                return;
+            }
 
             // Extend curve ends past boundary for U-turn detection
             var extendedPoints = ExtendCurvePastBoundary(refPoints);
@@ -456,7 +354,7 @@ public partial class MainViewModel
                 isClosed: false);
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            SavedTracks.Add(newTrack);
+            AddSavedTrack(newTrack);
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -556,7 +454,7 @@ public partial class MainViewModel
             }
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            SavedTracks.Add(newTrack);
+            AddSavedTrack(newTrack);
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -639,13 +537,16 @@ public partial class MainViewModel
 
             if (CurrentABCreationMode == ABCreationMode.DriveAB)
             {
+                // The pivot the cycle wrote (AgOpenGPS btnALine/btnBLine take pivotAxlePos), not
+                // the 5 Hz status mirror, which sat up to 200 ms behind the tractor.
+                var v = State.Vehicle;
                 pointToSet = new Position
                 {
-                    Latitude = Latitude,
-                    Longitude = Longitude,
-                    Easting = Easting,
-                    Northing = Northing,
-                    Heading = Heading
+                    Latitude = v.Latitude,
+                    Longitude = v.Longitude,
+                    Easting = v.Easting,
+                    Northing = v.Northing,
+                    Heading = v.Heading
                 };
                 _logger.LogDebug($"[SetABPointCommand] DriveAB - GPS position: E={Easting:F2}, N={Northing:F2}");
             }
@@ -671,6 +572,18 @@ public partial class MainViewModel
             {
                 if (PendingPointA != null)
                 {
+                    // A and B on one spot have no direction: atan2(0, 0) made a line due north
+                    // that the operator never drew (a double tap on the map, Set B pressed
+                    // before moving). The same 1 m as Lat/Lon A-B; B can still be set once the
+                    // tractor has moved or the next tap lands elsewhere.
+                    double dE = pointToSet.Easting - PendingPointA.Easting;
+                    double dN = pointToSet.Northing - PendingPointA.Northing;
+                    if (dE * dE + dN * dN < 1.0)
+                    {
+                        ReportFailure("A and B must be at least 1 m apart");
+                        return;
+                    }
+
                     // Deactivate all existing tracks before adding the new one
                     foreach (var existingTrack in SavedTracks)
                     {
@@ -696,7 +609,7 @@ public partial class MainViewModel
                         extendedB);
 
                     // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-                    SavedTracks.Add(newTrack);
+                    AddSavedTrack(newTrack);
                     SelectedTrack = newTrack;
                     SaveTracksToFile();
                     StatusMessage = $"Created AB line: {newTrack.Name} ({heading:F1})";
@@ -738,33 +651,6 @@ public partial class MainViewModel
 
         CycleABLinesCommand = new RelayCommand(() => CycleTrack(+1));
         CycleABLinesBackCommand = new RelayCommand(() => CycleTrack(-1));
-
-        SmoothABLineCommand = new RelayCommand(() =>
-        {
-            if (SelectedTrack == null)
-            {
-                ReportFailure("No track selected");
-                return;
-            }
-            if (SelectedTrack.IsABLine)
-            {
-                ReportFailure("Cannot smooth AB lines (only 2 points)");
-                return;
-            }
-            if (SelectedTrack.Points.Count < 5)
-            {
-                ReportFailure("Too few points to smooth (need at least 5)");
-                return;
-            }
-
-            int beforeCount = SelectedTrack.Points.Count;
-            var smoothed = Models.Guidance.CurveProcessing.SmoothWithCatmullRom(SelectedTrack.Points, 4);
-            smoothed = Models.Guidance.CurveProcessing.CalculateHeadings(smoothed);
-            SelectedTrack.Points = smoothed;
-            OnSelectedTrackGeometryChanged();
-
-            StatusMessage = $"Smoothed '{SelectedTrack.Name}': {beforeCount} -> {smoothed.Count} points";
-        });
 
         // Nudge commands
         NudgeLeftCommand = new RelayCommand(() =>
@@ -865,20 +751,14 @@ public partial class MainViewModel
             NudgeTrack(xte);
         });
 
-        ToggleYouSkipCommand = new RelayCommand(() =>
-        {
-            IsSkipWorkedMode = !IsSkipWorkedMode;
-            StatusMessage = IsSkipWorkedMode
-                ? "Skip worked tracks: ON — will skip already-worked rows"
-                : "Skip worked tracks: OFF — fixed skip pattern";
-        });
-
         // Cycle Normal → Alternative → Ignore worked tracks, like AgOpenGPS's skip button;
-        // the two skip modes skip at least 1 row (#111).
+        // the two skip modes skip at least 1 row (#111). Every tap starts from the operator's
+        // own row count, as AgOpenGPS resets rowSkipsWidth to the saved setting, so back in
+        // Normal the 1 row the skip modes needed is gone (nightly C5).
         ToggleUTurnSkipRowsCommand = new RelayCommand(() =>
         {
             UTurnSkipMode = (UTurnSkipMode + 1) % 3;
-            if (UTurnSkipMode != 0 && UTurnSkipRows < 1) UTurnSkipRows = 1;
+            UTurnSkipRows = UTurnSkipMode != 0 ? Math.Max(1, _uTurnSkipRowsChosen) : _uTurnSkipRowsChosen;
             // The setters above push the new pattern to the pipeline (SetYouTurnConfig),
             // which drops the snake sequence so it rebuilds on the next turn.
             StatusMessage = UTurnSkipMode switch
@@ -892,66 +772,14 @@ public partial class MainViewModel
         CycleUTurnSkipRowsCommand = new RelayCommand(() =>
         {
             UTurnSkipRows = (UTurnSkipRows + 1) % 10;
+            _uTurnSkipRowsChosen = UTurnSkipRows;
             StatusMessage = $"Skip rows: {UTurnSkipRows}";
         });
 
         // Flags Commands
         PlaceRedFlagCommand = new RelayCommand(() => PlaceFlag(FlagColor.Red));
-        PlaceGreenFlagCommand = new RelayCommand(() => PlaceFlag(FlagColor.Green));
-        PlaceYellowFlagCommand = new RelayCommand(() => PlaceFlag(FlagColor.Yellow));
 
-        PlaceFlagHereCommand = new RelayCommand(() => PlaceFlag(NextAutoColor()));
-
-        DeleteAllFlagsCommand = new RelayCommand(() =>
-        {
-            if (Flags.Count == 0)
-            {
-                ReportFailure("No flags to delete");
-                return;
-            }
-            ShowConfirmationDialog(
-                "Delete All Flags",
-                $"Delete all {Flags.Count} flags? This cannot be undone.",
-                () =>
-                {
-                    int count = Flags.Count;
-                    Flags.Clear();
-                    _nextFlagId = 1;
-                    UpdateFlagsOnMap();
-                    StatusMessage = $"Deleted {count} flags";
-                });
-        });
-
-        DeleteFlagCommand = new RelayCommand<object>(param =>
-        {
-            if (param is Flag flag)
-            {
-                Flags.Remove(flag);
-                UpdateFlagsOnMap();
-                StatusMessage = $"Deleted flag '{flag.Name}'";
-            }
-        });
-
-        ShowFlagListCommand = new RelayCommand(() =>
-        {
-            State.UI.ShowDialog(Models.State.DialogType.FlagList);
-        });
-
-        CloseFlagListCommand = new RelayCommand(() =>
-        {
-            State.UI.CloseDialog();
-        });
-
-        PlaceFlagOnClickCommand = new RelayCommand(() =>
-        {
-            IsPlaceFlagOnClickMode = !IsPlaceFlagOnClickMode;
-            StatusMessage = IsPlaceFlagOnClickMode
-                ? "Tap on map to place a flag (tap again to cancel)"
-                : "Flag placement cancelled";
-            // Close any open dialog so the map is visible for tapping
-            if (IsPlaceFlagOnClickMode)
-                State.UI.CloseDialog();
-        });
+        PlaceFlagHereCommand = new RelayCommand(() => PlaceFlag(null));
 
         // Section control commands
         ToggleManualModeCommand = new RelayCommand(() =>
@@ -969,6 +797,7 @@ public partial class MainViewModel
                 : Services.Interfaces.SoundEffect.SectionOff);
 
             StatusMessage = IsManualSectionMode ? "All sections ON" : "All sections OFF";
+            if (IsManualSectionMode) WarnSectionsWithoutRelay();
         });
 
         ToggleSectionMasterCommand = new RelayCommand(() =>
@@ -984,6 +813,7 @@ public partial class MainViewModel
                 : Services.Interfaces.SoundEffect.SectionOff);
 
             StatusMessage = IsSectionMasterOn ? "All sections AUTO" : "All sections OFF";
+            if (IsSectionMasterOn) WarnSectionsWithoutRelay();
         });
 
         ToggleSectionCommand = new RelayCommand<object>(param =>
@@ -1015,6 +845,7 @@ public partial class MainViewModel
                 ? Services.Interfaces.SoundEffect.SectionOff
                 : Services.Interfaces.SoundEffect.SectionOn);
             StatusMessage = $"Section {sectionIndex + 1}: {newState}";
+            if (newState != SectionButtonState.Off) WarnSectionsWithoutRelay();
         });
 
         ToggleYouTurnCommand = new RelayCommand(() =>
@@ -1049,11 +880,31 @@ public partial class MainViewModel
                 return;
             }
 
+            // A dual heading that doesn't match the way the tractor moves: guidance would steer
+            // for a tractor driving across its line (offset 90° out), or backwards along it
+            // (180° out, which reads as reversing). Engaging while really reversing isn't needed:
+            // engaged AutoSteer keeps on when the tractor reverses, as before.
+            if (!IsAutoSteerEngaged && WhyDualHeadingCannotSteer() is { } dualWhy)
+            {
+                ReportFailure("AutoSteer not available - " + dualWhy);
+                return;
+            }
+
             // The steer wizard drives the steering itself (#154). Every engage — screen button,
             // web command, hotkey, the module's steer switch / button — comes through here.
             if (!IsAutoSteerEngaged && IsSteerWizardOpen)
             {
                 ReportFailure("AutoSteer is off while the steer wizard is open");
+                return;
+            }
+
+            // Settings the guidance cannot steer with, however they got there (a profile from
+            // before the settings had ranges, a hand-edited file): a wheelbase of 0 never steers,
+            // a negative one steers away from the line, an overlap as wide as the implement
+            // puts every pass on one line.
+            if (!IsAutoSteerEngaged && Models.Configuration.VehicleToolLimits.WhyCannotSteer(ConfigStore) is { } cannot)
+            {
+                ReportFailure("AutoSteer not available - " + cannot);
                 return;
             }
 
@@ -1083,7 +934,10 @@ public partial class MainViewModel
                 _autoSteerService.Disengage();
             }
             SyncGuidanceStateToPipeline();
-            StatusMessage = IsAutoSteerEngaged ? "AutoSteer ENGAGED" : "AutoSteer disengaged";
+            StatusMessage = !IsAutoSteerEngaged ? "AutoSteer disengaged"
+                : !IsSimulatorEnabled ? "AutoSteer ENGAGED"
+                : IsSimulatorDrivingSteering ? "AutoSteer ENGAGED on the simulator - it moves the real steering"
+                : "AutoSteer ENGAGED on the simulator - the steer module is not driven";
         });
 
         // Contour commands
@@ -1203,38 +1057,6 @@ public partial class MainViewModel
                     : "Tram lines built from boundary";
         });
 
-        ShowTramSettingsCommand = new RelayCommand(() =>
-        {
-            if (SelectedTrack == null)
-            {
-                ShowErrorDialog("No Track Selected", "Select an AB line or curve track first.");
-                return;
-            }
-            State.UI.ShowDialog(Models.State.DialogType.TramSettings);
-        });
-
-        CloseTramSettingsCommand = new RelayCommand(() => State.UI.CloseDialog());
-
-        IncreaseTramPassesCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Tram.Passes = Math.Min(20, ConfigStore.Tram.Passes + 1);
-            ConfigStore.Guidance.TramPasses = ConfigStore.Tram.Passes;
-            UpdateTramLines(SelectedTrack);
-            OnPropertyChanged(nameof(TramPasses));
-            OnPropertyChanged(nameof(TramWidthDisplay));
-            OnPropertyChanged(nameof(TramLineCountDisplay));
-        });
-
-        DecreaseTramPassesCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Tram.Passes = Math.Max(1, ConfigStore.Tram.Passes - 1);
-            ConfigStore.Guidance.TramPasses = ConfigStore.Tram.Passes;
-            UpdateTramLines(SelectedTrack);
-            OnPropertyChanged(nameof(TramPasses));
-            OnPropertyChanged(nameof(TramWidthDisplay));
-            OnPropertyChanged(nameof(TramLineCountDisplay));
-        });
-
         void SetTramMode(Models.Configuration.TramDisplayMode mode)
         {
             ConfigStore.Tram.DisplayMode = mode;
@@ -1242,73 +1064,14 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(TramDisplayLabel));
         }
 
-        SetTramModeOffCommand = new RelayCommand(() => SetTramMode(Models.Configuration.TramDisplayMode.Off));
-        SetTramModeAllCommand = new RelayCommand(() => SetTramMode(Models.Configuration.TramDisplayMode.All));
-        SetTramModeLinesCommand = new RelayCommand(() => SetTramMode(Models.Configuration.TramDisplayMode.LinesOnly));
-        SetTramModeOuterCommand = new RelayCommand(() => SetTramMode(Models.Configuration.TramDisplayMode.OuterOnly));
-
-        IncreaseTramStartPassCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Tram.StartPass++;
-            UpdateTramLines(SelectedTrack);
-            OnPropertyChanged(nameof(TramStartPass));
-            OnPropertyChanged(nameof(TramLineCountDisplay));
-        });
-
-        DecreaseTramStartPassCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Tram.StartPass = Math.Max(0, ConfigStore.Tram.StartPass - 1);
-            UpdateTramLines(SelectedTrack);
-            OnPropertyChanged(nameof(TramStartPass));
-            OnPropertyChanged(nameof(TramLineCountDisplay));
-        });
-
-        SwapTramSideCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Tram.IsOuterInverted = !ConfigStore.Tram.IsOuterInverted;
-            UpdateTramLines(SelectedTrack);
-            StatusMessage = $"Tram side: {(ConfigStore.Tram.IsOuterInverted ? "Inverted" : "Normal")}";
-        });
-
-        ClearTramLinesCommand = new RelayCommand(() =>
-        {
-            ShowConfirmationDialog("Clear Tram Lines",
-                "Delete all tram lines? This cannot be undone.",
-                () =>
-                {
-                    _tramLineService.Clear();
-                    ConfigStore.Tram.DisplayMode = Models.Configuration.TramDisplayMode.Off;
-                    _mapService.SetTramLines(
-                        _tramLineService.OuterBoundaryTrack,
-                        _tramLineService.InnerBoundaryTrack,
-                        _tramLineService.ParallelTramLines);
-                    OnPropertyChanged(nameof(TramLineCountDisplay));
-                    StatusMessage = "Tram lines cleared";
-                });
-        });
-
-        IncreaseTramLineCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Guidance.TramLine++;
-            OnPropertyChanged(nameof(TramLineNumber));
-        });
-
-        DecreaseTramLineCommand = new RelayCommand(() =>
-        {
-            ConfigStore.Guidance.TramLine = Math.Max(1, ConfigStore.Guidance.TramLine - 1);
-            OnPropertyChanged(nameof(TramLineNumber));
-        });
-
         ToggleTramLeftManualCommand = new RelayCommand(() =>
         {
             _tramLineService.IsLeftManualOn = !_tramLineService.IsLeftManualOn;
-            OnPropertyChanged(nameof(TramLeftManualOn));
         });
 
         ToggleTramRightManualCommand = new RelayCommand(() =>
         {
             _tramLineService.IsRightManualOn = !_tramLineService.IsRightManualOn;
-            OnPropertyChanged(nameof(TramRightManualOn));
         });
 
         CreateTrackFromBoundaryCommand = new RelayCommand(() =>
@@ -1320,7 +1083,20 @@ public partial class MainViewModel
                 return;
             }
 
-            // Find the longest edge of the boundary polygon
+            // The longest side, between two corners (as All Edges finds them): a straight side an
+            // AB line, a bowed one a curve.
+            if (Models.Track.BoundaryEdgeTracks.BuildSides(boundary.Points) is { Count: > 0 } sides)
+            {
+                var (side, length) = sides.MaxBy(x => x.Length);
+                side.Name = $"Longest Edge ({length:F0}m)";
+                AddSavedTrack(side);
+                SaveTracksToFile(); // persist now (#107), before selecting — see A+ below
+                SelectedTrack = side;
+                StatusMessage = $"Created a line along the longest boundary side ({length:F0}m)";
+                return;
+            }
+
+            // No corners (a round field): the longest piece between two boundary points.
             var pts = boundary.Points;
             double maxDist = 0;
             int bestIdx = 0;
@@ -1360,62 +1136,11 @@ public partial class MainViewModel
                 IsVisible = true
             };
 
-            SavedTracks.Add(track);
+            AddSavedTrack(track);
             SaveTracksToFile(); // persist now, not only on field close (#107) — before selecting, so the
                                 // previous track's live pass/nudge isn't written onto the new one
             SelectedTrack = track;
             StatusMessage = $"Created AB line from longest boundary edge ({maxDist:F0}m)";
-        });
-
-        // A Line: create AB line from current position + heading
-        CreateALineFromPositionCommand = new RelayCommand(() =>
-        {
-            double heading = State.Vehicle.Heading * Math.PI / 180.0;
-            double e = Easting;
-            double n = Northing;
-
-            // Extend 200m in both directions from current position
-            var a = new Models.Base.Vec3(
-                e - Math.Sin(heading) * 200,
-                n - Math.Cos(heading) * 200,
-                heading);
-            var b = new Models.Base.Vec3(
-                e + Math.Sin(heading) * 200,
-                n + Math.Cos(heading) * 200,
-                heading);
-
-            var track = new Models.Track.Track
-            {
-                Name = $"A+ {Math.Round(State.Vehicle.Heading, 1)}\u00B0",
-                Points = new System.Collections.Generic.List<Models.Base.Vec3> { a, b },
-                Type = Models.Track.TrackType.ABLine,
-                IsVisible = true
-            };
-
-            SavedTracks.Add(track);
-            SaveTracksToFile(); // persist now, not only on field close (#107) — before selecting, so the
-                                // previous track's live pass/nudge isn't written onto the new one
-            SelectedTrack = track;
-            StatusMessage = $"Created A+ line at {State.Vehicle.Heading:F0}\u00B0";
-        });
-
-        // Field Builder dialog
-        ShowFieldBuilderCommand = new RelayCommand(() =>
-            OpenChainDialog(Models.State.DialogType.FieldBuilder));
-
-        CloseFieldBuilderCommand = new RelayCommand(() =>
-            State.UI.CloseDialog());
-
-        IncreaseHeadlandDistanceCommand = new RelayCommand(() =>
-        {
-            HeadlandDistance = Math.Min(100, HeadlandDistance + 1.0);
-            OnPropertyChanged(nameof(HeadlandDistance));
-        });
-
-        DecreaseHeadlandDistanceCommand = new RelayCommand(() =>
-        {
-            HeadlandDistance = Math.Max(1, HeadlandDistance - 1.0);
-            OnPropertyChanged(nameof(HeadlandDistance));
         });
 
         CreateCurveFromBoundaryCommand = new RelayCommand(() =>
@@ -1453,7 +1178,7 @@ public partial class MainViewModel
                 IsClosed = true
             };
 
-            SavedTracks.Add(track);
+            AddSavedTrack(track);
             SaveTracksToFile(); // persist now, not only on field close (#107) — before selecting, so the
                                 // previous track's live pass/nudge isn't written onto the new one
             SelectedTrack = track;
@@ -1471,7 +1196,7 @@ public partial class MainViewModel
 
             // A straight edge becomes an AB line, a curved one an AB curve (#365).
             var edges = Models.Track.BoundaryEdgeTracks.Build(boundary.Points);
-            foreach (var t in edges) SavedTracks.Add(t);
+            foreach (var t in edges) AddSavedTrack(t);
             int created = edges.Count;
             int curves = edges.Count(t => t.Type == Models.Track.TrackType.Curve);
 
@@ -1480,11 +1205,14 @@ public partial class MainViewModel
                 SaveTracksToFile(); // persist now (#107), before selecting — see A+ above
                 SelectedTrack = SavedTracks[SavedTracks.Count - 1];
             }
-            StatusMessage = created > 0
-                ? (curves > 0
+            if (created > 0)
+                StatusMessage = curves > 0
                     ? $"Created {created - curves} AB lines and {curves} curves from boundary edges"
-                    : $"Created {created} AB lines from boundary edges")
-                : "Could not detect distinct boundary edges";
+                    : $"Created {created} AB lines from boundary edges";
+            else
+                // Said to the operator: the status message is not shown, and the tap looked
+                // as if it had done nothing (#933).
+                ReportFailure("No edges found: this boundary has no corners. Use Boundary Curve for a field without them");
         });
 
         // Map zoom commands
@@ -1592,9 +1320,9 @@ public partial class MainViewModel
     /// </summary>
     /// <param name="points">Original curve points</param>
     /// <param name="marginMeters">How far past the boundary to extend (default 20m)</param>
-    /// <param name="keepEndsApart">An end heading towards the other end stops short of halfway
-    /// across the gap between them, so they don't overlap: a boundary curve the long way round
-    /// has both ends on the fence, facing each other across what it leaves out (#450).</param>
+    /// <param name="keepEndsApart">An end heading towards the other end is not extended: a boundary
+    /// curve the long way round has both ends on the fence, facing each other across what it
+    /// leaves out, and there A and B are the line's real ends (#450, #694).</param>
     /// <returns>New list with extended endpoints</returns>
     private List<Vec3> ExtendCurvePastBoundary(List<Vec3> points, double marginMeters = 20.0, bool keepEndsApart = false)
     {
@@ -1675,13 +1403,10 @@ public partial class MainViewModel
 
         if (keepEndsApart)
         {
-            double gapE = lastPoint.Easting - firstPoint.Easting, gapN = lastPoint.Northing - firstPoint.Northing;
-            double cap = Math.Max(1.0, Math.Sqrt(gapE * gapE + gapN * gapN) / 2 - 1.0);
-            // The start extends backwards (−heading), the end forwards (+heading).
-            if (-Math.Sin(startHeading) * gapE - Math.Cos(startHeading) * gapN > 0)
-                extendStart = Math.Min(extendStart, cap);
-            if (-Math.Sin(endHeading) * gapE - Math.Cos(endHeading) * gapN > 0)
-                extendEnd = Math.Min(extendEnd, cap);
+            // An end pointing at the other end is the line's real end: no extension (#694).
+            var (startFaces, endFaces) = Models.Guidance.CurveProcessing.EndsFacingEachOther(points);
+            if (startFaces) extendStart = 0;
+            if (endFaces) extendEnd = 0;
         }
 
         // Create extended start point
@@ -1712,7 +1437,7 @@ public partial class MainViewModel
         const double extSpacing = 2.0;
         var densified = new List<Vec3>(result.Count + 64);
 
-        int leadSteps = Math.Max(1, (int)(extendStart / extSpacing));
+        int leadSteps = extendStart > 0 ? Math.Max(1, (int)(extendStart / extSpacing)) : 0;
         for (int i = 0; i < leadSteps; i++)
         {
             double f = (double)i / leadSteps; // 0 at extended tip → 1 at firstPoint (exclusive)
@@ -1723,7 +1448,7 @@ public partial class MainViewModel
         }
         densified.AddRange(result); // keeps the original first/last points and the curve body
 
-        int tailSteps = Math.Max(1, (int)(extendEnd / extSpacing));
+        int tailSteps = extendEnd > 0 ? Math.Max(1, (int)(extendEnd / extSpacing)) : 0;
         for (int i = 1; i <= tailSteps; i++)
         {
             double f = (double)i / tailSteps; // firstPoint-after-last → extended tip
@@ -1815,15 +1540,15 @@ public partial class MainViewModel
     public void CreateAPlusLine(double? headingDeg)
     {
         State.UI.CloseDialog();
-
-        if (Easting == 0 && Northing == 0)
+        if (!FieldIsOpen()) return;
+        var v = State.Vehicle; // the cycle's pivot (AgOpenGPS pivotAxlePos), not the 5 Hz status mirror
+        if (!HasGpsPosition(v.Easting, v.Northing))
         {
             ReportFailure("No GPS position - cannot create A+ line");
             return;
         }
-
-        double deg = headingDeg is double h && double.IsFinite(h) ? WrapDegrees(h) : Heading;
-        var (e, n) = ShiftRight(Easting, Northing, deg * Math.PI / 180.0, RefSideOffset());
+        double deg = headingDeg is double h && double.IsFinite(h) ? WrapDegrees(h) : v.Heading;
+        var (e, n) = ShiftRight(v.Easting, v.Northing, deg * Math.PI / 180.0, RefSideOffset());
         var track = AddABTrack($"A+ {DateTime.Now:HH:mm}", e, n, deg);
         StatusMessage = $"A+ line '{track.Name}' created at heading {deg:F1}";
     }
@@ -1904,7 +1629,7 @@ public partial class MainViewModel
     {
         foreach (var t in SavedTracks) t.IsActive = false;
         var track = Track.FromPivot($"Pivot {DateTime.Now:HH:mm}", center, referenceRadius);
-        SavedTracks.Add(track);
+        AddSavedTrack(track);
         SaveTracksToFile(); // before selecting: the previous track's pass and nudge stay its own
         SelectedTrack = track;
         StatusMessage = $"Created pivot: centre {center.Easting:F1}, {center.Northing:F1}, passes {PassWidth:F1} m apart";
@@ -1947,6 +1672,7 @@ public partial class MainViewModel
     private bool TryLatLonToLocal(double lat, double lon, out GeoCoord local)
     {
         local = default;
+        if (!FieldIsOpen()) return false;
         if (!double.IsFinite(lat) || lat < -90 || lat > 90)
         {
             ReportFailure("Invalid latitude (must be -90 to 90)");
@@ -1976,7 +1702,7 @@ public partial class MainViewModel
         var pointB = new Vec3(e + Math.Sin(headingRad) * 100.0, n + Math.Cos(headingRad) * 100.0, headingRad);
 
         var track = Track.FromABLine(name, pointA, pointB);
-        SavedTracks.Add(track);
+        AddSavedTrack(track);
         SaveTracksToFile(); // persist now, not only on field close (#107) — before selecting, so the
                             // previous track's live pass/nudge isn't written onto the new one
         SelectedTrack = track;

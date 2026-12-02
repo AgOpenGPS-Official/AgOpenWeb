@@ -36,6 +36,17 @@ public sealed class RemoteServerHost
     /// <summary>Number of connected browser clients — drives the launcher's live status.</summary>
     public int ClientCount => _ws?.ClientCount ?? 0;
 
+    /// <summary>How each browser draws the map, for the bug report dump's <c>system_info.txt</c>.</summary>
+    public string ClientDiagnosticsSummary() => _ws?.DiagnosticsSummary() ?? "";
+
+    /// <summary>The 10 Hz broadcaster (null before <see cref="StartAsync"/>).</summary>
+    public MapBroadcaster? Broadcaster => _broadcaster;
+
+    /// <summary>False (set before <see cref="StartAsync"/>): the 10 Hz loop stays off and
+    /// nothing is broadcast until <see cref="MapBroadcaster.BroadcastOnceAsync"/> is called.
+    /// The host-loop budget (HostLoopBudgetTests) runs the ticks itself to count their cost.</summary>
+    public bool BroadcastLoop { get; set; } = true;
+
     /// <summary>
     /// Broadcast a one-shot alert sound to every connected client. The host never
     /// plays audio itself (it may be a headless box with no speaker); the operator's
@@ -44,10 +55,18 @@ public sealed class RemoteServerHost
     public void PlaySound(AgOpenWeb.Services.Interfaces.SoundEffect effect)
         => _ = _ws?.BroadcastAsync(WireCodec.EncodeSound((byte)effect));
 
+    /// <summary>Send the Config frame again on the next tick even if nothing changed, so a
+    /// box holding a refused value shows the one that was kept.</summary>
+    public void ResendConfig() => _broadcaster?.ResendConfig();
+
     /// <summary>Broadcast a one-shot notification (a refusal or failure, #109) to every
     /// connected client.</summary>
     public void ShowToast(string message)
         => _ = _ws?.BroadcastAsync(WireCodec.EncodeToast(message));
+
+    /// <summary>List the Import folder for the pickers, in the background (<c>import.scan</c>);
+    /// a new listing goes out in the next FieldOps frame.</summary>
+    public void RequestImportScan() => _broadcaster?.Projector.ImportScan.Request();
 
     /// <summary>Broadcast a module hardware message (PGN 221, #110).</summary>
     public void ShowHardwareMessage(string text, int seconds, bool warning)
@@ -226,12 +245,27 @@ public sealed class RemoteServerHost
     }
     private Func<SystemDataDto?>? _systemDataProvider;
 
+    /// <summary>How each stream from the modules arrives (gaps, bursts).</summary>
+    public Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider
+    {
+        get => _broadcaster?.Projector.DataQualityProvider;
+        set { _dataQualityProvider = value; if (_broadcaster is not null) _broadcaster.Projector.DataQualityProvider = value; }
+    }
+    private Func<IReadOnlyList<DataStreamDto>?>? _dataQualityProvider;
+
     public Func<IReadOnlyList<HeadlandSegInfoDto>>? HeadlandSegsProvider
     {
         get => _broadcaster?.Projector.HeadlandSegsProvider;
         set { _headlandSegsProvider = value; if (_broadcaster is not null) _broadcaster.Projector.HeadlandSegsProvider = value; }
     }
     private Func<IReadOnlyList<HeadlandSegInfoDto>>? _headlandSegsProvider;
+
+    public Func<bool>? HeadlandCanUndoProvider
+    {
+        get => _broadcaster?.Projector.HeadlandCanUndoProvider;
+        set { _headlandCanUndoProvider = value; if (_broadcaster is not null) _broadcaster.Projector.HeadlandCanUndoProvider = value; }
+    }
+    private Func<bool>? _headlandCanUndoProvider;
 
     /// <summary>Host-supplied projector for the generated tram lines (rides the Scene frame).
     /// Set after <see cref="StartAsync"/>.</summary>
@@ -254,6 +288,11 @@ public sealed class RemoteServerHost
         set { _commandHandler = value; if (_ws is not null) _ws.CommandHandler = value; }
     }
     private Action<string, string>? _commandHandler;
+
+    /// <summary>Lines for the app's log about the browsers: arriving, leaving and why, a deadman
+    /// with the state of the link, what each page saw of itself (<see cref="WebSocketHub.Log"/>).
+    /// Set before <see cref="StartAsync"/>, so the first browser is logged too.</summary>
+    public Action<string>? BrowserLog { get; set; }
 
     /// <summary>True for a command id that needs control — honored only while the
     /// sending client holds fresh control authority.</summary>
@@ -293,13 +332,14 @@ public sealed class RemoteServerHost
             configService, autoSteer, smartWas, udp, ntripProfiles, fields, settings,
             vehicleProfiles, persist, ntrip);
         var coverageProjector = new CoverageProjector(coverage);
-        _ws = new WebSocketHub(authority);
+        _ws = new WebSocketHub(authority) { Log = BrowserLog };
         _broadcaster = new MapBroadcaster(_ws, sceneProjector, coverage, coverageProjector, authority);
 
         // Hook the WS hub for inbound commands + apply any providers/handlers set
         // before start (identical wiring to the old host).
         _ws.CommandHandler = _commandHandler;
         _ws.IsRestrictedCommand = _isRestricted;
+        _ws.CommandAccepted = sceneProjector.OnCommand;
         _broadcaster.WizardProvider = _wizardProvider;
         _broadcaster.PromptProvider = _promptProvider;
         _broadcaster.VtSeedProvider = _vtSeedProvider;
@@ -308,11 +348,13 @@ public sealed class RemoteServerHost
         _broadcaster.BoundaryProvider = _boundaryProvider;
         _broadcaster.ViewPrefsProvider = _viewPrefsProvider;
         _broadcaster.Projector.HeadlandSegsProvider = _headlandSegsProvider;
+        _broadcaster.Projector.HeadlandCanUndoProvider = _headlandCanUndoProvider;
         _broadcaster.Projector.HeadingChartProvider = _headingChartProvider;
         _broadcaster.Projector.GpsSourceProvider = _gpsSourceProvider;
         _broadcaster.Projector.IsobusProvider = _isobusProvider;
         _broadcaster.Projector.FieldDataProvider = _fieldDataProvider;
         _broadcaster.Projector.SystemDataProvider = _systemDataProvider;
+        _broadcaster.Projector.DataQualityProvider = _dataQualityProvider;
         _broadcaster.Projector.TramLinesProvider = _tramLinesProvider;
 
         // Control authority → broadcast state to clients + drive the native banner;
@@ -324,11 +366,23 @@ public sealed class RemoteServerHost
         };
         authority.Revoked += reason => FailsafeHandler?.Invoke(reason);
 
+        // A command from a screen without control is dropped (#397). Tell that screen, and
+        // send the settings again so a box edited there shows the host's value, not the
+        // one typed (an edit on an observer looked saved).
+        _ws.CommandRefused = (conn, id, tell) =>
+        {
+            if (id == "config.set") _broadcaster.ResendConfig();
+            if (tell)
+                _ws.SendTo(conn, WireCodec.EncodeToast(authority.Snapshot().Held
+                    ? "This screen is view only: another screen has control"
+                    : "This screen has no control: nothing was changed"));
+        };
+
         var server = new SimpleWebServer(port);
 
         // The /ws receive loop's token is linked to the server's shutdown inside
         // SimpleWebServer, so StopAsync cancels connected browsers promptly.
-        server.MapWebSocket("/ws", (socket, ct) => _ws.HandleAsync(socket, ct));
+        server.MapWebSocket("/ws", (socket, from, ct) => _ws.HandleAsync(socket, ct, from));
 
         // The UI bundle (HTML + JS) ships inside the app and changes with every build, and
         // the server is in-process on localhost — so there's no value in caching it, and a
@@ -437,7 +491,7 @@ public sealed class RemoteServerHost
                  AgOpenWeb.Services.BugReport.BugReportAttachments.Remove(path, name)))));
 
         await server.StartAsync().ConfigureAwait(false);
-        _broadcaster.Start();
+        _broadcaster.Start(BroadcastLoop);
         _server = server;
     }
 
@@ -481,12 +535,19 @@ public sealed class RemoteServerHost
             new[] { ("Cache-Control", "no-store") });
     }
 
+    /// <summary>Raised once the server has stopped (the backend is shutting down): what was
+    /// wired to this backend in statics lets go of it, as the process may outlive the backend
+    /// (Android) and start another.</summary>
+    public event Action? Stopped;
+
     public async Task StopAsync()
     {
         if (_server is null) return;
         if (_broadcaster is not null) await _broadcaster.DisposeAsync().ConfigureAwait(false);
         await _server.StopAsync().ConfigureAwait(false);
         _server = null;
+        try { Stopped?.Invoke(); } catch { /* a teardown fault must not wedge the shut-down */ }
+        Stopped = null;
     }
 
     // Web imagery: cap the longest side so an iOS WKWebView can decode it. Native

@@ -9,6 +9,7 @@ This file provides guidance to Claude Code when working with this repository.
 - **[Docs/TRANSLATIONS.md](Docs/TRANSLATIONS.md)** - UI strings and Weblate
 - **[Docs/GPS_RECEIVERS.md](Docs/GPS_RECEIVERS.md)** - Receivers, sentence families, the bridge contract, per-receiver setup
 - **[Docs/WEB_CLIENT.md](Docs/WEB_CLIENT.md)** - The web client's files (`js/`, `css/`), how the scripts load, adding a panel
+- **[Docs/ADD_ON_CARDS.md](Docs/ADD_ON_CARDS.md)** - For add-on developers: web cards and VT cards, gateways, discovery
 - **[Docs/FIELD_FILE_FORMATS.md](Docs/FIELD_FILE_FORMATS.md)** - `field.geojson`, sidecars and coverage tiles: the spec for tools that read or write fields
 
 ## Project Overview
@@ -76,7 +77,7 @@ AgOpenWeb3/
 | Windows | AgOpenWeb.Desktop | Launcher window (WebView2) by default, or Windows Service (headless) |
 | macOS | AgOpenWeb.Desktop | Launcher window (WKWebView) by default |
 | Linux | AgOpenWeb.Desktop | Headless systemd daemon by default; `--launcher` window (WebKitGTK) on real hardware |
-| iOS/iPadOS | AgOpenWeb.iOS | Requires Xcode 26.3+; TestFlight |
+| iOS/iPadOS | AgOpenWeb.iOS | Requires Xcode 27.2+ (iOS workload 27.2, workload set 10.0.404); TestFlight |
 | Android | AgOpenWeb.Android | APK build, sideload install |
 
 ### Desktop modes
@@ -95,7 +96,8 @@ dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj
 dotnet run --project Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj            # launcher window
 dotnet run --project Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -- --headless   # daemon; UI at http://localhost:5174
 
-# Build iOS (requires macOS with Xcode 26.3+)
+# Build iOS (requires macOS with Xcode 27.2+ and the iOS workload from workload set 10.0.404:
+#   sudo dotnet workload install ios --version 10.0.404)
 dotnet build Platforms/AgOpenWeb.iOS/AgOpenWeb.iOS.csproj -c Debug -f net10.0-ios -r iossimulator-arm64
 
 # iOS on a device: Release signs for the App Store, so for a directly installable optimized build use
@@ -124,12 +126,97 @@ sections), the `Scene` (tracks, boundary, imagery extent), `Config`, `Status`, c
 init + incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
 Position between ticks is extrapolated client-side (`RENDER_DELAY`); the pose estimator on the
 host does the same for the 100 Hz control loop.
+Long lines cost the most to draw: Skia strokes a bent, anti-aliased path through a CPU mask the
+size of the path on the screen, so a curve that goes round the field costs a screen-sized mask.
+Lines from the `Scene` are drawn with `strokeFixedPtsSk` (`js/map-draw.js`: a copy without the
+points that add nothing, made once per array; the host replaces its arrays, the page never edits
+them); a line the page draws or edits uses `strokePtsSk`. Lines in one style share one path
+(`strokeCmdsSk`), as the extra guidelines do.
 
 ### Control authority
 Several browsers may be connected; only one holds control (`ControlAuthority`, deadman model).
 Every command is dropped unless the sender holds fresh control: the others are observers, who
 see everything and change nothing (#397). `ObserverIds` lists the few requests an observer may
 send. A client can't take control from a live operator, only fill an empty seat.
+The deadman (1.5 s without the holder's presence) runs on a timer of its own. The page sends
+presence on a timer and on every frame from the host (`sendPresence` in `js/control.js`): a
+minimized window or a background tab gets its timers throttled but still hears the host (#766). When control
+ends, `MainViewModel.OnBrowserControlEnded` turns off AutoSteer, Free Drive, the sections (a
+section On by hand too) and the steer wizard, and the next screen to take control is told why.
+`WebSocketHub` gives each browser its own outgoing queue: a broadcast never waits on a socket,
+and a browser that stops reading for 15 s is cut off (it reconnects and gets a fresh seed).
+The page drops a link that has carried no frame for 2.5 s and reconnects (`transport.js`).
+The app's log (a dump's `logs.txt`) says why a screen went: each browser arriving and leaving with the reason
+(closed by the page, cut off, link failed), a deadman with the state of its link, and what the page saw of itself
+(`diag.page`: hidden, frozen, its timers stopped by the system, offline, a link given up), sent on its next link.
+
+### Section control timing
+`SectionControlService` runs every section by its own button state (Off / Auto / On); the master
+buttons only set them all, as AgOpenGPS. In Auto the look-ahead asks for on/off early: the
+**module** gets that request at once (`IsCommandedOn` → PGN 239/229 bits), while `IsOn` and the
+coverage map wait the look-ahead time, so the valve acts at the edge and the map paints where
+the product lands (#707). With look-ahead off at 0 the turn-off delay is a plain overrun of both. Look-ahead
+installs at AgOpenGPS's 1.0 s on / 0.5 s off (`ToolConfig.DefaultLookAheadOn/Off`): the time it
+assumes a sprayer's valves take; saved profiles keep their own.
+The control loop sends the PGNs at 100 Hz, PGN 229 every tick whatever the section count (the
+ISOBUS task controller reads sections from 229 only).
+
+### Data quality: one monitor, many sensors
+AgOpenWeb runs on many set-ups (a tablet on a cable, a board with the app on it, a phone as a second
+screen), so it judges the data it is given instead of trusting the set-up: the data is fit to use or it is
+not, whatever the cause. Everything is in `Services/DataQuality`. A **sensor** (`IDataSensor`) watches one
+thing and says what it found (`DataReading`, `DataFinding`); it never repairs, drops or smooths data. The
+**monitor** (`DataQualityMonitor`, built in `MainViewModel.DataQuality.cs`) reads every sensor once a second
+and does the rest the same for all of them: the operator is told once when a sensor goes faulty (a toast,
+and once more when it is good again), the log says `[Data] ...`, the status frame carries every sensor (the
+status bar's fix rate goes red, System Data lists them under Data quality) and the bug report's
+`system_info.txt` has a `Data quality` block. **A new check is a new sensor**: implement `IDataSensor`, add
+it where its data passes (`GpsSentenceMonitor.DataSensors`, `IUdpCommunicationService.DataSensors`), and give
+its name and finding a text in `js/network.js`; no new alarm, frame or dump code.
+
+The sensors:
+- `StreamQualityMonitor`: does a periodic stream arrive as it is sent? The GPS fixes, PGN 253, 211 and 240
+  (PGN 237 is measured only). Over 10 s the usual wait is the median and the mean is the window over the
+  count: equal when nothing is lost, the median staying at the sender's interval when packets are lost (the
+  share missing is `1 - median / mean`), and falling to nothing when they come in bursts (Wi-Fi). 10 %
+  missing for 15 s is a fault, under 5 % for 15 s ends it (#922).
+- `FixTimeSensor`: is every position newer than the one before? It reads the receiver's own time on each
+  position sentence (PANDA, PAOGI, KSXT, GGA, GNS, HPR; each kind against its own last one). A position
+  that comes a second time or late reads as a reverse and takes AutoSteer off; it is what a module heard on
+  two links looks like (cable and Wi-Fi, #900), and it does not show in how the fixes arrive. A good link
+  gives none, so 5 in a minute is a fault and a minute without any ends it. A sender that emulates a
+  receiver must put an advancing time on its sentences (the scenario rigs do).
+- `FixRateSensor`: does the receiver send as often as the app is set up for (`Connections.GpsUpdateRate`,
+  10 Hz)? It takes the sender's own rate from the arrival sensor (the usual wait, so not what a link
+  loses): a stream at half the rate arrives "evenly". Under 80 % of the expected rate for 15 s is a fault.
+- `RefusedSentenceSensor`: do the sentences arrive whole? A sentence the app decodes that fails its checksum
+  or whose fields do not read was damaged between receiver and module. 5 in a minute is a fault (the rule
+  the counting sensors share, `RecentEvents`). A kind the app does not decode is not counted.
+
+One message per cause: a sensor may name another that sees the cause of what it sees (`ExplainedBy`), and
+is not reported while that one is faulty. A damaged sentence is also a position that did not arrive, so the
+GPS arrival sensor yields to `RefusedSentenceSensor`.
+
+**A warning only for now**: nothing is switched off, and nothing is repaired. Faulty data is put right where
+it comes from (the cable, the set-up), never filtered or smoothed in the app.
+
+### The simulator never steers the module
+The steer module stays on the network while the simulator runs. While the simulator is the chosen GPS
+source (`GpsPipelineService.SetSimulatorEnabled`, from the moment it is chosen) `VehicleState.SimulatorHoldsSteering`
+is set (`IAutoSteerService.SetSimulatorHoldsSteering`) and `PgnBuilder.BuildAutoSteerPgn` sends status 0:
+the module would open the lock valve and steer a parked tractor to a simulated line. AutoSteer stays
+engaged in the app, so the simulator follows the line, and the red "module not steering" button is not
+shown. Turning the simulator on or off (the receiver's fix arriving does it too) takes AutoSteer off
+first. Free Drive is the operator's own test of the steering and still sends status 1; PGN 239/229
+(sections, lift) still go to the machine module, as a bench test of a sprayer needs. The hold is the
+app's simulator, not the label on a fix: the scenario rigs feed their own fixes as
+`GpsSentenceType.Simulator` with the simulator off, and are steered.
+
+**Bench choice** (a steering motor on the desk): not in the UI yet (an enhancement). The seam is there:
+`MainViewModel.IsSimulatorDrivingSteering` (`GpsPipelineService.SetSimulatorSteersModule`) lets AutoSteer on
+the simulator send status 1; never saved, dropped when the simulator is turned off and when the steer module
+goes silent, and a change takes AutoSteer off first. The web client harness reads PGN 254 on the simulator,
+so its rig sets it (`WebClientRig`).
 
 ### Host ↔ client commands
 The client sends `id|arg` strings (`transport.send('track.select|0')`). `RemoteServerWiring`
@@ -140,7 +227,41 @@ DTOs in `Contracts.cs`, `WireCodec` encodes them, `MapBroadcaster` schedules the
 ### MainViewModel is the control brain
 `MainViewModel` has no view. It runs on the single `HostLoopDispatcher` thread (the "UI
 thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only through
-`RemoteServerWiring`. It is a large partial class split by domain:
+`RemoteServerWiring`. The refactor of November 2026 (`Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`)
+set where it is going: **the VM is a consumer of the application, not the application**. The rules
+that follow from it:
+- **A new feature does not add to MainViewModel.** Its state and logic go in a service of its own
+  (built by DI, its config and state injected: no new `ConfigurationStore.Instance` or
+  `ApplicationState.Instance` users); the VM only forwards the web command to it, until the
+  commands move to the services themselves.
+- **The backend owns lifetimes.** Services are registered once in `RemoteWiring/BackendServices.cs`
+  (a head adds only its own few), joined in `WebBackend.WireCrossServices`, started by
+  `WebBackend.StartServices` in a stated order and stopped in reverse by `StopServices`. The VM
+  constructor only subscribes; it starts nothing.
+- **A field's state lives in the field session.** `FieldSessionData` (flags, headland segments,
+  boundary list, tracks) is made new on every open and close. Opening and closing are each one
+  declared list of steps with the reason for each place (`MainViewModel.FieldSession.cs`); each
+  domain's open sits beside its close (`MainViewModel.FieldSteps.cs`). A new domain adds both;
+  `BusyFieldLifecycleTests` (a busy field on the real services, then closed) shows what a missing
+  close leaves. Work that finishes after the field changed is dropped: the field's NTRIP switch
+  carries the session number, the boundary imagery the field it was started in.
+- **Every service states its thread.** Who owns its state, who reads it from where, and how a
+  change crosses (a post, a snapshot, an intent); writes are checked with `OwnerThread` /
+  `IUiDispatcher.CheckAccess` in debug and test builds. The VM's own are in `MainViewModel.Threads.cs`;
+  the 100 Hz tick is `ControlTick`, the 30 Hz render pull `RenderPose`.
+- **The GPS cycle is its list of steps** (`GpsPipelineService.RunCycle`, on the pipeline's
+  worker thread): `PoseStep`, `UTurnStep`, `GuidanceStep`, `ContourStep`, `HeadlandStep`,
+  `AutoSteerRules` (`Services/Pipeline/Cycle/`), each owning its state. The host loop's changes are
+  taken at the cycle's start (intents in, the snapshot the one way out). A new step goes in the list
+  where its order is explained, and adds no allocation per fix.
+- `MainViewModelSurfaceTests` lists the public members the rest of the app uses; change it on
+  purpose, never as a side effect.
+- `ArchitectureTests` hold these rules against `TestData/ArchitectureBudgets.txt`: MainViewModel's
+  lines and fields may not grow, no new uses of the static instances, no service built or started
+  by the view model, and a new service states its thread. Counts only go down; a change the file
+  should take is made on purpose (`AGOPENWEB_UPDATE_ARCHITECTURE=1`) and its diff reviewed.
+
+It is a partial class split by domain:
 
 | File | Domain |
 |------|--------|
@@ -148,7 +269,6 @@ thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only thr
 | `MainViewModel.Commands.Track.cs` | Track/AB line commands |
 | `MainViewModel.Commands.Boundary.cs` | Boundary, headland, AgShare commands |
 | `MainViewModel.Commands.Fields.cs` | Field open/close/create, jobs |
-| `MainViewModel.Commands.Ntrip.cs` | NTRIP profile management |
 | `MainViewModel.Commands.Navigation.cs` | View settings, camera, day/night |
 | `MainViewModel.Commands.Hotkeys.cs` | Hotkey configuration and dispatch |
 | `MainViewModel.Commands.Settings.cs` | App directories, language, reset settings |
@@ -164,10 +284,14 @@ thread" stand-in, `IUiDispatcher`), coordinates services, and is driven only thr
 | `MainViewModel.Simulator.cs` | GPS simulator state |
 | `MainViewModel.ViewSettings.cs` | Display/view settings |
 | `MainViewModel.FieldData.cs` | Field data card: trip distance, boundary area |
+| `MainViewModel.FieldSession.cs` | The field session: its number, its data, the open and close steps in order |
+| `MainViewModel.FieldSteps.cs` | Each domain's open step beside its close step |
+| `MainViewModel.Threads.cs` | The control-path glue and the thread each handler is raised on |
 | `MainViewModel.*.Remote.cs` | Web-client-only flows (field builder edits, headland, KML, tram) |
 
 ### ConfigurationStore
 `ConfigurationStore` is a reactive singleton holding all runtime configuration (vehicle, tool, guidance, hotkeys, etc.). It syncs to/from `AppSettings` JSON via `ConfigurationService`.
+A new service takes it (and `ApplicationState`) by injection; `ConfigurationStore.Instance` is only for the code that already uses it.
 
 ```csharp
 ConfigStore.Vehicle.AntennaHeight    // Vehicle config
@@ -207,7 +331,7 @@ public class Track
 AgOpenWeb may use different/improved formats from AgOpenGPS when it benefits code simplicity or features. Provide **one-way import** from AgOpenGPS formats rather than maintaining full backwards compatibility.
 
 - **Formats**: a field is `field.geojson` (origin, boundaries, headland, tracks, flags, headland lines, background image placement) beside `background.png`, `contours.geojson`, `recorded-paths.geojson` and `elevation.csv`; a job's coverage is world-anchored tiles under `jobs/<task>/coverage/`. Profiles are JSON; the spec for other programs is `Docs/FIELD_FILE_FORMATS.md` (keep it in step with the code).
-- **Migration**: AgOpenGPS files found in a field folder are imported once (on open) and **deleted**; AgOpenWeb never writes AgOpenGPS formats. No compatibility code for files from older AgOpenWeb builds (no installed base yet). See `Plans/Completed/FILE_FORMAT_MODERNIZATION_PLAN.md`.
+- **Migration**: AgOpenGPS files found in a field folder are imported once (on open) and **deleted**; AgOpenWeb never writes AgOpenGPS formats. AgOpenGPS 6.8.2+ profiles copied into the data folder (`VehicleProfiles/`, `ToolProfiles/`, `Environment/environment.xml` or, on a fresh 6.8.2+ install, `DefaultEnvironment.xml`, as AgOpenGPS reads them) and AgIO's NTRIP caster (`AgIO/*.xml`; not the one AgIO ships with, and the default only if NTRIP was on there) are converted at start the same way (`AgOpenGpsProfileImport`, one mapping in `AgOpenGpsSettings`, which turns AgOpenGPS's signs and units into AgOpenWeb's; `NtripProfileService.ImportAgIoCastersAsync`), a profile of the same name left alone. An AB line under 10 m (AgOpenGPS's A+ line puts B 1 m from A) is read with B 100 m out along its heading (`Track.LengthenShortABLine`, from `field.geojson`, `TrackLines.txt` and `ABLines.txt`): an offset pass leaves out every point within 1 m of the one before, so it had no pass but the line itself. No compatibility code for files from older AgOpenWeb builds (no installed base yet). See `Plans/Completed/FILE_FORMAT_MODERNIZATION_PLAN.md`.
 
 ## Technology Stack
 
@@ -225,7 +349,10 @@ AgOpenWeb may use different/improved formats from AgOpenGPS when it benefits cod
 | File | Purpose |
 |------|---------|
 | `Shared/AgOpenWeb.ViewModels/MainViewModel.cs` | Control brain, constructor, DI |
-| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses |
+| `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` | Boots the backend every head uses: joins, starts and stops the services |
+| `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs` | The one registration of the services all three heads share |
+| `Shared/AgOpenWeb.Services/Pipeline/GpsPipelineService.cs` | The GPS cycle: its steps (`Pipeline/Cycle/`) in order |
+| `Shared/AgOpenWeb.Services/Pipeline/ControlTick.cs` | One 100 Hz control tick: tool, sections, PGN 254/239 |
 | `Shared/AgOpenWeb.RemoteWiring/RemoteServerWiring.cs` | Web command → VM routing |
 | `Shared/AgOpenWeb.RemoteServer/RemoteServerHost.cs` | Embedded web server, routes, static assets |
 | `Shared/AgOpenWeb.RemoteServer/SceneProjector.cs` | Host state → DTOs |
@@ -319,100 +446,30 @@ Playwright: wait for `iHoldControl === true`, then `transport.send(...)`; read `
 `lastTick`, `scene`, `statusBar`, `config`. Kill any older instance first, or you test the
 old build on `:5174`.
 
-## NTRIP Connection Format
-`NtripSession` (`Services/Ntrip/`) makes the connection and asks with NTRIP 2.0:
-```
-GET /mountpoint HTTP/1.1
-Host: caster.example.com:2101
-Ntrip-Version: Ntrip/2.0
-User-Agent: NTRIP AgOpenWeb
-Authorization: Basic base64(username:password)
-Ntrip-GGA: $GPGGA,...
-Connection: close
-```
-A caster that did not understand it (a reply that is no NTRIP or HTTP reply, or HTTP 400 or 505) gets the
-NTRIP 1.0 request (`GET /mountpoint HTTP/1.0`, no Host or version header, the position sent right after
-the answer) once; never after a 401, 403, 404, an error text or a source table. The version that delivered
-corrections is remembered per service. `NtripResponse.Classify` sorts every reply into an `NtripCategory`
-(wrong login and unknown mount point end the session, the rest is retried after 1, 2, 4, 8, 15 s, and a
-network change ends the wait); `NtripConnectionTester` (the Test button) opens its connection the same way.
-Every wait has a timeout (`NtripTimeouts`). Design: `Plans/Completed/NTRIP_MAIN_FALLBACK_PLAN.md`.
+## NTRIP and RTCM
+`NtripSession` (`Services/Ntrip/`) connects with NTRIP 2.0 and tries 1.0 once when the caster
+doesn't understand it (never after a wrong login or mount point). `NtripResponse.Classify` sorts
+every reply, every wait has a timeout (`NtripTimeouts`), and a network change ends a retry wait.
+A profile may have a fallback service; the client switches to it by itself only with Auto-switch
+on, and **never goes back by itself**. `NtripClientService` frames the stream into RTCM 3 messages
+and forwards them to the GPS module. Request format, the two modes, the commands and RTCM
+forwarding: `Docs/NTRIP.md`.
 
-**Main and fallback service.** Two exclusive modes (`Connections.NtripProfilePerField`, `config.set|conn.ntripProfilePerField`).
-The default is one profile (the default profile) with an optional fallback service (`NtripProfile.Fallback`): a field load
-changes nothing. With the setting on, a loaded field switches the profile and the fallback is not used. The client
-(`NtripClientService`, rules in `NtripFailover`) switches to the fallback by itself only with the profile's Auto-switch on:
-after `SwitchAfterFailures` failed attempts, or at once for a wrong login or mount point. The operator switches in both
-directions at any time (`ntrip.switch|main|fallback`, `INtripClientService.SwitchToAsync`). It **never goes back by itself**:
-while the fallback is in use after a failure, the main service is tried slowly in the background and a `MainBack` notice
-says when it answers; not when both are one login on one caster. Every switch raises `Notice` and says that RTK may be lost.
-In the web client the Network IO card keeps to the first lines and the switch; NTRIP Settings (`renderNtripSettings` in
-`js/network.js`: headline, advice, checks, the mode) shows the rest, from the `NtripSessionDto` that ends the Status frame;
-`ntrip.use|id` connects with a profile now (`MainViewModel.UseNtripProfileAsync`; the default too in the one-profile mode); the session frame carries
-the profile name and the service in use (`ConnectionState.NtripProfileName/MainText/FallbackText`). A new default profile connects at once; the
-*NTRIP active / disabled* button (`conn.ntripEnabled`) connects the default profile even with its auto-connect off. `ntrip.mountpoints` asks the caster for its
-source table (`NtripSourcetable`), answered in its own frame; a profile's fallback ends its entry in the profiles frame; `ntrip.save` carries it (`NtripProfileFields`), `ntrip.test` can test it. A switch is a toast, "the main service
-is back" is the host's confirmation dialog.
+## Features switched off
+The work is on the foundation and navigation first. The VT cards, web cards (with the card pane) and AgShare
+are built but switched off (`FeatureSwitches` in `AgOpenWeb.Models`, `Default` none): the host doesn't register
+the VT service (no terminal, no gateway browsing) and refuses `vt.*`, `webcard.*`, `agshare.*` and the
+`conn.agShare*` settings; the page starts with them hidden (`fs-no-*` classes on the body, `css/base.css`)
+and the Hello frame's feature byte shows the ones the host runs. Settings made for them are kept.
+`AGOPENWEB_FEATURES=vt,webcards,agshare` (or `all`) turns them on for development. The ISOBUS task
+controller's section control (#312) is not hidden.
 
-### RTCM forwarding
-`NtripClientService` frames the caster's stream into RTCM 3 messages (`RtcmFramer`, after
-`ChunkedDecoder` if the reply is chunked) and queues whole messages (`RtcmQueue`): 256-byte
-datagrams about 25 ms apart, never closer than 10 ms; on a backlog the newest observation
-epoch and newest station data win, and nothing is cut mid-message. Datagrams go to the GPS
-module's own address when its position sentences have been heard in the last 10 s, else to
-the subnet broadcast (or always, with Network IO → "Broadcast corrections"). Network IO shows
-the receiver's correction age, warnings and a message table; bug report dumps carry
-`ntrip_rtcm.txt`. Design, bench results and open checks: `Plans/RTCM_FORWARDING_PLAN.md`;
-bench scripts: `Tools/rtcm-bench`.
-
-## ISOBUS virtual terminal (VT card)
-The VT cards show ISOBUS implements' own screens. `Shared/AgOpenWeb.VirtualTerminal`
-(`IVirtualTerminalService`) runs SharpIsoTerm's terminal stack on the implement bus through
-an AOW link gateway (`AppSettings.VtGateway`, port 2323; the HAT's `aow-linkd`) or an slcan USB
-adapter on the device itself (`AppSettings.VtAdapter`, a CANable; not on iOS). Gateways announcing
-themselves by DNS-SD (`_aowlink._tcp`) are listed in the card's gear by name (`AowLinkBrowser`); one
-picked from the list is kept by name too (`VtGatewayName`) and followed to a new address. One to four
-terminals (`AppSettings.VtCount`), as displays in one cab, each implement choosing its terminal in
-its own menu, one card each. Their messages and pictures go to the browsers as `Vt` (with the
-terminal) and `VtImage` frames (`VirtualTerminalRemote`), the painter is in `js/vt.js`, and each
-card sends `vt.*` commands naming its terminal. Every head has it (iOS: device builds). SharpIsoTerm
-comes as its NuGet package from its GitHub release, pinned by version and SHA-256 in
-`Shared/AgOpenWeb.VirtualTerminal/AgOpenWeb.VirtualTerminal.csproj` and fetched by the build into
-`nuget-local/` (a package source in `nuget.config`); to take a new SharpIsoTerm, change both to its
-release's. To work on SharpIsoTerm itself, build against a checkout instead:
-`dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -p:SharpIsoTermDir=$HOME/Code/SharpIsoTerm`
-(an absolute path; its native libraries built with its `native/build.sh`). The service
-is disposed with the backend: on Android and iOS the process outlives it, and the library allows
-one stack per process.
-
-## Web cards and the card pane
-**Web cards** show an add-on's own web page (the HAT's pages, a rate controller's) in a card, picked
-from a bookmark list kept on the host (`AppSettings.WebCards`, `webcard.save` / `webcard.delete`,
-the `WebCards` frame); `{host}` in a URL is the AgOpenWeb host as the browser reaches it. The page
-loads from the add-on on its own origin, never through AgOpenWeb; observers get a cover over it.
-Which cards are open, and where, is the browser's (`localStorage`). `WebCards` in `js/web-cards.js`; plan:
-`Plans/ADD_ON_CARDS_PLAN.md`.
-
-**Card pane** (#456): Screen & Alerts › VT & Web Cards sets Floating (the default), Left or Right,
-per browser. In a split layout the open VT and web cards sit in a pane on that side, two to a
-tab, and the map has the rest of the window (`CardPane` in `js/card-pane.js`; cards call `track`, `shown`
-and `untrack`). The map's area is set by `setMapArea(l, r)`; what that means for new code:
-- An overlay on the map keeps clear of the pane through `--sal` / `--sar` (the map's insets: the
-  pane's width on its side, else the safe area), a full-width bar uses `--map-l` / `--map-r`, and
-  one centred with `left: 50%` adds `var(--map-dx)`. Something spanning the window (a menu panel,
-  a dialog) uses `--win-sal` / `--win-sar`.
-- `vw` is the map's width, not the window's, and the canvas starts at `mapL`: a pointer's
-  `clientX` is `clientX - mapL` on the map (`s2w`, hit tests), and a DOM label placed from `w2s`
-  adds `mapL`.
-- A card moved in the page reloads its iframe, so the pane hides and shows cards on a tab switch
-  and moves them only when the layout changes.
-- The pane is a **drawer**: Closed (the handle on the window's edge, with the count of open
-  cards), Split (⅓ to ½) or Full (over the map, which the frame loop then doesn't draw:
-  `CardPane.coversMap`; a guidance strip along the top keeps speed, distance from the line,
-  AutoSteer and sections, plus the light/steer bar above walking pace). Only the operator moves
-  it (a drag of the handle snaps on release, a tap toggles Closed); above 2 km/h it can't be
-  pulled to Full; it appears Closed when the first card opens and never closes by itself. Full sets both map insets, so everything on the
-  map is off-screen. Plan: `Plans/ADD_ON_CARDS_PLAN.md`.
+## VT cards, web cards and the card pane
+Built but switched off (above). How they work, the gateways, SharpIsoTerm (`-p:SharpIsoTermDir`
+to build against a checkout) and the pane: `Docs/CARDS_INTERNALS.md`. What new map code must
+still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a full-width bar
+`--map-l` / `--map-r`, one centred with `left: 50%` adds `var(--map-dx)`, a window-wide panel
+`--win-sal` / `--win-sar`); `vw` is the map's width, and a pointer is at `clientX - mapL` on the map.
 
 ## Debugging Tips
 
@@ -420,8 +477,9 @@ and `untrack`). The map's area is set by `setMapArea(l, r)`; what that means for
 2. **iOS device**: `xcrun devicectl device process launch --console --terminate-existing com.agopenweb.ios` streams the app's console; its web server is reachable from the Mac over the USB link
 3. **Android**: Debug builds enable WebView debugging (`chrome://inspect`); `adb forward tcp:5599 tcp:5174` reaches the host
 4. **A client shows something a fresh connection doesn't**: compare the incremental stream with the full snapshot (coverage deltas vs `Snapshot()`)
-5. **Bug Report Dump** (main menu) zips settings, state, the field, the active job's coverage tiles and the last 5 minutes of the GPS log (10 Hz; includes the sentence type, its pre-fusion heading and the receiver's differential age); with NTRIP in use, `ntrip_rtcm.txt` lists the RTCM messages the caster sent by type and `ntrip_session.txt` what the connection did and why it failed (no login in it; `system_info.txt` has an `NTRIP:` line with the same outcome)
+5. **Bug Report Dump** (main menu) zips settings, state, the device (`device_info.txt`: make and model, memory, disk, the network interfaces with an address, USB devices; on Android also the web view, power saving and how each network is carried; `DeviceReport`, a head's part in its `IDeviceInfoProvider`), the field, the active job's coverage tiles and the last 5 minutes of the GPS log (10 Hz; includes the sentence type, its pre-fusion heading and the receiver's differential age); with NTRIP in use, `ntrip_rtcm.txt` lists the RTCM messages the caster sent by type and `ntrip_session.txt` what the connection did and why it failed (no login in it; `system_info.txt` has an `NTRIP:` line with the same outcome). `system_info.txt` ends with each browser's GPU renderer, texture limit, canvas, frame rate, draw time and where the rest of a frame's time goes, for now and for the slowest stretch since the page loaded (`diag.client`, `ClientDiagnostics`; `js/alerts.js`), flagged `SOFTWARE RENDERING` when the renderer is the CPU (llvmpipe, SwiftShader): such a device will not draw the map smoothly whatever the app does
 6. **iOS Release builds hang in CI**: Use Debug configuration (Release triggers AOT compilation that hangs on runners). Simulator builds run on the interpreter (`MtouchInterpreter=all` in the csproj), so they skip AOT altogether; device builds keep it
+7. **The line moved to another pass**: a lateral move (the lateral buttons, the nudge flyout's Pass buttons) is logged (`[Guidance] Lateral move right: pass 19R -> 20R`, or ignored while a U-turn is driven); the AB line's debug heading is logged only when it changes, so a dump's 2000 log lines reach further back
 
 ## Code Style
 
@@ -450,49 +508,51 @@ dotnet run --project TestRunner/TestRunner.csproj
 - `AgOpenWeb.ViewModels.Tests` - ViewModel / control-brain logic
 - `AgOpenWeb.RemoteServer.Tests` - web host: Bing tile replies, boundary imagery capture
 - `AgOpenWeb.IntegrationTests` - test-support library (fake settings etc.); not a standalone test run
+**Scenario harnesses** (eleven `*Scenarios.Tests` projects: fields, jobs, steer wizard, vehicle
+and tool, machine module, GPS/NTRIP, ISOBUS, web client, updates, a working day, dump replay):
+PR CI only builds them, and they run nightly. Run them only on the harness host
+(`Tools/harness-runner`, docker context `runner`), never on a development machine; every harness
+stops when another process holds UDP 9999 or 8888. A finding leaves the app's bug report dump
+(`evidence/<job>.zip`): make the fix from it and prove it with a unit test built from it (failing
+on develop, passing on the fix). A short named run (`AGOPENWEB_SCENARIO_ONLY`, `TURNS`,
+`FROM_PASS`) is for a change to a harness itself. Each harness and the short-run settings:
+`Docs/HARNESSES.md` and the harness's `README.md`.
 
-CI also runs `Tools/i18n-extract.py --check` so `en.json` stays current, `Tools/license-headers.py --check` for the licence headers, and `Tools/i18n-limits.py --check` (job `translations-fit`) so every translated label fits the English layout.
+**Hot-path budgets** (job `hot-path-budgets`): the GPS cycle, the 100 Hz control tick and the
+host loop with a field open are held to budgets of `WorkCounters` (polygon edges, coverage
+lookups, bytes allocated). A failure means new work runs every cycle: do it once and keep the
+result. Run: `dotnet test Tests/AgOpenWeb.Services.Tests/ -c Release --filter TestCategory=HotPath`
+and the same for `Tests/AgOpenWeb.VehicleToolScenarios.Tests/`.
 
-**Hot-path budgets** (job `hot-path-budgets`, `Tests/AgOpenWeb.Services.Tests/Performance`): a 300 × 500 m field, with a headland and with only the outer boundary, is driven through the real GPS cycle and the 100 Hz control tick, and every cycle is held to a budget of `WorkCounters` (polygon edges, coverage lookups, offset points, bytes allocated). Counts don't depend on the machine, so CI can enforce them. A failure means new work runs every cycle: do it once and keep the result. `HotPathBudgetTests.Report` (explicit) prints the counts. Run locally: `dotnet test Tests/AgOpenWeb.Services.Tests/ -c Release --filter TestCategory=HotPath`.
+CI also checks `en.json` (`Tools/i18n-extract.py --check`), the licence headers
+(`Tools/license-headers.py --check`) and, when `wwwroot/` changes, that translated labels fit
+(`Tools/i18n-limits.py --check`).
 
 ## U-Turn System
-
-U-turns are planned by `YouTurnStateMachine` (automatic turns at the headland, and manual
-turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
-- Automatic: entry leg into the headland, arc, exit leg back to the next track; triggered when the tractor reaches the turn start, with an approach alarm 20 m out.
-- Manual: a Dubins path at the configured `UTurnRadius` from 4 m ahead of the tractor to the point abreast on the target pass (an omega when the radius exceeds half the pass offset), laid out along the track's local heading (the curve's heading at the nearest point); the path's first point is the tractor itself. Like AgOpenGPS `BuildManualYouTurn`.
-- The turn hands back to line guidance with 4 m of arc remaining (`EarlyCompletionLookahead`).
-
-Key parameters:
-- `HeadlandDistance` - width of headland zone (green to yellow line)
-- `turnRadius` - half of track offset (based on implement width x row skip)
-- Arc positioning: `headlandLegLength = max(HeadlandDistance - turnRadius, 2.0)`
-
-The arc must fit between the headland boundary (green line) and outer boundary (yellow line). If the headland is too narrow for the turn radius, the arc will extend past the outer boundary.
+`YouTurnStateMachine` plans the turns (automatic at the turn line, manual from the buttons) and
+`YouTurnCreationService` builds the paths. **Read `Docs/UTURN.md` before changing U-turn code**:
+every rule is there with its reason. The ones most easily broken:
+- **The turn line, not the headland**, as AgOpenGPS: the fence moved in by
+  `UTurnDistanceFromBoundary` drives the trigger, zones and landing checks. The headland is for
+  the sections, the lift and the drawing.
+- **One end of a pass** is `PassEnds.Find` (walking the pass, the first point outside the turn
+  line after it was inside); the distance to the turn, the arc start, the retry and the fallback
+  all use it.
+- The next pass needs 20 m of room at this end (`IsPathLandable`), else no turn and the operator
+  is told why (`YouTurnEffects.TellOperator`, a toast; `StatusMessage` is not sent to the client).
+- The fallback semicircle is used only if it stays in the field (`LeavesField`); otherwise no turn.
+- `UTurnRadius` is the operator's, never filled in from the tractor.
 
 ## CI/CD
+- `build-and-release.yml` ("CI"): the tests and a compile check of every head on each push and PR
+  to `main` and `develop`.
+- `build-deploy-bundles.yml`: packaging. A `v*` tag publishes a Release (marked prerelease); a
+  daily run refreshes the rolling `beta` when `develop` has moved.
+- Eleven nightly harness workflows, started by the bug report Worker (`Tools/bugreport-worker`).
 
-Two GitHub Actions workflows, split by purpose:
-
-- **`build-and-release.yml`** ("CI") — on every push / PR to `main`: runs the test suite plus a
-  compile-check of each platform head (Desktop, Android, iOS). No packaging, no releases.
-- **`build-deploy-bundles.yml`** — the single packaging + release publisher. Runs the
-  `deploy/{linux,windows,macos}/package.sh` scripts + builds the signed Android APK on clean runners:
-  - on a **`v*` tag** (or manual dispatch with a tag) → publishes one complete Release, marked
-    prerelease so it never shows as "Latest" (the beta is the build users run), with every
-    artifact: Linux daemon (x64/arm64) + desktop launcher (x64/arm64) tarballs, Windows zip
-    (launcher + service installer), macOS `.dmg`, and the Android APK;
-  - on a **daily schedule** → refreshes a rolling `beta` prerelease with the same artifacts, only
-    when `develop` has moved on since the beta was built (otherwise the run builds nothing);
-  - on a manual dispatch, by its `publish` input: `beta` (default) refreshes the rolling
-    beta from `develop` right away (title carries build time + commit); `release` publishes
-    the Release named by `release_tag`; `none` builds + uploads artifacts only (dry run).
-
-To cut a release: bump `sys/version.h`, then push a tag — `git tag v26.6.x && git push origin v26.6.x`.
+Details: `Docs/CI.md`. To cut a release (about weekly): bump `sys/version.h` and the three heads'
+display versions, then push a tag (`git tag v26.7.x && git push origin v26.7.x`).
 
 ## Legacy Code
-
-- `ABLine.cs` - Marked `[Obsolete]`, retained only for AgOpenGPS file I/O compatibility
-- Use `Track` model for all new guidance code
-- `TestRunner/` - Legacy console test harness, superseded by NUnit test projects in `Tests/`
-- `Simulators/AgOpenWeb.VehicleSimulator` - Avalonia desktop dev tool, kept as is
+`ABLine.cs` is `[Obsolete]` (AgOpenGPS file import only): use `Track`. `TestRunner/` is superseded
+by `Tests/`; `Simulators/AgOpenWeb.VehicleSimulator` is an Avalonia dev tool, kept as is.

@@ -52,7 +52,9 @@ public class DebugDumpService
         ConfigurationStore configStore,
         string? ntripRtcmReport = null,
         string? ntripSessionReport = null,
-        string? ntripSummary = null)
+        string? ntripSummary = null,
+        string? browsersSummary = null,
+        string? dataQualityReport = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -60,7 +62,9 @@ public class DebugDumpService
         var entries = snap.Entries;
 
         // 1. System info
-        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary)));
+        double? quality = null;
+        try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
+        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, dataQualityReport)));
 
         // 2. App settings
         try
@@ -166,8 +170,10 @@ public class DebugDumpService
         string? activeJobTaskName = null,
         string? ntripRtcmReport = null,
         string? ntripSessionReport = null,
-        string? ntripSummary = null) =>
-        WriteDump(Capture(settingsService, runtime, configStore, ntripRtcmReport, ntripSessionReport, ntripSummary),
+        string? ntripSummary = null,
+        string? dataQualityReport = null) =>
+        WriteDump(Capture(settingsService, runtime, configStore, ntripRtcmReport, ntripSessionReport, ntripSummary,
+                dataQualityReport: dataQualityReport),
             additionalNotes, screenshotPng, outputDirectory, filePrefix, userAttachments, activeJobTaskName);
 
     /// <summary>
@@ -182,7 +188,8 @@ public class DebugDumpService
         string? outputDirectory = null,
         string filePrefix = "debug_dump",
         IReadOnlyList<string>? userAttachments = null,
-        string? activeJobTaskName = null)
+        string? activeJobTaskName = null,
+        string? deviceInfo = null)
     {
         var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         var dumpDir = outputDirectory
@@ -196,6 +203,11 @@ public class DebugDumpService
         // 1-5c. The live parts, as captured.
         foreach (var (name, text) in snapshot.Entries)
             AddTextEntry(archive, name, text);
+
+        // The device and what is connected to it (DeviceReport), read by the caller off the
+        // host loop: it starts the system's tools on a desktop.
+        if (!string.IsNullOrEmpty(deviceInfo))
+            AddTextEntry(archive, "device_info.txt", deviceInfo);
 
         // 6. Current field files (if a field is open)
         try
@@ -350,7 +362,8 @@ public class DebugDumpService
         return finalPath;
     }
 
-    private static string BuildSystemInfo(string? ntripSummary)
+    private static string BuildSystemInfo(string? ntripSummary, string? browsersSummary = null, double? displayQuality = null,
+        string? dataQualityReport = null)
     {
         var sb = new StringBuilder();
 
@@ -378,6 +391,19 @@ public class DebugDumpService
         sb.AppendLine(inv, $"Processors: {Environment.ProcessorCount}");
         sb.AppendLine(inv, $"Working Set: {Environment.WorkingSet / 1024 / 1024}MB");
         if (!string.IsNullOrEmpty(ntripSummary)) sb.AppendLine(inv, $"NTRIP: {ntripSummary}");
+        // How the modules' data arrived (gaps, bursts): a faulty link is told apart from a slow
+        // app at a glance.
+        if (!string.IsNullOrEmpty(dataQualityReport))
+        {
+            sb.AppendLine();
+            sb.Append(dataQualityReport);
+        }
+        // How each browser draws the map (GPU or software, frame rate): a slow map on a weak
+        // tablet is told apart from a slow app at a glance.
+        sb.AppendLine();
+        if (displayQuality is { } q)
+            sb.AppendLine(inv, $"Display quality: {AgOpenWeb.Models.Configuration.DisplayConfig.QualityLabel(q)} (coverage resolution multiplier {q:0.##})");
+        sb.Append(string.IsNullOrEmpty(browsersSummary) ? "Browsers: none reported\n" : browsersSummary);
         return sb.ToString();
     }
 
@@ -393,19 +419,36 @@ public class DebugDumpService
                 store.Vehicle.AntennaHeight,
                 store.Vehicle.AntennaPivot,
                 store.Vehicle.AntennaOffset,
-                store.Vehicle.MaxSteerAngle
+                store.Vehicle.MaxSteerAngle,
+                store.Vehicle.HitchLength,
+                store.Vehicle.ThreePointHitchLength,
+                store.Vehicle.FrontHitchLength
             },
             Tool = new
             {
                 store.Tool.Width,
                 store.Tool.Overlap,
                 store.Tool.Offset,
-                store.Tool.HitchLength,
+                // The working point from the tractor's hitch (format 3, #547), and from the rear axle
+                // as format 2 had it (what older dumps carry as HitchLength).
+                store.Tool.WorkingPointFromHitch,
+                HitchLength = AgOpenWeb.Models.Tool.RigGeometry.AxleToWorkingPoint(store.Vehicle, store.Tool),
                 store.Tool.TrailingHitchLength,
+                // Where the working line is (#679: a placement report needs these, and they were missing).
+                store.Tool.TrailingToolToPivotLength,
+                store.Tool.TankTrailingHitchLength,
+                store.Tool.IsToolFrontFixed,
                 store.Tool.IsToolTrailing,
                 store.Tool.IsToolRearFixed,
                 store.Tool.IsToolTBT,
-                store.Tool.IsMultiColoredSections
+                store.Tool.IsMultiColoredSections,
+                // When the sections switch, and how wide coverage is painted.
+                store.Tool.LookAheadOnSetting,
+                store.Tool.LookAheadOffSetting,
+                store.Tool.TurnOffDelay,
+                store.Tool.SlowSpeedCutoff,
+                store.Tool.CoverageMargin,
+                store.Tool.MinCoverage
             },
             Guidance = new
             {

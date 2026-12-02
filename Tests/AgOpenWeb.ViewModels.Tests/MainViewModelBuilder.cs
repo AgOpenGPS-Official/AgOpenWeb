@@ -30,19 +30,27 @@ public class MainViewModelBuilder
     public IGpsService GpsService { get; } = Substitute.For<IGpsService>();
     public ITrackGuidanceService TrackGuidanceService { get; } = Substitute.For<ITrackGuidanceService>();
     public IAutoSteerService AutoSteerService { get; } = Substitute.For<IAutoSteerService>();
+    public IUdpCommunicationService UdpService { get; } = Substitute.For<IUdpCommunicationService>();
     public IMapService MapService { get; } = Substitute.For<IMapService>();
     public ICoverageMapService CoverageMapService { get; } = Substitute.For<ICoverageMapService>();
-    public ISectionControlService SectionControlService { get; } = Substitute.For<ISectionControlService>();
+    public ISectionControlService SectionControlService { get; set; } = Substitute.For<ISectionControlService>();
+    public IBoundaryRecordingService BoundaryRecordingService { get; set; } = Substitute.For<IBoundaryRecordingService>();
     public IToolPositionService ToolPositionService { get; } = Substitute.For<IToolPositionService>();
     public IGpsSimulationService SimulatorService { get; } = Substitute.For<IGpsSimulationService>();
     public IGpsPipelineService GpsPipelineService { get; } = Substitute.For<IGpsPipelineService>();
     public IModuleCommunicationService ModuleCommunicationService { get; set; } = Substitute.For<IModuleCommunicationService>();
     public IConfigurationService ConfigurationService { get; set; } = Substitute.For<IConfigurationService>();
-    public IFieldService FieldService { get; } = Substitute.For<IFieldService>();
+    public IFieldService FieldService { get; set; } = Substitute.For<IFieldService>();
+    public IJobService JobService { get; set; } = Substitute.For<IJobService>();
     public ILogger<MainViewModel> Logger { get; set; } = NullLogger<MainViewModel>.Instance;
-    public AgOpenWeb.Services.Interfaces.ITramLineService TramLineService { get; } = Substitute.For<AgOpenWeb.Services.Interfaces.ITramLineService>();
+    public AgOpenWeb.Services.Interfaces.ITramLineService TramLineService { get; set; } = Substitute.For<AgOpenWeb.Services.Interfaces.ITramLineService>();
     public AgOpenWeb.Services.Pipeline.PipelineIntents Intents { get; } = new();
     public AgOpenWeb.Services.Geometry.IPolygonOffsetService PolygonOffsetService { get; set; } = Substitute.For<AgOpenWeb.Services.Geometry.IPolygonOffsetService>();
+    /// <summary>Wires the map's 30 Hz render pull (none without one, as before).</summary>
+    public IAudioService AudioService { get; } = Substitute.For<IAudioService>();
+    public IPositionEstimator? PositionEstimator { get; set; }
+    /// <summary>Every timer the view model makes; none fires until a test calls <c>Fire</c>.</summary>
+    public List<AgOpenWeb.Services.Threading.ManualUiTimer> Timers { get; } = new();
 
     public MainViewModelBuilder()
     {
@@ -59,8 +67,16 @@ public class MainViewModelBuilder
 
     public MainViewModel Build()
     {
-        return new MainViewModel(
-            udpService: Substitute.For<IUdpCommunicationService>(),
+        var battery = new NullBatteryService();
+        var dispatcher = new AgOpenWeb.Services.Threading.InlineUiDispatcher();
+        var timers = new RecordingTimerFactory(Timers);
+        var appState = new ApplicationState();
+        // Made before the view model, so its timer is the first 30 Hz timer in Timers, as the
+        // view model's own was.
+        var renderPose = new AgOpenWeb.ViewModels.RenderPose(ToolPositionService, MapService, appState,
+            ConfigurationStore.Instance, dispatcher, timers, PositionEstimator);
+        var vm = new MainViewModel(
+            udpService: UdpService,
             gpsService: GpsService,
             fieldService: FieldService,
             ntripService: NtripService,
@@ -69,7 +85,7 @@ public class MainViewModelBuilder
             simulatorService: SimulatorService,
             settingsService: SettingsService,
             mapService: MapService,
-            boundaryRecordingService: Substitute.For<IBoundaryRecordingService>(),
+            boundaryRecordingService: BoundaryRecordingService,
             boundaryBuilderService: Substitute.For<IBoundaryBuilderService>(),
             headlandBuilderService: Substitute.For<AgOpenWeb.Services.Headland.IHeadlandBuilderService>(),
             trackGuidanceService: TrackGuidanceService,
@@ -91,19 +107,38 @@ public class MainViewModelBuilder
             coverageMapService: CoverageMapService,
             sectionControlService: SectionControlService,
             ntripProfileService: NtripProfileService,
-            chartDataService: Substitute.For<IChartDataService>(),
-            audioService: Substitute.For<IAudioService>(),
+            audioService: AudioService,
             elevationLogService: Substitute.For<IElevationLogService>(),
-            jobService: Substitute.For<IJobService>(),
+            jobService: JobService,
             tramLineService: TramLineService,
             gpsPipelineService: GpsPipelineService,
             intents: Intents,
             logger: Logger,
-            appState: new ApplicationState(),
+            appState: appState,
             configStore: ConfigurationStore.Instance,
             persistentStateService: Substitute.For<IPersistentStateService>(),
-            batteryService: new NullBatteryService(),
-            uiDispatcher: new AgOpenWeb.Services.Threading.InlineUiDispatcher(),
-            uiTimerFactory: new AgOpenWeb.Services.Threading.ManualUiTimerFactory());
+            batteryService: battery,
+            uiDispatcher: dispatcher,
+            uiTimerFactory: timers);
+
+        // The starts, as WebBackend.StartServices makes them after building the view model (no
+        // control loop here).
+        battery.Start();
+        AutoSteerService.Start();
+        GpsPipelineService.Start();
+        renderPose.Start();
+        vm.Start(UdpService.StartAsync());
+        return vm;
+    }
+}
+
+/// <summary>A <see cref="AgOpenWeb.Services.Threading.ManualUiTimerFactory"/> that keeps the timers it makes.</summary>
+internal sealed class RecordingTimerFactory(List<AgOpenWeb.Services.Threading.ManualUiTimer> timers) : IUiTimerFactory
+{
+    public IUiTimer Create()
+    {
+        var t = new AgOpenWeb.Services.Threading.ManualUiTimer();
+        timers.Add(t);
+        return t;
     }
 }

@@ -36,12 +36,15 @@ function renderFbTracks() {
   list.innerHTML = '';
   tl.forEach((t, i) => {
     const row = document.createElement('div');
-    row.className = 'fb-trkrow' + (t.active ? ' active' : '') + (i === fbSel ? ' sel' : '');
+    row.className = 'fb-trkrow' + (t.active ? ' active' : '') + (i === fbSel ? ' sel' : '') + (t.visible ? '' : ' hidden-trk');
     row.innerHTML = '<span class="fb-dot"></span><span class="fb-tname"></span>';
     row.querySelector('.fb-tname').textContent = t.name;
+    // A hidden track (unticked in Tracks) can't be the active one, as in AgOpenGPS: it is
+    // dimmed, and a tap says so (#695). It is still selected, for Rename, Edit and Delete.
     row.addEventListener('pointerdown', ev => {
       ev.stopPropagation(); fbSel = i;
-      if (iHoldControl) transport.send('track.select|' + t.index); // activate (highlights on map)
+      if (!t.visible) showToast(tr('Hidden track: tick it in Tracks to use it'));
+      else if (iHoldControl) transport.send('track.select|' + t.index); // activate (highlights on map)
       renderFbTracks();
     });
     list.appendChild(row);
@@ -82,7 +85,9 @@ document.getElementById('fb-trk-deleteall').addEventListener('pointerdown', e =>
     () => { if (iHoldControl) transport.send('track.deleteAll'); fbSel = -1; });
 });
 document.getElementById('fb-trk-rename').addEventListener('pointerdown', e => {
-  e.stopPropagation();
+  // preventDefault: with a mouse, the button took the focus right after the name box got it,
+  // and the blur closed the box before anything could be typed.
+  e.preventDefault(); e.stopPropagation();
   const tl = scene && scene.trackList; if (fbSel < 0 || !tl || !tl[fbSel]) return;
   const t = tl[fbSel];
   renderFbTracks();
@@ -109,6 +114,8 @@ function renderFbHeadland() {
   const hs = (scene && scene.headlandSegs) || [];
   if (fbHlSel >= hs.length) fbHlSel = -1;
   const offrow = document.getElementById('fb-hl-offrow');
+  // Undo (#978): the host says when there is an edit to undo, also with the list empty after Delete All.
+  document.getElementById('fb-hl-undo').classList.toggle('disabled', !(scene && scene.headlandCanUndo));
   if (!hs.length) { list.innerHTML = '<div class="trk-empty">No headland yet. Add a line along each edge (or Whole Boundary). Where the lines cross they enclose the headland.</div>'; offrow.hidden = true; return; }
   list.innerHTML = '';
   hs.forEach((s, i) => {
@@ -136,6 +143,13 @@ document.getElementById('fb-hl-off').addEventListener('change', e => {
 // Inset = N tool widths (dropdown, mirrors AgOpen's cboxToolWidths) → fills the metre box;
 // editing the metre box directly flips the dropdown to Custom.
 const fbTwSel = document.getElementById('fb-hl-tw');
+// 2 to 6 tool widths: one string for translators, not five (#732).
+for (let n = 6; n >= 2; n--) {
+  const o = document.createElement('option');
+  o.value = String(n);
+  o.textContent = tr('{n} tool widths', { n });
+  fbTwSel.options[0].after(o);
+}
 const fbNewOff = document.getElementById('fb-hl-newoff');
 function fbApplyTw() {
   const n = parseInt(fbTwSel.value), tw = toolWidthM();
@@ -168,9 +182,14 @@ document.getElementById('fb-hl-delete').addEventListener('pointerdown', e => {
   const hs = scene && scene.headlandSegs; if (fbHlSel < 0 || !hs || !hs[fbHlSel]) return;
   transport.send('headland.delete|' + hs[fbHlSel].index); fbHlSel = -1;
 });
+document.getElementById('fb-hl-undo').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  if (!(scene && scene.headlandCanUndo)) return;
+  transport.send('headland.undo'); fbHlSel = -1;
+});
 document.getElementById('fb-hl-deleteall').addEventListener('pointerdown', e => {
   e.stopPropagation();
-  showConfirm(tr('Delete All Headland'), tr('Delete all headland segments? The headland reverts to the boundary.'),
+  showConfirm(tr('Delete All Headland'), tr('Delete all headland segments? The field is left with no headland.'),
     () => { transport.send('headland.deleteAll'); fbHlSel = -1; });
 });
 document.getElementById('fb-hl-rename').addEventListener('pointerdown', e => {
@@ -201,7 +220,15 @@ function renderFbTram() {
   const ts = (scene && scene.tramSystems) || [];
   if (fbTramPendingEdit && ts.length) { fbTramPendingEdit = false; fbTramSel = ts.length - 1; openTramEditor(); return; }
   if (fbTramSel >= ts.length) fbTramSel = -1;
-  if (!ts.length) { list.innerHTML = '<div class="trk-empty">No tram systems. Add one referencing a track or the boundary.</div>'; return; }
+  if (!ts.length) {
+    // Lines on the map with no system here are the automatic ones (the host makes them while
+    // the tram display is on): say so, or the list contradicts the map (#933).
+    const auto = !!(scene && scene.tramLines && scene.tramLines.length);
+    list.innerHTML = auto
+      ? '<div class="trk-empty">No tram systems. The tram lines on the map are automatic: along the active AB line, or round the boundary without one. Add a system to set your own, or hide them with the Tram button.</div>'
+      : '<div class="trk-empty">No tram systems. Add one referencing a track or the boundary.</div>';
+    return;
+  }
   list.innerHTML = '';
   ts.forEach((s, i) => {
     const row = document.createElement('div');
@@ -215,6 +242,21 @@ function renderFbTram() {
 }
 function curTram() { const ts = scene && scene.tramSystems; return (fbTramSel >= 0 && ts && ts[fbTramSel]) ? ts[fbTramSel] : null; }
 function tramSet(field, value) { const s = curTram(); if (s) transport.send('tram.set|' + s.index + ',' + field + ',' + value); }
+// A typed value goes to the host as typed: it refuses one out of range with the reason (a width
+// of 0, a negative pass count), where the editor used to drop or clamp it silently. A refused
+// value changes nothing, so no new scene rewrites the box: unless the operator typed on, it
+// shows the system's value again a moment later (TRAM-BOX-SHOWS-UNUSED-VALUE).
+function tramSetTyped(field, el, value) {
+  tramSet(field, value);
+  const typed = el.value;
+  setTimeout(() => {
+    const s = curTram();
+    if (!s || el.value !== typed || document.getElementById('fb-tramedit').hidden) return;
+    if (field === 'width') writeUnitInput(el, s.width);
+    else if (field === 'offset') writeUnitInput(el, s.offset);
+    else if (field === 'passes') el.value = s.isBoundary ? Math.max(1, s.passCount) : s.passCount;
+  }, 700);
+}
 document.getElementById('fb-tram-add').addEventListener('pointerdown', e => { e.stopPropagation(); fbTramPendingEdit = true; transport.send('tram.add'); });
 document.getElementById('fb-tram-delete').addEventListener('pointerdown', e => {
   e.stopPropagation();
@@ -251,9 +293,9 @@ function populateTramEdit() {
 }
 document.getElementById('fb-tram-en').addEventListener('pointerdown', e => { e.stopPropagation(); const s = curTram(); if (s) tramSet('enabled', s.enabled ? '0' : '1'); });
 document.getElementById('fb-tram-ref').addEventListener('change', e => { e.stopPropagation(); tramSet('ref', e.target.value); });
-document.getElementById('fb-tram-w').addEventListener('change', e => { e.stopPropagation(); const v = readUnitInput(e.target); if (v > 0) tramSet('width', v); });
-document.getElementById('fb-tram-off').addEventListener('change', e => { e.stopPropagation(); const v = readUnitInput(e.target); if (Number.isFinite(v)) tramSet('offset', v); });
-document.getElementById('fb-tram-passes').addEventListener('change', e => { e.stopPropagation(); const v = parseInt(e.target.value); const s = curTram(); if (Number.isFinite(v)) tramSet('passes', Math.max(s && s.isBoundary ? 1 : 0, v)); });
+document.getElementById('fb-tram-w').addEventListener('change', e => { e.stopPropagation(); const v = readUnitInput(e.target); if (Number.isFinite(v)) tramSetTyped('width', e.target, v); });
+document.getElementById('fb-tram-off').addEventListener('change', e => { e.stopPropagation(); const v = readUnitInput(e.target); if (Number.isFinite(v)) tramSetTyped('offset', e.target, v); });
+document.getElementById('fb-tram-passes').addEventListener('change', e => { e.stopPropagation(); const v = parseInt(e.target.value); if (Number.isFinite(v)) tramSetTyped('passes', e.target, v); });
 for (const b of document.querySelectorAll('#fb-tramedit [data-tmode]')) b.addEventListener('pointerdown', e => { e.stopPropagation(); tramSet('mode', b.dataset.tmode); });
 for (const b of document.querySelectorAll('#fb-tramedit [data-tdir]')) b.addEventListener('pointerdown', e => { e.stopPropagation(); tramSet('dir', b.dataset.tdir); });
 document.getElementById('bm-delete').addEventListener('pointerdown', e => {
@@ -263,7 +305,26 @@ document.getElementById('bm-delete').addEventListener('pointerdown', e => {
   showConfirm(tr('Delete Boundary'), tr('Delete the {type} boundary? This cannot be undone.', { type: it ? it.boundaryType : tr('selected', {}) }),
     () => transport.send('boundary.delete'));
 });
-document.getElementById('bm-buildtracks').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('boundary.buildFromTracks'); });
+// The field's outer boundary is replaced only after the operator agrees, as the KML import
+// asks: before a recording or a drawing starts, not after it. Two obstacles driven round with
+// the field's button (beside the obstacle's) each took the outer boundary's place without a
+// word. AgOpenGPS asks before its one deliberate replacement, Build from tracks ("A boundary
+// already exists. Do you want to remove it?", FormBoundary.cs:438-443), then clears every
+// boundary, the inner ones too (FormBuildBoundaryFromTracks.cs:711); its boundary tool clears
+// them all without asking (FormBndTool.cs:585). Its drive around, draw on map and KML add to
+// the list, the first entry the outer boundary and any later one an inner
+// (FormBoundaryPlayer.cs:140, FormMap.cs:193, FormBoundary.cs:372). Asking before a drive
+// around or a drawing, and keeping the obstacles when the outer boundary is replaced, are ours.
+function askReplaceOuter(go) {
+  const hasOuter = !!(boundary && boundary.items.some(it => it.boundaryType === 'Outer'));
+  if (!hasOuter) { go(); return; }
+  showConfirm(tr('Replace the outer boundary?'),
+    tr('This field already has an outer boundary, and the new one takes its place. For an obstacle inside the field use the button with the +.'),
+    go);
+}
+document.getElementById('bm-buildtracks').addEventListener('pointerdown', e => {
+  e.stopPropagation(); askReplaceOuter(() => transport.send('boundary.buildFromTracks'));
+});
 // The aerial covering the field's boundary, however it was made (driven, KML, AgShare), into
 // the field background; replaces any it has. Needs the internet (#500).
 document.getElementById('bm-imagery').addEventListener('pointerdown', e => {
@@ -272,10 +333,27 @@ document.getElementById('bm-imagery').addEventListener('pointerdown', e => {
   showConfirm(tr('Get Aerial Imagery'), tr('Replace the field\'s aerial imagery with a new one for its boundary?'),
     () => transport.send('boundary.captureImagery'));
 });
-document.getElementById('bm-drawmap').addEventListener('pointerdown', e => { e.stopPropagation(); startSatBoundary(); });
+document.getElementById('bm-drawmap').addEventListener('pointerdown', e => { e.stopPropagation(); askReplaceOuter(startSatBoundary); });
+// The Import folder's pickers (From KML, From ISO-XML, Import KML Boundary) get their lists in
+// the FieldOps frame. The host lists the folder only when asked: when a picker opens, and every
+// 3 s while one stays open, so a file copied in meanwhile shows up. Nothing is listed while
+// none is open.
+const IMPORT_PICKERS = ['kmlimport', 'isoimport', 'kmlboundary'];
+let importScanTimer = 0;
+function scanImportFolder() {
+  transport.send('import.scan');
+  clearTimeout(importScanTimer);
+  importScanTimer = setTimeout(() => {
+    if (IMPORT_PICKERS.some(id => document.getElementById(id).classList.contains('open'))) scanImportFolder();
+  }, 3000);
+}
 // Import-KML boundary picker: lists KML/KMZ from the Import folder (FieldOps frame),
 // tapping one imports it as the field boundary (host parses + imports, replacing the outer).
-document.getElementById('bm-importkml').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('kmlboundary', 'ln-fieldtools', renderKmlBoundary); });
+document.getElementById('bm-importkml').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  lnOpen('kmlboundary', 'ln-fieldtools', renderKmlBoundary);
+  scanImportFolder();
+});
 document.getElementById('kb-back').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('boundarymenu', 'ln-fieldtools', renderBoundaryMenu); });
 function renderKmlBoundary() {
   const list = document.getElementById('kb-list'); list.innerHTML = '';
@@ -293,11 +371,18 @@ function renderKmlBoundary() {
     list.appendChild(row);
   }
 }
+// Which recorder the menu opened, 'field' or 'obstacle': its title until the host's recording says.
+let bpOpening = 'field';
 document.getElementById('bm-drivearound').addEventListener('pointerdown', e => {
-  e.stopPropagation(); transport.send('boundary.driveAround'); lnOpen('boundaryplayer', 'ln-fieldtools', renderBoundaryPlayer);
+  e.stopPropagation();
+  askReplaceOuter(() => { transport.send('boundary.driveAround'); bpOpening = 'field'; lnOpen('boundaryplayer', 'ln-fieldtools', renderBoundaryPlayer); });
 });
+// An obstacle goes inside the field's boundary: with no outer boundary yet the host refuses
+// and says so (#621), and the recorder stays closed.
 document.getElementById('bm-driveinner').addEventListener('pointerdown', e => {
-  e.stopPropagation(); transport.send('boundary.driveAroundInner'); lnOpen('boundaryplayer', 'ln-fieldtools', renderBoundaryPlayer);
+  e.stopPropagation(); transport.send('boundary.driveAroundInner');
+  const hasOuter = !!(boundary && boundary.items.some(it => it.boundaryType === 'Outer'));
+  if (hasOuter) { bpOpening = 'obstacle'; lnOpen('boundaryplayer', 'ln-fieldtools', renderBoundaryPlayer); }
 });
 document.getElementById('bm-accept').addEventListener('pointerdown', e => { e.stopPropagation(); lnCloseAll(); }); // edits are already saved
 // Boundary player.

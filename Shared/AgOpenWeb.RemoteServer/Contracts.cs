@@ -48,7 +48,7 @@ public record SceneDto(
     IReadOnlyList<Vec2Dto>? Headland, // inner headland ring (green line), if any
     IReadOnlyList<Vec2Dto>? GuidanceLine, // the followed offset line (magenta), if guiding
     IReadOnlyList<SectionSpanDto> ToolSections, // section spans (static layout); pose is per-Tick
-    IReadOnlyList<Vec2Dto>? UTurnPath, // the planned U-turn arc through the headland (green), if active
+    IReadOnlyList<Vec2Dto>? UTurnPath, // the planned U-turn arc through the headland (green), if active; or the way to a recorded path being played
     IReadOnlyList<Vec2Dto>? NextTrack, // the next pass to pick up after the turn (cyan), if any
     IReadOnlyList<FlagDto> Flags, // field marker flags (Phase 8 follow-up)
     ImageryDto? Imagery, // background field image world-rect + version (PNG served over HTTP)
@@ -56,12 +56,13 @@ public record SceneDto(
     IReadOnlyList<HeadlandSegInfoDto> HeadlandSegs, // Field Builder Headland-tab segment list
     IReadOnlyList<TramSystemDto> TramSystems, // Field Builder Tram-tab system list
     IReadOnlyList<IReadOnlyList<Vec2Dto>> TramLines, // generated tram lines, for the map
-    IReadOnlyList<IReadOnlyList<Vec2Dto>> RecordedPaths, // saved recorded paths, when "Rec paths" is on (#110)
+    IReadOnlyList<IReadOnlyList<Vec2Dto>> RecordedPaths, // saved recorded paths, when "Rec paths" is on (#110); last, the recorded path in use
     IReadOnlyList<IReadOnlyList<Vec2Dto>> ContourStrips, // saved contour strips (#110)
     IReadOnlyList<Vec2Dto>? ContourRef, // contour mode: the strip being followed (points) (#110)
     bool ContourLocked, // contour lock on
     IReadOnlyList<IReadOnlyList<Vec2Dto>> GuideLines, // a curve's extra guidelines, built by the host (#450)
-    IReadOnlyList<Vec2Dto>? ToolPass); // the centre of the pass shown, where the tool runs: the map draws the tool's width along it
+    IReadOnlyList<Vec2Dto>? ToolPass, // the centre of the pass shown, where the tool runs: the map draws the tool's width along it
+    bool HeadlandCanUndo); // the Field Builder's headland edits can be undone (#978)
 
 /// <summary>A field flag marker: field-local position (m) + display colour hex + name.</summary>
 public record FlagDto(double E, double N, string ColorHex, string Name);
@@ -135,7 +136,8 @@ public record TickDto(
     // FieldState.HeadlandProximityDistance/…Warning.
     double HeadlandProximityDistance,
     bool HeadlandProximityWarning,
-    // Steer-bar value: steer-angle error (actual WAS − commanded guidance angle, deg).
+    // Steer-bar value: steer-angle error (the wheels' angle − commanded guidance angle, deg): the
+    // module's WAS, or the simulator's angle while it drives and doesn't move the real steering.
     // The web top bar shows this in steer-bar mode (light-bar mode uses CrossTrackError).
     double SteerAngleError,
     // Diagnostic-chart scalars (Tools panel: Steer / Heading / XTE charts). Streamed
@@ -180,6 +182,9 @@ public record TickDto(
     double RefNudgeMoved,
     // ... and whether that move still waits for Save (Undo / Save enable on it).
     bool RefNudgePending,
+    // Smooth Curve panel (#929): open on the selected curve, and the amount shown (0 = as saved).
+    bool SmoothOpen,
+    int SmoothCount,
     // Pure Pursuit goal point (field-local m) — the steering target while engaged, or in
     // free-drive the target it would chase if engaged now. HasGoal gates the map marker (#95).
     bool HasGoal,
@@ -197,7 +202,11 @@ public record TickDto(
     int TramLights,
     // The pivot is outside the field (#494, FieldState.IsOutOfBounds): the boundary is drawn
     // thick and red and the map gets an orange frame, as AgOpenGPS.
-    bool IsOutOfBounds);
+    bool IsOutOfBounds,
+    // Contour: what the line ahead holds (GuidanceState.ContourAhead: 0 clear, 1 the line turns
+    // back, 2 it runs over sprayed ground, 3 it ends) and how far ahead (m): the operator should take over.
+    int ContourAhead,
+    double ContourAheadM);
 
 /// <summary>Top status-bar readouts (Phase 1), sent at a low rate. GPS fix quality
 /// + correction age + sat count; the units preference (so the client formats speed
@@ -323,7 +332,21 @@ public record StatusDto(
     // Bytes 9–11 of the last scan reply: the subnet the scan came from (#334); "" = none.
     string ScanReplySubnet = "",
     // The NTRIP session: which service is in use, the failover state, the last failure (NTRIP plan).
-    NtripSessionDto? NtripSession = null);
+    NtripSessionDto? NtripSession = null,
+    // How each stream from the modules arrives (gaps, bursts): the GPS fixes first. null before
+    // the first judgement.
+    IReadOnlyList<DataStreamDto>? DataQuality = null);
+
+/// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
+/// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>
+/// <param name="Finding"><c>DataFinding</c>: 0 no data (silent, too little to judge, not looked at), 1 even,
+/// 2 gaps, 3 bursts, 4 in order, 5 out of order, 6 at rate, 7 slow, 8 whole, 9 damaged.</param>
+/// <param name="Faulty">Not fit to use: the operator was told.</param>
+/// <param name="RateHz">Arrivals a second, where the sensor counts them; else 0.</param>
+/// <param name="NominalHz">The rate the sender sends at; 0 when not known.</param>
+/// <param name="Amount">How much is wrong, in the sensor's measure: per cent missing (gaps), the number in the
+/// last minute (out of order).</param>
+public record DataStreamDto(string Name, int Finding, bool Faulty, double RateHz, double NominalHz, double Amount);
 
 /// <summary>What the field data card shows beyond the worked area the status frame already
 /// carries: the boundary area less inner boundaries (0 = no boundary), the ground covered
@@ -454,7 +477,7 @@ public record DisplayConfigDto(
 /// <summary>Tool/Implement tab (ConfigStore.Tool + NumSections). Type: 0 front, 1 rear,
 /// 2 TBT, 3 trailing. Arrays fixed-size (16 widths/colours, 9 zone ranges).</summary>
 public record ToolConfigDto(
-    int Type, int HitchType, double HitchLength, double TrailingHitchLength,
+    int Type, int HitchType, double WorkingPointFromHitch, double TrailingHitchLength,
     double TankTrailingHitchLength, double Length,
     double LookAheadOn, double LookAheadOff, double TurnOffDelay,
     double Offset, double Overlap, double TrailingToolToPivotLength,
@@ -505,14 +528,24 @@ public record WizardDto(
     string TestPhase, string TestResult, double TestProgress, bool TestActive,
     bool RtkFixed, string FixLabel, double Diameter,
     // Circle-test feedback (#154): why Record can't start / a fix warning, and whether it can.
-    string RecordHint, bool CanRecord);
+    string RecordHint, bool CanRecord,
+    // The host closed the wizard (the screen in control went): no live state, only this.
+    bool Closed = false)
+{
+    /// <summary>The wizard the host closed (MainViewModel.SteerWizardClosedByHost).</summary>
+    public static readonly WizardDto ClosedByHost = new(
+        0, 0, "", "", "", false, false, false, false, "",
+        0, 0, "", 0, 0, false, 0, 0, 0, 0, "", "", 0, false, false, "", 0, "", false, Closed: true);
+}
 
 /// <summary>Vehicle tab: type / hitch / dimensions / antenna (ConfigStore.Vehicle).</summary>
 public record VehicleConfigDto(
     string Name,
     int Type,            // VehicleType: 0 Tractor, 1 Harvester, 2 FourWD
     int HitchType,       // code; index into HitchTypeOptions = HitchType + 1
-    double HitchLength,
+    double HitchLength,            // drawbar pin behind the rear axle
+    double ThreePointHitchLength,  // rear 3-point (lower links) behind the rear axle
+    double FrontHitchLength,       // front 3-point ahead of the rear axle; 0 = none
     double Wheelbase,
     double TrackWidth,
     double AntennaPivot,
@@ -686,7 +719,10 @@ public record BoundaryDto(
     bool DrawAtPivot,
     bool SectionControlOn,
     // Live drive-around markers (field-local m, flat [E,N,…]); empty when idle.
-    IReadOnlyList<double> RecordingPoints);
+    IReadOnlyList<double> RecordingPoints,
+    // The recording under way is an obstacle (an inner boundary), not the field's outer
+    // boundary: the recorder's title says which (MainViewModel.IsRecordingObstacle).
+    bool RecordingObstacle = false);
 
 public record AppLangDto(string Code, string Name);
 public record AppDirDto(string Name, string Path, bool Exists);

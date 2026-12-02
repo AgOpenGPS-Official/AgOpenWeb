@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -47,7 +49,8 @@ public enum MaxSteeringAnglePhase
 /// </summary>
 public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
 {
-    private const double CommandedFullLockDeg = 60.0;
+    /// <summary>Past any lock, and the most the service lets a free drive command ask for.</summary>
+    private const double CommandedFullLockDeg = IAutoSteerService.FreeDriveLimitDeg;
     private const double PlateauThresholdDeg = 0.2;
     private const int PlateauStableSamples = 5;
     private const int PollIntervalMs = 100;
@@ -60,6 +63,27 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// immediately, so without this the current angle was saved for both sides (#170).
     /// </summary>
     internal const double MinLockMovementDeg = 5.0;
+
+    /// <summary>
+    /// Wheels moving this far AWAY from the commanded side stop the test at once: the motor
+    /// direction is wrong (the motor test was skipped, or the motor was rewired), and going
+    /// on drives them into the opposite lock and holds them there.
+    /// </summary>
+    internal const double WrongWayLimitDeg = 3.0;
+
+    /// <summary>
+    /// A push that ran out of time with the wheels still moving at its last reading, and this
+    /// much further on than a second before, was cut off on the way, not stopped: its last
+    /// reading is no lock.
+    /// </summary>
+    internal const double StillTurningDeg = 1.0;
+
+    /// <summary>Where a push ended, and whether its time ran out with the wheels still turning.</summary>
+    private readonly record struct Push(double Angle, bool StillTurning);
+
+    internal const string WrongWayText =
+        "The wheels turned the wrong way, so the test stopped and left them where they are. " +
+        "Run the motor test first (Back): it finds the motor direction.";
 
     private HardwareInstalledStepViewModel? _hardwareStep;
 
@@ -171,6 +195,9 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         set => SetProperty(ref _calibrationCompleted, value);
     }
 
+    /// <summary>The max angle test ran to its end in this wizard (the Finish page lists the tests not run).</summary>
+    public bool TestDone { get; internal set; }
+
     private double _liveSteerAngle;
     public double LiveSteerAngle
     {
@@ -194,6 +221,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         double startAngle = CurrentWasAngle;
         Progress = 0;
         PhaseResult = "";
+        bool wrongWay = false;
 
         try
         {
@@ -207,7 +235,14 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             }
 
             Phase = MaxSteeringAnglePhase.MeasuringRight;
-            double right = await DriveToPlateauAsync(+CommandedFullLockDeg, token);
+            if (await DriveToPlateauAsync(+CommandedFullLockDeg, token) is not { } rightPush)
+            {
+                wrongWay = true;
+                Phase = MaxSteeringAnglePhase.WaitingToStart;
+                Progress = 0;
+                PhaseResult = WrongWayText;
+                return;
+            }
             Progress = 0.5;
 
             // Return through center with a short settle so the next
@@ -216,17 +251,43 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             await DelayFunc(CenterReturnSettleMs, token);
 
             Phase = MaxSteeringAnglePhase.MeasuringLeft;
-            double left = await DriveToPlateauAsync(-CommandedFullLockDeg, token);
+            if (await DriveToPlateauAsync(-CommandedFullLockDeg, token) is not { } leftPush)
+            {
+                wrongWay = true;
+                Phase = MaxSteeringAnglePhase.WaitingToStart;
+                Progress = 0;
+                PhaseResult = WrongWayText;
+                return;
+            }
             Progress = 1.0;
 
             await EndFreeDriveAsync();
+
+            double right = rightPush.Angle, left = leftPush.Angle;
+            // A push cut off by its time with the wheels still on their way read no lock.
+            string cutOff = StillTurningNote(rightPush.StillTurning, leftPush.StillTurning);
 
             if (LockMovementError(startAngle, right, left) is { } error)
             {
                 // Nothing measured — don't complete and don't save (#170).
                 Phase = MaxSteeringAnglePhase.WaitingToStart;
                 Progress = 0;
-                PhaseResult = error + " Max steer angle not changed.";
+                PhaseResult = error + cutOff + " Max steer angle not changed.";
+                return;
+            }
+
+            if (cutOff.Length > 0)
+            {
+                // Cut off on the way to a lock: say so and keep the setting. A steering that
+                // needs more than the test's time from one lock to the other read the far side
+                // short (36° right, 25° left at 10°/s), and 90 % of that was saved.
+                Phase = MaxSteeringAnglePhase.WaitingToStart;
+                Progress = 0;
+                PhaseResult =
+                    string.Create(CultureInfo.InvariantCulture, $"Right max: {Math.Abs(right):F1}\nLeft max: {Math.Abs(left):F1}\n") +
+                    "The wheels did not reach the lock in the test's time." + cutOff +
+                    " Max steer angle not changed.\n" +
+                    "The angle can be typed in AutoSteer, Steering Sensor, Max Steer Angle.";
                 return;
             }
             DetectedMaxAngleRight = Math.Abs(right);
@@ -238,6 +299,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             MaxSteerAngle = (int)(Math.Min(DetectedMaxAngleRight, DetectedMaxAngleLeft) * 0.9);
 
             CalibrationCompleted = true;
+            TestDone = true;
             Phase = MaxSteeringAnglePhase.Complete;
             PhaseResult =
                 $"Right max: {DetectedMaxAngleRight:F1}\n" +
@@ -250,7 +312,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         }
         finally
         {
-            await EndFreeDriveAsync();
+            await EndFreeDriveAsync(centre: !wrongWay);
         }
     }
 
@@ -260,16 +322,19 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// successive samples stays below <see cref="PlateauThresholdDeg"/>
     /// for <see cref="PlateauStableSamples"/> consecutive samples. If
     /// no plateau materialises within <see cref="PlateauTimeoutMs"/>
-    /// the last sample is returned — partial information beats no
-    /// information.
+    /// the last sample is returned, marked as still turning when the wheels were still moving
+    /// at it and moved on <see cref="StillTurningDeg"/> or more in the last second. Returns
+    /// null, at once, when the wheels move <see cref="WrongWayLimitDeg"/> the other way.
     /// </summary>
-    private async Task<double> DriveToPlateauAsync(double commandedAngleDeg, CancellationToken token)
+    private async Task<Push?> DriveToPlateauAsync(double commandedAngleDeg, CancellationToken token)
     {
+        double start = CurrentWasAngle;
         AutoSteerService?.SetFreeDriveAngle(commandedAngleDeg);
 
-        double previous = CurrentWasAngle;
+        double previous = start;
         int stableCount = 0;
         int elapsed = 0;
+        var lastSecond = new Queue<double>();
 
         while (elapsed < PlateauTimeoutMs)
         {
@@ -280,19 +345,45 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             double sample = CurrentWasAngle;
             LiveSteerAngle = Math.Round(sample, 1);
 
+            if (Math.Sign(commandedAngleDeg) * (sample - start) < -WrongWayLimitDeg)
+                return null;
+
             if (Math.Abs(sample - previous) < PlateauThresholdDeg)
             {
                 if (++stableCount >= PlateauStableSamples)
-                    return sample;
+                    return new Push(sample, StillTurning: false);
             }
             else
             {
                 stableCount = 0;
             }
             previous = sample;
+
+            lastSecond.Enqueue(sample);
+            if (lastSecond.Count > 1000 / PollIntervalMs + 1)
+                lastSecond.Dequeue();
         }
 
-        return previous;
+        // Wheels that stopped just before the time ran out (their last readings already under
+        // the plateau threshold, too few to make a plateau) read their lock: the approach is
+        // still in the last second, so that alone is no sign of wheels on their way.
+        bool stillTurning = stableCount == 0 && lastSecond.Count > 0
+            && Math.Sign(commandedAngleDeg) * (previous - lastSecond.Peek()) >= StillTurningDeg;
+        return new Push(previous, stillTurning);
+    }
+
+    /// <summary>
+    /// The sentence (with its leading space) saying which push ran out of time with the wheels
+    /// still turning, or "" when both ended with the wheels stopped.
+    /// </summary>
+    internal static string StillTurningNote(bool right, bool left)
+    {
+        if (!right && !left)
+            return "";
+        int seconds = PlateauTimeoutMs / 1000;
+        return right && left
+            ? string.Create(CultureInfo.InvariantCulture, $" They were still turning when the {seconds} s for each side ran out.")
+            : string.Create(CultureInfo.InvariantCulture, $" They were still turning {(right ? "right" : "left")} when the {seconds} s for that side ran out.");
     }
 
     /// <summary>

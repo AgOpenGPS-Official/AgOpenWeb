@@ -1,0 +1,20 @@
+# The Vehicle & Tool settings sweep in shards: name=selector, one a line, the longest first.
+# A row of SettingsSweep.Cases runs in a shard when its key or its group's name contains one of the
+# selector's "|"-separated strings (the harness's own rule, so a base commit's harness runs them
+# too). Every row must be in exactly one shard: sweep-shards.py checks it (run-round.sh and the
+# Vehicle & Tool workflow stop when it is not). A group set up as another implement type costs a
+# field and three base drives of its own, so the five were one shard of 38 minutes (sweep-type) and
+# are three here, each under the longest of the others (sweep-switches, 16 minutes): the implement
+# type row itself (its group "tool.type:rear") with the front tool, the trailed tool ("trailing)"
+# ends only its own group's name), and the trailed tool's pivot ahead with the TBT. A table from
+# before the implement type row had a group of its own is split as sweep-shards-before.txt.
+sweep-switches=Switches
+sweep-type=tool.type:rear|tool.type:front
+sweep-pivot=PivotLength:1|tool.type:tbt
+sweep-shifted=SectionsShifted
+sweep-zones=tool.isSectionsNotZones|tool.isMultiColoredSections|tool.singleCoverageColor|tool.sectionColor
+sweep-module=Module|Approach|tool.numSections|None
+sweep-lookahead=tool.lookAheadOn|tool.turnOffDelay
+sweep-trailed=trailing)
+sweep-drive=Nudge|ManualTurn|Deadzone|Slope|SingleImu|SingleNoImu|Reverse|Slow|Fast|RtkDrop|FreeDrive
+sweep-hitch=vehicle.threePointHitchLength|tool.workingPointFromHitch|vehicle.type

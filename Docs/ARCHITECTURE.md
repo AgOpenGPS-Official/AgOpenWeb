@@ -446,61 +446,26 @@ This enables:
 
 ### Dependency Injection Setup
 
-All services registered as **singletons** in `ServiceCollectionExtensions.cs`:
+The services are registered once, in `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs`, which all
+three heads call; a head adds only what is its own (5 to 9 registrations: the battery, the device
+info, the network watcher and network info, the VT service). Every service is a singleton, the `MainViewModel` too
+(one per backend).
 
-```csharp
-public static IServiceCollection AddAgOpenWebServices(this IServiceCollection services)
-{
-    // State
-    services.AddSingleton<ApplicationState>();
+`WebBackend` owns the services' lifetimes, so the view model holds none:
 
-    // Communication
-    services.AddSingleton<IUdpCommunicationService, UdpCommunicationService>();
-    services.AddSingleton<INtripClientService, NtripClientService>();
+1. **Build.** The container is built; `WebBackend.WireCrossServices` joins the services that need
+   each other (UDP to AutoSteer for the zero-copy path, the control tick to the 100 Hz loop, the
+   tram, tool-position and Smart WAS services to AutoSteer).
+2. **Subscribe.** The view model is made on the host loop; its constructor only subscribes to the
+   events it shows. It starts nothing.
+3. **Start.** `WebBackend.StartServices` starts them in a stated order: battery, AutoSteer, the GPS
+   pipeline, the 100 Hz control loop, chart data, `RenderPose`, then the view model's own start
+   once the UDP port is open. A service started before the view model subscribed would send its
+   first events to nobody.
+4. **Stop.** `WebBackend.StopServices`, when the web server stops: the reverse order.
 
-    // GPS & AutoSteer
-    services.AddSingleton<IGpsService, GpsService>();
-    services.AddSingleton<IAutoSteerService, AutoSteerService>();
-
-    // Guidance
-    services.AddSingleton<ITrackGuidanceService, TrackGuidanceService>();
-    services.AddSingleton<IYouTurnGuidanceService, YouTurnGuidanceService>();
-
-    // Field & Boundary
-    services.AddSingleton<IFieldService, FieldService>();
-    services.AddSingleton<IBoundaryRecordingService, BoundaryRecordingService>();
-    services.AddSingleton<IHeadlandBuilderService, HeadlandBuilderService>();
-
-    // Geometry
-    services.AddSingleton<IPolygonOffsetService, PolygonOffsetService>();
-    services.AddSingleton<IWorkedAreaService, WorkedAreaService>();
-    services.AddSingleton<ITramlineService, TramlineService>();
-
-    // Configuration
-    services.AddSingleton<IConfigurationService, ConfigurationService>();
-    services.AddSingleton<IVehicleProfileService, VehicleProfileService>();
-    services.AddSingleton<IDisplaySettingsService, DisplaySettingsService>();
-
-    // Hardware
-    services.AddSingleton<IModuleCommunicationService, ModuleCommunicationService>();
-    services.AddSingleton<IGpsSimulationService, GpsSimulationService>();
-
-    // ViewModels
-    services.AddTransient<MainViewModel>();
-    services.AddTransient<ConfigurationViewModel>();
-
-    return services;
-}
-
-public static void WireUpServices(this IServiceProvider serviceProvider)
-{
-    // Post-container wiring for zero-copy dependencies
-    var udpService = serviceProvider.GetRequiredService<IUdpCommunicationService>()
-                     as UdpCommunicationService;
-    var autoSteerService = serviceProvider.GetRequiredService<IAutoSteerService>();
-    udpService?.SetAutoSteerService(autoSteerService);
-}
-```
+A new service takes its configuration and state by injection, not through
+`ConfigurationStore.Instance` or `ApplicationState.Instance` (pattern 3 below is the older code).
 
 ### Service Communication Patterns
 
@@ -1051,10 +1016,11 @@ UDP Port 9999 (Module responses)
 
 | Coupling | Location | Reason |
 |----------|----------|--------|
-| ConfigurationStore static | All services | Historical, needs refactor |
-| ApplicationState static | All services | Historical, needs refactor |
-| MainViewModel (26+ deps) | Constructor | Acts as orchestrator |
-| UDP↔AutoSteer | WireUpServices() | Required for zero-copy performance |
+| ConfigurationStore static | Older services | Historical; new services take it by injection |
+| ApplicationState static | Older services | Historical; new services take it by injection |
+| RemoteServerWiring → MainViewModel | Every web command | The VM forwards commands to the services while they move (the surface is held by `MainViewModelSurfaceTests`) |
+| UDP↔AutoSteer | `WebBackend.WireCrossServices` | Required for zero-copy performance |
+| Tram, tool position, Smart WAS → AutoSteer | `WebBackend.WireCrossServices` | Joined through casts to `AutoSteerService`, not its interface |
 
 ### Loose Coupling Points
 
@@ -1062,26 +1028,44 @@ UDP Port 9999 (Module responses)
 |---------|----------|
 | Event-based | Non-critical service communication |
 | Interface-based DI | All service dependencies |
-| ReactiveUI bindings | UI ↔ ViewModel |
+| Intents in, snapshot out | The host loop and the GPS cycle (`PipelineIntents`, the cycle's snapshot) |
 
-### MainViewModel Responsibilities (Current)
+### MainViewModel: a consumer of the application
 
-1. **Event aggregation** - Subscribes to 12+ service events
-2. **State coordination** - Updates ApplicationState from events
-3. **Command routing** - Exposes 50+ commands for UI actions
-4. **UI property exposure** - Mirrors state for XAML binding
-5. **Service orchestration** - Coordinates multi-service operations
+The refactor of November 2026 (`Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md`) took startup,
+the field's state, the control path and the GPS cycle out of the view model. What it still does:
+
+1. **Command routing**: the web commands reach it through `RemoteServerWiring` and it hands each
+   to the service that owns it.
+2. **Event aggregation**: it subscribes to the services' events and mirrors what the page shows
+   into `ApplicationState`, the page's read projection.
+3. **The field session** (`MainViewModel.FieldSession.cs`): opening and closing a field, each one
+   declared list of steps, each domain's open beside its close (`MainViewModel.FieldSteps.cs`).
+   What a field owns (flags, headland segments, boundary list, tracks) is in `FieldSessionData`,
+   made new on every open and close, so nothing outlives its field by a forgotten reset.
+
+Its threads are stated in `MainViewModel.Threads.cs`: its state is the host loop's, and every
+handler raised on another thread crosses by a post or a single value.
+
+**The threads of the control path:**
+
+| Work | Where | Thread |
+|---|---|---|
+| The GPS cycle, once per fix | `GpsPipelineService.RunCycle`, its steps in `Services/Pipeline/Cycle/` (`PoseStep`, `UTurnStep`, `GuidanceStep`, `ContourStep`, `HeadlandStep`, `AutoSteerRules`) | The pipeline's worker; the host loop's changes taken at its start, the snapshot the one way out |
+| The 100 Hz control tick | `ControlTick` (tool, sections, PGN 254 and 239) | The control loop's timer, one tick at a time |
+| The 30 Hz render pull | `RenderPose` (the map's pose between fixes) | The host loop, on its timer |
+| Commands, events shown, the field session | `MainViewModel` | The host loop (`HostLoopDispatcher`) |
+
+Each service states in its header the thread that owns its state and how a change crosses;
+writes are checked (`OwnerThread`, `IUiDispatcher.CheckAccess`) in debug and test builds.
 
 ---
 
 ## Future Architecture Considerations
 
-See `MICROKERNEL_MIGRATION_PLAN.md` for proposed evolution toward:
-
-- **Message Bus** - Replace direct event subscriptions with pub/sub
-- **Plugin Architecture** - Services as plugins with defined lifecycle
-- **Injectable Configuration** - Replace static singleton with DI
-- **Reduced MainViewModel** - Extract orchestration to separate services
+The next steps toward "the app runs without a MainViewModel" are listed in the plan's Phase 3:
+the web commands moved from the view model to the domain services a group at a time (control
+authority kept), and the statics left.
 
 **Key Constraint:** Preserve the **~0.1ms zero-copy hot path** for real-time steering control. This path should remain direct method calls, not go through a message bus.
 
@@ -1091,7 +1075,11 @@ See `MICROKERNEL_MIGRATION_PLAN.md` for proposed evolution toward:
 
 | Area | Key Files |
 |------|-----------|
-| **DI Setup** | `Platforms/*/DependencyInjection/ServiceCollectionExtensions.cs` |
+| **DI Setup** | `Shared/AgOpenWeb.RemoteWiring/BackendServices.cs` (shared), `Platforms/*/DependencyInjection/ServiceCollectionExtensions.cs` (each head's own) |
+| **Lifetimes** | `Shared/AgOpenWeb.RemoteWiring/WebBackend.cs` |
+| **Field session** | `Shared/AgOpenWeb.ViewModels/MainViewModel.FieldSession.cs`, `FieldSteps.cs`, `FieldSessionData.cs` |
+| **GPS cycle** | `Shared/AgOpenWeb.Services/Pipeline/GpsPipelineService.cs`, `Pipeline/Cycle/` |
+| **Control tick** | `Shared/AgOpenWeb.Services/Pipeline/ControlTick.cs` |
 | **State** | `Shared/AgOpenWeb.Models/State/ApplicationState.cs` |
 | **Config** | `Shared/AgOpenWeb.Models/Configuration/ConfigurationStore.cs` |
 | **MainViewModel** | `Shared/AgOpenWeb.ViewModels/MainViewModel.cs` |

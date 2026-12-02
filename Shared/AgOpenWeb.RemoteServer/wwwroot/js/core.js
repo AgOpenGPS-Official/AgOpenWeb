@@ -31,8 +31,18 @@ function resize() {
   ckcv.style.width = vw + 'px';
   ckcv.style.height = vh + 'px';
   recreateSkSurface(); // the GL surface is tied to the canvas size
+  sizedW = innerWidth; sizedH = innerHeight;
 }
+let sizedW = 0, sizedH = 0; // the window resize() last laid out for
 addEventListener('resize', resize); resize();
+// A Home Screen web app on iOS 26 gets a window short by the status bar's height, a band under
+// the page (#943). A document taller than that window makes iOS give it the whole screen
+// (html.home-app in css/base.css), and it does so with no resize event, only the visual
+// viewport's: a size that changed unannounced is announced here.
+if (navigator.standalone === true) document.documentElement.classList.add('home-app');
+function resizeIfMissed() { if (innerWidth !== sizedW || innerHeight !== sizedH) dispatchEvent(new Event('resize')); }
+if (window.visualViewport) visualViewport.addEventListener('resize', resizeIfMissed);
+addEventListener('pageshow', resizeIfMissed);
 // Give the map the window less the card pane (screen pixels each side). The overlays follow
 // through --map-l / --map-r, in their zoomed pixels.
 function setMapArea(l, r) {
@@ -83,6 +93,7 @@ const EXTRAP_CAP_MS = 200;
 // host monotonic timestamp on each Tick (EMA, so one jittery arrival can't shift the timeline).
 let clockOffset = null;
 let connState = 'connecting…';
+let everConnected = false; // the link-lost banner shows only after a first connection
 let ckStatus = 'loading…'; // CanvasKit init status (renderer migration prep)
 let statusBar = null;  // top status-bar readouts (fix/age/sats/units/modules)
 let config = null;     // config read-frame (vehicle config, …) for the left-nav panels
@@ -278,8 +289,9 @@ let pxPerM = 4.0;
 let camE = 0, camN = 0;
 // Camera follow mode: 0 NorthUp (lock to vehicle),
 // 1 HeadingUp (lock + rotate map to heading), 2 Free (manual pan holds), 3 Map
-// (map-centric auto-pan with a safe zone). Default Map.
-let cameraMode = 3;
+// (map-centric auto-pan with a safe zone). Default HeadingUp: the tractor centred, as
+// AgOpenGPS (#730); the host's saved mode (view.save) replaces it on connect.
+let cameraMode = 1;
 let mapRotation = 0;          // radians the map is rotated (−heading in HeadingUp)
 let _cosRR = 1, _sinRR = 0;   // cos/sin of the screen rotation (−mapRotation), per frame
 const AUTO_PAN_SAFE = 0.65, AUTO_PAN_SMOOTH = 0.15;
@@ -326,6 +338,8 @@ const PERSP_FOV = 0.7;                     // rad
 
 // ---- transport wiring (the only coupling point) ----
 const transport = RemoteTransport.create({
+  onFrame() { sendPresence(); },   // js/control.js; the deadman heartbeat (#766)
+  onHandled(ms, isTick) { noteHostFrame(ms, isTick); }, // js/alerts.js; where the page's time goes
   onScene(s) {
     scene = s;
     originLat = s.originLat; originLon = s.originLon; // for the satellite underlay geo math
@@ -348,7 +362,8 @@ const transport = RemoteTransport.create({
     }
     if (saPanel.classList.contains('open')) populateScreenAlerts(); // Aerial Imagery follows the field
     // Keep the Tracks manager list live (activate/add/delete/hide change the Scene).
-    if (document.getElementById('dlg-tracks').classList.contains('open')) renderTracksList();
+    if (document.getElementById('dlg-tracks').classList.contains('open')
+        && !document.querySelector('#trk-list .flg-nameedit')) renderTracksList();
     if (document.getElementById('fieldbuilder').classList.contains('open') && fbTab === 'tracks'
         && !document.querySelector('#fb-tracklist .flg-nameedit')) renderFbTracks();
     if (document.getElementById('fieldbuilder').classList.contains('open') && fbTab === 'headland'
@@ -442,7 +457,12 @@ const transport = RemoteTransport.create({
   onProfiles(p) { profiles = p; profilesDirty = true; },
   onNtripProfiles(p) { ntripProfiles = p; ntripDirty = true; },
   onNtripMountpoints(m) { ntripMounts = m; renderNtripMounts(); },
-  onFieldOps(f) { fieldOps = f; fieldOpsDirty = true; },
+  onFieldOps(f) {
+    fieldOps = f; fieldOpsDirty = true;
+    // The list re-read as From Existing opened (#604) lands after it drew; keep the choice made.
+    if (document.getElementById('fromexisting').classList.contains('open'))
+      fillSelect(document.getElementById('fe-source'), f.fields.map(x => x.name));
+  },
   onAgShare(a) { agShare = a; agShareDirty = true; },
   onAppInfo(a) { appInfo = a; appInfoDirty = true; I18n.setLanguage(a.currentLanguage); },
   onFieldTools(f) { fieldTools = f; fieldToolsDirty = true; if (document.getElementById('importtracks').classList.contains('open')) renderImportTracks(); },
@@ -452,8 +472,19 @@ const transport = RemoteTransport.create({
     if (document.getElementById('boundarymenu').classList.contains('open')) renderBoundaryMenu();
     if (document.getElementById('boundaryplayer').classList.contains('open')) renderBoundaryPlayer();
   },
-  onWizard(w) { wizard = w; wizardDirty = true; },
-  onHello(id) { myClientId = id; updateControlUi(); claimSeatIfFree(); Vt.render(); WebCards.render(); },
+  onWizard(w) {
+    if (w.closed) { wzHostClosed(); return; } // the host closed it (js/wizards.js); the last live frame stays
+    wizard = w; wizardDirty = true;
+  },
+  onHello(id, features) {
+    // The switchable features this host runs (SwitchedFeature bits): the rest stay
+    // hidden (the fs-no-* classes on the body, css/base.css).
+    document.body.classList.toggle('fs-no-vt', !(features & 1));
+    document.body.classList.toggle('fs-no-webcards', !(features & 2));
+    document.body.classList.toggle('fs-no-agshare', !(features & 4));
+    if (features & 2) WebCards.enable();
+    myClientId = id; updateControlUi(); claimSeatIfFree(); Vt.render(); WebCards.render();
+  },
   onControlState(s) { lastControl = s; updateControlUi(); claimSeatIfFree(); Vt.render(); WebCards.render(); },
   onWebCards(list) { WebCards.setBookmarks(list); },
   onSound(id) { Sounds.play(id); },
@@ -469,7 +500,17 @@ const transport = RemoteTransport.create({
     const rtt = performance.now() - parseFloat(token);
     if (rtt >= 0 && rtt < 60000) linkRttMs = (linkRttMs === null) ? rtt : linkRttMs + 0.3 * (rtt - linkRttMs);
   },
-  onStatus(s) { connState = s; renderRole(); claimSeatIfFree(); },
+  onStatus(s) {
+    connState = s;
+    // Once connected, a lost link puts up the banner until the page is connected again
+    // (not on the first load: nothing is on the screen to be out of date).
+    if (s === 'connected') everConnected = true;
+    const ll = document.getElementById('linklost');
+    // A short quiet spell only changes the role line ('No link'); the banner is for a link
+    // given up (transport.js gives up after 2.5 s without a frame) or closed.
+    if (ll) ll.classList.toggle('show', everConnected && s !== 'connected' && s !== 'quiet');
+    renderRole(); claimSeatIfFree();
+  },
   // Persisted web-camera view (issue #35): restore last tilt+zoom from the host seed.
   onViewPrefs(pitch, zoom, mode) { applyViewPrefs(pitch, zoom, mode); },
 });

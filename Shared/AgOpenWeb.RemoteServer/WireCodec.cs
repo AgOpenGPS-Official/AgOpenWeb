@@ -148,6 +148,7 @@ public static class WireCodec
         w.Write((byte)(b.SectionControlOn ? 1 : 0));
         w.Write(b.RecordingPoints.Count);
         foreach (var v in b.RecordingPoints) w.Write((float)v);
+        w.Write((byte)(b.RecordingObstacle ? 1 : 0)); // last: an obstacle, not the field's boundary
         return ms.ToArray();
     }
 
@@ -347,6 +348,8 @@ public static class WireCodec
         w.Write(v.Type);               // i32
         w.Write(v.HitchType);          // i32
         w.Write(v.HitchLength);        // f64
+        w.Write(v.ThreePointHitchLength);
+        w.Write(v.FrontHitchLength);
         w.Write(v.Wheelbase);
         w.Write(v.TrackWidth);
         w.Write(v.AntennaPivot);
@@ -375,7 +378,7 @@ public static class WireCodec
         var t = c.Tool;
         w.Write(t.Type);               // i32
         w.Write(t.HitchType);
-        w.Write(t.HitchLength);        // f64
+        w.Write(t.WorkingPointFromHitch); // f64
         w.Write(t.TrailingHitchLength);
         w.Write(t.TankTrailingHitchLength);
         w.Write(t.Length);
@@ -509,6 +512,7 @@ public static class WireCodec
         bw.Write((float)w.Diameter);
         WriteStr(bw, w.RecordHint);
         B(w.CanRecord);
+        B(w.Closed);
         return ms.ToArray();
     }
 
@@ -612,6 +616,7 @@ public static class WireCodec
         w.Write(s.GuideLines.Count);                              // #450
         foreach (var line in s.GuideLines) WritePts(w, line);
         WriteOptPts(w, s.ToolPass);
+        w.Write((byte)(s.HeadlandCanUndo ? 1 : 0));               // #978
 
         return ms.ToArray();
     }
@@ -675,6 +680,8 @@ public static class WireCodec
         w.Write((float)t.NudgeOffset); // f32 — driver-relative nudge (m, +right) — #93 readout
         w.Write((float)t.RefNudgeMoved); // f32 — Ref Nudge panel total (m, +right) — #489
         w.Write((byte)(t.RefNudgePending ? 1 : 0)); // unsaved reference move
+        w.Write((byte)(t.SmoothOpen ? 1 : 0)); // Smooth Curve panel open (#929)
+        w.Write((byte)t.SmoothCount);          // u8 — its amount, 0..100
         w.Write((byte)(t.HasGoal ? 1 : 0)); // #95 — PP goal marker
         w.Write(t.GoalE);            // f64
         w.Write(t.GoalN);            // f64
@@ -683,6 +690,8 @@ public static class WireCodec
         w.Write((float)t.ChartGpsHeading); // f32 — heading chart GPS fix-to-fix (#111)
         w.Write((byte)t.TramLights);  // #451 — tram lights bits
         w.Write((byte)(t.IsOutOfBounds ? 1 : 0)); // #494 — pivot outside the field
+        w.Write((byte)t.ContourAhead);   // contour: 0 clear, 1 the line turns back, 2 runs over sprayed ground, 3 ends
+        w.Write((float)t.ContourAheadM); // f32 — how far ahead along the line (m)
         return ms.ToArray();
     }
 
@@ -860,6 +869,22 @@ public static class WireCodec
             WriteStr(w, ns.Profile);
             WriteStr(w, ns.Service);
         }
+        // The data quality sensors (append-only, #922): [u8 n][ per sensor: str name, u8 finding
+        // (DataFinding: 0 no data, 1 even, 2 gaps, 3 bursts, 4 in order, 5 out of order, 6 at rate,
+        // 7 slow, 8 whole, 9 damaged), u8 faulty, f32 rate Hz, f32 nominal Hz (0 = not known; 7: the
+        // rate expected), f32 amount (per cent missing, or a count) ].
+        var dq = s.DataQuality;
+        int dqCount = Math.Min(dq?.Count ?? 0, 255);
+        w.Write((byte)dqCount);
+        for (int i = 0; i < dqCount; i++)
+        {
+            WriteStr(w, dq![i].Name);
+            w.Write((byte)dq[i].Finding);
+            w.Write((byte)(dq[i].Faulty ? 1 : 0));
+            w.Write((float)dq[i].RateHz);
+            w.Write((float)dq[i].NominalHz);
+            w.Write((float)dq[i].Amount);
+        }
         return ms.ToArray();
     }
 
@@ -906,13 +931,15 @@ public static class WireCodec
     }
 
     // Sent once per connection so the client learns its own id (to compare against
-    // ControlState.HolderId and know whether it holds actuation authority).
-    public static byte[] EncodeHello(string clientId)
+    // ControlState.HolderId and know whether it holds actuation authority), then the features
+    // this host runs of those that can be switched off (SwitchedFeature bits: the page shows only these).
+    public static byte[] EncodeHello(string clientId, AgOpenWeb.Models.SwitchedFeature features)
     {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
         w.Write(Hello);
         WriteStr(w, clientId);
+        w.Write((byte)features);
         return ms.ToArray();
     }
 

@@ -33,7 +33,13 @@ public sealed class LogStore
     private readonly object _lock = new();
     private readonly List<LogEntry> _entries = new(MaxEntries);
 
+    private long _version;
+
     public event Action? LogAdded;
+
+    /// <summary>Lines added (or the log cleared) so far: a cheap "did it change" for a loop,
+    /// without copying the log (#604).</summary>
+    public long Version => System.Threading.Interlocked.Read(ref _version);
 
     public void Add(LogEntry entry)
     {
@@ -42,6 +48,7 @@ public sealed class LogStore
             if (_entries.Count >= MaxEntries)
                 _entries.RemoveAt(0);
             _entries.Add(entry);
+            System.Threading.Interlocked.Increment(ref _version);
         }
         LogAdded?.Invoke();
     }
@@ -55,7 +62,10 @@ public sealed class LogStore
     public void Clear()
     {
         lock (_lock)
+        {
             _entries.Clear();
+            System.Threading.Interlocked.Increment(ref _version);
+        }
         LogAdded?.Invoke();
     }
 }
@@ -78,7 +88,14 @@ internal sealed class InMemoryLogger : ILogger
     {
         if (!IsEnabled(logLevel)) return;
 
+        // One entry is one line of a bug report's logs.txt. A message can hold text from outside
+        // the app (what a page says of itself and why it closed, a name typed on a screen, a
+        // device's name on the network), and a line break in it started lines of its own that
+        // read as the app's: CR and LF in it are written as \r and \n. An exception keeps its
+        // own lines below.
         var message = formatter(state, exception);
+        if (message.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            message = message.Replace("\r", "\\r").Replace("\n", "\\n");
         if (exception != null)
             message += Environment.NewLine + exception;
 

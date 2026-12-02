@@ -20,19 +20,79 @@ permissions:
   contents: read   # CI only — no releases here
 
 env:
-  # Pinned: workload set 10.0.402.1 names an iOS manifest (27.1.10018) that is not
-  # on NuGet yet, so 'dotnet workload install android' fails. Back to 10.0.x and drop
-  # ANDROID_WORKLOAD_VERSION once that is published.
-  DOTNET_VERSION: '10.0.401'
-  ANDROID_WORKLOAD_VERSION: '10.0.401.1'
+  # One number for the SDK and the workload sets the Android and iOS jobs install (iOS 27.2.10000
+  # in 10.0.404 needs Xcode 27.2, the build-ios job's image). A workload set is pinned, not the
+  # newest: 10.0.402.1 named an iOS manifest not yet on NuGet and broke the Android install.
+  # global.json holds dotnet to SDK 10 (runner images from 2026-11-11 carry SDK 11.0.100,
+  # which dotnet would otherwise pick, and its workload install fails); change both together.
+  DOTNET_VERSION: '10.0.404'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  # Which parts a change touches, for jobs that only matter for some of them. Anything it
+  # can't tell (a manual run, a push with no "before", a failed diff) counts as touching
+  # everything, so a check is never skipped by mistake.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.diff.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Changed paths
+        id: diff
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ui=true
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -n "$BASE" ] \
+             && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
+             && files=$(git diff --name-only "$BASE...$HEAD"); then
+            # What translations-fit measures: the web client, the check, its baseline, this workflow.
+            if ! printf '%s\n' "$files" | grep -qE '^(Shared/AgOpenWeb\.RemoteServer/wwwroot/|Tools/i18n-limits\.py$|Tools/i18n-fit-baseline\.json$|\.github/workflows/build-and-release\.yml$)'; then
+              ui=false
+            fi
+          fi
+          echo "ui=$ui" >> "$GITHUB_OUTPUT"
+          echo "web client touched: $ui"
+
+  # CLAUDE.md is the maintainers' working context for their Claude Code sessions, loaded into
+  # every one of them: only the maintainers named here change it. A contributor keeps their own
+  # notes in CLAUDE.local.md (ignored by git). See CONTRIBUTING.md.
+  claude-md:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: CLAUDE.md is changed by the maintainers only
+        shell: bash
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ALLOWED: chriskinal
+        run: |
+          if ! git diff --quiet "$BASE...$HEAD" -- CLAUDE.md; then
+            for a in $ALLOWED; do [ "$AUTHOR" = "$a" ] && { echo "CLAUDE.md changed by $AUTHOR: allowed"; exit 0; }; done
+            echo "::error file=CLAUDE.md::CLAUDE.md is kept by the maintainers. Take its change out of this PR (git checkout $BASE -- CLAUDE.md); keep your own notes in CLAUDE.local.md, which git ignores. See CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "CLAUDE.md not changed"
+
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -50,9 +110,13 @@ jobs:
       # Weblate's own PRs (from its fork, as the weblate user) are how they arrive.
       # HEAD is the PR's merge commit; its first parent is the base branch as merged,
       # so a Weblate merge on develop while the PR is open isn't counted against it
-      # (pull_request.base.sha can be older than that).
+      # (pull_request.base.sha can be older than that). This repo's develop -> main sync
+      # carries Weblate's merges on develop, so it is not checked.
       - name: Check language files are untouched
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'weblate'
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.user.login != 'weblate' &&
+          !(github.base_ref == 'main' && github.head_ref == 'develop' &&
+            github.event.pull_request.head.repo.full_name == github.repository)
         run: |
           git fetch --no-tags --depth=2 origin ${{ github.sha }}
           changed=$(git diff --name-only HEAD^1 HEAD -- 'Shared/AgOpenWeb.RemoteServer/wwwroot/i18n/*.json' | grep -v '/en\.json$' || true)
@@ -90,14 +154,69 @@ jobs:
       - name: Run Guidance Algorithm Tests
         run: dotnet run --project TestRunner/TestRunner.csproj
 
+      # Every config.set key and the code that reads it, by the compiler (Tools/settings-readers):
+      # the map must be up to date, and no setting may be read by nothing (#99, #101, #110).
+      - name: Settings reader map
+        run: |
+          dotnet restore Shared/AgOpenWeb.RemoteWiring/ --verbosity minimal
+          dotnet run --project Tools/settings-readers -c Release -- --check
+
+      # The Vehicle & Tool scenario harness takes minutes too: built here, run nightly
+      # (vehicle-tool-scenarios.yml).
+      - name: Build Vehicle & Tool Scenario harness
+        run: dotnet build Tests/AgOpenWeb.VehicleToolScenarios.Tests/ --verbosity minimal
+
+      # The field job scenario harness (whole fields driven with AutoSteer, U-turns and automatic
+      # sections; its path jobs on curves, pivots and contour, the testers' rigs, U-turn
+      # interventions, imperial units) takes tens of minutes: built here, run nightly
+      # (job-scenarios.yml).
+      - name: Build Field Job Scenario harness
+        run: dotnet build Tests/AgOpenWeb.FieldJobScenarios.Tests/ --verbosity minimal
+
+      # The field scenario harness takes minutes, so it runs nightly (field-scenarios.yml);
+      # here it is only built, so a backend change can't break it unnoticed.
+      - name: Build Field Scenario harness
+        run: dotnet build Tests/AgOpenWeb.FieldScenarios.Tests/ --verbosity minimal
+
+      # Likewise the steer wizard harness (steer-wizard-scenarios.yml runs it nightly).
+      - name: Build Steer Wizard Scenario harness
+        run: dotnet build Tests/AgOpenWeb.SteerWizardScenarios.Tests/ --verbosity minimal
+
+      # And the machine module harness (machine-module-scenarios.yml runs it nightly).
+      - name: Build Machine Module Scenario harness
+        run: dotnet build Tests/AgOpenWeb.MachineModuleScenarios.Tests/ --verbosity minimal
+
+      # And the GPS and NTRIP harness (gps-ntrip-scenarios.yml runs it nightly).
+      - name: Build GPS and NTRIP Scenario harness
+        run: dotnet build Tests/AgOpenWeb.GpsNtripScenarios.Tests/ --verbosity minimal
+      # And the ISOBUS harness (isobus-scenarios.yml runs it nightly).
+      - name: Build ISOBUS Scenario harness
+        run: dotnet build Tests/AgOpenWeb.IsobusScenarios.Tests/ --verbosity minimal
+      # And the web client harness (web-client-scenarios.yml runs it nightly, in headless Chromium).
+      - name: Build Web Client Scenario harness
+        run: dotnet build Tests/AgOpenWeb.WebClientScenarios.Tests/ --verbosity minimal
+      # And the update and settings-survival harness (update-scenarios.yml runs it nightly).
+      - name: Build Update Scenario harness
+        run: dotnet build Tests/AgOpenWeb.UpdateScenarios.Tests/ --verbosity minimal
+      # And the working day harness (working-day-scenarios.yml runs it).
+      - name: Build Working Day Scenario harness
+        run: dotnet build Tests/AgOpenWeb.WorkingDayScenarios.Tests/ --verbosity minimal
+      # And the dump replay harness (dump-replay-scenarios.yml runs it nightly).
+      - name: Build Dump Replay Scenario harness
+        run: dotnet build Tests/AgOpenWeb.DumpReplayScenarios.Tests/ --verbosity minimal
+
   # Work budgets for the GPS cycle and the 100 Hz control tick (Performance/HotPathBudgetTests):
   # a large field driven through the real pipeline, every cycle held to a budget of polygon
   # edges, coverage lookups, offset points and bytes allocated. Counts, not time, so the
   # runner's speed doesn't matter; Release only because it is five times faster than Debug.
+  # Then the host loop and the 10 Hz broadcast with a field open (the Vehicle & Tool
+  # harness's HostLoopBudgetTests: the whole backend, about 16 s; also files read).
   hot-path-budgets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -107,15 +226,25 @@ jobs:
       - name: Run hot-path budgets
         run: dotnet test Tests/AgOpenWeb.Services.Tests/ -c Release --filter "TestCategory=HotPath" --verbosity normal
 
+      - name: Run host-loop budgets
+        run: dotnet test Tests/AgOpenWeb.VehicleToolScenarios.Tests/ -c Release --filter "TestCategory=HotPath" --verbosity normal
+
   # Every translated label must fit the English layout (Docs/TRANSLATIONS.md): the app runs
   # headless and Tools/i18n-limits.py --check measures each translation in place. Roboto
   # stands in for the system font, as on the Android tablets. The container fixes the fonts,
   # so a local run in the same image measures the same (the baseline was made that way).
+  # Only when the change touches what it measures (see `changes`). It is a required check:
+  # a job skipped by its `if` counts as passed, so other PRs don't wait ~15 min for it. If
+  # `changes` itself failed, it runs (a skip would count as a pass).
   translations-fit:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ui == 'true') }}
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright/python:v1.64.0-noble
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -157,6 +286,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -172,6 +303,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/sharpisoterm-cache
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -186,7 +319,7 @@ jobs:
       - name: Install Android workload
         run: |
           for i in 1 2 3; do
-            dotnet workload install android --version "$ANDROID_WORKLOAD_VERSION" && break
+            dotnet workload install android --version "$DOTNET_VERSION" && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
           done
@@ -204,25 +337,27 @@ jobs:
           done
 
   build-ios:
-    runs-on: macos-26
+    # The Xcode 27 image (macos-26 tops out at Xcode 26.6): the iOS workload in workload set
+    # 10.0.404, 27.2.10000, needs Xcode 27.2 or later, as on a Mac kept up to date.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 26.4.1
-        # The .NET for iOS workload is pinned to 26.4.x via dotnet-ios-rollback.json to match
-        # Xcode_26.4.1.app on macos-26 (the runner's 26.5 beta has no downloaded iOS platform).
-        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
+      - uses: ./.github/actions/sharpisoterm-cache
+
+      - name: Select Xcode 27.2
+        # The image's default is 27.1; the workload checks the version (ValidateXcodeVersion).
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Install iOS workload (pinned to 26.4.x)
+      - name: Install iOS workload (workload set 10.0.404, iOS 27.2.10000)
         run: |
           for i in 1 2 3; do
-            dotnet workload install ios \
-              --from-rollback-file .github/workflows/dotnet-ios-rollback.json \
+            dotnet workload install ios --version "$DOTNET_VERSION" \
               && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
