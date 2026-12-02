@@ -1,0 +1,507 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using System.Text.Json;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.GPS;
+using AgOpenWeb.Models.Guidance;
+using AgOpenWeb.Models.State;
+using AgOpenWeb.Services.AutoSteer;
+using AgOpenWeb.Services.Coverage;
+using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.Gps;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Section;
+using AgOpenWeb.Services.Tool;
+using AgOpenWeb.Services.Track;
+using AgOpenWeb.Services.YouTurn;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NUnit.Framework;
+using TrackModel = AgOpenWeb.Models.Track.Track;
+
+namespace AgOpenWeb.Services.Tests.Spike;
+
+/// <summary>
+/// SPIKE (Plans/UTURN_PLANNER_PLAN.md, S1). Not for develop. Drives the harness's real fields
+/// offline through the real GPS pipeline with today's U-turn planner, records every turn it
+/// plans, every refusal and every AutoSteer drop, and scores each turn with checks that do not
+/// depend on how the turn was made. One JSON line per walk goes to SPIKE_OUT.
+/// </summary>
+[TestFixture, Explicit, Category("Spike"), NonParallelizable]
+public class TurnSpikeS1
+{
+    public sealed record Rig(string Name, double Width, double Radius, double FromBoundary, int Style = 0);
+    public sealed record Mode(string Name, int Skip, bool Snake, bool Alternate);
+
+    private static readonly Rig[] Rigs =
+    {
+        new("3m-r6", 3, 6, 2.8),          // passes nearer than twice the radius: a looping turn
+        new("6m-r6", 6, 6, 2),
+        new("12m-r8", 12, 8, 3),
+        new("21m-r8", 21, 8, 10.5),       // wider than twice the radius: the wide turn
+    };
+    private static readonly Mode[] Modes =
+    {
+        new("normal", 0, false, false),
+        new("skip1", 1, false, false),
+        new("alt1", 1, false, true),
+        new("snake1", 1, true, false),
+    };
+
+    private sealed class FieldData
+    {
+        public string Name = "";
+        public Wgs84 Origin;
+        public List<Wgs84> Outer = new();
+        public List<(string Name, List<Wgs84> Points)> Tracks = new();
+    }
+
+    private static List<FieldData> LoadFields()
+    {
+        string dir = TestContext.CurrentContext.TestDirectory;
+        while (!File.Exists(Path.Combine(dir, "AgOpenWeb.sln"))) dir = Path.GetDirectoryName(dir)!;
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir,
+            "Tests/AgOpenWeb.FieldJobScenarios.Tests/TestData/fields.json")));
+        static List<Wgs84> Ring(JsonElement e) =>
+            e.EnumerateArray().Select(p => new Wgs84(p[0].GetDouble(), p[1].GetDouble())).ToList();
+        var list = new List<FieldData>();
+        foreach (var f in doc.RootElement.GetProperty("fields").EnumerateArray())
+        {
+            var o = f.GetProperty("origin");
+            list.Add(new FieldData
+            {
+                Name = f.GetProperty("name").GetString() ?? "",
+                Origin = new Wgs84(o[0].GetDouble(), o[1].GetDouble()),
+                Outer = Ring(f.GetProperty("outer")),
+                Tracks = f.GetProperty("tracks").EnumerateArray()
+                    .Select(t => (t.GetProperty("name").GetString() ?? "", Ring(t.GetProperty("points")))).ToList(),
+            });
+        }
+        return list;
+    }
+
+    [Test]
+    public void Walk_the_harness_fields_with_todays_planner()
+    {
+        string outPath = Environment.GetEnvironmentVariable("SPIKE_OUT")
+            ?? Path.Combine(Path.GetTempPath(), "turn-spike-s1.jsonl");
+        // SPIKE_SHARD=i/n runs every n-th walk starting at i; SPIKE_ONLY filters by substring.
+        var shard = (Environment.GetEnvironmentVariable("SPIKE_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+        string? only = Environment.GetEnvironmentVariable("SPIKE_ONLY");
+        int k = -1;
+        using var w = new StreamWriter(outPath, append: false);
+        foreach (var field in LoadFields())
+            foreach (var (trackName, trackPts) in field.Tracks.Where(t => t.Points.Count == 2))
+                foreach (var rig in Rigs)
+                    foreach (bool hard in new[] { false, true })
+                        foreach (var mode in Modes)
+                            foreach (bool left in new[] { true, false })
+                            {
+                                string id = $"{field.Name}|{trackName}|{rig.Name}|{(hard ? "hard" : "soft")}|{mode.Name}|{(left ? "L" : "R")}";
+                                k++;
+                                if (k % shard[1] != shard[0]) continue;
+                                if (only != null && !id.Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
+                                var sw = System.Diagnostics.Stopwatch.StartNew();
+                                WalkResult res;
+                                try { res = new Walk(field, trackPts, rig, hard, mode, left).Run(); }
+                                catch (Exception ex) { res = new WalkResult { Threw = ex.GetType().Name + ": " + ex.Message }; }
+                                res.Id = id; res.Seconds = sw.Elapsed.TotalSeconds;
+                                w.WriteLine(JsonSerializer.Serialize(res, new JsonSerializerOptions { IncludeFields = true }));
+                                w.Flush();
+                                TestContext.Progress.WriteLine($"{id}: {res.Turns.Count} turns, {res.Notices.Count} notices, end '{res.End}', {res.Seconds:F1} s");
+                            }
+        TestContext.Out.WriteLine("written " + outPath);
+    }
+
+    public sealed class TurnScore
+    {
+        public int FromPass, ToPass;
+        public double PlanE, PlanN;
+        public int Points;
+        public double Length;
+        public bool Left;
+        // the checks
+        public double MinFence;        // nearest the tractor's path comes to the fence, m (negative: outside)
+        public double MinImplFence;    // nearest an implement end comes to the fence, m (negative: outside)
+        public double MinRadius;       // tightest bend, m
+        public double StartAhead;      // the path's first point ahead of the tractor at planning, m
+        public double LandOff;         // the last point's distance from the nearest pass line, m
+        public double LandHeadingDeg;  // the last point's heading off the pass's, degrees
+        public double LandRoom;        // the next pass inside the turn area from the landing point on, m
+        public double MaxGap;          // largest step between two points, m
+        public int PassesOver;         // passes moved
+        public int Plans;              // how many times this end's turn was planned before it was driven
+        // what happened when it was driven
+        public bool Completed;
+        public double DrivenMinFence;  // the tractor's own track during the turn
+        public double DrivenMaxOff;    // furthest the tractor got from the turn path, m
+        public List<string> Fails = new();
+    }
+
+    public sealed class WalkResult
+    {
+        public string Id = "";
+        public double Seconds;
+        public string? Threw;
+        public string End = "";
+        public int Cycles;
+        public List<TurnScore> Turns = new();
+        public List<string> Notices = new();
+        public List<string> Drops = new();
+        public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
+        public int PassesWorked;
+        public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
+    }
+
+    private sealed class Walk
+    {
+        private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Landing = 20;
+        private readonly Rig _rig; private readonly Mode _mode; private readonly bool _hard, _left;
+        private readonly LocalPlane _plane;
+        private readonly List<Vec2> _fence;
+        private readonly Vec2 _a; private readonly double _h;   // the AB line's A and heading (radians, 0 north)
+        private readonly GpsService _gps; private readonly GpsPipelineService _pipeline;
+        private readonly ToolPositionService _tool;
+        private readonly CoverageMapService _coverage;
+        private bool _painting;
+        private GpsCycleResult? _last;
+
+        public Walk(FieldData f, List<Wgs84> track, Rig rig, bool hard, Mode mode, bool left)
+        {
+            _rig = rig; _mode = mode; _hard = hard; _left = left;
+            _plane = new LocalPlane(f.Origin, new SharedFieldProperties());
+            Vec2 L(Wgs84 p) { var g = _plane.ConvertWgs84ToGeoCoord(p); return new Vec2(g.Easting, g.Northing); }
+            _fence = f.Outer.Select(L).ToList();
+            _a = L(track[0]); var b = L(track[1]);
+            _h = Math.Atan2(b.Easting - _a.Easting, b.Northing - _a.Northing);
+
+            ConfigurationStore.SetInstance(new ConfigurationStore());
+            var c = ConfigurationStore.Instance;
+            c.Vehicle.Wheelbase = Wheelbase; c.Vehicle.MaxSteerAngle = 40; c.Vehicle.TrackWidth = 1.9;
+            c.Vehicle.AntennaPivot = 0; c.Vehicle.AntennaOffset = 0; c.Vehicle.AntennaHeight = 0;
+            c.Vehicle.ThreePointHitchLength = c.Vehicle.FrontHitchLength = Hitch;
+            c.Tool.Width = rig.Width; c.NumSections = 1; c.Tool.SetSectionWidth(0, (int)(rig.Width * 100));
+            c.Tool.Overlap = 0; c.Tool.IsToolFrontFixed = false; c.Tool.IsToolRearFixed = true;
+            c.Tool.IsToolTrailing = false; c.Tool.IsToolTBT = false; c.Tool.WorkingPointFromHitch = 0;
+            c.Guidance.UTurnRadius = rig.Radius; c.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
+            c.Guidance.UTurnStyle = rig.Style;
+            c.Connections.IsDualGps = true; c.Connections.AutoDualFix = false;
+
+            _gps = new GpsService(); _gps.Start();
+            _tool = new ToolPositionService(c);
+            var coverage = _coverage = new CoverageMapService(c);
+            coverage.SetFieldBounds(_fence.Min(p => p.Easting) - 20, _fence.Max(p => p.Easting) + 20, _fence.Min(p => p.Northing) - 20, _fence.Max(p => p.Northing) + 20);
+            var sections = new SectionControlService(_tool, coverage, c);
+            var autoSteer = new AutoSteerService(new TrackGuidanceService(), Substitute.For<IUdpCommunicationService>(), _gps, c);
+            var offset = new PolygonOffsetService();
+            _pipeline = new GpsPipelineService(_gps, _tool, new TrackGuidanceService(), sections, coverage, autoSteer,
+                new YouTurnGuidanceService(),
+                new YouTurnStateMachine(new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, c),
+                    new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, c),
+                    NullLogger<YouTurnStateMachine>.Instance, c),
+                Substitute.For<IAudioService>(), new PipelineIntents(), new GpsHeadingFusionService(c),
+                NullLogger<GpsPipelineService>.Instance, c, new PositionEstimator());
+            _pipeline.SetLocalPlane(_plane);
+            _pipeline.SynchronousMode = true;
+            _pipeline.CycleCompleted += r => _last = r;
+            _pipeline.Start();
+            _pipeline.SetHasActiveField(true);
+            _pipeline.SetSimulatorEnabled(true);
+            _pipeline.SetBoundary(new Boundary
+            {
+                OuterBoundary = new BoundaryPolygon
+                {
+                    Points = _fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(), IsHard = hard,
+                },
+            });
+            // The harness's headland: 16 m from the whole boundary.
+            var head = offset.CreateInwardOffset(_fence, 16);
+            _pipeline.SetHeadlandLine(head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null);
+            _pipeline.SetHeadlandOn(true);
+            _pipeline.SetYouTurnConfig(mode.Skip, mode.Snake, 16, 16, mode.Alternate);
+            _pipeline.SetActiveTrack(TrackModel.FromABLine("AB", new Vec3(_a.Easting, _a.Northing, _h), new Vec3(b.Easting, b.Northing, _h)), 0, 0);
+            _pipeline.SetYouTurnEnabled(true);
+            _pipeline.SetNextUTurnDirectionLeftOverride(left);
+        }
+
+        // ── geometry, on purpose not the app's ─────────────────────────────────────────────
+        private bool Inside(double e, double n)
+        {
+            bool inside = false;
+            for (int i = 0, j = _fence.Count - 1; i < _fence.Count; j = i++)
+                if ((_fence[i].Northing > n) != (_fence[j].Northing > n)
+                    && e < (_fence[j].Easting - _fence[i].Easting) * (n - _fence[i].Northing) / (_fence[j].Northing - _fence[i].Northing) + _fence[i].Easting)
+                    inside = !inside;
+            return inside;
+        }
+        /// <summary>Distance to the fence, negative outside the field.</summary>
+        private double Fence(double e, double n)
+        {
+            double best = double.MaxValue;
+            for (int i = 0; i < _fence.Count; i++)
+            {
+                var a = _fence[i]; var b = _fence[(i + 1) % _fence.Count];
+                double dx = b.Easting - a.Easting, dy = b.Northing - a.Northing;
+                double t = Math.Clamp(((e - a.Easting) * dx + (n - a.Northing) * dy) / (dx * dx + dy * dy), 0, 1);
+                best = Math.Min(best, Math.Sqrt(Math.Pow(a.Easting + t * dx - e, 2) + Math.Pow(a.Northing + t * dy - n, 2)));
+            }
+            return Inside(e, n) ? best : -best;
+        }
+        private bool InTurnArea(double e, double n) => Fence(e, n) >= _rig.FromBoundary - 0.05;
+        // Across the AB line (to its right, m) and along it from A.
+        private double Across(double e, double n) => (e - _a.Easting) * Math.Cos(_h) - (n - _a.Northing) * Math.Sin(_h);
+        private double Along(double e, double n) => (e - _a.Easting) * Math.Sin(_h) + (n - _a.Northing) * Math.Cos(_h);
+        private (double E, double N) At(double across, double along) =>
+            (_a.Easting + across * Math.Cos(_h) + along * Math.Sin(_h), _a.Northing - across * Math.Sin(_h) + along * Math.Cos(_h));
+        private double PassAcross(int pass) => pass * _rig.Width + _rig.Width / 2;
+        private int PassOf(double across) => (int)Math.Floor(across / _rig.Width);
+
+        /// <summary>Metres of a pass inside the turn area, from <paramref name="along"/> on in direction dir.</summary>
+        private double Room(int pass, double along, int dir)
+        {
+            double room = 0;
+            for (double s = 0; s < 2000; s += 0.5)
+            {
+                var (e, n) = At(PassAcross(pass), along + dir * s);
+                if (!InTurnArea(e, n)) break;
+                room = s;
+            }
+            return room;
+        }
+        /// <summary>Longest stretch of a pass inside the turn area.</summary>
+        private double LongestInside(int pass)
+        {
+            double best = 0, run = 0;
+            for (double s = -3000; s < 3000; s += 1)
+            {
+                var (e, n) = At(PassAcross(pass), s);
+                if (InTurnArea(e, n)) { run += 1; best = Math.Max(best, run); } else run = 0;
+            }
+            return best;
+        }
+
+        private GpsCycleResult Cycle(double e, double n, double h)
+        {
+            _tool.Update(new Vec3(e, n, h), h);
+            var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
+            double deg = h * 180 / Math.PI; if (deg < 0) deg += 360;
+            _gps.UpdateGpsData(new GpsData
+            {
+                CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = SpeedKmh / 3.6 },
+                FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
+                SentenceType = GpsSentenceType.Simulator, IsValid = true,
+            });
+            return _last!;
+        }
+
+        public WalkResult Run()
+        {
+            var res = new WalkResult { WalkMinFence = double.MaxValue };
+            try
+            {
+                // Start on the pass through the middle of the field's longest chord along the track.
+                var (se, sn, startPass) = StartPoint();
+                double e = se, n = sn, h = _h, step = SpeedKmh / 3.6 * Dt, steer = 0;
+                _pipeline.SetAutoSteerEngaged(true);
+                var worked = new HashSet<int>();
+                IReadOnlyList<Vec3>? seenPath = null; TurnScore? cur = null; bool wasExecuting = false;
+                int plans = 0, fromPass = startPass; double firstStartAhead = double.NaN;
+                string? tracePath = Environment.GetEnvironmentVariable("SPIKE_TRACE");
+                using var trace = tracePath != null ? new StreamWriter(tracePath) : null;
+                int engages = 0, offTicks = 0, lastTurnCycle = 0;
+                const int MaxCycles = 400_000;
+                for (int i = 0; i < MaxCycles; i++)
+                {
+                    var r = Cycle(e, n, h);
+                    res.Cycles = i + 1;
+                    double fd = Fence(e, n);
+                    res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
+                    if (r.YouTurnNotice is { Length: > 0 } note) res.Notices.Add($"pass {r.Guidance?.HowManyPathsAway}: {note}");
+                    var yt = r.YouTurn;
+                    bool executing = yt?.IsExecuting == true;
+                    // A plan: a path seen before it is driven. Planned again (the snake order does it
+                    // every cycle), it is the same end's plan; the first one's start is what counts
+                    // for "ahead of the tractor".
+                    if (!executing && yt?.TurnPath is { Count: > 2 } pl && !ReferenceEquals(pl, seenPath))
+                    {
+                        seenPath = pl; plans++;
+                        if (double.IsNaN(firstStartAhead))
+                            firstStartAhead = (pl[0].Easting - e) * Math.Sin(h) + (pl[0].Northing - n) * Math.Cos(h);
+                    }
+                    // A turn: the path being driven when the turn starts.
+                    if (executing && !wasExecuting && yt!.TurnPath is { Count: > 2 } p)
+                    {
+                        seenPath = p;
+                        cur = Score(p, e, n, h, fromPass, yt.IsTurnLeft);
+                        cur.StartAhead = double.IsNaN(firstStartAhead) ? 0 : firstStartAhead;
+                        if (cur.StartAhead < -1) cur.Fails.Add($"STARTS-BEHIND {-cur.StartAhead:F1} m");
+                        cur.Plans = plans; plans = 0; firstStartAhead = double.NaN;
+                        cur.DrivenMinFence = double.MaxValue;
+                        res.Turns.Add(cur);
+                        if (trace != null) trace.WriteLine($"{i} TURN {cur.FromPass}->{cur.ToPass} at ({e:F1},{n:F1}) len {cur.Length:F0} fails [{string.Join("; ", cur.Fails)}]");
+                    }
+                    if (!executing) fromPass = r.Guidance?.HowManyPathsAway ?? fromPass;
+                    // The implement works wherever the tractor is on a pass inside the field: the worked
+                    // passes the snake order reads come from the coverage map, which the 100 Hz control
+                    // tick paints in the app.
+                    {
+                        bool work = !executing && fd > 0;
+                        double be = e - Math.Sin(h) * Hitch, bn = n - Math.Cos(h) * Hitch, hw = _rig.Width / 2;
+                        var lft = new Vec2(be - Math.Cos(h) * hw, bn + Math.Sin(h) * hw);
+                        var rgt = new Vec2(be + Math.Cos(h) * hw, bn - Math.Sin(h) * hw);
+                        if (work && !_painting) { _coverage.StartMapping(0, lft, rgt); _painting = true; }
+                        else if (work) _coverage.AddCoveragePoint(0, lft, rgt);
+                        else if (_painting) { _coverage.StopMapping(0); _painting = false; }
+                    }
+                    if (executing && cur != null && seenPath != null)
+                    {
+                        cur.DrivenMinFence = Math.Min(cur.DrivenMinFence, fd);
+                        cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, OffPath(seenPath, e, n));
+                    }
+                    if (wasExecuting && !executing && cur != null) { cur.Completed = true; lastTurnCycle = i; }
+                    wasExecuting = executing;
+                    if (trace != null && (i % 50 == 0 || r.YouTurnNotice is { Length: > 0 }))
+                        trace.WriteLine($"{i} ({e:F1},{n:F1}) h {h * 180 / Math.PI:F0} pass {r.Guidance?.HowManyPathsAway} fence {fd:F1} exec {executing} as {_pipeline.IsAutoSteerEngaged} steer {steer:F1} dist {yt?.DistanceToHeadland:F0} {r.YouTurnNotice}");
+                    if (_pipeline.IsAutoSteerEngaged && !executing && Fence(e, n) > 0)
+                        worked.Add(r.Guidance?.HowManyPathsAway ?? int.MinValue);
+
+                    if (r.AutoSteerDisengagedThisCycle)
+                        res.Drops.Add($"pass {r.Guidance?.HowManyPathsAway} at ({e:F0},{n:F0}) fence {fd:F1}: {r.DisengageReason}");
+                    if (!_pipeline.IsAutoSteerEngaged)
+                    {
+                        // The operator's job from here; the walk on this side ends (the harness's operator
+                        // would turn by hand). Once, AutoSteer is tried again after 2 s, as an operator would.
+                        if (++offTicks > 20 && engages < 1) { _pipeline.SetAutoSteerEngaged(true); engages++; offTicks = 0; }
+                        else if (offTicks > 20) { res.End = "autosteer off"; break; }
+                        steer = 0;
+                    }
+                    else steer = _pipeline.SimulatorSteerAngle;
+                    // Out of the field with no turn being driven: the operator's from here. What the app
+                    // last said is the outcome.
+                    if (fd < 0 && !executing)
+                    {
+                        res.End = "drove out of the field" + (_pipeline.IsAutoSteerEngaged ? ", AutoSteer on" : "")
+                            + "; last notice: " + (res.Notices.Count > 0 ? res.Notices[^1] : "none");
+                        break;
+                    }
+                    if (fd < -30) { res.End = "left the field by 30 m in a turn"; break; }
+                    if (i - lastTurnCycle > 60_000) { res.End = "no turn for 60000 cycles"; break; }
+                    h += step / Wheelbase * Math.Tan(steer * Math.PI / 180.0);
+                    e += Math.Sin(h) * step; n += Math.Cos(h) * step;
+                    if (i == MaxCycles - 1) res.End = "cycle cap";
+                }
+                res.PassesWorked = worked.Count(pz => pz != int.MinValue);
+                // Passes with room on the side walked: from the start pass outward the way the first turn went.
+                int dirPass = res.Turns.Count > 0 ? Math.Sign(res.Turns[0].ToPass - res.Turns[0].FromPass) : 0;
+                if (dirPass != 0)
+                    for (int ps = startPass; Math.Abs(ps - startPass) < 400; ps += dirPass)
+                    {
+                        double longest = LongestInside(ps);
+                        if (longest >= Landing) res.PassesWithRoom++;
+                        else if (longest == 0 && Math.Abs(ps - startPass) > 2) break;
+                    }
+            }
+            finally { _pipeline.Stop(); _gps.Stop(); }
+            return res;
+        }
+
+        private (double E, double N, int Pass) StartPoint()
+        {
+            // The pass with the longest stretch inside the turn area, among passes across the field.
+            double minA = _fence.Min(p => Across(p.Easting, p.Northing)), maxA = _fence.Max(p => Across(p.Easting, p.Northing));
+            int mid = PassOf((minA + maxA) / 2);
+            // Its longest stretch inside the turn area: start a third of the way along it.
+            double bestFrom = double.NaN, bestLen = 0, from = double.NaN;
+            for (double s = -3000; s < 3000; s += 1)
+            {
+                var (e, n) = At(PassAcross(mid), s);
+                if (InTurnArea(e, n)) { if (double.IsNaN(from)) from = s; if (s - from > bestLen) { bestLen = s - from; bestFrom = from; } }
+                else from = double.NaN;
+            }
+            if (double.IsNaN(bestFrom) || bestLen < 60) throw new InvalidOperationException("no 60 m pass through the middle of the field");
+            var (se, sn) = At(PassAcross(mid), bestFrom + bestLen / 3);
+            return (se, sn, mid);
+        }
+
+        private static double OffPath(IReadOnlyList<Vec3> path, double e, double n)
+        {
+            double best = double.MaxValue;
+            for (int i = 0; i < path.Count; i++)
+                best = Math.Min(best, Math.Sqrt(Math.Pow(path[i].Easting - e, 2) + Math.Pow(path[i].Northing - n, 2)));
+            return best;
+        }
+
+        private TurnScore Score(IReadOnlyList<Vec3> p, double e, double n, double h, int fromPass, bool left)
+        {
+            var s = new TurnScore { FromPass = fromPass, PlanE = e, PlanN = n, Points = p.Count, Left = left,
+                MinFence = double.MaxValue, MinImplFence = double.MaxValue, MinRadius = double.MaxValue };
+            for (int i = 0; i < p.Count; i++)
+            {
+                s.MinFence = Math.Min(s.MinFence, Fence(p[i].Easting, p[i].Northing));
+                if (i > 0)
+                {
+                    double gap = Math.Sqrt(Math.Pow(p[i].Easting - p[i - 1].Easting, 2) + Math.Pow(p[i].Northing - p[i - 1].Northing, 2));
+                    s.Length += gap; s.MaxGap = Math.Max(s.MaxGap, gap);
+                }
+                // The implement: a bar Hitch behind the pivot, square to the path there.
+                double hd = i + 1 < p.Count
+                    ? Math.Atan2(p[i + 1].Easting - p[i].Easting, p[i + 1].Northing - p[i].Northing)
+                    : Math.Atan2(p[i].Easting - p[i - 1].Easting, p[i].Northing - p[i - 1].Northing);
+                double be = p[i].Easting - Math.Sin(hd) * Hitch, bn = p[i].Northing - Math.Cos(hd) * Hitch;
+                foreach (int side in new[] { -1, 1 })
+                    s.MinImplFence = Math.Min(s.MinImplFence,
+                        Fence(be + side * Math.Cos(hd) * _rig.Width / 2, bn - side * Math.Sin(hd) * _rig.Width / 2));
+            }
+            // Tightest bend: the circle through points about 1.5 m apart along the path.
+            for (int i = 0; i < p.Count; i++)
+            {
+                int j = i, k2;
+                double d = 0;
+                while (j + 1 < p.Count && d < 1.5) { d += Dist(p[j], p[j + 1]); j++; }
+                k2 = j; d = 0;
+                while (k2 + 1 < p.Count && d < 1.5) { d += Dist(p[k2], p[k2 + 1]); k2++; }
+                if (k2 == j || j == i) break;
+                s.MinRadius = Math.Min(s.MinRadius, Circumradius(p[i], p[j], p[k2]));
+            }
+            var end = p[^1];
+            double across = Across(end.Easting, end.Northing);
+            s.ToPass = PassOf(across);
+            s.PassesOver = Math.Abs(s.ToPass - fromPass);
+            s.LandOff = Math.Abs(across - PassAcross(s.ToPass));
+            double endH = Math.Atan2(end.Easting - p[^2].Easting, end.Northing - p[^2].Northing);
+            double off = Math.Abs(Math.IEEERemainder(endH - _h, Math.PI)) * 180 / Math.PI; // either way along the line
+            s.LandHeadingDeg = off;
+            int dir = Math.Cos(endH - _h) >= 0 ? 1 : -1;
+            // Where the path joins the pass: the first point from which it stays within 0.3 m of the line.
+            int join = p.Count - 1;
+            while (join > 0 && Math.Abs(Across(p[join - 1].Easting, p[join - 1].Northing) - PassAcross(s.ToPass)) < 0.3) join--;
+            s.LandRoom = Room(s.ToPass, Along(p[join].Easting, p[join].Northing), dir);
+
+            double d0 = _rig.FromBoundary;
+            if (s.MinFence < 0) s.Fails.Add($"LEAVES-FIELD by {-s.MinFence:F1} m");
+            else if (s.MinFence < d0 - 0.3) s.Fails.Add($"INSIDE-TURN-LINE {s.MinFence:F1} m from the fence, {d0} wanted");
+            if (_hard && s.MinImplFence < 0) s.Fails.Add($"IMPLEMENT-OVER-HARD-FENCE by {-s.MinImplFence:F1} m");
+            else if (_hard && s.MinImplFence < d0 - 0.3) s.Fails.Add($"IMPLEMENT-NEAR-HARD-FENCE {s.MinImplFence:F1} m, {d0} wanted");
+            if (s.MinRadius < _rig.Radius * 0.85) s.Fails.Add($"TIGHTER-THAN-RADIUS {s.MinRadius:F1} m, {_rig.Radius} set");
+            if (s.LandOff > 0.3) s.Fails.Add($"LANDS-OFF-PASS {s.LandOff:F2} m");
+            if (s.LandHeadingDeg > 10) s.Fails.Add($"LANDS-ACROSS {s.LandHeadingDeg:F0} deg");
+            if (s.LandRoom < Landing) s.Fails.Add($"LANDS-WITHOUT-ROOM {s.LandRoom:F0} m");
+            if (s.MaxGap > 3) s.Fails.Add($"GAP {s.MaxGap:F1} m");
+            return s;
+        }
+
+        private static double Dist(Vec3 a, Vec3 b) => Math.Sqrt(Math.Pow(a.Easting - b.Easting, 2) + Math.Pow(a.Northing - b.Northing, 2));
+        private static double Circumradius(Vec3 a, Vec3 b, Vec3 c)
+        {
+            double ab = Dist(a, b), bc = Dist(b, c), ca = Dist(c, a);
+            double area2 = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (c.Easting - a.Easting) * (b.Northing - a.Northing));
+            return area2 < 1e-9 ? double.MaxValue : ab * bc * ca / (2 * area2);
+        }
+    }
+}
