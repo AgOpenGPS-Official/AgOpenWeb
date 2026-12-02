@@ -289,7 +289,7 @@ public class TurnPlannerSpikeS3
         if (by < plan.MissBy) { plan.MissBy = by; plan.Miss = rule; }
     }
 
-    private sealed class S1Turn { public int FromPass = 0, ToPass = 0; public double PlanE = 0, PlanN = 0, Length = 0, MinFence = 0; public bool Left = false; public List<string> Fails = new(); }
+    private sealed class S1Turn { public int FromPass = 0, ToPass = 0; public double PlanE = 0, PlanN = 0, Length = 0, MinFence = 0; public bool Left = false; public List<string> Fails = new(); public string? Path = null; }
     private sealed class S1Walk { public string Id = ""; public List<S1Turn> Turns = new(); }
 
     [Test]
@@ -393,6 +393,27 @@ public class TurnPlannerSpikeS3
                             Count(kind + " (turns)");
                             if (!first) continue;
                             Count(kind + " (ends)");
+                            // No candidate of ours: today's own path as a candidate, through the same check
+                            // (the plan keeps today's shapes, the wide turn along the edge among them).
+                            if (!plan.Found && t.Path is { Length: > 0 } text)
+                            {
+                                var today = text.Split(' ').Select(q => { var xy = q.Split(','); return T(double.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture)); }).ToList();
+                                // Today's paths are 0.5 m apart with a lead point 4 m before some: take them at 0.4 m for the check.
+                                var fine = new List<(double X, double Y)>();
+                                for (int i = 0; i + 1 < today.Count; i++)
+                                {
+                                    double seg = Math.Sqrt(Math.Pow(today[i + 1].X - today[i].X, 2) + Math.Pow(today[i + 1].Y - today[i].Y, 2));
+                                    int n = Math.Max(1, (int)Math.Ceiling(seg / 0.4));
+                                    for (int q = 0; q < n; q++) fine.Add((today[i].X + (today[i + 1].X - today[i].X) * q / n, today[i].Y + (today[i + 1].Y - today[i].Y) * q / n));
+                                }
+                                fine.Add(today[^1]);
+                                double band = (Math.Abs(t.ToPass - t.FromPass) * rig.Width >= 2 * rig.Radius ? 2.25 : 3.25) * rig.Radius + 2;
+                                var miss = f.Check(fine, band);
+                                var missNoBand = f.Check(fine, 1e9);
+                                string verdict = miss == null ? "passes the check" : missNoBand == null ? "passes but for the edge rule" : "fails the check: " + missNoBand.Value.Rule;
+                                Count((bad ? "E: today's faulty turn as a candidate " : "E: today's clean turn as a candidate ") + verdict);
+                                w.WriteLine(JsonSerializer.Serialize(new { Kind = "E", Case = id, Walk = walk, t.FromPass, t.ToPass, Bad = bad, Verdict = verdict, By = (miss ?? missNoBand)?.By ?? 0, t.Length, OurMiss = plan.Miss }, json));
+                            }
                             Driven? drv = null;
                             if (plan.Found)
                             {
@@ -515,7 +536,21 @@ public class TurnPlannerSpikeS3
                                     string name = look == 0 ? "next pass only" : $"look {look}";
                                     Count($"C {name}: long pieces worked", workedLong);
                                     if (look == 0) Count("C: long pieces in the fields walked", longPiecesAll());
-                                    w.WriteLine(JsonSerializer.Serialize(new { Kind = "C", Case = id, Side = side, Look = look, Worked = workedLong, Of = longPiecesAll() }, json));
+                                    // Where it stopped and why: what is left, how far away, and what each turn within reach was refused for.
+                                    var left = f.Table.Pieces.SelectMany(kv => kv.Value.Where(p => p.To - p.From >= 30 && !done.Contains((kv.Key, p))).Select(p => (K: kv.Key, P: p))).ToList();
+                                    int behind = left.Count(x => (x.K - at.K) * side < 0), ahead = left.Count(x => (x.K - at.K) * side > 0), same = left.Count - behind - ahead;
+                                    int nearestLeft = left.Count > 0 ? left.Min(x => Math.Abs(x.K - at.K)) : 0;
+                                    var why = new List<string>();
+                                    for (int j = 1; j <= 3; j++)
+                                        foreach (int sgn in new[] { side, -side })
+                                        {
+                                            var plan = Timed(at.K, at.P, at.Dir, at.K + sgn * j);
+                                            bool unworkedThere = left.Any(x => x.K == at.K + sgn * j);
+                                            why.Add($"{sgn * j:+0;-0}:" + (plan.Found ? "worked already" : unworkedThere ? plan.Miss : "nothing left there"));
+                                        }
+                                    w.WriteLine(JsonSerializer.Serialize(new { Kind = "C", Case = id, Side = side, Look = look, Worked = workedLong, Of = longPiecesAll(),
+                                        StopPass = at.K, StopDir = at.Dir, StopAt = at.P.End(at.Dir), Left = left.Count, Behind = behind, Ahead = ahead, Same = same, NearestLeft = nearestLeft, Why = why,
+                                        LeftPasses = left.Select(x => x.K).Distinct().OrderBy(x => x).Take(60).ToList() }, json));
                                 }
                         int longPiecesAll() => f.Table.Pieces.Sum(kv => kv.Value.Count(p => p.To - p.From >= 30));
                         TestContext.Progress.WriteLine($"{id}: {longPieces} pieces, {unreached} unreached");

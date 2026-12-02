@@ -143,6 +143,7 @@ public class TurnSpikeS1
         public double DrivenMinFence;  // the tractor's own track during the turn
         public double DrivenMaxOff;    // furthest the tractor got from the turn path, m
         public List<string> Fails = new();
+        public string? Path;           // SPIKE_PATHS: the path's points, "e,n e,n ..."
     }
 
     public sealed class WalkResult
@@ -353,6 +354,8 @@ public class TurnSpikeS1
                         if (cur.StartAhead < -1) cur.Fails.Add($"STARTS-BEHIND {-cur.StartAhead:F1} m");
                         cur.Plans = plans; plans = 0; firstStartAhead = double.NaN;
                         cur.DrivenMinFence = double.MaxValue;
+                        if (Environment.GetEnvironmentVariable("SPIKE_PATHS") != null)
+                            cur.Path = string.Join(" ", p.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
                         res.Turns.Add(cur);
                         if (trace != null) trace.WriteLine($"{i} TURN {cur.FromPass}->{cur.ToPass} at ({e:F1},{n:F1}) len {cur.Length:F0} fails [{string.Join("; ", cur.Fails)}]");
                         if (trace != null) trace.WriteLine("PATH " + string.Join(" ", p.Select(q => FormattableString.Invariant($"{q.Easting:F2},{q.Northing:F2}"))));
