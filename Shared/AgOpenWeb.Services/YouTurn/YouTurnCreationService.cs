@@ -791,7 +791,8 @@ namespace AgOpenWeb.Services.YouTurn
                     // (WalkedTurnLine): walked corner to corner, a tip of the field turned the path
                     // 135° in 2 m, which no tractor follows (the farm job harness, 30 Nov 2026).
                     var walked = WalkedTurnLine(input, ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt,
-                        ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, isFirstTurnLineSameWay);
+                        ytList2[cnt2 - 1], ytList2[0].Heading + Math.PI, outClosestTurnPt, isFirstTurnLineSameWay,
+                        out bool acrossANeck);
                     FindInnerTurnPoints(ytList[cnt1 - 1], ytList[0].Heading, inClosestTurnPt, isFirstTurnLineSameWay, walked);
                     TurnClosePoint startClosestTurnPt = new TurnClosePoint(closestTurnPt);
 
@@ -861,9 +862,27 @@ namespace AgOpenWeb.Services.YouTurn
                             }
                         }
 
+                        int walkedTo = ytList.Count;
                         for (int a = 0; a < cnt2; cnt2--)
                         {
                             ytList.Add(ytList2[cnt2 - 1]);
+                        }
+
+                        // The two arcs across from two pieces of the rounded line (a neck narrower than
+                        // twice the radius between them): the turn line is walked as it is, which is
+                        // drivable along a straight edge but not round a corner of the neck. Walked
+                        // round a corner tighter than the radius, no wide turn (the omega is tried
+                        // instead), as the rounding keeps the walk from bending tighter elsewhere
+                        // (ours). The walk with an arc's last and first point each side.
+                        if (acrossANeck)
+                        {
+                            int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
+                            double bend = TightestBend(ytList.GetRange(from, to - from));
+                            if (bend < WalkBendShare * input.TurnRadius)
+                            {
+                                FailCreate($"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m");
+                                return false;
+                            }
                         }
                     }
 
@@ -1570,30 +1589,37 @@ namespace AgOpenWeb.Services.YouTurn
         /// the turn area. Null for an obstacle's turn line (walked as it is: its corners are the
         /// area's inside corners). Where a part of the turn area narrower than twice the radius (a
         /// neck) cuts the rounding in pieces, the piece both arcs are across from, the nearest to
-        /// them; null when no piece is across from both (the turn line as it is then). Taken as
+        /// them; when no piece is across from both, null with <paramref name="acrossANeck"/> set: the
+        /// turn line as it is is walked through the neck, and the caller makes no wide turn where that
+        /// walk bends tighter than the radius. Taken as
         /// null for any neck, the whole field was walked corner to corner: a tester's field with a
         /// neck somewhere had the turn round its tip at 135° in 3 m as before the rounding (the farm
         /// job harness, R36, night of 30 Nov 2026). The pieces are kept for the line and the radius
         /// they were made for: a turn is built many times over in one plan.
         /// </summary>
         private List<Vec3>? WalkedTurnLine(YouTurnCreationInput input, Vec3 firstArcEnd, double firstHeading,
-            TurnClosePoint inPt, Vec3 secondArcEnd, double secondHeading, TurnClosePoint outPt, bool firstSameWay)
+            TurnClosePoint inPt, Vec3 secondArcEnd, double secondHeading, TurnClosePoint outPt, bool firstSameWay,
+            out bool acrossANeck)
         {
+            acrossANeck = false;
             int turnLineNum = inPt.TurnLineNum;
             if (turnLineNum != 0 || input.BoundaryTurnLines.Count == 0) return null;
             var line = input.BoundaryTurnLines[0].Points;
             if (line.Count < 3 || input.TurnRadius < 0.5) return null;
             if (!ReferenceEquals(line, _walkedFor) || _walkedCount != line.Count || _walkedRadius != input.TurnRadius)
             {
-                _walkedFor = line;
-                _walkedCount = line.Count;
-                _walkedRadius = input.TurnRadius;
-                _walked.Clear();
+                // Built aside and kept with its key only once whole: a throw part way leaves the last
+                // line's pieces under the last line's key, never a part of them under this one's.
+                var pieces = new List<List<Vec3>>();
                 foreach (var piece in _polygonOffsetService.RoundOutsideCorners(
                     line.Select(p => new Vec2(p.Easting, p.Northing)).ToList(), input.TurnRadius))
                 {
-                    if (piece.Count >= 3) _walked.Add(_polygonOffsetService.CalculatePointHeadings(piece));
+                    if (piece.Count >= 3) pieces.Add(_polygonOffsetService.CalculatePointHeadings(piece));
                 }
+                _walked = pieces;
+                _walkedFor = line;
+                _walkedCount = line.Count;
+                _walkedRadius = input.TurnRadius;
                 if (_walked.Count != 1)
                     _logger.LogDebug("[YouTurn] The turn line rounded to {R:F1} m is {N} pieces (a neck narrower than twice the radius)",
                         input.TurnRadius, _walked.Count);
@@ -1612,13 +1638,51 @@ namespace AgOpenWeb.Services.YouTurn
                 d += Distance(secondArcEnd, closestTurnPt.ClosePt);
                 if (d < nearest) { nearest = d; best = piece; }
             }
+            acrossANeck = best == null && _walked.Count > 1;
             return best;
+        }
+
+        /// <summary>A walk through a neck is a wide turn only with no bend under this share of the U-turn radius.</summary>
+        internal const double WalkBendShare = 0.9;
+
+        /// <summary>The tightest bend of a path, m: the radius of the circle through each point and the
+        /// points 2 m before and after it along the path (a 0.5 m path is smoothed at that scale).
+        /// Infinite for a path with no point 2 m from both its ends.</summary>
+        internal static double TightestBend(IReadOnlyList<Vec3> line)
+        {
+            const double chord = 2.0;
+            int n = line.Count;
+            if (n < 3) return double.PositiveInfinity;
+            var cum = new double[n];
+            for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Distance(line[i - 1], line[i]);
+            double tightest = double.PositiveInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                if (cum[i] < chord || cum[i] > cum[n - 1] - chord) continue;
+                var a = PointAlong(line, cum, cum[i] - chord);
+                var b = new Vec2(line[i].Easting, line[i].Northing);
+                var c = PointAlong(line, cum, cum[i] + chord);
+                double cross = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (b.Northing - a.Northing) * (c.Easting - a.Easting));
+                if (cross < 1e-9) continue;
+                tightest = Math.Min(tightest, GeometryMath.Distance(a, b) * GeometryMath.Distance(b, c) * GeometryMath.Distance(c, a) / (2 * cross));
+            }
+            return tightest;
+        }
+
+        private static Vec2 PointAlong(IReadOnlyList<Vec3> line, double[] cum, double s)
+        {
+            int i = 1;
+            while (i < line.Count - 1 && cum[i] < s) i++;
+            double seg = cum[i] - cum[i - 1];
+            double t = seg > 1e-9 ? (s - cum[i - 1]) / seg : 0;
+            return new Vec2(line[i - 1].Easting + t * (line[i].Easting - line[i - 1].Easting),
+                line[i - 1].Northing + t * (line[i].Northing - line[i - 1].Northing));
         }
 
         private List<Vec3>? _walkedFor;
         private int _walkedCount;
         private double _walkedRadius;
-        private readonly List<List<Vec3>> _walked = new();
+        private List<List<Vec3>> _walked = new();
 
         /// <summary>
         /// Which way to walk a closed turn line from <paramref name="from"/> to <paramref name="to"/>
