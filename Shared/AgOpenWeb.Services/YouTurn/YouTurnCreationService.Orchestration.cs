@@ -48,6 +48,13 @@ public partial class YouTurnCreationService
         /// </summary>
         public bool LandsPastLineEnd { get; init; }
 
+        /// <summary>
+        /// Metres the pass the turn built lands on runs before it ends again, when that is under the
+        /// landing length, so the turn was not taken (<see cref="YouTurnStateMachine"/>'s
+        /// <c>RunAfterLanding</c>): <see cref="Path"/> is null.
+        /// </summary>
+        public double? PassEndsAfterLanding { get; init; }
+
         /// <summary>Where the path leaves the current pass (see <see cref="YouTurnCreationOutput.ArcStart"/>);
         /// null for a fallback path, which has no entry leg.</summary>
         public Vec3? ArcStart { get; init; }
