@@ -298,7 +298,10 @@ public static class TurnSearchSpike
         plan.Back1 = (end1 - pts[0].Y) * dir; plan.Back2 = Math.Abs(bestTo!.End(dir) - pts[^1].Y);
         for (int i = 1; i < pts.Count; i++) plan.Length += Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
         plan.Gap = Math.Abs(bestTo.End(dir) - end1);
-        if (MaxTurn is { } mt && plan.Length > mt.A * direct + mt.B)
+        // Against the plain turn between two passes this far apart (a half circle and the step across), not against
+        // the direct curve to wherever the next pass can be landed on: that curve is itself absurd when the place is 400 m away.
+        double plain = Math.PI * r + Math.Abs(x2 - x1);
+        if (MaxTurn is { } mt && plan.Length > mt.A * plain + mt.B)
         {
             plan.Miss = FormattableString.Invariant($"the only turn found is {plan.Length:F0} m long");
             plan.Found = false; plan.Path = null; plan.To = null;
