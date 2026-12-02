@@ -105,6 +105,7 @@ public class TurnPlannerSpikeS3
         public bool Hard;
         public PassTableSpikeS2.PassTable Table = new();
         public long DistanceCalls;
+        public double HardMargin => Environment.GetEnvironmentVariable("SPIKE_HARD_MARGIN") == "0" ? 0 : FromBoundary;
 
         public bool Inside(double x, double y)
         {
@@ -158,7 +159,9 @@ public class TurnPlannerSpikeS3
                 foreach (int side in new[] { -1, 1 })
                 {
                     double g = FenceDistance(bx + side * hy * Width / 2, by - side * hx * Width / 2);
-                    if (g < 0) return ("the implement would cross the hard boundary", -g);
+                    // Today's planner keeps the implement the U-turn distance from a hard fence in a turn
+                    // (none of its 24,000 hard-fence turns comes nearer). SPIKE_HARD_MARGIN=0 asks only that it stays inside.
+                    if (g < HardMargin - Tol) return (HardMargin > 0 ? "the implement would come nearer the hard boundary than the U-turn distance" : "the implement would cross the hard boundary", HardMargin - g);
                 }
             }
             return null;
@@ -185,7 +188,7 @@ public class TurnPlannerSpikeS3
     /// back; they go through the check cheapest first, and the first that passes is the turn. A
     /// path that turns more than a turn and a quarter is not a candidate.
     /// </summary>
-    public static Plan PlanTurn(Field f, int k, Piece from, int dir, int k2)
+    public static Plan PlanTurn(Field f, int k, Piece from, int dir, int k2, double maxBack1 = double.MaxValue)
     {
         var plan = new Plan();
         if (!f.Table.Pieces.TryGetValue(k2, out var targets)) { plan.Miss = "no pass there"; plan.MissBy = 0; return plan; }
@@ -197,6 +200,7 @@ public class TurnPlannerSpikeS3
             foreach (double b1 in Setbacks)
             {
                 if (b1 > (from.To - from.From) - 5) continue;
+                if (b1 > maxBack1) { Note(plan, "the turn would start behind the tractor", b1 - maxBack1); continue; }
                 foreach (double b2 in Setbacks)
                 {
                     // Room on the next pass from where the turn comes onto it, back the way it is then driven.

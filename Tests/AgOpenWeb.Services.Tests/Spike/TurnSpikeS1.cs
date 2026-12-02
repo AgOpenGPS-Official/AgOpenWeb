@@ -384,8 +384,204 @@ public class TurnSpikeS1
             return _last!;
         }
 
+        /// <summary>
+        /// The same walk with the spike's planner in place of the state machine's turns
+        /// (SPIKE_PLANNER=spike, or spike2 to look two turns ahead when the mode's own next pass
+        /// is refused). On a pass the real pipeline steers, its U-turn off. At the end of the piece
+        /// of pass the tractor is on (the pass table), the turn is planned (candidates and the one
+        /// check), scored by the same scorer as today's, and driven with the app's turn follower.
+        /// The order is the mode's, as read from today's walks: normal the next pass, skip one the
+        /// next but one, alternate +2, -1, +2, the snake out by twos and back on the passes between.
+        /// </summary>
+        private WalkResult RunSpike(bool lookAhead)
+        {
+            var res = new WalkResult { WalkMinFence = double.MaxValue };
+            try
+            {
+                var (se, sn, startPass) = StartPoint();
+                double e = se, n = sn, h = _h, step = SpeedKmh / 3.6 * Dt, steer = 0, xte = 0;
+                _pipeline.SetYouTurnEnabled(false);
+                for (int i = 0; i < 3; i++) Cycle(e, n, h);
+                _pipeline.SetAutoSteerEngaged(true);
+                var c = ConfigurationStore.Instance;
+                var f = new TurnPlannerSpikeS3.Field
+                {
+                    Fence = _fence.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+                    FromBoundary = _rig.FromBoundary, Width = _rig.Width, Radius = _rig.Radius, Hard = _hard, Edge = _rig.Width / 2,
+                };
+                var offset = new PolygonOffsetService();
+                var turnLine = offset.CreateInwardOffset(_fence, _rig.FromBoundary) ?? new List<Vec2>();
+                var reach = PassEnds.RigSides(c, onToolLine: true);
+                f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+                    _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right));
+                var follower = new YouTurnGuidanceService();
+                var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
+                TurnPlannerSpikeS3.Plan PlanTo(int k, PassTableSpikeS2.Piece p, int dir, int k2) =>
+                    memo.TryGetValue((k, p, dir, k2), out var known) ? known : memo[(k, p, dir, k2)] = TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2);
+                int side = _left ? -1 : 1, turnNo = 0;
+                var done = new HashSet<(int, PassTableSpikeS2.Piece)>();
+                var worked = new HashSet<int>();
+                (int K, PassTableSpikeS2.Piece P, int Dir)? planned = null;
+                TurnPlannerSpikeS3.Plan? plan = null; int sideAfter = side;
+                List<Vec3>? turnPath = null; TurnScore? cur = null; bool turning = false;
+                int offTicks = 0, engages = 0, lastTurnCycle = 0;
+                const int MaxCycles = 400_000;
+
+                // The mode's next pass from pass k, or why there is none.
+                (TurnPlannerSpikeS3.Plan? Plan, int SideAfter, string Why) Choose(int k, PassTableSpikeS2.Piece p, int dir, double maxBack)
+                {
+                    // The turn from here starts ahead of the tractor; turns further on are asked without that.
+                    TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
+                    var tries = new List<(int K2, int SideAfter)>();
+                    if (_mode.Snake) { tries.Add((k + 2 * side, side)); tries.Add((k + side, -side)); tries.Add((k - side, -side)); }
+                    else if (_mode.Alternate) tries.Add((k + (turnNo % 3 == 1 ? -1 : 2) * side, side));
+                    else tries.Add((k + (_mode.Skip + 1) * side, side));
+                    string why = "";
+                    foreach (var (k2, after) in tries)
+                    {
+                        if (!f.Table.Pieces.ContainsKey(k2)) { if (why == "") why = "End of field reached"; continue; }
+                        var pl = PlanFromHere(k2);
+                        if (pl.Found && !done.Contains((k2, pl.To!))) return (pl, after, "");
+                        why = pl.Found ? (_mode.Snake ? "Field complete: all passes worked" : "the next pass is worked already") : "No U-turn onto the next pass: " + pl.Miss;
+                    }
+                    if (lookAhead)
+                    {
+                        // Any pass not yet worked within three, either side; first one from which a further turn can be made.
+                        (TurnPlannerSpikeS3.Plan Plan, int After)? fallback = null;
+                        foreach (int sgn in new[] { side, -side })
+                            for (int j = 1; j <= 3; j++)
+                            {
+                                int k2 = k + sgn * j;
+                                var pl = PlanFromHere(k2);
+                                if (!pl.Found || done.Contains((k2, pl.To!))) continue;
+                                bool onward = false;
+                                foreach (int s2 in new[] { 1, -1 })
+                                    for (int j2 = 1; j2 <= 3 && !onward; j2++)
+                                    {
+                                        var next = PlanTo(k2, pl.To!, -dir, k2 + s2 * j2);
+                                        onward = next.Found && !done.Contains((k2 + s2 * j2, next.To!)) && !(k2 + s2 * j2 == k && ReferenceEquals(next.To, p));
+                                    }
+                                if (onward) return (pl, side, "");
+                                fallback ??= (pl, side);
+                            }
+                        if (fallback is { } fb) return (fb.Plan, fb.After, "");
+                    }
+                    return (null, side, why);
+                }
+
+                for (int i = 0; i < MaxCycles; i++)
+                {
+                    res.Cycles = i + 1;
+                    double fd = Fence(e, n);
+                    res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
+                    if (!turning)
+                    {
+                        var r = Cycle(e, n, h);
+                        int k = PassOf(Across(e, n));
+                        int dir = Math.Cos(h - _h) >= 0 ? 1 : -1;
+                        double y = Along(e, n);
+                        var piece = f.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => y >= q.From - 5 && y <= q.To + 5);
+                        if (piece != null && fd > 0 && _pipeline.IsAutoSteerEngaged) { done.Add((k, piece)); worked.Add(k); }
+                        if (piece != null && planned != (k, piece, dir))
+                        {
+                            planned = (k, piece, dir);
+                            string why;
+                            (plan, sideAfter, why) = Choose(k, piece, dir, (piece.End(dir) - y) * dir - 5);
+                            if (plan == null) res.Notices.Add($"pass {k}: {why}");
+                        }
+                        if (plan != null && (plan.Path![0].Y - 4 * dir - y) * dir <= 0)
+                        {
+                            var pts = new List<(double X, double Y)>();
+                            var first = plan.Path[0]; var last = plan.Path[^1];
+                            for (double s = 4; s > 0.2; s -= 0.4) pts.Add((first.X, first.Y - dir * s));
+                            pts.AddRange(plan.Path);
+                            for (double s = 0.4; s <= 12; s += 0.4) pts.Add((last.X, last.Y - dir * s));
+                            turnPath = new List<Vec3>();
+                            for (int q = 0; q < pts.Count; q++)
+                            {
+                                int j = q + 1 < pts.Count ? q + 1 : q, q0 = j == q ? q - 1 : q;
+                                var (pe, pn) = At(pts[q].X, pts[q].Y); var (e0, n0) = At(pts[q0].X, pts[q0].Y); var (e1, n1) = At(pts[j].X, pts[j].Y);
+                                turnPath.Add(new Vec3(pe, pn, Math.Atan2(e1 - e0, n1 - n0)));
+                            }
+                            cur = Score(turnPath, e, n, h, k, PassOf(last.X) < k == dir > 0);
+                            cur.StartAhead = 0; cur.Plans = 1; cur.DrivenMinFence = double.MaxValue;
+                            if (Environment.GetEnvironmentVariable("SPIKE_PATHS") != null)
+                                cur.Path = string.Join(" ", turnPath.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
+                            res.Turns.Add(cur);
+                            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
+                                Console.Error.WriteLine($"{i} TURN from pass {k} dir {dir} y {y:F1} piece {piece!.From:F0}..{piece.To:F0} -> pass {PassOf(last.X)} {plan.Word} back {plan.Back1}/{plan.Back2} start y {first.Y:F1} end y {last.Y:F1} len {plan.Length:F0}");
+                            done.Add((cur.ToPass, plan.To!));   // taken: never the next pass of a later plan
+                            turning = true; side = sideAfter; turnNo++; plan = null;
+                            continue;
+                        }
+                        if (r.AutoSteerDisengagedThisCycle)
+                            res.Drops.Add($"pass {k} at ({e:F0},{n:F0}) fence {fd:F1}: {r.DisengageReason}");
+                        if (!_pipeline.IsAutoSteerEngaged)
+                        {
+                            if (++offTicks > 20 && engages < 1) { _pipeline.SetAutoSteerEngaged(true); engages++; offTicks = 0; }
+                            else if (offTicks > 20) { res.End = "autosteer off"; break; }
+                            steer = 0;
+                        }
+                        else steer = _pipeline.SimulatorSteerAngle;
+                        if (fd < 0)
+                        {
+                            res.End = "drove out of the field" + (_pipeline.IsAutoSteerEngaged ? ", AutoSteer on" : "")
+                                + "; last notice: " + (res.Notices.Count > 0 ? res.Notices[^1] : "none");
+                            break;
+                        }
+                        if (i - lastTurnCycle > 60_000) { res.End = "no turn for 60000 cycles"; break; }
+                    }
+                    else
+                    {
+                        var o = follower.CalculateGuidance(new Models.YouTurn.YouTurnGuidanceInput
+                        {
+                            TurnPath = turnPath!, PivotPosition = new Vec3(e, n, h),
+                            SteerPosition = new Vec3(e + Math.Sin(h) * Wheelbase, n + Math.Cos(h) * Wheelbase, h),
+                            Wheelbase = Wheelbase, MaxSteerAngle = c.Vehicle.MaxSteerAngle, UseStanley = c.Guidance.IsStanley,
+                            StanleyHeadingErrorGain = c.Guidance.StanleyHeadingErrorGain, StanleyDistanceErrorGain = c.Guidance.StanleyDistanceErrorGain,
+                            GoalPointDistance = AgOpenWeb.Services.Pipeline.GoalLookAheadDistance.For(c, SpeedKmh, xte),
+                            UTurnCompensation = c.Guidance.UTurnCompensation, FixHeading = h, AvgSpeed = SpeedKmh, IsReverse = false, UTurnStyle = c.Guidance.UTurnStyle,
+                        });
+                        if (o.IsTurnComplete)
+                        {
+                            turning = false; cur!.Completed = true; lastTurnCycle = i; planned = null;
+                            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
+                                Console.Error.WriteLine($"{i} DONE at across {Across(e, n):F1} (pass {PassOf(Across(e, n))}) y {Along(e, n):F1} h-off {(h - _h) * 180 / Math.PI:F0}");
+                            // The pipeline is put on the pass landed on (the state machine does it for its own turns).
+                            _pipeline.SetActiveTrack(_track, cur.ToPass, 0);
+                            continue;
+                        }
+                        steer = o.SteerAngle; xte = o.DistanceFromCurrentLine;
+                        cur!.DrivenMinFence = Math.Min(cur.DrivenMinFence, fd);
+                        // Not past the path's last point: the follower says "complete" a few metres beyond it.
+                        var tail = turnPath![^1];
+                        double toEnd = Math.Sqrt(Math.Pow(tail.Easting - e, 2) + Math.Pow(tail.Northing - n, 2));
+                        double offNow = OffPath(turnPath, e, n);
+                        if (offNow < toEnd - 0.01) cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, offNow);
+                        if (fd < -30) { res.End = "left the field by 30 m in a turn"; break; }
+                    }
+                    h += step / Wheelbase * Math.Tan(steer * Math.PI / 180.0);
+                    e += Math.Sin(h) * step; n += Math.Cos(h) * step;
+                    if (i == MaxCycles - 1) res.End = "cycle cap";
+                }
+                res.PassesWorked = worked.Count;
+                int dirPass = res.Turns.Count > 0 ? Math.Sign(res.Turns[0].ToPass - res.Turns[0].FromPass) : 0;
+                if (dirPass != 0)
+                    for (int ps = startPass; Math.Abs(ps - startPass) < 400; ps += dirPass)
+                    {
+                        double longest = LongestInside(ps);
+                        if (longest >= Landing) res.PassesWithRoom++;
+                        else if (longest == 0 && Math.Abs(ps - startPass) > 2) break;
+                    }
+            }
+            finally { _pipeline.Stop(); _gps.Stop(); }
+            return res;
+        }
+
         public WalkResult Run()
         {
+            if (Environment.GetEnvironmentVariable("SPIKE_PLANNER") is { } planner && planner.StartsWith("spike"))
+                return RunSpike(planner == "spike2");
             var res = new WalkResult { WalkMinFence = double.MaxValue };
             try
             {
