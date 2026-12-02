@@ -34,16 +34,10 @@ public class TurnPlannerSpikeS3
 
     private static double Mod(double a) => a - 2 * Math.PI * Math.Floor(a / (2 * Math.PI));
 
-    /// <summary>
-    /// One Dubins word between two poses (angles counter-clockwise from +X), sampled every
-    /// <paramref name="step"/> m; null when the word does not exist for them. Dubins 1957, in the
-    /// usual normalised form; the end reached is compared with the end asked for, so a slip in a
-    /// formula shows as no path, not as a wrong one.
-    /// </summary>
-    public static List<(double X, double Y)>? Dubins(double x0, double y0, double th0, double x1, double y1, double th1,
-        double r, string word, out double turning, double step = 0.4)
+    /// <summary>The three amounts of a Dubins word (two arcs in radians and the middle part in radii, or radians for a
+    /// middle arc); null when the word does not exist for these poses.</summary>
+    public static (double T, double P, double Q)? DubinsWord(double x0, double y0, double th0, double x1, double y1, double th1, double r, string word)
     {
-        turning = 0;
         double dx = x1 - x0, dy = y1 - y0, d = Math.Sqrt(dx * dx + dy * dy) / r, phi = Math.Atan2(dy, dx);
         double a = Mod(th0 - phi), b = Mod(th1 - phi), sa = Math.Sin(a), sb = Math.Sin(b), ca = Math.Cos(a), cb = Math.Cos(b), cab = Math.Cos(a - b);
         double t, p, q, tmp;
@@ -69,13 +63,23 @@ public class TurnPlannerSpikeS3
                 p = Mod(2 * Math.PI - Math.Acos(tmp)); t = Mod(-a - Math.Atan2(ca - cb, d + sa - sb) + p / 2); q = Mod(Mod(b) - a - t + p); break;
             default: return null;
         }
+        return (t, p, q);
+    }
+
+    /// <summary>
+    /// A Dubins word between two poses (angles counter-clockwise from +X), sampled every
+    /// <paramref name="step"/> m. Dubins 1957, in the usual normalised form; the end reached is
+    /// compared with the end asked for, so a slip in a formula shows as no path, not a wrong one.
+    /// </summary>
+    public static List<(double X, double Y)>? Sample(double x0, double y0, double th0, double x1, double y1, double th1,
+        double r, string word, (double T, double P, double Q) w, double step = 0.4)
+    {
         var pts = new List<(double X, double Y)> { (x0, y0) };
         double x = x0, y = y0, th = th0;
-        var segs = new[] { (word[0], t), (word[1], p), (word[2], q) };
+        var segs = new[] { (word[0], w.T), (word[1], w.P), (word[2], w.Q) };
         foreach (var (kind, amount) in segs)
         {
             double len = amount * r;
-            if (kind != 'S') turning += amount;
             int n = Math.Max(1, (int)Math.Ceiling(len / step));
             double ds = len / n;
             for (int i = 0; i < n; i++)
@@ -134,7 +138,7 @@ public class TurnPlannerSpikeS3
         /// by how much. The tractor's path keeps the U-turn distance from the fence; beside a hard
         /// fence the implement's ends stay inside it.
         /// </summary>
-        public (string Rule, double By)? Check(List<(double X, double Y)> path)
+        public (string Rule, double By)? Check(List<(double X, double Y)> path, double band)
         {
             for (int i = 0; i < path.Count; i++)
             {
@@ -143,7 +147,7 @@ public class TurnPlannerSpikeS3
                 if (f < FromBoundary - Tol) return ("nearer the boundary than the U-turn distance", FromBoundary - f);
                 // A turn is made at the edge of the field. Nothing else in the check says so, and
                 // without it two ends 150 m apart are joined by a diagonal across the crop.
-                if (f > FromBoundary + 3 * Radius + Width) return ("runs through the field, not along its edge", f - (FromBoundary + 3 * Radius + Width));
+                if (f > FromBoundary + band) return ("runs through the field, not along its edge", f - (FromBoundary + band));
                 if (!Hard) continue;
                 int j = i + 1 < path.Count ? i + 1 : i - 1;
                 double hx = path[j].X - path[i].X, hy = path[j].Y - path[i].Y, hl = Math.Sqrt(hx * hx + hy * hy);
@@ -170,54 +174,116 @@ public class TurnPlannerSpikeS3
         public string Miss = "";                    // when none passes: the rule the nearest miss breaks
         public double MissBy = double.MaxValue;
         public List<(double X, double Y)>? Path;
+        public Piece? To;
     }
 
     /// <summary>
     /// A turn from the end of <paramref name="from"/> (pass k, travelling dir along the track) onto
-    /// pass k2: onto its piece whose end on this side is nearest, then the next nearest. The turn
-    /// starts set back from the end of the pass driven and comes onto the next pass set back from
-    /// its end, least set back first; a path that turns more than a turn and a quarter is not a turn.
+    /// pass k2: onto its piece whose end on this side is nearest, or the next nearest. Every
+    /// candidate (a Dubins word, started set back from the end of the pass driven and coming onto
+    /// the next pass set back from its end) has a cost, its length plus half of what it is set
+    /// back; they go through the check cheapest first, and the first that passes is the turn. A
+    /// path that turns more than a turn and a quarter is not a candidate.
     /// </summary>
     public static Plan PlanTurn(Field f, int k, Piece from, int dir, int k2)
     {
         var plan = new Plan();
         if (!f.Table.Pieces.TryGetValue(k2, out var targets)) { plan.Miss = "no pass there"; plan.MissBy = 0; return plan; }
         double x1 = f.PassX(k), x2 = f.PassX(k2), end1 = from.End(dir), mine = from.EndRun(dir).Length;
-        var order = new List<(double Sum, double B1, double B2)>();
-        foreach (double b1 in Setbacks) foreach (double b2 in Setbacks) order.Add((b1 + b2, b1, b2));
-        order.Sort();
+        var cands = new List<(double Cost, double B1, double B2, string Word, Piece To, (double T, double P, double Q) W)>();
         foreach (var to in targets.OrderBy(p => Math.Abs(p.End(dir) - end1)).Take(2))
         {
             double end2 = to.End(dir);
-            plan.Gap = Math.Abs(end2 - end1);
-            foreach (var (_, b1, b2) in order)
+            foreach (double b1 in Setbacks)
             {
-                // Room on the next pass from where the turn comes onto it, back the way it is then driven.
-                double room = (to.EndRun(dir).Length) - b2;
-                if (room < Math.Min(Landing, mine)) { Note(plan, "room on the next pass", Math.Min(Landing, mine) - room); continue; }
                 if (b1 > (from.To - from.From) - 5) continue;
-                double y1 = end1 - dir * b1, y2 = end2 - dir * b2;
-                (string Word, double Len, List<(double X, double Y)> Path)? best = null;
-                foreach (var word in Words)
+                foreach (double b2 in Setbacks)
                 {
-                    var path = Dubins(x1, y1, dir * Math.PI / 2, x2, y2, -dir * Math.PI / 2, f.Radius, word, out double turning);
-                    if (path == null || turning > 2.5 * Math.PI) continue;
-                    plan.Tried++;
-                    double len = 0;
-                    for (int i = 1; i < path.Count; i++) len += Math.Sqrt(Math.Pow(path[i].X - path[i - 1].X, 2) + Math.Pow(path[i].Y - path[i - 1].Y, 2));
-                    if (best is { } bb && bb.Len <= len) continue;
-                    if (f.Check(path) is { } miss) { Note(plan, miss.Rule, miss.By); continue; }
-                    best = (word, len, path);
-                }
-                if (best is { } ok)
-                {
-                    plan.Found = true; plan.Word = ok.Word; plan.Back1 = b1; plan.Back2 = b2; plan.Length = ok.Len; plan.Path = ok.Path;
-                    return plan;
+                    // Room on the next pass from where the turn comes onto it, back the way it is then driven.
+                    double room = to.EndRun(dir).Length - b2;
+                    if (room < Math.Min(Landing, mine)) { Note(plan, "room on the next pass", Math.Min(Landing, mine) - room); continue; }
+                    foreach (var word in Words)
+                    {
+                        if (DubinsWord(x1, end1 - dir * b1, dir * Math.PI / 2, x2, end2 - dir * b2, -dir * Math.PI / 2, f.Radius, word) is not { } w) continue;
+                        double turning = (word[0] != 'S' ? w.T : 0) + (word[1] != 'S' ? w.P : 0) + (word[2] != 'S' ? w.Q : 0);
+                        if (turning > 2.5 * Math.PI) continue;
+                        cands.Add(((w.T + w.P + w.Q) * f.Radius + 0.5 * (b1 + b2), b1, b2, word, to, w));
+                    }
                 }
             }
         }
+        cands.Sort((p, q) => p.Cost.CompareTo(q.Cost));
+        foreach (var cd in cands)
+        {
+            double end2 = cd.To.End(dir);
+            var path = Sample(x1, end1 - dir * cd.B1, dir * Math.PI / 2, x2, end2 - dir * cd.B2, -dir * Math.PI / 2, f.Radius, cd.Word, cd.W);
+            if (path == null) continue;
+            plan.Tried++;
+            // How far from the turn line a turn reaches: passes two radii or more apart, a half circle's
+            // diameter; nearer, the tractor has to swing out first, half as much again. A quarter radius of slack.
+            double band = (Math.Abs(x2 - x1) >= 2 * f.Radius ? 2.25 : 3.25) * f.Radius + 2;
+            if (f.Check(path, band) is { } miss) { Note(plan, miss.Rule, miss.By); continue; }
+            plan.Found = true; plan.Word = cd.Word; plan.Back1 = cd.B1; plan.Back2 = cd.B2; plan.Path = path; plan.To = cd.To;
+            plan.Length = cd.Cost - 0.5 * (cd.B1 + cd.B2); plan.Gap = Math.Abs(end2 - end1);
+            return plan;
+        }
         return plan;
     }
+    public sealed class Driven { public double MinFence = double.MaxValue, MaxOff, EndOff, EndHeadingDeg; public bool Completed; public int MaxOffAt, MaxOffStep, Points; }
+
+    /// <summary>
+    /// The turn driven: a bicycle model at 9 km/h steered by the app's own turn follower
+    /// (YouTurnGuidanceService), from 4 m before the turn on the pass driven to the follower's
+    /// "turn complete" on the next pass. The follower takes eastings and northings; track
+    /// coordinates are those turned, so X and Y go in as they are, headings clockwise from +Y.
+    /// </summary>
+    public static Driven Drive(Field f, Plan plan, int k2, int dir, ConfigurationStore c, YouTurnGuidanceService follower)
+    {
+        var path = new List<Vec3>();
+        var pts = new List<(double X, double Y)>();
+        var first = plan.Path![0]; var last = plan.Path[^1];
+        for (double s = 4; s > 0.2; s -= 0.4) pts.Add((first.X, first.Y - dir * s));
+        pts.AddRange(plan.Path);
+        for (double s = 0.4; s <= 12; s += 0.4) pts.Add((last.X, last.Y - dir * s));
+        for (int i = 0; i < pts.Count; i++)
+        {
+            int j = i + 1 < pts.Count ? i + 1 : i;
+            int i0 = j == i ? i - 1 : i;
+            path.Add(new Vec3(pts[i].X, pts[i].Y, Math.Atan2(pts[j].X - pts[i0].X, pts[j].Y - pts[i0].Y)));
+        }
+        var d = new Driven();
+        double x = pts[0].X, y = pts[0].Y, h = dir > 0 ? 0 : Math.PI, step = 9 / 3.6 * 0.1, xte = 0;
+        double wheelbase = c.Vehicle.Wheelbase;
+        int nearest = 0;
+        for (int i = 0; i < 4000; i++)
+        {
+            var o = follower.CalculateGuidance(new Models.YouTurn.YouTurnGuidanceInput
+            {
+                TurnPath = path, PivotPosition = new Vec3(x, y, h),
+                SteerPosition = new Vec3(x + Math.Sin(h) * wheelbase, y + Math.Cos(h) * wheelbase, h),
+                Wheelbase = wheelbase, MaxSteerAngle = c.Vehicle.MaxSteerAngle, UseStanley = c.Guidance.IsStanley,
+                StanleyHeadingErrorGain = c.Guidance.StanleyHeadingErrorGain, StanleyDistanceErrorGain = c.Guidance.StanleyDistanceErrorGain,
+                GoalPointDistance = AgOpenWeb.Services.Pipeline.GoalLookAheadDistance.For(c, 9, xte),
+                UTurnCompensation = c.Guidance.UTurnCompensation, FixHeading = h, AvgSpeed = 9, IsReverse = false, UTurnStyle = c.Guidance.UTurnStyle,
+            });
+            if (o.IsTurnComplete) { d.Completed = true; break; }
+            xte = o.DistanceFromCurrentLine;
+            h += step / wheelbase * Math.Tan(o.SteerAngle * Math.PI / 180);
+            x += Math.Sin(h) * step; y += Math.Cos(h) * step;
+            d.MinFence = Math.Min(d.MinFence, f.FenceDistance(x, y));
+            double off = double.MaxValue;
+            for (int q = Math.Max(0, nearest - 5); q < Math.Min(pts.Count, nearest + 40); q++)
+            {
+                double e = Math.Sqrt(Math.Pow(pts[q].X - x, 2) + Math.Pow(pts[q].Y - y, 2));
+                if (e < off) { off = e; nearest = q; }
+            }
+            if (nearest < pts.Count - 2 && off > d.MaxOff) { d.MaxOff = off; d.MaxOffAt = nearest; d.MaxOffStep = i; d.Points = pts.Count; }
+        }
+        d.EndOff = Math.Abs(x - f.PassX(k2));
+        d.EndHeadingDeg = Math.Abs(Math.IEEERemainder(h - (dir > 0 ? Math.PI : 0), 2 * Math.PI)) * 180 / Math.PI;
+        return d;
+    }
+
     private static void Note(Plan plan, string rule, double by)
     {
         if (by < plan.MissBy) { plan.MissBy = by; plan.Miss = rule; }
@@ -295,10 +361,14 @@ public class TurnPlannerSpikeS3
                         f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => T(p.Easting, p.Northing)).ToList(),
                             rig.Width, f.Edge, hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right));
 
+                        var memo = new Dictionary<(int, Piece, int, int), Plan>();
+                        var follower = new YouTurnGuidanceService();
+                        c.Vehicle.MaxSteerAngle = 40;
                         Plan Timed(int k, Piece piece, int dir, int k2)
                         {
+                            if (memo.TryGetValue((k, piece, dir, k2), out var known)) return known;
                             var sw = System.Diagnostics.Stopwatch.StartNew();
-                            var plan = PlanTurn(f, k, piece, dir, k2);
+                            var plan = memo[(k, piece, dir, k2)] = PlanTurn(f, k, piece, dir, k2);
                             if (plan.Found) { foundMs += sw.Elapsed.TotalMilliseconds; nFound++; } else { refusedMs += sw.Elapsed.TotalMilliseconds; nRefused++; }
                             return plan;
                         }
@@ -323,6 +393,19 @@ public class TurnPlannerSpikeS3
                             Count(kind + " (turns)");
                             if (!first) continue;
                             Count(kind + " (ends)");
+                            Driven? drv = null;
+                            if (plan.Found)
+                            {
+                                drv = Drive(f, plan, t.ToPass, dir, c, follower);
+                                Count("D: candidates driven");
+                                if (!drv.Completed) Count("D: the follower never said the turn was complete");
+                                if (drv.MinFence < 0) Count("D: driven out of the field");
+                                else if (drv.MinFence < rig.FromBoundary - 1) Count("D: driven over 1 m inside the U-turn distance");
+                                if (drv.MaxOff > 2) Count("D: driven over 2 m off the path");
+                                if (drv.EndOff > 0.5) Count("D: over 0.5 m off the next pass when the turn completes");
+                                if (drv.EndHeadingDeg > 10) Count("D: over 10 degrees off the next pass when the turn completes");
+                                w.WriteLine(JsonSerializer.Serialize(new { Kind = "D", Case = id, t.FromPass, t.ToPass, plan.Word, plan.Back1, plan.Back2, plan.Length, TodayLength = t.Length, drv.MinFence, drv.MaxOff, drv.MaxOffAt, drv.MaxOffStep, drv.Points, drv.EndOff, drv.EndHeadingDeg, drv.Completed }, json));
+                            }
                             if (bad || !plan.Found)
                                 w.WriteLine(JsonSerializer.Serialize(new
                                 {
@@ -351,8 +434,7 @@ public class TurnPlannerSpikeS3
                                         var plan = Timed(k, piece, dir, k2);
                                         if (plan.Found)
                                         {
-                                            var to = f.Table.Pieces[k2].OrderBy(p => Math.Abs(p.End(dir) - plan.Path![^1].Y)).First();
-                                            reached.Add((k2, to));
+                                            reached.Add((k2, plan.To!));
                                         }
                                         string kind = "B: " + (app ? "today says it can be landed on" : "today says it cannot be landed on")
                                             + (plan.Found ? ", a candidate passes" : ", no candidate passes");
@@ -370,6 +452,72 @@ public class TurnPlannerSpikeS3
                         int unreached = f.Table.Pieces.Sum(kv => kv.Value.Count(p => p.Runs.Sum(r => r.Length) >= 30 && !reached.Contains((kv.Key, p))));
                         Count("B: pieces of 30 m or more", longPieces);
                         Count("B: pieces of 30 m or more that no turn from one or two passes away reaches", unreached);
+
+                        // ── C. a whole field, looking 1, 2 or 3 turns ahead ───────────────────────
+                        // From the outermost long piece inward. A turn may go onto a piece not yet worked
+                        // up to three passes over, either side. "next" is today's order: the next pass or stop.
+                        // Looking N turns ahead, the first turn of the longest run of turns found is taken;
+                        // among equals the nearest pass on the side being worked.
+                        List<(int K, Piece P, int Dir)> Options((int K, Piece P, int Dir) at, int side, HashSet<(int, Piece)> done, bool nextOnly)
+                        {
+                            var list = new List<(int, Piece, int)>();
+                            foreach (int sgn in nextOnly ? new[] { side } : new[] { side, -side })
+                                for (int j = 1; j <= (nextOnly ? 1 : 3); j++)
+                                {
+                                    var plan = Timed(at.K, at.P, at.Dir, at.K + sgn * j);
+                                    if (plan.Found && !done.Contains((at.K + sgn * j, plan.To!))) list.Add((at.K + sgn * j, plan.To!, -at.Dir));
+                                }
+                            return list;
+                        }
+                        int Depth((int K, Piece P, int Dir) at, int side, HashSet<(int, Piece)> done, int n)
+                        {
+                            if (n == 0) return 0;
+                            int best = 0;
+                            foreach (var o in Options(at, side, done, false))
+                            {
+                                done.Add((o.K, o.P));
+                                best = Math.Max(best, 1 + Depth(o, side, done, n - 1));
+                                done.Remove((o.K, o.P));
+                                if (best == n) break;
+                            }
+                            return best;
+                        }
+                        var ks = f.Table.Pieces.Where(kv => kv.Value.Any(p => p.To - p.From >= 30)).Select(kv => kv.Key).OrderBy(x => x).ToList();
+                        if (ks.Count > 2)
+                            foreach (int side in new[] { 1, -1 })
+                                foreach (int look in new[] { 0, 1, 2, 3 })
+                                {
+                                    int k0 = side > 0 ? ks[0] : ks[^1];
+                                    var start = (K: k0, P: f.Table.Pieces[k0].OrderByDescending(p => p.To - p.From).First(), Dir: 1);
+                                    var done = new HashSet<(int, Piece)> { (start.K, start.P) };
+                                    var at = start;
+                                    for (int n = 0; n < 5000; n++)
+                                    {
+                                        var opts = Options(at, side, done, look == 0);
+                                        if (opts.Count == 0) break;
+                                        var pick = opts[0];
+                                        if (look > 1)
+                                        {
+                                            int bestDepth = -1;
+                                            foreach (var o in opts)
+                                            {
+                                                done.Add((o.K, o.P));
+                                                int dep = Depth(o, side, done, look - 1);
+                                                done.Remove((o.K, o.P));
+                                                if (dep > bestDepth) { bestDepth = dep; pick = o; }
+                                                if (dep == look - 1) break;
+                                            }
+                                        }
+                                        done.Add((pick.K, pick.P));
+                                        at = pick;
+                                    }
+                                    int workedLong = done.Count(x => x.Item2.To - x.Item2.From >= 30);
+                                    string name = look == 0 ? "next pass only" : $"look {look}";
+                                    Count($"C {name}: long pieces worked", workedLong);
+                                    if (look == 0) Count("C: long pieces in the fields walked", longPiecesAll());
+                                    w.WriteLine(JsonSerializer.Serialize(new { Kind = "C", Case = id, Side = side, Look = look, Worked = workedLong, Of = longPiecesAll() }, json));
+                                }
+                        int longPiecesAll() => f.Table.Pieces.Sum(kv => kv.Value.Count(p => p.To - p.From >= 30));
                         TestContext.Progress.WriteLine($"{id}: {longPieces} pieces, {unreached} unreached");
                     }
 
