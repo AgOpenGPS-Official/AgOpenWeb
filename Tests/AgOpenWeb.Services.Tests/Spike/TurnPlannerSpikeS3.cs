@@ -105,6 +105,8 @@ public class TurnPlannerSpikeS3
         public bool Hard;
         public PassTableSpikeS2.PassTable Table = new();
         public long DistanceCalls;
+        /// <summary>Obstacles inside the field: the rig keeps the U-turn distance from each, whatever the fence.</summary>
+        public List<List<(double X, double Y)>> Holes = new();
         public double HardMargin => Environment.GetEnvironmentVariable("SPIKE_HARD_MARGIN") == "0" ? 0 : FromBoundary;
 
         public bool Inside(double x, double y)

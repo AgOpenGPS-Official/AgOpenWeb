@@ -220,6 +220,7 @@ public class TurnSpikeS1
         public bool Completed;
         public double DrivenMinFence;  // the tractor's own track during the turn
         public double DrivenMaxOff;    // furthest the tractor got from the turn path, m
+        public double DrivenImplMinFence = double.MaxValue;   // nearest an implement end came to the fence while the turn was driven
         public List<string> Fails = new();
         public string? Path;           // SPIKE_PATHS: the path's points, "e,n e,n ..."
     }
@@ -237,6 +238,7 @@ public class TurnSpikeS1
         public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
         public int PassesWorked;
         public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
+        public int Searches, SearchPoses, SearchMaxPoses; public double SearchMs, SearchMaxMs;   // the search planner's work
     }
 
     private sealed class Walk
@@ -253,8 +255,10 @@ public class TurnSpikeS1
         private readonly TrackModel _track;
         private GpsCycleResult? _last;
 
+        private readonly string _caseKey;
         public Walk(FieldData f, List<Wgs84> track, Rig rig, bool hard, Mode mode, bool left)
         {
+            _caseKey = f.Name + "|" + track[0].Latitude + "," + track[0].Longitude + "," + track[1].Latitude + "," + track[1].Longitude;
             _rig = rig; _mode = mode; _hard = hard; _left = left;
             _plane = new LocalPlane(f.Origin, new SharedFieldProperties());
             Vec2 L(Wgs84 p) { var g = _plane.ConvertWgs84ToGeoCoord(p); return new Vec2(g.Easting, g.Northing); }
@@ -416,8 +420,13 @@ public class TurnSpikeS1
                     _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right));
                 var follower = new YouTurnGuidanceService();
                 var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
+                bool search = (Environment.GetEnvironmentVariable("SPIKE_PLANNER") ?? "").StartsWith("search");
+                var sdf = search ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
+                var stats = new TurnSearchSpike.Stats();
                 TurnPlannerSpikeS3.Plan PlanTo(int k, PassTableSpikeS2.Piece p, int dir, int k2) =>
-                    memo.TryGetValue((k, p, dir, k2), out var known) ? known : memo[(k, p, dir, k2)] = TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2);
+                    memo.TryGetValue((k, p, dir, k2), out var known) ? known : memo[(k, p, dir, k2)] = search
+                        ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, dir > 0 ? p.From : p.To, stats)
+                        : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2);
                 int side = _left ? -1 : 1, turnNo = 0;
                 var done = new HashSet<(int, PassTableSpikeS2.Piece)>();
                 var worked = new HashSet<int>();
@@ -431,7 +440,9 @@ public class TurnSpikeS1
                 (TurnPlannerSpikeS3.Plan? Plan, int SideAfter, string Why) Choose(int k, PassTableSpikeS2.Piece p, int dir, double maxBack)
                 {
                     // The turn from here starts ahead of the tractor; turns further on are asked without that.
-                    TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
+                    TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => search
+                        ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, p.End(dir) - dir * (maxBack + 5), stats)
+                        : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
                     var tries = new List<(int K2, int SideAfter)>();
                     if (_mode.Snake) { tries.Add((k + 2 * side, side)); tries.Add((k + side, -side)); tries.Add((k - side, -side)); }
                     else if (_mode.Alternate) tries.Add((k + (turnNo % 3 == 1 ? -1 : 2) * side, side));
@@ -503,7 +514,9 @@ public class TurnSpikeS1
                                 var (pe, pn) = At(pts[q].X, pts[q].Y); var (e0, n0) = At(pts[q0].X, pts[q0].Y); var (e1, n1) = At(pts[j].X, pts[j].Y);
                                 turnPath.Add(new Vec3(pe, pn, Math.Atan2(e1 - e0, n1 - n0)));
                             }
-                            cur = Score(turnPath, e, n, h, k, PassOf(last.X) < k == dir > 0);
+                            // Scored without the legs along the two passes: there the rig is where the pass puts it.
+                            var core = turnPath.GetRange(10, plan.Path.Count);
+                            cur = Score(core, e, n, h, k, PassOf(last.X) < k == dir > 0);
                             cur.StartAhead = 0; cur.Plans = 1; cur.DrivenMinFence = double.MaxValue;
                             if (Environment.GetEnvironmentVariable("SPIKE_PATHS") != null)
                                 cur.Path = string.Join(" ", turnPath.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
@@ -553,6 +566,7 @@ public class TurnSpikeS1
                         }
                         steer = o.SteerAngle; xte = o.DistanceFromCurrentLine;
                         cur!.DrivenMinFence = Math.Min(cur.DrivenMinFence, fd);
+                        cur.DrivenImplMinFence = Math.Min(cur.DrivenImplMinFence, ImplFence(e, n, h));
                         // Not past the path's last point: the follower says "complete" a few metres beyond it.
                         var tail = turnPath![^1];
                         double toEnd = Math.Sqrt(Math.Pow(tail.Easting - e, 2) + Math.Pow(tail.Northing - n, 2));
@@ -565,6 +579,7 @@ public class TurnSpikeS1
                     if (i == MaxCycles - 1) res.End = "cycle cap";
                 }
                 res.PassesWorked = worked.Count;
+                res.Searches = stats.Searches; res.SearchMs = stats.Ms; res.SearchMaxMs = stats.MaxMs; res.SearchPoses = stats.Expansions; res.SearchMaxPoses = stats.MaxExpansions;
                 int dirPass = res.Turns.Count > 0 ? Math.Sign(res.Turns[0].ToPass - res.Turns[0].FromPass) : 0;
                 if (dirPass != 0)
                     for (int ps = startPass; Math.Abs(ps - startPass) < 400; ps += dirPass)
@@ -580,8 +595,8 @@ public class TurnSpikeS1
 
         public WalkResult Run()
         {
-            if (Environment.GetEnvironmentVariable("SPIKE_PLANNER") is { } planner && planner.StartsWith("spike"))
-                return RunSpike(planner == "spike2");
+            if (Environment.GetEnvironmentVariable("SPIKE_PLANNER") is { } planner && (planner.StartsWith("spike") || planner.StartsWith("search")))
+                return RunSpike(planner.EndsWith("2"));
             var res = new WalkResult { WalkMinFence = double.MaxValue };
             try
             {
@@ -652,6 +667,7 @@ public class TurnSpikeS1
                     }
                     if (executing && cur != null && seenPath != null)
                     {
+                        cur.DrivenImplMinFence = Math.Min(cur.DrivenImplMinFence, ImplFence(e, n, h));
                         cur.DrivenMinFence = Math.Min(cur.DrivenMinFence, fd);
                         cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, OffPath(seenPath, e, n));
                     }
@@ -720,6 +736,13 @@ public class TurnSpikeS1
             if (double.IsNaN(bestFrom) || bestLen < 60) throw new InvalidOperationException("no 60 m pass through the middle of the field");
             var (se, sn) = At(PassAcross(mid), bestFrom + bestLen / 3);
             return (se, sn, mid);
+        }
+
+        /// <summary>Nearest either end of the implement's bar is to the fence, the tractor at this pose.</summary>
+        private double ImplFence(double e, double n, double h)
+        {
+            double be = e - Math.Sin(h) * Hitch, bn = n - Math.Cos(h) * Hitch, hw = _rig.Width / 2;
+            return Math.Min(Fence(be - Math.Cos(h) * hw, bn + Math.Sin(h) * hw), Fence(be + Math.Cos(h) * hw, bn - Math.Sin(h) * hw));
         }
 
         private static double OffPath(IReadOnlyList<Vec3> path, double e, double n)
