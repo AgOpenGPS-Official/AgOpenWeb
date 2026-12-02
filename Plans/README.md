@@ -13,6 +13,7 @@ Work being done or agreed, one file per plan. Each starts with a **Status** line
 | [JOB_FINISH_LOCK_IMPLEMENT_PLAN.md](JOB_FINISH_LOCK_IMPLEMENT_PLAN.md) | Agreed, not started: implement on the job, Finish locks it |
 | [RTCM_FORWARDING_PLAN.md](RTCM_FORWARDING_PLAN.md) | Built; open bench checks |
 | [SPRINTS_AFTER_R1_PLAN.md](SPRINTS_AFTER_R1_PLAN.md) | Proposed: the enhancements after Release 1 in six sprints, a release about every six weeks; on the project board |
+| [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md) | Proposed: a spike before Release 1 of a U-turn planner that builds candidate turns and checks them (allowed area, pass table, one check), to gather the data for deciding whether it replaces the rule-per-shape method |
 
 - **[Ideas/](Ideas/)**: written up but not started or on hold. Nothing there is agreed.
 - **[Completed/](Completed/)**: done, decided, or overtaken (much of it from the Avalonia UI). Code
