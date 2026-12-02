@@ -54,7 +54,13 @@ public class OpenCurveEndTurnTests
     // corner left out; from pass -12 in, each pass's two ends meet in a V where the corner was.
     private static readonly Lazy<(List<Vec2> Fence, List<Vec3> Headland, TrackModel Curve)> InnerField = new(() => LoadField("issue694_inner_passes_field.json"));
 
-    private static (List<Vec2> Fence, List<Vec3> Headland, TrackModel Curve) LoadField(string file)
+    // A tester's field (2026-11-30, f45e9429): a boundary curve made the long way round with A on
+    // the west side and B on the south, the south-west corner left out; a boundary-follow track
+    // (pass k is k implement widths in), driven with a 16 m implement.
+    private static readonly Lazy<(List<Vec2> Fence, List<Vec3> Headland, TrackModel Curve)> WideToolCornerField =
+        new(() => LoadField("uturn_corner_opening_wide_tool_field.json", noPassOffset: true));
+
+    private static (List<Vec2> Fence, List<Vec3> Headland, TrackModel Curve) LoadField(string file, bool noPassOffset = false)
     {
         var path = Path.Combine(TestContext.CurrentContext.TestDirectory, "Pipeline", "Fixtures", file);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
@@ -64,7 +70,14 @@ public class OpenCurveEndTurnTests
         var headland = Read("headland").Select(p => new Vec3(p.E, p.N, 0)).ToList();
         var curve = TrackModel.FromCurve("Boundary Curve",
             CurveProcessing.CalculateHeadings(Read("curve").Select(p => new Vec3(p.E, p.N, 0)).ToList()));
+        curve.NoPassOffset = noPassOffset;
         return (fence, headland, curve);
+    }
+
+    /// <summary>The machine a drive is made with: Graeme's (#694) unless a test says otherwise.</summary>
+    public sealed record Rig(double ToolWidth, double ToolOffset, double TurnRadius, double DistanceFromBoundary)
+    {
+        public static readonly Rig Graeme = new(OpenCurveEndTurnTests.ToolWidth, 1.5, 6, 4);
     }
 
     /// <summary>One fix of a drive.</summary>
@@ -83,8 +96,10 @@ public class OpenCurveEndTurnTests
         public readonly List<Sample> Samples = new();
         public string? DisengageReason;
 
-        public Drive(TrackModel track, int pass, bool youTurn, Boundary boundary, List<Vec3> headland, int skipRows = 0)
+        public Drive(TrackModel track, int pass, bool youTurn, Boundary boundary, List<Vec3> headland, int skipRows = 0,
+            Rig? rig = null)
         {
+            var g = rig ?? Rig.Graeme;
             ConfigurationStore.SetInstance(new ConfigurationStore());
             var c = ConfigurationStore.Instance;
             c.Vehicle.Wheelbase = 2.5;
@@ -93,17 +108,17 @@ public class OpenCurveEndTurnTests
             c.Vehicle.AntennaOffset = 0;
             c.Vehicle.AntennaHeight = 0;
             c.Guidance.GoalPointLookAheadHold = 4;
-            c.Guidance.UTurnRadius = 6;
+            c.Guidance.UTurnRadius = g.TurnRadius;
             c.Guidance.UTurnExtension = 20;
-            c.Guidance.UTurnDistanceFromBoundary = 4;
+            c.Guidance.UTurnDistanceFromBoundary = g.DistanceFromBoundary;
             c.Guidance.UTurnStyle = 0;
             c.Guidance.UTurnSmoothing = 14;
-            c.Tool.Width = ToolWidth;
+            c.Tool.Width = g.ToolWidth;
             c.NumSections = 2;
-            c.Tool.SetSectionWidth(0, 300);
-            c.Tool.SetSectionWidth(1, 300);
+            c.Tool.SetSectionWidth(0, g.ToolWidth * 50);
+            c.Tool.SetSectionWidth(1, g.ToolWidth * 50);
             c.Tool.Overlap = 0;
-            c.Tool.Offset = 1.5;
+            c.Tool.Offset = g.ToolOffset;
             c.Connections.IsDualGps = true;
             c.Connections.AutoDualFix = false;
 
@@ -416,6 +431,42 @@ public class OpenCurveEndTurnTests
         });
     }
 
+    [Test]
+    public void At_the_corner_left_out_a_turn_whose_next_pass_starts_ahead_of_it_is_made()
+    {
+        // The tester's drive: pass 1 down the west side towards A, a 16 m implement, turn radius 8 m,
+        // 2 m from the boundary. The corner left out is the headland there: the turn is built in the
+        // strip past A, and it hands over to pass 2 before pass 2's line begins (its line, like every
+        // pass's, ends at the curve's end). That start is ahead of the tractor, the way it then
+        // drives: nothing to refuse. On f45e9429 the turn was built and refused every half second
+        // ("the next pass ends before this end"), and AutoSteer went off past the end of pass 1.
+        var (fence, headland, curve) = WideToolCornerField.Value;
+        using var drive = new Drive(curve, 1, youTurn: true, BoundaryOf(fence), headland,
+            rig: new Rig(ToolWidth: 16, ToolOffset: 0, TurnRadius: 8, DistanceFromBoundary: 2));
+        drive.Start(-300.069, 178.129, 187.64 * Math.PI / 180);
+        drive.Run(30 * 150);
+
+        var turns = Turns(drive.Samples);
+        Assert.That(turns, Is.Not.Empty, "a U-turn at the corner: " +
+            string.Join(" | ", drive.Samples.Select(s => s.Reason).Where(r => r != null).Distinct().Take(6)) +
+            "; AutoSteer off: " + drive.DisengageReason);
+        var t = turns[0];
+        int after = drive.Samples.FindIndex(x => x.Tick > t.Start.Tick && !x.InTurn && x.Pass == t.To);
+        // Handed over short of where pass 2's line begins, the tractor drives on to it: 10 to 14 s
+        // later (28 to 39 m on at 10 km/h) it is on the line.
+        var settled = drive.Samples.Skip(after + 30 * 10).Take(30 * 4).ToList();
+        var landing = PassLine(curve, 2, 16, 8);
+        Assert.Multiple(() =>
+        {
+            Assert.That(t.To, Is.EqualTo(2), "onto the next pass");
+            Assert.That(after, Is.GreaterThan(0), "the turn handed over");
+            Assert.That(drive.DisengageReason, Is.Null, "AutoSteer stayed on");
+            Assert.That(settled, Is.Not.Empty, "driven on after the turn");
+            Assert.That(settled.Max(x => Off(landing, x)), Is.LessThan(0.5), "on pass 2's line after the turn: " +
+                string.Join(", ", settled.Where((_, i) => i % 30 == 0).Select(x => $"({x.E:F1},{x.N:F1}) {Off(landing, x):F2} m")));
+        });
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void An_outer_pass_in_the_headland_band_turns_at_the_turn_line(bool withHeadland)
@@ -455,8 +506,8 @@ public class OpenCurveEndTurnTests
         });
     }
 
-    private static List<Vec3> PassLine(TrackModel curve, int pass)
-        => CurveProcessing.CurvePass(curve.Points, Models.Track.PassGeometry.Offset(curve, pass, ToolWidth), false, 6).Points;
+    private static List<Vec3> PassLine(TrackModel curve, int pass, double toolWidth = ToolWidth, double turnRadius = 6)
+        => CurveProcessing.CurvePass(curve.Points, Models.Track.PassGeometry.Offset(curve, pass, toolWidth), false, turnRadius).Points;
 
     private static double Off(List<Vec3> line, Sample s) => line.Min(p => Dist(s.E, s.N, p));
 }

@@ -120,6 +120,9 @@ In the board's Planning column: designs to agree before they become a sprint.
 
 ## Rules for every sprint
 
+- **A PR comes with a clean harness round**, run by its author
+  ([CONTRIBUTION_GATE_PLAN.md](CONTRIBUTION_GATE_PLAN.md)); the gate is in place before Sprint 1
+  takes PRs.
 - **Bug fixes first.** Fixes go to develop at any time; a sprint's group fills what is left of its
   six weeks.
 - **A sprint ends like the refactor did:** a harness round with the sprint's area in focus, a short

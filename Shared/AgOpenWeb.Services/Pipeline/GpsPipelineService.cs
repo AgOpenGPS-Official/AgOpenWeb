@@ -399,8 +399,21 @@ public sealed class GpsPipelineService : IGpsPipelineService
     /// When true, ProcessCycle runs synchronously on the calling thread instead
     /// of Task.Run. Eliminates async timing issues in tests: every GPS frame
     /// produces its result before the next frame is sent.
+    /// Switching it on waits for a cycle already running in the background: the scenario rigs
+    /// switch to it after turning off the simulator, whose last fix still had its cycle running,
+    /// and the rig's first fix entered a second cycle (the ISOBUS harness, 1 Dec 2026).
     /// </summary>
-    public bool SynchronousMode { get; set; }
+    public bool SynchronousMode
+    {
+        get => _synchronousMode;
+        set
+        {
+            _synchronousMode = value;
+            if (value && !SpinWait.SpinUntil(() => Volatile.Read(ref _processing) == 0, TimeSpan.FromSeconds(10)))
+                throw new InvalidOperationException("Synchronous mode: the GPS cycle running in the background did not finish in 10 s.");
+        }
+    }
+    private volatile bool _synchronousMode;
 
     // #169 stall diagnostics (see OnGpsDataUpdated).
     private static readonly TimeSpan StallLogThreshold = TimeSpan.FromSeconds(1);

@@ -41,10 +41,11 @@ public interface IPolygonOffsetService
     /// Round the ring's outside corners (those of the area it encloses) to <paramref name="radius"/>
     /// by morphological opening: shrink by the radius, grow back with round joins. The ring only
     /// moves inward, and only at a corner tighter than the radius; an inside corner stays as it is.
-    /// Null when the opening is not one ring (a part narrower than twice the radius cut the area
-    /// in two, or nothing is left). The ring keeps the input's winding.
+    /// One ring for each piece of the opening: a part narrower than twice the radius (a neck)
+    /// drops out and cuts the area in two, each piece rounded on its own. Empty when nothing is
+    /// left. Each ring keeps the input's winding.
     /// </summary>
-    List<Vec2>? RoundOutsideCorners(List<Vec2> ring, double radius);
+    IReadOnlyList<List<Vec2>> RoundOutsideCorners(List<Vec2> ring, double radius);
 
     /// <summary>
     /// Create multiple concentric offset polygons (for multi-pass headlands).

@@ -5,6 +5,7 @@ Work being done or agreed, one file per plan. Each starts with a **Status** line
 | Plan | Status |
 |---|---|
 | [ADD_ON_CARDS_PLAN.md](ADD_ON_CARDS_PLAN.md) | Web cards and the card pane built (#503, #513); the drawer, one device run and the add-on author page left (#456) |
+| [CONTRIBUTION_GATE_PLAN.md](CONTRIBUTION_GATE_PLAN.md) | Agreed, not started: after Release 1 every PR (the maintainer's too) is a complete package: the change and a signed, clean harness round on it, checked by a required `harness-report` check |
 | [GPS_RECEIVER_SENTENCES_PLAN.md](GPS_RECEIVER_SENTENCES_PLAN.md) | In progress: receivers straight to the app |
 | [HARNESS_EVIDENCE_PLAN.md](HARNESS_EVIDENCE_PLAN.md) | In progress: harnesses overnight only, a fix proven by a unit test built from the finding's saved dump; evidence capture built for the job harnesses (#873), the other harnesses left |
 | [HARNESS_SPEED_PLAN.md](HARNESS_SPEED_PLAN.md) | In progress: short runs, one job nightly, slow harnesses only when changed, Runner tooling, fix-vs-base comparison, port guard; memory threshold and a week's measurement left |
