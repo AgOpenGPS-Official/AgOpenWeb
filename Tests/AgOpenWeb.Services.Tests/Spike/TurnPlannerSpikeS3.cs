@@ -80,6 +80,7 @@ public class TurnPlannerSpikeS3
         foreach (var (kind, amount) in segs)
         {
             double len = amount * r;
+            if (len < 1e-6) continue;   // a part of no length adds no point (two points in one place read as a kink)
             int n = Math.Max(1, (int)Math.Ceiling(len / step));
             double ds = len / n;
             for (int i = 0; i < n; i++)

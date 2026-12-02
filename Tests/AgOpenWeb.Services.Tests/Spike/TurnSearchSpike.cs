@@ -115,6 +115,12 @@ public static class TurnSearchSpike
         return true;
     }
 
+    /// <summary>SPIKE_MAX_POSES: the search stops after this many poses. SPIKE_MAX_TURN="a,b": a turn longer than
+    /// a times the direct curve plus b metres is refused, with a message.</summary>
+    private static int MaxPoses => int.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_POSES"), out int v) ? v : 0;
+    private static (double A, double B)? MaxTurn => Environment.GetEnvironmentVariable("SPIKE_MAX_TURN") is { } t
+        ? (double.Parse(t.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(t.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture)) : null;
+
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce; }
@@ -127,8 +133,13 @@ public static class TurnSearchSpike
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plan = new Plan();
+        int bestAt = 0; double direct = 0; var steps = new System.Text.StringBuilder();
         void Done(int expansions)
         {
+            if (Environment.GetEnvironmentVariable("SPIKE_SEARCHLOG") is { } log)
+                lock (Cache)
+                    File.AppendAllText(log, FormattableString.Invariant(
+                        $"{(plan.Found ? 1 : 0)},{expansions},{bestAt},{sw.Elapsed.TotalMilliseconds:F1},{plan.Length:F1},{direct:F1},{f.Width},{f.Radius},{(f.Hard ? 1 : 0)},{Math.Abs(k2 - k)},{steps},{plan.Miss}\n"));
             if (stats == null) return;
             double ms = sw.Elapsed.TotalMilliseconds;
             stats.Searches++; stats.Ms += ms; stats.MaxMs = Math.Max(stats.MaxMs, ms); stats.Expansions += expansions;
@@ -181,7 +192,8 @@ public static class TurnSearchSpike
             open.Enqueue(nodes.Count - 1, fc);
         }
         // A turn is not looked for at any price: three times the direct curve from the pass's end plus 250 m is the most.
-        limit = 3 * Heuristic(x1, end1 - dir * Math.Min(10, (end1 - yStart) * dir), th0) + 250;
+        direct = Heuristic(x1, end1 - dir * Math.Min(10, (end1 - yStart) * dir), th0);
+        limit = (MaxPoses > 0 ? 1e9 : 3 * direct + 250);
         Push(new Node(x1, yStart, th0, 0, true, -1));
 
         double bestCost = double.MaxValue; int bestNode = -1; List<(double X, double Y)>? bestShot = null; Piece? bestTo = null;
@@ -191,7 +203,7 @@ public static class TurnSearchSpike
             if (fCost >= bestCost) break;
             var nd = nodes[idx];
             if (seen.TryGetValue(Key(nd.X, nd.Y, nd.Th, nd.OnPass), out double sg) && sg < nd.G) continue;
-            if (++expansions > cap) break;
+            if (++expansions > (MaxPoses > 0 ? MaxPoses : cap)) break;
             double leave = nd.OnPass ? (end1 - nd.Y) * dir : 0;   // pass left unworked when the turn starts here
 
             // The direct curve from here onto the next pass, the cheapest that the rig can drive.
@@ -220,7 +232,7 @@ public static class TurnSearchSpike
                     cost += seg * Rate(path[i].X, path[i].Y);
                 }
                 if (!ok) { blocked = "the rig would not clear the boundary"; continue; }
-                if (cost < bestCost) { bestCost = cost; bestNode = idx; bestShot = path; bestTo = sh.Goal.To; }
+                if (cost < bestCost) { bestCost = cost; bestNode = idx; bestShot = path; bestTo = sh.Goal.To; bestAt = expansions; steps.Append(FormattableString.Invariant($"{expansions}:{cost:F0};")); }
                 break;
             }
 
@@ -253,7 +265,7 @@ public static class TurnSearchSpike
 
         if (bestShot == null)
         {
-            plan.Miss = expansions > cap ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
+            plan.Miss = expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
             plan.MissBy = 0; Done(expansions); return plan;
         }
         // The path: back through the poses to where it left the pass, each step redrawn at 0.5 m, then the curve onto the next pass.
@@ -286,6 +298,11 @@ public static class TurnSearchSpike
         plan.Back1 = (end1 - pts[0].Y) * dir; plan.Back2 = Math.Abs(bestTo!.End(dir) - pts[^1].Y);
         for (int i = 1; i < pts.Count; i++) plan.Length += Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
         plan.Gap = Math.Abs(bestTo.End(dir) - end1);
+        if (MaxTurn is { } mt && plan.Length > mt.A * direct + mt.B)
+        {
+            plan.Miss = FormattableString.Invariant($"the only turn found is {plan.Length:F0} m long");
+            plan.Found = false; plan.Path = null; plan.To = null;
+        }
         Done(expansions);
         return plan;
     }

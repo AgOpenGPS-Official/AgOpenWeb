@@ -433,7 +433,7 @@ public class TurnSpikeS1
                 (int K, PassTableSpikeS2.Piece P, int Dir)? planned = null;
                 TurnPlannerSpikeS3.Plan? plan = null; int sideAfter = side;
                 List<Vec3>? turnPath = null; TurnScore? cur = null; bool turning = false;
-                int offTicks = 0, engages = 0, lastTurnCycle = 0;
+                int offTicks = 0, engages = 0, lastTurnCycle = 0, turnSteps = 0; var driven = new List<(double, double)>();
                 const int MaxCycles = 400_000;
 
                 // The mode's next pass from pass k, or why there is none.
@@ -524,7 +524,7 @@ public class TurnSpikeS1
                             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
                                 Console.Error.WriteLine($"{i} TURN from pass {k} dir {dir} y {y:F1} piece {piece!.From:F0}..{piece.To:F0} -> pass {PassOf(last.X)} {plan.Word} back {plan.Back1}/{plan.Back2} start y {first.Y:F1} end y {last.Y:F1} len {plan.Length:F0}");
                             done.Add((cur.ToPass, plan.To!));   // taken: never the next pass of a later plan
-                            turning = true; side = sideAfter; turnNo++; plan = null;
+                            turning = true; turnSteps = 0; driven.Clear(); side = sideAfter; turnNo++; plan = null;
                             continue;
                         }
                         if (r.AutoSteerDisengagedThisCycle)
@@ -555,7 +555,12 @@ public class TurnSpikeS1
                             GoalPointDistance = AgOpenWeb.Services.Pipeline.GoalLookAheadDistance.For(c, SpeedKmh, xte),
                             UTurnCompensation = c.Guidance.UTurnCompensation, FixHeading = h, AvgSpeed = SpeedKmh, IsReverse = false, UTurnStyle = c.Guidance.UTurnStyle,
                         });
-                        if (o.IsTurnComplete)
+                        // The state machine hands a turn back with 4 m of it left; the follower alone says "complete"
+                        // only some metres past the path's last point, where another part of a tight turn can be nearer.
+                        var endPt = turnPath![^1];
+                        bool handBack = turnSteps * step > 0.7 * cur!.Length
+                            && Math.Sqrt(Math.Pow(endPt.Easting - e, 2) + Math.Pow(endPt.Northing - n, 2)) < 4;
+                        if (o.IsTurnComplete || handBack)
                         {
                             turning = false; cur!.Completed = true; lastTurnCycle = i; planned = null;
                             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
@@ -573,6 +578,15 @@ public class TurnSpikeS1
                         double offNow = OffPath(turnPath, e, n);
                         if (offNow < toEnd - 0.01) cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, offNow);
                         if (fd < -30) { res.End = "left the field by 30 m in a turn"; break; }
+                        // Twice the path's length driven and the follower has not said "complete": it lost the path.
+                        if (++turnSteps * step > 2 * cur.Length + 40)
+                        {
+                            res.End = "the follower did not complete the turn";
+                            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") is { } tf)
+                                File.WriteAllText(tf, "PATH " + string.Join(" ", turnPath.Select(q => FormattableString.Invariant($"{q.Easting:F2},{q.Northing:F2}"))) + "\nDRIVEN " + string.Join(" ", driven.Select(q => FormattableString.Invariant($"{q.Item1:F2},{q.Item2:F2}"))) + "\n");
+                            break;
+                        }
+                        driven.Add((e, n));
                     }
                     h += step / Wheelbase * Math.Tan(steer * Math.PI / 180.0);
                     e += Math.Sin(h) * step; n += Math.Cos(h) * step;
