@@ -133,24 +133,63 @@ public partial class YouTurnCreationService
         // Where the pass leaves the turn area on the first try: a try with the turn lines moved in
         // seats the turn back from there (YouTurnCreationInput.TurnLineEndIndex).
         int? turnLineEnd = null;
+        // Seated back along the pass (PassSeatWall), the turn lines where they are: once a try with
+        // the turn lines moved in built no turn. The lines moved in are the side fences' too, and a
+        // pass nearer a side fence than the setback (the tractor's, or the one the turn lands on) was
+        // outside them: "No U-turn fits inside the boundary at this end" with room for a turn further
+        // back. The first try's pass, where the tractor is on it and its turn area; how far the
+        // implement was inside the fence's margin on the last try along the pass.
+        bool alongPass = false;
+        List<Vec3>? firstPass = null;
+        int firstLocation = -1;
+        int passStep = guidance.IsHeadingSameWay ? 1 : -1;
+        Func<Vec3, int>? turnAreaAsItIs = null;
+        double wallIntrusion = double.PositiveInfinity;
+        var tractor = new Vec3(currentPosition.Easting, currentPosition.Northing, headingRadians);
 
         while (true)
         {
-            var input = BuildCreationInput(
+            PassSeatWall.Wall? wall = alongPass
+                ? PassSeatWall.At(firstPass!, turnLineEnd!.Value, passStep, firstLocation, extraSetback, tractor, MinArcStartAhead)
+                : null;
+            // The pass outside the turn line where the wall would stand (a stretch of it that is driven
+            // through): asked of the first try's turn area before anything is built there.
+            bool wallOffTheArea = false;
+            if (wall is { } seatAt && turnAreaAsItIs != null)
+            {
+                var seatProbe = PassSeatWall.Probe(seatAt);
+                wallOffTheArea = turnAreaAsItIs(new Vec3(seatProbe.Easting, seatProbe.Northing, 0)) < 0;
+            }
+            var input = alongPass && (wall == null || wallOffTheArea) ? null : BuildCreationInput(
                 currentPosition, selectedTrack, headingRadians, abHeading, turnLeft,
                 boundary, headlandLine, guidance, turn, uTurnSkipRows, headlandCalculatedWidth,
-                extraSetback);
+                extraSetback, wall);
 
             if (input == null)
             {
+                if (alongPass)
+                {
+                    // A little further back, past the stretch outside the turn line; or no wall this far
+                    // back: it would stand at the tractor or behind it.
+                    if (wall != null && (extraSetback += SetbackStep) <= MaxExtraSetback)
+                        continue;
+                    _logger.LogWarning("[YouTurn] Seated back {S:F1} m along the pass to keep the implement clear of the hard boundary, no turn is built ({Reason}); not engaging.",
+                        extraSetback, wall == null ? "the turn would start at the tractor or behind it" : "the pass is outside the turn line there");
+                    return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true };
+                }
                 _logger.LogWarning("[YouTurn] Failed to build creation input - no boundary available?");
                 return new TurnPathResult(null, false);
             }
             if (extraSetback > 0) input.TurnLineEndIndex = turnLineEnd;
+            turnAreaAsItIs ??= input.IsPointInsideTurnArea;
 
             var output = CreateTurn(input);
             if (turnLineEnd == null && output.Success && output.TurnLineEndIndex >= 0)
+            {
                 turnLineEnd = output.TurnLineEndIndex;
+                firstPass = input.GuidancePoints;
+                firstLocation = input.CurrentLocationIndex;
+            }
 
             if (output.Success && output.TurnPath != null && output.TurnPath.Count > 10)
             {
@@ -227,6 +266,16 @@ public partial class YouTurnCreationService
 
                     if (!clearance.IsClear)
                     {
+                        // Seated back along the pass, a fence beside the pass stays as near the
+                        // implement: when a try further back brought it no nearer to clear, none
+                        // will, and each try is a turn built.
+                        if (alongPass && clearance.MaxIntrusion > wallIntrusion - 0.01)
+                        {
+                            _logger.LogWarning("[YouTurn] Seated back {S:F1} m along the pass the implement is still {I:F2} m inside the hard boundary's margin (a fence beside the pass); not engaging.",
+                                extraSetback, clearance.MaxIntrusion);
+                            return new TurnPathResult(null, UsedFallback: false) { ClearanceBlocked = true };
+                        }
+                        if (alongPass) wallIntrusion = clearance.MaxIntrusion;
                         extraSetback += Math.Max(SetbackStep, clearance.MaxIntrusion);
                         if (extraSetback <= MaxExtraSetback)
                         {
@@ -266,7 +315,17 @@ public partial class YouTurnCreationService
                 return new TurnPathResult(path, UsedFallback: false) { ArcStart = output.ArcStart };
             }
 
-            // Creation failed outright.
+            // Creation failed outright. On a try with the turn lines moved in, the lines beside the
+            // pass moved in too: the same setback along the pass instead (PassSeatWall), where that
+            // is still ahead of the tractor.
+            if (extraSetback > 0 && !alongPass && turnLineEnd != null && firstPass != null
+                && PassSeatWall.At(firstPass, turnLineEnd.Value, passStep, firstLocation, extraSetback, tractor, MinArcStartAhead) != null)
+            {
+                _logger.LogDebug("[YouTurn] With the turn lines moved in {S:F1} m no turn is built ({Reason}); seating it back along the pass instead",
+                    extraSetback, output.FailureReason ?? "unknown");
+                alongPass = true;
+                continue;
+            }
             if (hardOuter)
             {
                 _logger.LogWarning("[YouTurn] Turn creation failed near a hard boundary ({Reason}); not engaging.",
@@ -330,7 +389,8 @@ public partial class YouTurnCreationService
         YouTurnWorkingState turn,
         int uTurnSkipRows,
         double headlandCalculatedWidth,
-        double extraInwardSetback = 0.0)
+        double extraInwardSetback = 0.0,
+        PassSeatWall.Wall? wall = null)
     {
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid)
         {
@@ -351,8 +411,9 @@ public partial class YouTurnCreationService
         //  = 0: turn may touch the outer boundary
         //  < 0: turn may extend past the outer boundary
         // Base setback, plus any extra the clearance loop asked for to pull the
-        // turn further inside a hard boundary.
-        double distanceFromBoundary = config.Guidance.UTurnDistanceFromBoundary + extraInwardSetback;
+        // turn further inside a hard boundary. Seated back along the pass (wall), the turn lines stay
+        // where they are and the turn area ends at the wall, the extra setback before the pass's end.
+        double distanceFromBoundary = config.Guidance.UTurnDistanceFromBoundary + (wall == null ? extraInwardSetback : 0.0);
         List<Vec2>? turnBoundaryVec2;
         if (distanceFromBoundary > 0.1)
             turnBoundaryVec2 = _polygonOffsetService.CreateInwardOffset(outerPoints, distanceFromBoundary);
@@ -366,7 +427,18 @@ public partial class YouTurnCreationService
             _logger.LogDebug("[YouTurn] Offset failed, using outer boundary directly");
             turnBoundaryVec2 = outerPoints;
         }
+        if (wall is { } cutAt)
+        {
+            var cut = PassSeatWall.Cut(turnBoundaryVec2, cutAt);
+            if (cut == null)
+            {
+                _logger.LogDebug("[YouTurn] The pass is not inside the turn line {S:F1} m before its end; no turn seated there", extraInwardSetback);
+                return null;
+            }
+            turnBoundaryVec2 = cut;
+        }
         var turnBoundaryVec3 = _polygonOffsetService.CalculatePointHeadings(turnBoundaryVec2);
+        if (wall is { } along) PassSeatWall.HeadingsAlongWall(turnBoundaryVec3, along);
 
         var headlandBoundaryVec2 = _polygonOffsetService.CreateInwardOffset(outerPoints, totalHeadlandWidth);
         if (headlandBoundaryVec2 == null || headlandBoundaryVec2.Count < 3)
@@ -407,10 +479,17 @@ public partial class YouTurnCreationService
         // A stretch outside the turn line that stays inside the fence is driven through, on this
         // pass and on the next (FindCurveOutTurnPoint): the one test for both.
         Func<Vec3, bool> isPointDrivenThrough = p => boundary.OuterBoundary.IsPointInside(p.Easting, p.Northing);
+        // Beside a hard fence the stretch is driven through only where the rig fits (the implement's
+        // ends and the wheels inside the fence), as the state machine finds the same end. This pass
+        // is the tractor's line, walked the way it is driven; the next pass is walked from abreast
+        // of the tractor towards this end, against the way it will be driven, so its sides change
+        // places.
+        var rig = PassEnds.RigSides(config, onToolLine: false);
+        var rigFits = PassEnds.RigFits(boundary.OuterBoundary, rig);
         var passEnd = PassEnds.Find(currentCurvePoints, currentLocationIndex, guidance.IsHeadingSameWay,
             p => isPointInsideTurnArea(p) == 0, turnBoundaryVec3,
             isPointDrivenThrough,
-            m => _logger.LogDebug("[YouTurn] Pass {Path}: {What}", guidance.HowManyPathsAway, m));
+            m => _logger.LogDebug("[YouTurn] Pass {Path}: {What}", guidance.HowManyPathsAway, m), rigFits);
         if (passEnd is { } end)
             _logger.LogDebug("[YouTurn] End of pass {Path} ahead at ({E:F1},{N:F1}), point {Idx} of {Count}",
                 guidance.HowManyPathsAway, end.Crossing.Easting, end.Crossing.Northing, end.OutsideIndex, currentCurvePoints.Count);
@@ -426,6 +505,7 @@ public partial class YouTurnCreationService
             BoundaryTurnLines = boundaryTurnLines,
             IsPointInsideTurnArea = isPointInsideTurnArea,
             IsPointDrivenThrough = isPointDrivenThrough,
+            RigFitsBetween = PassEnds.RigFits(boundary.OuterBoundary, rig.Mirrored),
 
             // The single generator walks these points (the current offset pass).
             GuidancePoints = currentCurvePoints,

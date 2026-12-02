@@ -77,6 +77,46 @@ public class PolygonOffsetService : IPolygonOffsetService
         return result;
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<List<Vec2>> RoundOutsideCorners(List<Vec2> ring, double radius)
+    {
+        WorkCounters.PolygonOffsetPoints += ring?.Count ?? 0;
+        var pieces = new List<List<Vec2>>();
+        if (ring == null || ring.Count < 3) return pieces;
+        if (radius < 0.05) { pieces.Add(new List<Vec2>(ring)); return pieces; }
+
+        var path = new Path64(ring.Count);
+        foreach (var pt in ring)
+            path.Add(new Point64((long)(pt.Easting * Scale), (long)(pt.Northing * Scale)));
+        bool positive = Clipper.Area(path) > 0;
+        if (!positive) path.Reverse(); // offset an anticlockwise ring: the pieces come out positive
+        var paths = new Paths64 { path };
+        // A neck narrower than twice the radius leaves the shrunk area in pieces: each is grown
+        // back on its own (one offset of them all would join them again where they grow into
+        // each other), so each piece of the turn area keeps its corners rounded.
+        var shrunk = new Paths64();
+        var inward = new ClipperOffset { ArcTolerance = Scale * 0.02 }; // arcs within 2 cm
+        inward.AddPaths(paths, JoinType.Round, EndType.Polygon);
+        inward.Execute(-radius * Scale, shrunk);
+        foreach (var piece in shrunk)
+        {
+            if (piece.Count < 3 || !Clipper.IsPositive(piece)) continue; // a hole (Clipper's outer rings are positive)
+            var grown = new Paths64();
+            var outward = new ClipperOffset { ArcTolerance = Scale * 0.02 };
+            outward.AddPaths(new Paths64 { piece }, JoinType.Round, EndType.Polygon);
+            outward.Execute(radius * Scale, grown);
+            foreach (var g in grown)
+            {
+                if (g.Count < 3 || !Clipper.IsPositive(g)) continue;
+                if (!positive) g.Reverse();
+                var result = new List<Vec2>(g.Count);
+                foreach (var pt in g) result.Add(new Vec2(pt.X / Scale, pt.Y / Scale));
+                pieces.Add(result);
+            }
+        }
+        return pieces;
+    }
+
     /// <summary>
     /// Create inward offset using Clipper library directly.
     /// Best for straight-edge boundaries where we want clean, sharp corners.

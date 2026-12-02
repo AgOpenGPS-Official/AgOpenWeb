@@ -34,7 +34,7 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 /// <summary>
 /// What the GPS cycle (<see cref="GpsPipelineService"/>) puts out, fix by fix, on a whole drive,
 /// held in <c>TestData/GpsCycle/*.txt.gz</c> (one line per fix; <c>gunzip -c</c> to read). The refactor in
-/// <c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 8) splits the cycle into steps without
+/// <c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c> (item 8) splits the cycle into steps without
 /// changing what it does: every fix of these drives must give the same result after it.
 ///
 /// Each drive is closed loop, as on a tractor: the real cycle with its real guidance, U-turns,

@@ -17,7 +17,7 @@ using NSubstitute;
 namespace AgOpenWeb.ViewModels.Tests;
 
 /// <summary>
-/// The domains the MainViewModel refactor takes out into services (<c>Plans/MAINVIEWMODEL_REFACTOR_PLAN.md</c>,
+/// The domains the MainViewModel refactor takes out into services (<c>Plans/Completed/MAINVIEWMODEL_REFACTOR_PLAN.md</c>,
 /// items 1-5: flags, headland, boundary and import, tracks), each driven through the public members
 /// the web wiring calls, step by step, as an operator would. After every step the test records what
 /// changed in the view model (<see cref="VmStateReader"/>) and in the field's files on disk, in

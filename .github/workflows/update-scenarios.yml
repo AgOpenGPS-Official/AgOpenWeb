@@ -35,12 +35,12 @@ permissions:
   contents: read
 
 env:
-  DOTNET_VERSION: '10.0.401'   # as build-and-release.yml
+  DOTNET_VERSION: '10.0.404'   # as build-and-release.yml
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 concurrency:
-  group: update-scenarios
+  group: update-scenarios-${{ github.ref }}  # by branch: a round's run must not cancel develop's
   cancel-in-progress: true
 
 jobs:
@@ -54,6 +54,8 @@ jobs:
 
       - name: Anything new since the last night?
         id: fresh
+        env:
+          NIGHTLY_ALWAYS: ${{ vars.NIGHTLY_ALWAYS }}
         run: |
           # A slow harness: only when what it covers changed, and on Sundays (the script).
           .github/scripts/nightly-fresh.sh "${{ inputs.nightly }}" \

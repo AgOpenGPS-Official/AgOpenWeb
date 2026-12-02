@@ -40,7 +40,7 @@ public static partial class RemoteServerWiring
         // next one (BACKEND-NOT-FREED-AFTER-EXIT); the next backend then wires its own.
         server.Stopped += () =>
         {
-            vm.StopBackgroundLoops();
+            WebBackend.StopServices(services, vm); // the view model's loops, then the services
             if (ReferenceEquals(AgShareRemote.Ui, dispatcher)) AgShareRemote.Ui = null;
             BugReportRemote.Stop();
         };
@@ -66,6 +66,7 @@ public static partial class RemoteServerWiring
                     void CaptureBoundaryImagery(System.Collections.Generic.IReadOnlyList<(double E, double N)> pts)
                     {
                         if (vm.GetBoundaryImageryBounds(pts) is not { } bb) return;
+                        var startedIn = vm.ActiveField; // its result goes to this field only (#969)
                         _ = System.Threading.Tasks.Task.Run(async () =>
                         {
                             var outPath = System.IO.Path.Combine(
@@ -76,10 +77,10 @@ public static partial class RemoteServerWiring
                             dispatcher.Post(() =>
                             {
                                 if (!ok) { server.ShowToast("No aerial imagery: no internet?"); return; }
-                                vm.ApplyCapturedBackground(outPath,
-                                    bb.nwLat, bb.nwLon, bb.seLat, bb.seLon,
-                                    bb.mercMinX, bb.mercMaxX, bb.mercMinY, bb.mercMaxY);
-                                server.ShowToast("Aerial imagery saved");
+                                if (vm.ApplyCapturedBackground(startedIn, outPath,
+                                        bb.nwLat, bb.nwLon, bb.seLat, bb.seLon,
+                                        bb.mercMinX, bb.mercMaxX, bb.mercMinY, bb.mercMaxY))
+                                    server.ShowToast("Aerial imagery saved");
                             });
                         });
                     }
@@ -395,6 +396,9 @@ public static partial class RemoteServerWiring
                                     return;
                                 case "headland.deleteAll":
                                     vm.RemoteDeleteAllHeadland();
+                                    return;
+                                case "headland.undo": // the builder's last edit (#978)
+                                    vm.RemoteUndoHeadland();
                                     return;
                                 case "headland.rename": // arg = "index,new name" (name may contain commas)
                                 {
@@ -1108,6 +1112,7 @@ public static partial class RemoteServerWiring
                             steerSvc.GpsEpochs.IncompleteEpochs);
                     };
 
+                    server.HeadlandCanUndoProvider = () => vm.CanUndoHeadland; // #978
                     server.HeadlandSegsProvider = () =>
                     {
                         var segs = vm.HeadlandSegments;

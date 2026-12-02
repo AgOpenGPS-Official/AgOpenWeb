@@ -20,13 +20,12 @@ permissions:
   contents: read   # CI only — no releases here
 
 env:
-  # Pinned: workload set 10.0.402.1 names an iOS manifest (27.1.10018) that is not
-  # on NuGet yet, so 'dotnet workload install android' fails. Back to 10.0.x and drop
-  # ANDROID_WORKLOAD_VERSION once that is published.
+  # One number for the SDK and the workload sets the Android and iOS jobs install (iOS 27.2.10000
+  # in 10.0.404 needs Xcode 27.2, the build-ios job's image). A workload set is pinned, not the
+  # newest: 10.0.402.1 named an iOS manifest not yet on NuGet and broke the Android install.
   # global.json holds dotnet to SDK 10 (runner images from 2026-11-11 carry SDK 11.0.100,
   # which dotnet would otherwise pick, and its workload install fails); change both together.
-  DOTNET_VERSION: '10.0.401'
-  ANDROID_WORKLOAD_VERSION: '10.0.401.1'
+  DOTNET_VERSION: '10.0.404'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -111,9 +110,13 @@ jobs:
       # Weblate's own PRs (from its fork, as the weblate user) are how they arrive.
       # HEAD is the PR's merge commit; its first parent is the base branch as merged,
       # so a Weblate merge on develop while the PR is open isn't counted against it
-      # (pull_request.base.sha can be older than that).
+      # (pull_request.base.sha can be older than that). This repo's develop -> main sync
+      # carries Weblate's merges on develop, so it is not checked.
       - name: Check language files are untouched
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'weblate'
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.user.login != 'weblate' &&
+          !(github.base_ref == 'main' && github.head_ref == 'develop' &&
+            github.event.pull_request.head.repo.full_name == github.repository)
         run: |
           git fetch --no-tags --depth=2 origin ${{ github.sha }}
           changed=$(git diff --name-only HEAD^1 HEAD -- 'Shared/AgOpenWeb.RemoteServer/wwwroot/i18n/*.json' | grep -v '/en\.json$' || true)
@@ -150,6 +153,13 @@ jobs:
 
       - name: Run Guidance Algorithm Tests
         run: dotnet run --project TestRunner/TestRunner.csproj
+
+      # Every config.set key and the code that reads it, by the compiler (Tools/settings-readers):
+      # the map must be up to date, and no setting may be read by nothing (#99, #101, #110).
+      - name: Settings reader map
+        run: |
+          dotnet restore Shared/AgOpenWeb.RemoteWiring/ --verbosity minimal
+          dotnet run --project Tools/settings-readers -c Release -- --check
 
       # The Vehicle & Tool scenario harness takes minutes too: built here, run nightly
       # (vehicle-tool-scenarios.yml).
@@ -309,7 +319,7 @@ jobs:
       - name: Install Android workload
         run: |
           for i in 1 2 3; do
-            dotnet workload install android --version "$ANDROID_WORKLOAD_VERSION" && break
+            dotnet workload install android --version "$DOTNET_VERSION" && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10
           done
@@ -327,27 +337,27 @@ jobs:
           done
 
   build-ios:
-    runs-on: macos-26
+    # The Xcode 27 image (macos-26 tops out at Xcode 26.6): the iOS workload in workload set
+    # 10.0.404, 27.2.10000, needs Xcode 27.2 or later, as on a Mac kept up to date.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/sharpisoterm-cache
 
-      - name: Select Xcode 26.4.1
-        # The .NET for iOS workload is pinned to 26.4.x via dotnet-ios-rollback.json to match
-        # Xcode_26.4.1.app on macos-26 (the runner's 26.5 beta has no downloaded iOS platform).
-        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app
+      - name: Select Xcode 27.2
+        # The image's default is 27.1; the workload checks the version (ValidateXcodeVersion).
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Install iOS workload (pinned to 26.4.x)
+      - name: Install iOS workload (workload set 10.0.404, iOS 27.2.10000)
         run: |
           for i in 1 2 3; do
-            dotnet workload install ios \
-              --from-rollback-file .github/workflows/dotnet-ios-rollback.json \
+            dotnet workload install ios --version "$DOTNET_VERSION" \
               && break
             echo "Attempt $i failed, retrying in 10s..."
             sleep 10

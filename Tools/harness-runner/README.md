@@ -40,12 +40,58 @@ harnesses on a development machine, where the app and other runs share its ports
     8, 4 and 2: every report's pace check at 0 lag, every finding the same. A shard whose report
     shows AgOpenWeb behind the fixes fails the comparison as starved (`!!`).
 
+  - **Named shards.** An entry of `AGOPENWEB_SCENARIO_ONLY` may be `name=selector`: the selector is
+    the shard's ONLY, the name its container and folder (`sweep-pivot=PivotLength:1|tool.type:tbt`; a selector may hold
+    `|` and `.`, a container name cannot).
+- **A whole round** (every harness, a fix against its base): `run-round.sh <fix> <base> [out]`
+  runs each harness once, in one of two places, so a round takes about 40 minutes. GitHub takes
+  Vehicle & Tool, the working day, GPS/NTRIP and Update (`GITHUB_PART`), dispatched on the pushed
+  branch at the fix and compared with their nightly runs (`BASE_SHAS`, default the base commit;
+  `GITHUB_BASES` gives one workflow a base of its own). The host takes the rest, all the comparisons
+  at once, the job harness in the nightly's groups and one container a job, the base side from its
+  cache when it has run before. The host is six cores: the fix side of the whole round needs about
+  90 minutes of it packed perfectly (round 4 took 2 h 18 on it alone), and GitHub runs its part on
+  runners of its own. A line per comparison is printed at the end. `GITHUB_PART=` runs everything on
+  the host.
+- **A round on AWS spot** (`spot-round.sh`): the same round on one 64-core spot instance, started for
+  the round and terminated when it ends, fix and base on the same machine and nothing on GitHub.
+  `spot-round.sh setup` once (a key pair, a security group, a launch template, and an EBS volume
+  holding the cache: the base results, the builds and NuGet, kept between rounds; Docker's own data
+  is on the instance's local NVMe disk, so the instance types are the "d" ones),
+  then `spot-round.sh run <fix> <base> [out]`; `status` and `down` show and end an instance. The
+  round runs on the instance itself (a clone of the repository on the volume, at the fix, with this
+  checkout's harness tooling over it; the refs must be pushed), so this machine only follows its log:
+  Ctrl-C or a lost network leave it running, and `spot-round.sh watch` follows it again, copies the
+  results and ends the instance. SSH is opened to this machine's address only; the instance ends
+  itself an hour after its round if nobody came for the results (they stay on the volume) and after
+  `SPOT_MAX_HOURS` (default 4) whatever happens; a spot instance taken back mid-round loses the
+  round: run it again. Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
+  the harnesses are paced, and the working day at pace 4 (`AGOPENWEB_DAY_PACE`, 25x). About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
+  piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
+  (selected by the harness's own rule, so the base commit's harness runs them too; the longest about
+  16 minutes on a spot instance; a comparison with a base from before the implement type row had a
+  group of its own runs both sides in `sweep-shards-before.txt`'s, whose longest is 40 minutes).
+  `sweep-shards.py check` stops the round when the shards do not split both sides' sweep tables,
+  every row in one shard; the Vehicle & Tool workflow runs the same shards as its
+  matrix. `github-compare.sh start <branch>` dispatches the eleven workflows on the branch (or those
+  `WORKFLOWS` names), and `github-compare.sh compare <branch>` compares their reports with the
+  nightly runs on develop (`BASE_SHAS` names the base commits). Both exit 1 on anything new, gone or
+  marked `!!`.
+
 Each container has its own network, so runs side by side don't share UDP 9999/8888. They do share
 the CPU, and a starved run misses its watchdogs and reports it (a false `AUTOSTEER-DROPPED`,
 2026-11-10, a build beside an unlimited run). So a whole harness gets `--cpus 4` and a shard
-`--cpus 2`, and `runner-compare.sh` starts at most the host's threads over that many at once (12 on
-the 6-core Mac mini: three whole runs or six shards), the rest waiting for a slot (`CPUS`, `MAX_RUNS`
-to change them); a run started by hand needs `--cpus 4` too.
+`--cpus 2`, and the host's threads are shared by every comparison running on it, not shared out per
+comparison: `runner-compare.sh` starts a container when the `--cpus` of all the harness containers
+there plus its own fit in `CPU_BUDGET` (default the host's 12 on the 6-core Mac mini), checked under
+a lock on the machine the comparisons are started from, so several comparisons run at once and the
+host stays full (`CPUS` changes a container's share, `MAX_RUNS` caps one comparison's containers);
+a run started by hand needs `--cpus 4` too and counts against the budget. The run that has waited
+longest, across every comparison (a ticket each in `$TMPDIR/aow-runner-queue`), has its threads kept
+for it, and the others start only in what is left: without it a whole harness waiting for 4 threads
+was passed by the shards, which took each pair of threads as it came free (round 5's web client
+waited 50 minutes, 28 Nov 2026); strictly first-come instead left threads idle and the job harness
+crawling (the final round's first try).
 
 They share the disk as well: a container keeps its clone and build (about 0.8 GB, a web client one
 2.8 GB) until it is removed. `runner-compare.sh` copies each one's `/out` and removes it as soon as
