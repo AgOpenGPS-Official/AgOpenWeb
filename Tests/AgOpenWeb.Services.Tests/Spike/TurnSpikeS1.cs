@@ -62,8 +62,86 @@ public class TurnSpikeS1
         public List<(string Name, List<Wgs84> Points)> Tracks = new();
     }
 
+    /// <summary>
+    /// S4: fields nobody drew. SPIKE_FIELDS=gen:count:seed makes that many, of six kinds (slanted
+    /// ends, an acute tip, a bay in an end, a neck, a bay in a side, a blob), each turned to a
+    /// random heading, with one AB line at a random angle through its middle.
+    /// </summary>
+    private static List<FieldData> Generated(int count, int seed)
+    {
+        var rnd = new Random(seed);
+        double U(double a, double b) => a + rnd.NextDouble() * (b - a);
+        var origin = new Wgs84(39.5, -8.0);
+        var plane = new LocalPlane(origin, new SharedFieldProperties());
+        string[] kinds = { "slant", "tip", "endbay", "neck", "sidebay", "blob" };
+        var list = new List<FieldData>();
+        for (int i = 0; i < count; i++)
+        {
+            int kind = i % kinds.Length;
+            double w = U(150, 320), l = U(220, 420);
+            var pts = new List<(double X, double Y)>();
+            switch (kind)
+            {
+                case 0:
+                    pts.AddRange(new[] { (0.0, 0.0), (w, U(-80, 80)), (w + U(-40, 40), l + U(-80, 80)), (U(-40, 40), l) });
+                    break;
+                case 1:
+                    pts.AddRange(new[] { (0.0, 0.0), (w, U(-30, 30)), (w * U(0.75, 1.0), l * U(0.5, 0.8)), (w * U(0.1, 0.9), l + U(0, 120)), (U(-20, 20), l * U(0.5, 0.8)) });
+                    break;
+                case 2:
+                {
+                    double c = w * U(0.3, 0.7), half = U(20, 60), depth = U(30, 110);
+                    pts.AddRange(new[] { (0.0, 0.0), (w, 0.0), (w, l), (c + half, l), (c + half * U(0, 1), l - depth), (c - half * U(0, 1), l - depth), (c - half, l), (0.0, l) });
+                    break;
+                }
+                case 3:
+                {
+                    double neck = U(30, 90), at = l * U(0.4, 0.6), c = w * U(0.3, 0.7), len = U(10, 60);
+                    pts.AddRange(new[] { (0.0, 0.0), (w, 0.0), (w, at - len), (c + neck / 2, at), (w, at + len), (w, l), (0.0, l), (0.0, at + len), (c - neck / 2, at), (0.0, at - len) });
+                    break;
+                }
+                case 4:
+                {
+                    double at = l * U(0.3, 0.7), half = U(20, 70), depth = w * U(0.2, 0.55);
+                    pts.AddRange(new[] { (0.0, 0.0), (w, 0.0), (w, at - half), (w - depth, at - half * U(0, 1)), (w - depth, at + half * U(0, 1)), (w, at + half), (w, l), (0.0, l) });
+                    break;
+                }
+                default:
+                {
+                    double r = U(110, 190), p1 = U(0, 6.28), p2 = U(0, 6.28), a2 = U(0.1, 0.3), a3 = U(0.05, 0.2);
+                    for (int q = 0; q < 28; q++)
+                    {
+                        double th = q * 2 * Math.PI / 28, rr = r * (1 + a2 * Math.Sin(2 * th + p1) + a3 * Math.Sin(3 * th + p2) + U(-0.04, 0.04));
+                        pts.Add((rr * Math.Cos(th), rr * Math.Sin(th)));
+                    }
+                    break;
+                }
+            }
+            double rot = U(0, 2 * Math.PI), cx = pts.Average(q => q.X), cy = pts.Average(q => q.Y);
+            Wgs84 W(double x, double y)
+            {
+                double dx = x - cx, dy = y - cy;
+                return plane.ConvertGeoCoordToWgs84(new GeoCoord(dx * Math.Sin(rot) + dy * Math.Cos(rot), dx * Math.Cos(rot) - dy * Math.Sin(rot)));
+            }
+            double ab = U(0, Math.PI);
+            var fd = new FieldData { Name = $"G{i:00} {kinds[kind]}", Origin = origin, Outer = pts.Select(q => W(q.X, q.Y)).ToList() };
+            fd.Tracks.Add(($"AB {ab * 180 / Math.PI:F0} deg", new List<Wgs84>
+            {
+                plane.ConvertGeoCoordToWgs84(new GeoCoord(-50 * Math.Cos(ab), -50 * Math.Sin(ab))),
+                plane.ConvertGeoCoordToWgs84(new GeoCoord(50 * Math.Cos(ab), 50 * Math.Sin(ab))),
+            }));
+            list.Add(fd);
+        }
+        return list;
+    }
+
     internal static List<FieldData> LoadFields()
     {
+        if (Environment.GetEnvironmentVariable("SPIKE_FIELDS") is { } gen && gen.StartsWith("gen:"))
+        {
+            var a = gen.Split(':');
+            return Generated(int.Parse(a[1]), int.Parse(a[2]));
+        }
         string dir = TestContext.CurrentContext.TestDirectory;
         while (!File.Exists(Path.Combine(dir, "AgOpenWeb.sln"))) dir = Path.GetDirectoryName(dir)!;
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir,
