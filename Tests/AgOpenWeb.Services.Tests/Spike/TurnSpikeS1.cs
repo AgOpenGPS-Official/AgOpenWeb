@@ -300,6 +300,9 @@ public class TurnSpikeS1
         public double LeadImplM = -1, LeadTractorM = -1; public string? LeadNotice;
         // What the planner said of the end ahead when the app spoke: its cause, metres to it, the stretch's length.
         public string? LeadCause; public double LeadEndM = -1, LeadPieceM = -1;
+        // The GPS cycle's own time in the app (a walk on the state machine): every cycle timed.
+        public double CycleMeanMs, CycleP99Ms, CycleMaxMs, TableMs; public int CyclesOver10Ms, CyclesOver50Ms, CyclesOver100Ms;
+        public string? SlowCycles;   // the ten slowest: "ms@cycle"
         public string? Fence, Obstacles, Track;   // SPIKE_PATHS=2: the field and the tractor's track every second, to draw the walk
     }
 
@@ -832,9 +835,12 @@ public class TurnSpikeS1
                 trace?.WriteLine(FormattableString.Invariant($"AB {_a.Easting:F2},{_a.Northing:F2} h {_h:F5} w {_rig.Width} d {_rig.FromBoundary} start {startPass}"));
                 int engages = 0, offTicks = 0, lastTurnCycle = 0; bool told = false; int toldCycle = 0; string? toldText = null; AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.PassEnd? toldEnd = null;
                 const int MaxCycles = 400_000;
+                var cycleMs = new List<float>(100_000);
                 for (int i = 0; i < MaxCycles; i++)
                 {
+                    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     var r = Cycle(e, n, h);
+                    cycleMs.Add((float)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                     res.Cycles = i + 1;
                     if (_drawn != null && i % 10 == 0) _drawn.Append(FormattableString.Invariant($"{e:F1},{n:F1} "));
                     double fd = Fence(e, n);
@@ -939,6 +945,17 @@ public class TurnSpikeS1
                     h += step / Wheelbase * Math.Tan(steer * Math.PI / 180.0);
                     e += Math.Sin(h) * step; n += Math.Cos(h) * step;
                     if (i == MaxCycles - 1) res.End = "cycle cap";
+                }
+                {
+                    var order = Enumerable.Range(0, cycleMs.Count).OrderByDescending(q => cycleMs[q]).ToList();
+                    res.CycleMeanMs = cycleMs.Average(); res.CycleMaxMs = cycleMs[order[0]]; res.CycleP99Ms = cycleMs[order[cycleMs.Count / 100]];
+                    res.CyclesOver10Ms = cycleMs.Count(q => q > 10); res.CyclesOver50Ms = cycleMs.Count(q => q > 50); res.CyclesOver100Ms = cycleMs.Count(q => q > 100);
+                    res.SlowCycles = string.Join(" ", order.Take(10).Select(q => FormattableString.Invariant($"{cycleMs[q]:F1}@{q}")));
+                    if (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Enabled && AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last is { } sb)
+                    {
+                        res.TableMs = sb.TableMs; res.Searches = sb.Stats.Searches; res.SearchMs = sb.Stats.Ms; res.SearchMaxMs = sb.Stats.MaxMs;
+                        res.SearchPoses = sb.Stats.Expansions; res.SearchMaxPoses = sb.Stats.MaxExpansions;
+                    }
                 }
                 res.PassesWorked = worked.Count(pz => pz != int.MinValue);
                 res.PiecesWorked = piecesDriven.Count; res.PiecesInField = mf.Table.Pieces.Values.Sum(v => v.Count);
