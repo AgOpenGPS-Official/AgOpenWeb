@@ -65,6 +65,7 @@ public sealed class SearchTurnBuilder
             outer.IsHard, width, guidance.NudgeOffset, config.Guidance.UTurnDistanceFromBoundary, config.Guidance.UTurnRadius,
             Math.Max(reachSides.Left, reachSides.Right));
         if (_field == null || key != _key) Prepare(key, track, boundary, outer);
+        Last = this;
         _lastPass = guidance.HowManyPathsAway;
         return true;
     }
@@ -86,8 +87,10 @@ public sealed class SearchTurnBuilder
         if (!For(track)) return null;
         var (piece, s) = On(p, k);
         int dir = sameWay ? 1 : -1;
-        if (piece == null) return double.MaxValue;
+        if (piece == null) { Ahead = null; return double.MaxValue; }
         double d = (piece.End(dir) - s) * dir;
+        if (_aheadOf != (k, piece, dir)) { _aheadOf = (k, piece, dir); _aheadCause = CauseOfEnd(k, piece, dir); }
+        Ahead = d >= 0 ? new PassEnd(k, d, piece.To - piece.From, _aheadCause) : null;
         return d >= 0 ? d : double.MaxValue;
     }
 
@@ -102,7 +105,38 @@ public sealed class SearchTurnBuilder
         return Math.Atan2(c * Math.Cos(_h) + sn * Math.Sin(_h), -c * Math.Sin(_h) + sn * Math.Cos(_h));
     }
 
-    /// <summary>Is there such a pass in the field at all.</summary>
+    /// <summary>What ends a stretch of pass.</summary>
+    public enum EndCause { Boundary, Obstacle, EndOfLine }
+
+    /// <summary>The end ahead of the tractor on the pass it drives: the data a warning needs. How far it is, how long
+    /// the stretch of pass is (so a share of it left can be told), and what ends it.</summary>
+    public readonly record struct PassEnd(int Pass, double Distance, double Length, EndCause Cause)
+    {
+        public double ShareLeft => Length > 0 ? Math.Clamp(Distance / Length, 0, 1) : 0;
+    }
+
+    /// <summary>The end ahead, from the last <see cref="DistanceToEnd"/> (every GPS cycle on a pass); null on no stretch of pass.</summary>
+    public PassEnd? Ahead { get; private set; }
+    /// <summary>SPIKE: the builder in use, for the walker to read <see cref="Ahead"/>.</summary>
+    public static SearchTurnBuilder? Last;
+    private (int, PassTables.Piece?, int) _aheadOf; private EndCause _aheadCause;
+
+    private EndCause CauseOfEnd(int k, PassTables.Piece piece, int dir)
+    {
+        var f = _field!; var line = f.Lines.Get(k)!;
+        // Just past the end: an obstacle nearer than the U-turn distance to the tractor or the implement, the line's own
+        // end, or else the boundary (its turn line, or a hard fence the implement would reach over).
+        for (double a = 0.25; a <= 1; a += 0.25)
+        {
+            double at = piece.End(dir) + dir * a;
+            if (at < line.Lo || at > line.Hi) return EndCause.EndOfLine;
+            var q = f.Lines.Pose(k, at);
+            if (_sdf!.Holes != null && TurnSearchSpike.ObstacleBlocks(f, _sdf, q.X, q.Y, q.Th)) return EndCause.Obstacle;
+        }
+        return EndCause.Boundary;
+    }
+
+
     public bool? HasPass(Models.Track.Track track, int k) => For(track) ? _field!.Table.Pieces.ContainsKey(k) : null;
 
     /// <summary>The turn from where the tractor is on pass k onto pass k2: kept until the tractor reaches its start;

@@ -298,6 +298,8 @@ public class TurnSpikeS1
         public List<string> Detours = new();   // the snake: the order's pass refused, another taken
         // From the app's "no turn" message to the implement, and to the tractor, reaching an obstacle on that pass: metres driven. -1: it did not.
         public double LeadImplM = -1, LeadTractorM = -1; public string? LeadNotice;
+        // What the planner said of the end ahead when the app spoke: its cause, metres to it, the stretch's length.
+        public string? LeadCause; public double LeadEndM = -1, LeadPieceM = -1;
         public string? Fence, Obstacles, Track;   // SPIKE_PATHS=2: the field and the tractor's track every second, to draw the walk
     }
 
@@ -828,7 +830,7 @@ public class TurnSpikeS1
                 using var trace = tracePath != null ? new StreamWriter(tracePath) : null;
                 trace?.WriteLine("FENCE " + string.Join(" ", _fence.Select(q => FormattableString.Invariant($"{q.Easting:F2},{q.Northing:F2}"))));
                 trace?.WriteLine(FormattableString.Invariant($"AB {_a.Easting:F2},{_a.Northing:F2} h {_h:F5} w {_rig.Width} d {_rig.FromBoundary} start {startPass}"));
-                int engages = 0, offTicks = 0, lastTurnCycle = 0; bool told = false; int toldCycle = 0; string? toldText = null;
+                int engages = 0, offTicks = 0, lastTurnCycle = 0; bool told = false; int toldCycle = 0; string? toldText = null; AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.PassEnd? toldEnd = null;
                 const int MaxCycles = 400_000;
                 for (int i = 0; i < MaxCycles; i++)
                 {
@@ -837,7 +839,7 @@ public class TurnSpikeS1
                     if (_drawn != null && i % 10 == 0) _drawn.Append(FormattableString.Invariant($"{e:F1},{n:F1} "));
                     double fd = Fence(e, n);
                     res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
-                    if (r.YouTurnNotice is { Length: > 0 } && !told) { told = true; toldCycle = i; toldText = r.YouTurnNotice; }
+                    if (r.YouTurnNotice is { Length: > 0 } && !told) { told = true; toldCycle = i; toldText = r.YouTurnNotice; toldEnd = AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Enabled ? AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.Ahead : null; }
                     if (r.YouTurn?.IsExecuting == true) told = false;
                     if (_holes.Count > 0 && _pipeline.IsAutoSteerEngaged)
                     {
@@ -845,7 +847,8 @@ public class TurnSpikeS1
                         res.WalkMinObstacle = Math.Min(res.WalkMinObstacle, to);
                         res.WalkImplMinObstacle = Math.Min(res.WalkImplMinObstacle, io);
                         if (!told) { res.UntoldMinObstacle = Math.Min(res.UntoldMinObstacle, to); res.UntoldImplMinObstacle = Math.Min(res.UntoldImplMinObstacle, io); }
-                        if (told && io < 0 && res.LeadImplM < 0) { res.LeadImplM = (i - toldCycle) * step; res.LeadNotice = toldText; }
+                        if (told && (io < 0 || to < 0) && res.LeadNotice == null) { res.LeadNotice = toldText ?? ""; if (toldEnd is { } te) { res.LeadCause = te.Cause.ToString(); res.LeadEndM = te.Distance; res.LeadPieceM = te.Length; } }
+                        if (told && io < 0 && res.LeadImplM < 0) res.LeadImplM = (i - toldCycle) * step;
                         if (told && to < 0 && res.LeadTractorM < 0) res.LeadTractorM = (i - toldCycle) * step;
                     }
                     if (r.YouTurnNotice is { Length: > 0 } note) res.Notices.Add($"pass {r.Guidance?.HowManyPathsAway}: {note}");
