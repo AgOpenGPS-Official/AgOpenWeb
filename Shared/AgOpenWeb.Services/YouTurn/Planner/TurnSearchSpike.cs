@@ -203,17 +203,17 @@ public static class TurnSearchSpike
 
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
 
-    public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce; }
+    public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce, OutOfTime; }
 
     /// <summary>
     /// The turn from pass k (the tractor at <paramref name="sTractor"/> along it, travelling dir)
     /// onto pass k2, or why there is none. The path returned starts where it leaves the pass driven.
     /// </summary>
-    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double sTractor, Stats? stats = null, int cap = 20000, Func<Piece, bool>? taken = null)
+    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double sTractor, Stats? stats = null, int cap = 20000, Func<Piece, bool>? taken = null, Func<double, bool>? timeUp = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plan = new Plan();
-        int bestAt = 0; double direct = 0; var steps = new System.Text.StringBuilder();
+        int bestAt = 0; double direct = 0; var steps = new System.Text.StringBuilder(); bool outOfTime = false;
         void Done(int expansions)
         {
             if (Environment.GetEnvironmentVariable("SPIKE_SEARCHLOG") is { } log)
@@ -224,7 +224,7 @@ public static class TurnSearchSpike
             double ms = sw.Elapsed.TotalMilliseconds;
             stats.Searches++; stats.Ms += ms; stats.MaxMs = Math.Max(stats.MaxMs, ms); stats.Expansions += expansions;
             stats.MaxExpansions = Math.Max(stats.MaxExpansions, expansions); if (plan.Found) stats.Found++;
-            plan.Tried = expansions;
+            plan.Tried = expansions; if (outOfTime) stats.OutOfTime++;
         }
         if (!f.Table.Pieces.TryGetValue(k2, out var targets)) { plan.Miss = "no pass there"; Done(0); return plan; }
         if (taken != null)
@@ -315,6 +315,9 @@ public static class TurnSearchSpike
             // never). Two thirds of the search time went on looking further after the best turn was found; over 284 walks
             // the ground worked is the same and the turns cost under 1 % more.
             if (bestShot != null && Stale > 0 && expansions - bestAt > Stale) break;
+            // The time there is for this search (the tractor's way to the end of its pass): when it is up the best turn so
+            // far is taken, and with none the search is given up. Not before 200 poses: half the searches are done by then.
+            if (timeUp != null && expansions >= 200 && expansions % 32 == 0 && timeUp(sw.Elapsed.TotalMilliseconds)) { outOfTime = true; if (bestShot == null) gaveUp = true; break; }
             double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn starts here
 
             // The direct curve from here onto the next pass, the cheapest that the rig can drive.
@@ -378,7 +381,7 @@ public static class TurnSearchSpike
 
         if (bestShot == null)
         {
-            plan.Miss = gaveUp || expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
+            plan.Miss = outOfTime ? "no turn found in the time there was" : gaveUp || expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
             {
                 var e1 = On1(end1);

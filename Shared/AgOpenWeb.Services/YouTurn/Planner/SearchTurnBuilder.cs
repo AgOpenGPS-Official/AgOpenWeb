@@ -79,7 +79,7 @@ public sealed class SearchTurnBuilder
     // made at an end, the turns onto the passes either side are asked for (Warm) and the state machine waits for
     // them: its own questions are then answered from what is kept. A question not foreseen is still answered in
     // the cycle (SyncStats counts them).
-    private sealed class Job { public Task Task = Task.CompletedTask; public int Gen, AskedTick, Ready = -1; public double Ms; public Action? Apply; }
+    private sealed class Job { public Task Task = Task.CompletedTask; public int Gen, AskedTick, Ready = -1; public double Ms; public Action? Apply; public double AvailS = double.MaxValue; public bool Counted; }
     private readonly Queue<Job> _jobs = new();
     private Task _tail = Task.CompletedTask;
     private int _gen, _tick, _chainReady;
@@ -94,20 +94,36 @@ public sealed class SearchTurnBuilder
     /// <summary>SPIKE: how many passes over the turns the state machine asked about were (every question counted).</summary>
     public readonly Dictionary<int, int> AskedOffsets = new();
     public double WorkerMs, WorkerMaxMs; public int WorkerJobs, WaitedCycles;
+    /// <summary>SPIKE: jobs handed over after the tractor reached the end of the stretch they were for (and the worst, in
+    /// seconds late), turns looked for again because the tractor had reached their start, and ends refused for that.</summary>
+    public int LateJobs, Retries, NoRoomLeft; public double WorstLateS, MinAvailS = double.MaxValue;
 
     /// <summary>SPIKE_SEARCH_SLOW: in a walk, a job that took t ms here is handed over as if it took this many times t
     /// (a cab tablet against the machine the walk runs on).</summary>
     private static readonly double Slow = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_SEARCH_SLOW"),
         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 1;
 
-    private void Enqueue(Func<Action> work)
+    /// <summary>SPIKE_BUDGET=share: a search is given this share of the time the tractor needs to reach the end of the
+    /// stretch it is for, less what it waited behind other jobs; then it hands over the best turn it has. 0: no limit.</summary>
+    private static readonly double Budget = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_BUDGET"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double bv) ? bv : 0;
+    private double _workerEndMs;   // a walk's clock, on the worker: when its last job ended
+
+    private void Enqueue(Func<Func<double, bool>?, Action> work, double availS = double.MaxValue)
     {
-        var job = new Job { Gen = _gen, AskedTick = _tick };
+        var job = new Job { Gen = _gen, AskedTick = _tick, AvailS = availS };
+        long asked = System.Diagnostics.Stopwatch.GetTimestamp();
         job.Task = _tail = _tail.ContinueWith(_ =>
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            job.Apply = work();
+            // In a walk the clock is the cycles': a job starts when the one before ended, or when it was asked for.
+            double askedMs = job.AskedTick * 100.0, slow = _tickMode ? Slow : 1;
+            double waited = _tickMode ? Math.Max(0, _workerEndMs - askedMs) : System.Diagnostics.Stopwatch.GetElapsedTime(asked, t0).TotalMilliseconds;
+            Func<double, bool>? timeUp = null;
+            if (Budget > 0 && availS < 1e9) { double left = availS * 1000 * Budget - waited; timeUp = ms => ms * slow > left; }
+            job.Apply = work(timeUp);
             job.Ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            _workerEndMs = Math.Max(_workerEndMs, askedMs) + job.Ms * slow;
         }, TaskScheduler.Default);
         _jobs.Enqueue(job);
     }
@@ -123,6 +139,12 @@ public sealed class SearchTurnBuilder
             {
                 // A walk runs its cycles as fast as it can: the job's time is counted in cycles of 100 ms.
                 if (j.Ready < 0) j.Ready = _chainReady = Math.Max(_chainReady, j.AskedTick) + (int)Math.Ceiling(j.Ms * Slow / 100);
+                if (j.AvailS < 1e9 && !j.Counted)
+                {
+                    j.Counted = true; MinAvailS = Math.Min(MinAvailS, j.AvailS);
+                    double late = (j.Ready - j.AskedTick) * 0.1 - j.AvailS;
+                    if (late > 0) { LateJobs++; WorstLateS = Math.Max(WorstLateS, late); }
+                }
                 if (_tick < j.Ready) break;
             }
             _jobs.Dequeue();
@@ -188,7 +210,7 @@ public sealed class SearchTurnBuilder
     /// <summary>The turns from a stretch of pass, driven this way from s on, onto the passes either side: asked for where
     /// not known. Also called for the pass a turn lands on as soon as that turn is made: the worker then has the
     /// whole turn and the pass to find the next ones.</summary>
-    private bool WarmAt(int k, PassTables.Piece piece, int dir, double s, double speed, List<int> onto, bool lead = false)
+    private bool WarmAt(int k, PassTables.Piece piece, int dir, double s, double speed, List<int> onto, bool lead = false, double extraM = 0)
     {
         if (Environment.GetEnvironmentVariable("SPIKE_SEARCH_SYNC") != null) return true;   // every search in the cycle, as before
         var f = _field!; var sdf = _sdf!;
@@ -204,16 +226,17 @@ public sealed class SearchTurnBuilder
                 // A turn whose start the tractor has reached is looked for again from further on: where the tractor
                 // will be when the answer comes. Three times, then there is no room left on this pass.
                 int again = have ? _again[key] = _again.GetValueOrDefault(key) + 1 : 0;
-                if (again > 3) { _plans[key] = new TurnPlanning.Plan { Miss = "no room left on this pass to start the turn" }; _asked.Remove(key); continue; }
+                if (again > 0) Retries++;
+                if (again > 3) { NoRoomLeft++; _plans[key] = new TurnPlanning.Plan { Miss = "no room left on this pass to start the turn" }; _asked.Remove(key); continue; }
                 // Looked for from where the tractor will be when the answer comes: its speed times twice what a search
                 // has been taking; on a search made again, further on each time. (Asked while the turn before is driven,
                 // s is already where the tractor comes off that turn.)
                 double from = s + dir * (lead ? Math.Max(0, speed) * 2 * _usualJobMs / 1000 * (again + 1) + (have ? 2 : 0) : 0);
-                Enqueue(() =>
+                Enqueue(timeUp =>
                 {
-                    var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats);
+                    var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats, timeUp: timeUp);
                     return () => { _plans[key] = found; _asked.Remove(key); };
-                });
+                }, speed > 0.1 ? (extraM + Math.Max(0, (piece.End(dir) - s) * dir)) / speed : double.MaxValue);
             }
         return ready;
     }
@@ -372,7 +395,7 @@ public sealed class SearchTurnBuilder
                 for (int i = at + 1, n = 0; at >= 0 && i < seq.Count && n < 2; i++)
                     if (seq[i] != k && seq[i] != k2 && !next.Contains(seq[i])) { next.Add(seq[i]); n++; }
             }
-            WarmAt(k2, landsOn, -dir, plan.EndS - dir * 8, position.Speed, next);
+            WarmAt(k2, landsOn, -dir, plan.EndS - dir * 8, position.Speed, next, extraM: plan.Length + Math.Max(0, (plan.StartS - lines.Nearest(k, Across(position.Easting, position.Northing), Along(position.Easting, position.Northing)).S) * dir));
         }
         return new Built(path, path[arcAt], null, false);
     }
@@ -400,7 +423,7 @@ public sealed class SearchTurnBuilder
                 : CurveProcessing.ExtendPass(pass).Select(q => ((q.Easting - aE) * Math.Cos(h) - (q.Northing - aN) * Math.Sin(h),
                     (q.Easting - aE) * Math.Sin(h) + (q.Northing - aN) * Math.Cos(h))).ToList();
         });
-        Enqueue(() =>
+        Enqueue(_ =>
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var sdf = TurnSearchSpike.BuildSdf(f);

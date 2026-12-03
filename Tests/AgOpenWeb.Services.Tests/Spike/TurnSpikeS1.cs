@@ -290,6 +290,7 @@ public class TurnSpikeS1
         public int Cycles;
         public List<TurnScore> Turns = new();
         public List<string> Notices = new();
+        public int LateJobs, Retries, NoRoomLeft, OutOfTime; public double WorstLateS, MinAvailS;
         public List<string> Drops = new();
         public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
         public int PassesWorked;
@@ -962,7 +963,7 @@ public class TurnSpikeS1
                     {
                         res.TableMs = sb.TableMs; res.Searches = sb.Stats.Searches; res.SearchMs = sb.Stats.Ms; res.SearchMaxMs = sb.Stats.MaxMs;
                         res.SearchPoses = sb.Stats.Expansions; res.SearchMaxPoses = sb.Stats.MaxExpansions;
-                        res.WorkerJobs = sb.WorkerJobs; res.WorkerMs = sb.WorkerMs; res.WorkerMaxMs = sb.WorkerMaxMs; res.WaitedCycles = sb.WaitedCycles;
+                        res.OutOfTime = sb.Stats.OutOfTime; res.LateJobs = sb.LateJobs; res.Retries = sb.Retries; res.NoRoomLeft = sb.NoRoomLeft; res.WorstLateS = sb.WorstLateS; res.MinAvailS = sb.MinAvailS > 1e9 ? -1 : sb.MinAvailS; res.WorkerJobs = sb.WorkerJobs; res.WorkerMs = sb.WorkerMs; res.WorkerMaxMs = sb.WorkerMaxMs; res.WaitedCycles = sb.WaitedCycles;
                         res.SyncSearches = sb.SyncStats.Searches; res.SyncSearchMs = sb.SyncStats.Ms; res.SyncAsked = string.Join(" ", sb.SyncAsked); res.AskedOffsets = string.Join(" ", sb.AskedOffsets.OrderBy(q => q.Key).Select(q => q.Key + ":" + q.Value));
                     }
                 }
