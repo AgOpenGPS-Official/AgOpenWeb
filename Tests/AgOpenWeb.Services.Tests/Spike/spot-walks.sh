@@ -52,7 +52,7 @@ run)
   [ -n "$id" ] || { echo "!! no spot instance of $types"; exit 1; }
   ip=""
   gone() { case "$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null)" in shutting-down|terminated|stopped|stopping) return 0;; esac; return 1; }
-  teardown() { trap - EXIT INT TERM; echo "=== terminating $id $(date +%H:%M)"; ec2 terminate-instances --instance-ids "$id" >/dev/null || echo "!! terminate $id by hand"; [ -z "$ip" ] || ssh-keygen -R "$ip" >/dev/null 2>&1 || true; }
+  teardown() { trap - EXIT INT TERM; echo "=== terminating $id $(date +%H:%M)"; ec2 terminate-instances --instance-ids "$id" >/dev/null 2>&1 || on "$ip" 'sudo shutdown -h now' || echo "!! terminate $id by hand"; [ -z "$ip" ] || ssh-keygen -R "$ip" >/dev/null 2>&1 || true; }
   trap teardown EXIT; trap 'exit 130' INT TERM
   ec2 wait instance-running --instance-ids "$id"
   ip=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
