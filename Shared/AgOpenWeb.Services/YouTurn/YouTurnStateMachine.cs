@@ -261,6 +261,13 @@ public sealed class YouTurnStateMachine
 
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
+        // SPIKE: the search planner looks for its turns off the GPS cycle. The turns this end may need are asked for
+        // first; until they are there no turn is made, and the cycle asks again.
+        if (Planner.SearchTurnBuilder.Enabled && turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine
+            && !_creation._searchBuilder.Warm(track, passPoint, guidance.HowManyPathsAway, headingSameWay, ctx.UTurnSkipRows,
+                ctx.IsSkipWorkedMode ? _pathing.GetNextSnakePath(turn, WorkedPasses(in ctx, track, guidance, turn)) : null))
+            canCreateTurn = false;
+
         if (turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
         {
             _failedEndIdle = 0;

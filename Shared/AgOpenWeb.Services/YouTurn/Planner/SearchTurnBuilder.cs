@@ -58,19 +58,134 @@ public sealed class SearchTurnBuilder
     {
         if (!Enabled || boundary?.OuterBoundary is not { IsValid: true } outer || track.Points.Count < 2 || track.IsClosed || track.IsPivot
             || Math.Abs(config.Tool.Offset) > 0.001 || config.Tool.IsToolTrailing)
-        { _field = null; return false; }
+        { _field = null; _preparing = false; _key = default; return false; }
         double width = config.ActualToolWidth - config.Tool.Overlap;
         var reachSides = PassEnds.RigSides(config, onToolLine: true);
         var key = new Key(track, track.Points, track.Points.Count, boundary, outer.Points.Count, boundary.InnerBoundaries.Sum(b => b.Points.Count),
             outer.IsHard, width, guidance.NudgeOffset, config.Guidance.UTurnDistanceFromBoundary, config.Guidance.UTurnRadius,
             Math.Max(reachSides.Left, reachSides.Right));
-        if (_field == null || key != _key) Prepare(key, track, boundary, outer);
         Last = this;
+        Drain();
+        if (key != _key || _field == null && !_preparing) Prepare(key, track, boundary, outer);
         _lastPass = guidance.HowManyPathsAway;
         return true;
     }
 
     private bool For(Models.Track.Track track) => _field != null && ReferenceEquals(track, _key.Track);
+
+    // ── Off the GPS cycle ────────────────────────────────────────────────────────────────────────────────────
+    // The field's table and every search are made by one worker, one after the other; the cycle only asks and
+    // takes what is finished. A search costs tens of milliseconds and now and then a second: the cycle has 100.
+    // Until the table is there the pass has no end yet (DistanceToEnd), so no turn is asked for. Before a turn is
+    // made at an end, the turns onto the passes either side are asked for (Warm) and the state machine waits for
+    // them: its own questions are then answered from what is kept. A question not foreseen is still answered in
+    // the cycle (SyncStats counts them).
+    private sealed class Job { public Task Task = Task.CompletedTask; public int Gen, AskedTick, Ready = -1; public double Ms; public Action? Apply; }
+    private readonly Queue<Job> _jobs = new();
+    private Task _tail = Task.CompletedTask;
+    private int _gen, _tick, _chainReady;
+    private bool _tickMode, _preparing;
+    private readonly HashSet<(int K, PassTables.Piece Piece, int Dir, int K2)> _asked = new();
+    private readonly Dictionary<(int K, PassTables.Piece Piece, int Dir, int K2), int> _again = new();
+    /// <summary>Searches made in the GPS cycle: a question the state machine asked that was not asked for ahead.</summary>
+    public readonly TurnSearchSpike.Stats SyncStats = new();
+    /// <summary>SPIKE: how many passes over each of them was (* when the worker was on it).</summary>
+    public readonly List<string> SyncAsked = new();
+    public double WorkerMs, WorkerMaxMs; public int WorkerJobs, WaitedCycles;
+
+    /// <summary>SPIKE_SEARCH_SLOW: in a walk, a job that took t ms here is handed over as if it took this many times t
+    /// (a cab tablet against the machine the walk runs on).</summary>
+    private static readonly double Slow = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_SEARCH_SLOW"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 1;
+
+    private void Enqueue(Func<Action> work)
+    {
+        var job = new Job { Gen = _gen, AskedTick = _tick };
+        job.Task = _tail = _tail.ContinueWith(_ =>
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            job.Apply = work();
+            job.Ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        }, TaskScheduler.Default);
+        _jobs.Enqueue(job);
+    }
+
+    /// <summary>What the worker finished is taken, in the order asked. On the cycle's thread.</summary>
+    private void Drain()
+    {
+        while (_jobs.Count > 0 && _jobs.Peek().Task.IsCompleted)
+        {
+            var j = _jobs.Peek();
+            if (j.Task.IsFaulted) throw j.Task.Exception!;
+            if (_tickMode)
+            {
+                // A walk runs its cycles as fast as it can: the job's time is counted in cycles of 100 ms.
+                if (j.Ready < 0) j.Ready = _chainReady = Math.Max(_chainReady, j.AskedTick) + (int)Math.Ceiling(j.Ms * Slow / 100);
+                if (_tick < j.Ready) break;
+            }
+            _jobs.Dequeue();
+            WorkerJobs++; WorkerMs += j.Ms; WorkerMaxMs = Math.Max(WorkerMaxMs, j.Ms);
+            if (j.Gen == _gen) j.Apply!();
+        }
+    }
+
+    /// <summary>SPIKE: a walk's clock. Called once after every cycle: the worker's jobs are waited for here (outside the
+    /// cycle's own time) and handed over the number of cycles later they would have taken.</summary>
+    public void SpikeTick() { _tickMode = true; _tick++; _tail.Wait(); }
+
+    private static bool Stale(TurnPlanning.Plan plan, double s, int dir) => plan.Found && (plan.StartS - s) * dir < 1;
+
+    /// <summary>
+    /// Before a turn is made at the end ahead: are the turns onto the passes either side known? Those not yet
+    /// asked for are asked for now. False: wait, and ask again next cycle.
+    /// </summary>
+    public bool Warm(Models.Track.Track track, Position p, int k, bool sameWay, int skipRows, int? alsoOnto = null)
+    {
+        if (!For(track)) return true;
+        int dir = sameWay ? 1 : -1;
+        var (piece, s) = On(p, k);
+        if (piece == null || _field!.Lines.Get(k) == null) return true;
+        _skipRows = skipRows;
+        // alsoOnto: a pass further off the mode is known to go to next (the snake order's next pass not yet worked).
+        bool ready = WarmAt(k, piece, dir, s, p.Speed, alsoOnto);
+        if (!ready) WaitedCycles++;
+        return ready;
+    }
+
+    private int _skipRows;
+
+    /// <summary>The turns from a stretch of pass, driven this way from s on, onto the passes either side: asked for where
+    /// not known. Also called for the pass a turn lands on as soon as that turn is made: the worker then has the
+    /// whole turn and the pass to find the next ones.</summary>
+    private bool WarmAt(int k, PassTables.Piece piece, int dir, double s, double speed, int? alsoOnto = null)
+    {
+        if (Environment.GetEnvironmentVariable("SPIKE_SEARCH_SYNC") != null) return true;   // every search in the cycle, as before
+        var f = _field!; var sdf = _sdf!;
+        bool ready = true;
+        int reach = Math.Max(5, _skipRows + 2);
+        for (int j = alsoOnto is { } far && Math.Abs(far - k) > reach ? 0 : 1; j <= reach; j++)
+            foreach (int k2 in j == 0 ? new[] { alsoOnto!.Value } : new[] { k + j, k - j })
+            {
+                if (f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) continue;
+                var key = (k, piece, dir, k2);
+                bool have = _plans.TryGetValue(key, out var plan);
+                if (have && !Stale(plan!, s, dir)) continue;
+                ready = false;
+                if (!_asked.Add(key)) continue;
+                // A turn whose start the tractor has reached is looked for again from further on: where the tractor
+                // will be when the answer comes. Three times, then there is no room left on this pass.
+                int again = have ? _again[key] = _again.GetValueOrDefault(key) + 1 : 0;
+                if (again > 3) { _plans[key] = new TurnPlanning.Plan { Miss = "no room left on this pass to start the turn" }; _asked.Remove(key); continue; }
+                double from = have ? s + dir * (4 + 3 * Math.Max(0, speed) * again) : s;
+                Enqueue(() =>
+                {
+                    var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats);
+                    return () => { _plans[key] = found; _asked.Remove(key); };
+                });
+            }
+        return ready;
+    }
+
 
     /// <summary>The piece of pass k the point is on, and how far along the pass.</summary>
     private (PassTables.Piece? Piece, double S) On(Position p, int k)
@@ -84,6 +199,7 @@ public sealed class SearchTurnBuilder
     /// <see cref="double.MaxValue"/> past it or on no piece. Null: the planner is not in use for this track.</summary>
     public double? DistanceToEnd(Models.Track.Track track, Position p, int k, bool sameWay)
     {
+        if (_preparing && ReferenceEquals(track, _key.Track)) { Ahead = null; return double.MaxValue; }   // no end known yet
         if (!For(track)) return null;
         var (piece, s) = On(p, k);
         int dir = sameWay ? 1 : -1;
@@ -147,8 +263,12 @@ public sealed class SearchTurnBuilder
         if (f.Lines.Get(k) == null || f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) return new TurnPlanning.Plan { Miss = "there is no pass there" };
         var (piece, s) = On(p, k);
         if (piece == null) return new TurnPlanning.Plan { Miss = "the tractor is not on a stretch of pass that can be worked" };
-        if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || plan.Found && (plan.StartS - s) * dir < 2)
-            _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, Stats);
+        // Asked for ahead (Warm), it is kept; a question not foreseen is answered here, in the cycle.
+        if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || Stale(plan, s, dir))
+        {
+            _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, SyncStats);
+            SyncAsked.Add(_asked.Contains((k, piece, dir, k2)) ? $"{k2 - k}*" : $"{k2 - k}");
+        }
         return plan;
     }
 
@@ -166,6 +286,7 @@ public sealed class SearchTurnBuilder
     {
         if ((turn.ReturnPassTargetPath ?? turn.PlannedNextPath) is not { } k2 || !Observe(track, boundary, guidance, config))
             return new Built(null, null, null, Unsupported: true);
+        if (_field == null) return new Built(null, null, null, false);   // the table is being made: no turn yet, and not today's
         var lines = _field!.Lines;
         int k = guidance.HowManyPathsAway, dir = guidance.IsHeadingSameWay ? 1 : -1;
         var plan = PlanFor(position, k, guidance.IsHeadingSameWay, k2);
@@ -184,15 +305,21 @@ public sealed class SearchTurnBuilder
             var (e, n) = World(pts[i].X, pts[i].Y); var (e0, n0) = World(pts[i0].X, pts[i0].Y); var (e1, n1) = World(pts[j].X, pts[j].Y);
             path.Add(new Vec3(e, n, Math.Atan2(e1 - e0, n1 - n0)));
         }
+        // The end after this turn: asked for now.
+        // From where the tractor comes off this turn: the state machine takes the turn as done 4 m before the end of
+        // its 12 m on the next pass.
+        if (plan.To is { } landsOn) WarmAt(k2, landsOn, -dir, plan.EndS - dir * 8, position.Speed);
         return new Built(path, path[arcAt], null, false);
     }
 
     private void Prepare(Key key, Models.Track.Track track, Boundary boundary, BoundaryPolygon outer)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        _key = key; _plans.Clear();
+        // On the cycle's thread: the frame, and copies of the boundary's and the track's points. The grid of distances
+        // and the pass table are the worker's; until they are handed over there is no field (_preparing).
+        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
         var a = track.Points[0]; var b = track.Points[^1];
-        _aE = a.Easting; _aN = a.Northing; _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
+        double aE = _aE = a.Easting, aN = _aN = a.Northing, h = _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
+        var points = track.Points.ToList(); bool straight = points.Count == 2;
         double edge = Models.Track.PassGeometry.Offset(track, 0, key.Width, key.Nudge);
         var f = new TurnPlanning.Field
         {
@@ -201,21 +328,26 @@ public sealed class SearchTurnBuilder
                 .Select(h => h.Points.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
             FromBoundary = key.FromBoundary, Width = key.Width, Radius = key.Radius, Hard = key.Hard, Edge = edge,
         };
-        f.Lines = track.Points.Count == 2 ? PassLines.Straight(key.Width, edge) : new PassLines(k =>
+        f.Lines = straight ? PassLines.Straight(key.Width, edge) : new PassLines(k =>
         {
-            var pass = CurveProcessing.CurvePass(track.Points, Models.Track.PassGeometry.Offset(track, k, key.Width, key.Nudge), false, key.Radius);
+            var pass = CurveProcessing.CurvePass(points, Models.Track.PassGeometry.Offset(track, k, key.Width, key.Nudge), false, key.Radius);
             return pass.Points.Count < 2 ? null
-                : CurveProcessing.ExtendPass(pass).Select(q => (Across(q.Easting, q.Northing), Along(q.Easting, q.Northing))).ToList();
+                : CurveProcessing.ExtendPass(pass).Select(q => ((q.Easting - aE) * Math.Cos(h) - (q.Northing - aN) * Math.Sin(h),
+                    (q.Easting - aE) * Math.Sin(h) + (q.Northing - aN) * Math.Cos(h))).ToList();
         });
-        _sdf = TurnSearchSpike.BuildSdf(f);
-        int lo = int.MaxValue, hi = int.MinValue;
-        foreach (var p in f.Fence)
+        Enqueue(() =>
         {
-            int k = track.Points.Count == 2 ? (int)Math.Floor((p.X - edge) / key.Width + 0.5) : f.Lines.NearestPass(p.X, p.Y, key.Width);
-            lo = Math.Min(lo, k); hi = Math.Max(hi, k);
-        }
-        f.Table = TurnSearchSpike.TableFor(f, _sdf, lo - 3, hi + 3, key.Reach);
-        _field = f;
-        TableMs = sw.Elapsed.TotalMilliseconds;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sdf = TurnSearchSpike.BuildSdf(f);
+            int lo = int.MaxValue, hi = int.MinValue;
+            foreach (var p in f.Fence)
+            {
+                int k = straight ? (int)Math.Floor((p.X - edge) / key.Width + 0.5) : f.Lines.NearestPass(p.X, p.Y, key.Width);
+                lo = Math.Min(lo, k); hi = Math.Max(hi, k);
+            }
+            f.Table = TurnSearchSpike.TableFor(f, sdf, lo - 3, hi + 3, key.Reach);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            return () => { _field = f; _sdf = sdf; _preparing = false; TableMs = ms; };
+        });
     }
 }

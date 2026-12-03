@@ -36,6 +36,12 @@ public sealed class PassLines
 
     public Line? Get(int k)
     {
+        // Read by the GPS cycle and by the planner's worker: one at a time.
+        lock (_lines) return GetLocked(k);
+    }
+
+    private Line? GetLocked(int k)
+    {
         if (_lines.TryGetValue(k, out var known)) return known;
         var pts = _make(k);
         Line? line = null;
