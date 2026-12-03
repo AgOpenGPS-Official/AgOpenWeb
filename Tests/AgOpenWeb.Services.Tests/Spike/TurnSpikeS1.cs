@@ -290,6 +290,7 @@ public class TurnSpikeS1
         public List<string> Drops = new();
         public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
         public int PassesWorked;
+        public int PiecesWorked, PiecesInField;   // pieces of pass (a pass cut by a neck, a bay or an obstacle is several) driven on, and all there are
         public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
         public double WalkMinObstacle = 1e3, WalkImplMinObstacle = 1e3, UntoldMinObstacle = 1e3, UntoldImplMinObstacle = 1e3;   // Untold: before the operator was told there is no turn at this end   // nearest the tractor and the implement came to an obstacle while AutoSteer was on
         public int Searches, SearchPoses, SearchMaxPoses; public double SearchMs, SearchMaxMs;   // the search planner's work
@@ -509,25 +510,9 @@ public class TurnSpikeS1
                 for (int i = 0; i < 3; i++) Cycle(e, n, h);
                 _pipeline.SetAutoSteerEngaged(true);
                 var c = ConfigurationStore.Instance;
-                var f = new TurnPlannerSpikeS3.Field
-                {
-                    Fence = _fence.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
-                    FromBoundary = _rig.FromBoundary, Width = _rig.Width, Radius = _rig.Radius, Hard = _hard, Edge = _rig.Width / 2,
-                    Holes = _holes.Select(hl => hl.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
-                };
                 bool search = (Environment.GetEnvironmentVariable("SPIKE_PLANNER") ?? "").StartsWith("search");
                 if (_curve && !search) throw new InvalidOperationException("a curve is walked by the search planner or today's");
-                f.Lines = _lines;
-                var sdf = search ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
-                var offset = new PolygonOffsetService();
-                var turnLine = offset.CreateInwardOffset(_fence, _rig.FromBoundary) ?? new List<Vec2>();
-                var reach = PassEnds.RigSides(c, onToolLine: true);
-                bool lineTable = _curve || Environment.GetEnvironmentVariable("SPIKE_LINETABLE") != null;   // SPIKE_LINETABLE: a straight track through the curve's table, to compare
-                if (lineTable) { var span = PassSpan(); f.Table = TurnSearchSpike.TableFor(f, sdf!, span.Lo - 2, span.Hi + 2, Math.Max(reach.Left, reach.Right)); }
-                else
-                f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
-                    _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right),
-                    sdf != null && f.Holes.Count > 0 ? (x, y) => TurnSearchSpike.ObstacleBlocks(f, sdf, x, y) : null);
+                var (f, sdf) = MakeField(search);
                 int curPass = startPass;
                 var follower = new YouTurnGuidanceService();
                 var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
@@ -538,6 +523,7 @@ public class TurnSpikeS1
                         : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2);
                 int side = _left ? -1 : 1, turnNo = 0;
                 var done = new HashSet<(int, PassTableSpikeS2.Piece)>();
+                var drivenPieces = new HashSet<(int, PassTableSpikeS2.Piece)>();   // done also holds a piece a turn is going to
                 var worked = new HashSet<int>();
                 (int K, PassTableSpikeS2.Piece P, int Dir)? planned = null;
                 TurnPlannerSpikeS3.Plan? plan = null; int sideAfter = side;
@@ -545,14 +531,18 @@ public class TurnSpikeS1
                 bool toldNoTurn = false; bool traced = false;
                 int offTicks = 0, engages = 0, lastTurnCycle = 0, turnSteps = 0; var driven = new List<(double, double)>();
                 List<int>? snakeSeq = null; int snakeAt = 0;
+                // SPIKE_BOOK=pass: a pass counts as worked by its number, as the app does; otherwise by its pieces.
+                bool byPiece = search && Environment.GetEnvironmentVariable("SPIKE_BOOK") != "pass";
+                bool Worked(int q) => byPiece ? f.Table.Pieces.GetValueOrDefault(q)?.All(pc => done.Contains((q, pc))) ?? true : worked.Contains(q);
                 const int MaxCycles = 400_000;
 
                 // The mode's next pass from pass k, or why there is none.
                 (TurnPlannerSpikeS3.Plan? Plan, int SideAfter, string Why) Choose(int k, PassTableSpikeS2.Piece p, int dir, double maxBack)
                 {
                     // The turn from here starts ahead of the tractor; turns further on are asked without that.
+                    // A pass in pieces (a neck, a bay, an obstacle) is worked piece by piece: a piece already worked is no place to land.
                     TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => search
-                        ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, p.End(dir) - dir * (maxBack + 5), stats)
+                        ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, p.End(dir) - dir * (maxBack + 5), stats, taken: byPiece ? to => done.Contains((k2, to)) : null)
                         : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
                     if (_mode.Snake && search)
                     {
@@ -570,7 +560,9 @@ public class TurnSpikeS1
                         int at = snakeSeq.IndexOf(k);
                         if (at >= 0) snakeAt = at;
                         int? order = null;
-                        for (int q = snakeAt + 1; q < snakeSeq.Count && order == null; q++) if (!worked.Contains(snakeSeq[q])) order = snakeSeq[q];
+                        for (int q = snakeAt + 1; q < snakeSeq.Count && order == null; q++) if (!Worked(snakeSeq[q])) order = snakeSeq[q];
+                        // By piece: the order is gone through again for the pieces left behind on the other side of a neck or bay.
+                        for (int q = 0; byPiece && q < snakeSeq.Count && order == null; q++) if (snakeSeq[q] != k && !Worked(snakeSeq[q])) order = snakeSeq[q];
                         if (order is not { } op) return (null, side, "Field complete: all passes worked");
                         var first = PlanFromHere(op);
                         if (first.Found && !done.Contains((op, first.To!))) return (first, side, "");
@@ -580,7 +572,7 @@ public class TurnSpikeS1
                             foreach (int q in snakeSeq.Distinct().Where(q => q != op && Math.Sign(q - k) == sd && Math.Abs(q - k) <= 4)
                                          .OrderBy(q => Math.Abs(q - k) < 2 ? 1 : 0).ThenBy(q => Math.Abs(q - k)))
                             {
-                                if (worked.Contains(q)) continue;
+                                if (Worked(q)) continue;
                                 if (++looked > 2) break;
                                 var alt = PlanFromHere(q);
                                 if (alt.Found && !done.Contains((q, alt.To!)))
@@ -631,8 +623,10 @@ public class TurnSpikeS1
                     return (null, side, why);
                 }
 
+                var clock = System.Diagnostics.Stopwatch.StartNew();
                 for (int i = 0; i < MaxCycles; i++)
                 {
+                    if (clock.Elapsed.TotalMinutes > 6) { res.End = "the walk took over 6 minutes"; break; }
                     res.Cycles = i + 1;
                     if (_drawn != null && i % 10 == 0) _drawn.Append(FormattableString.Invariant($"{e:F1},{n:F1} "));
                     double fd = Fence(e, n);
@@ -662,7 +656,7 @@ public class TurnSpikeS1
                             dir = Math.Cos(h - PassHeading(k, y)) >= 0 ? 1 : -1;
                         }
                         var piece = f.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => y >= q.From - 5 && y <= q.To + 5);
-                        if (piece != null && fd > 0 && _pipeline.IsAutoSteerEngaged) { done.Add((k, piece)); worked.Add(k); }
+                        if (piece != null && fd > 0 && _pipeline.IsAutoSteerEngaged) { done.Add((k, piece)); worked.Add(k); drivenPieces.Add((k, piece)); }
                         if (piece != null && planned != (k, piece, dir))
                         {
                             planned = (k, piece, dir);
@@ -768,6 +762,7 @@ public class TurnSpikeS1
                     if (i == MaxCycles - 1) res.End = "cycle cap";
                 }
                 res.PassesWorked = worked.Count;
+                res.PiecesWorked = done.Count(d => drivenPieces.Contains(d)); res.PiecesInField = f.Table.Pieces.Values.Sum(v => v.Count);
                 res.Searches = stats.Searches; res.SearchMs = stats.Ms; res.SearchMaxMs = stats.MaxMs; res.SearchPoses = stats.Expansions; res.SearchMaxPoses = stats.MaxExpansions;
                 int dirPass = res.Turns.Count > 0 ? Math.Sign(res.Turns[0].ToPass - res.Turns[0].FromPass) : 0;
                 if (dirPass != 0)
@@ -781,6 +776,30 @@ public class TurnSpikeS1
             finally { _pipeline.Stop(); _gps.Stop(); }
             Draw(res);
             return res;
+        }
+
+        /// <summary>The field in the spike's frame with its pass table: the planner's, and the measure of the pieces of pass worked for either planner.</summary>
+        private (TurnPlannerSpikeS3.Field F, TurnSearchSpike.Sdf? Sdf) MakeField(bool needSdf)
+        {
+        var c = ConfigurationStore.Instance;
+        var f = new TurnPlannerSpikeS3.Field
+        {
+            Fence = _fence.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+            FromBoundary = _rig.FromBoundary, Width = _rig.Width, Radius = _rig.Radius, Hard = _hard, Edge = _rig.Width / 2,
+            Holes = _holes.Select(hl => hl.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
+        };
+        f.Lines = _lines;
+        var sdf = needSdf ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
+        var offset = new PolygonOffsetService();
+        var turnLine = offset.CreateInwardOffset(_fence, _rig.FromBoundary) ?? new List<Vec2>();
+        var reach = PassEnds.RigSides(c, onToolLine: true);
+        bool lineTable = _curve || Environment.GetEnvironmentVariable("SPIKE_LINETABLE") != null;   // SPIKE_LINETABLE: a straight track through the curve's table, to compare
+        if (lineTable) { var span = PassSpan(); f.Table = TurnSearchSpike.TableFor(f, sdf!, span.Lo - 2, span.Hi + 2, Math.Max(reach.Left, reach.Right)); }
+        else
+        f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+            _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right),
+            sdf != null && f.Holes.Count > 0 ? (x, y) => TurnSearchSpike.ObstacleBlocks(f, sdf, x, y) : null);
+            return (f, sdf);
         }
 
         public WalkResult Run()
@@ -798,6 +817,8 @@ public class TurnSpikeS1
                 for (int i = 0; i < 3; i++) Cycle(e, n, h);
                 _pipeline.SetAutoSteerEngaged(true);
                 var worked = new HashSet<int>();
+                var (mf, _) = MakeField(true);
+                var piecesDriven = new HashSet<(int, PassTableSpikeS2.Piece)>();
                 IReadOnlyList<Vec3>? seenPath = null; TurnScore? cur = null; bool wasExecuting = false;
                 int plans = 0, fromPass = startPass; double firstStartAhead = double.NaN;
                 string? tracePath = Environment.GetEnvironmentVariable("SPIKE_TRACE");
@@ -879,6 +900,12 @@ public class TurnSpikeS1
                         trace.WriteLine($"{i} ({e:F1},{n:F1}) h {h * 180 / Math.PI:F0} pass {r.Guidance?.HowManyPathsAway} fence {fd:F1} exec {executing} as {_pipeline.IsAutoSteerEngaged} steer {steer:F1} dist {yt?.DistanceToHeadland:F0} {r.YouTurnNotice}");
                     if (_pipeline.IsAutoSteerEngaged && !executing && Fence(e, n) > 0)
                         worked.Add(r.Guidance?.HowManyPathsAway ?? int.MinValue);
+                    if (_pipeline.IsAutoSteerEngaged && !executing && fd > 0 && r.Guidance is { } gw)
+                    {
+                        int pk = gw.HowManyPathsAway;
+                        double ps = _curve ? _lines.Nearest(pk, Across(e, n), Along(e, n)).S : Along(e, n);
+                        if (mf.Table.Pieces.GetValueOrDefault(pk)?.FirstOrDefault(q => ps >= q.From - 5 && ps <= q.To + 5) is { } pc) piecesDriven.Add((pk, pc));
+                    }
 
                     if (r.AutoSteerDisengagedThisCycle)
                         res.Drops.Add($"pass {r.Guidance?.HowManyPathsAway} at ({e:F0},{n:F0}) fence {fd:F1}: {r.DisengageReason}");
@@ -906,6 +933,7 @@ public class TurnSpikeS1
                     if (i == MaxCycles - 1) res.End = "cycle cap";
                 }
                 res.PassesWorked = worked.Count(pz => pz != int.MinValue);
+                res.PiecesWorked = piecesDriven.Count; res.PiecesInField = mf.Table.Pieces.Values.Sum(v => v.Count);
                 // Passes with room on the side walked: from the start pass outward the way the first turn went.
                 int dirPass = res.Turns.Count > 0 ? Math.Sign(res.Turns[0].ToPass - res.Turns[0].FromPass) : 0;
                 if (dirPass != 0)

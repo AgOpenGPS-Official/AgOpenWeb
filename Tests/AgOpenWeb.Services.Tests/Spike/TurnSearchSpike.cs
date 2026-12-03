@@ -198,7 +198,7 @@ public static class TurnSearchSpike
     /// The turn from pass k (the tractor at <paramref name="sTractor"/> along it, travelling dir)
     /// onto pass k2, or why there is none. The path returned starts where it leaves the pass driven.
     /// </summary>
-    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double sTractor, Stats? stats = null, int cap = 20000)
+    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double sTractor, Stats? stats = null, int cap = 20000, Func<Piece, bool>? taken = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plan = new Plan();
@@ -216,6 +216,11 @@ public static class TurnSearchSpike
             plan.Tried = expansions;
         }
         if (!f.Table.Pieces.TryGetValue(k2, out var targets)) { plan.Miss = "no pass there"; Done(0); return plan; }
+        if (taken != null)
+        {
+            targets = targets.Where(t => !taken(t)).ToList();
+            if (targets.Count == 0) { plan.Miss = "the next pass is worked already"; Done(0); return plan; }
+        }
         var lines = f.Lines;
         double r = f.Radius, end1 = from.End(dir), across = Math.Abs(k2 - k) * f.Width;
         // The pass driven, the way it is driven; the next pass, driven back the other way. s is the distance along a pass.
