@@ -304,7 +304,7 @@ public class TurnSpikeS1
         public double CycleMeanMs, CycleP99Ms, CycleMaxMs, TableMs; public int CyclesOver10Ms, CyclesOver50Ms, CyclesOver100Ms;
         public string? SlowCycles;   // the ten slowest: "ms@cycle"
         // The planner's worker: jobs, their time; searches still made in the cycle; cycles a turn waited for the worker.
-        public string? SyncAsked; public int WorkerJobs, SyncSearches, WaitedCycles; public double WorkerMs, WorkerMaxMs, SyncSearchMs;
+        public string? SyncAsked, AskedOffsets; public int WorkerJobs, SyncSearches, WaitedCycles; public double WorkerMs, WorkerMaxMs, SyncSearchMs;
         public string? Fence, Obstacles, Track;   // SPIKE_PATHS=2: the field and the tractor's track every second, to draw the walk
     }
 
@@ -960,7 +960,7 @@ public class TurnSpikeS1
                         res.TableMs = sb.TableMs; res.Searches = sb.Stats.Searches; res.SearchMs = sb.Stats.Ms; res.SearchMaxMs = sb.Stats.MaxMs;
                         res.SearchPoses = sb.Stats.Expansions; res.SearchMaxPoses = sb.Stats.MaxExpansions;
                         res.WorkerJobs = sb.WorkerJobs; res.WorkerMs = sb.WorkerMs; res.WorkerMaxMs = sb.WorkerMaxMs; res.WaitedCycles = sb.WaitedCycles;
-                        res.SyncSearches = sb.SyncStats.Searches; res.SyncSearchMs = sb.SyncStats.Ms; res.SyncAsked = string.Join(" ", sb.SyncAsked);
+                        res.SyncSearches = sb.SyncStats.Searches; res.SyncSearchMs = sb.SyncStats.Ms; res.SyncAsked = string.Join(" ", sb.SyncAsked); res.AskedOffsets = string.Join(" ", sb.AskedOffsets.OrderBy(q => q.Key).Select(q => q.Key + ":" + q.Value));
                     }
                 }
                 res.PassesWorked = worked.Count(pz => pz != int.MinValue);

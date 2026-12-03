@@ -265,6 +265,7 @@ public sealed class YouTurnStateMachine
         // first; until they are there no turn is made, and the cycle asks again.
         if (Planner.SearchTurnBuilder.Enabled && turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine
             && !_creation._searchBuilder.Warm(track, passPoint, guidance.HowManyPathsAway, headingSameWay, ctx.UTurnSkipRows,
+                ctx.IsSkipWorkedMode ? Planner.SearchTurnBuilder.Order.Snake : ctx.IsAlternateSkipMode ? Planner.SearchTurnBuilder.Order.Alternate : Planner.SearchTurnBuilder.Order.Skip,
                 ctx.IsSkipWorkedMode ? _pathing.GetNextSnakePath(turn, WorkedPasses(in ctx, track, guidance, turn)) : null))
             canCreateTurn = false;
 

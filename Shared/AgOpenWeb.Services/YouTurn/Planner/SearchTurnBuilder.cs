@@ -84,6 +84,7 @@ public sealed class SearchTurnBuilder
     private readonly Queue<Job> _jobs = new();
     private Task _tail = Task.CompletedTask;
     private int _gen, _tick, _chainReady;
+    private double _usualJobMs = 100;   // what a job has been taking, as the cycle sees it
     private bool _tickMode, _preparing;
     private readonly HashSet<(int K, PassTables.Piece Piece, int Dir, int K2)> _asked = new();
     private readonly Dictionary<(int K, PassTables.Piece Piece, int Dir, int K2), int> _again = new();
@@ -91,6 +92,8 @@ public sealed class SearchTurnBuilder
     public readonly TurnSearchSpike.Stats SyncStats = new();
     /// <summary>SPIKE: how many passes over each of them was (* when the worker was on it).</summary>
     public readonly List<string> SyncAsked = new();
+    /// <summary>SPIKE: how many passes over the turns the state machine asked about were (every question counted).</summary>
+    public readonly Dictionary<int, int> AskedOffsets = new();
     public double WorkerMs, WorkerMaxMs; public int WorkerJobs, WaitedCycles;
 
     /// <summary>SPIKE_SEARCH_SLOW: in a walk, a job that took t ms here is handed over as if it took this many times t
@@ -125,6 +128,7 @@ public sealed class SearchTurnBuilder
             }
             _jobs.Dequeue();
             WorkerJobs++; WorkerMs += j.Ms; WorkerMaxMs = Math.Max(WorkerMaxMs, j.Ms);
+            _usualJobMs += (j.Ms * (_tickMode ? Slow : 1) - _usualJobMs) / 8;
             if (j.Gen == _gen) j.Apply!();
         }
     }
@@ -135,36 +139,62 @@ public sealed class SearchTurnBuilder
 
     private static bool Stale(TurnPlanning.Plan plan, double s, int dir) => plan.Found && (plan.StartS - s) * dir < 1;
 
+    /// <summary>The turn order in use, as far as it says which passes a turn may go to.</summary>
+    public enum Order { Skip, Alternate, Snake }
+
     /// <summary>
-    /// Before a turn is made at the end ahead: are the turns onto the passes either side known? Those not yet
-    /// asked for are asked for now. False: wait, and ask again next cycle.
+    /// Before a turn is made at the end ahead: are the turns onto the passes the order can choose known? Those not
+    /// yet asked for are asked for now. False: wait, and ask again next cycle.
+    /// snakeNext: the snake order's next pass not yet worked, when it has one.
     /// </summary>
-    public bool Warm(Models.Track.Track track, Position p, int k, bool sameWay, int skipRows, int? alsoOnto = null)
+    public bool Warm(Models.Track.Track track, Position p, int k, bool sameWay, int skipRows, Order order, int? snakeNext = null)
     {
         if (!For(track)) return true;
         int dir = sameWay ? 1 : -1;
         var (piece, s) = On(p, k);
         if (piece == null || _field!.Lines.Get(k) == null) return true;
-        _skipRows = skipRows;
-        // alsoOnto: a pass further off the mode is known to go to next (the snake order's next pass not yet worked).
-        bool ready = WarmAt(k, piece, dir, s, p.Speed, alsoOnto);
+        _skipRows = skipRows; _order = order;
+        bool ready = WarmAt(k, piece, dir, s, p.Speed, Onto(k, piece, dir, snakeNext, atTheEnd: true), lead: true);
         if (!ready) WaitedCycles++;
         return ready;
     }
 
-    private int _skipRows;
+    private int _skipRows; private Order _order;
+
+    /// <summary>
+    /// The passes a turn from pass k may go to, as the state machine's orders choose them (read from its questions
+    /// over 3,800 turns): the next pass but skip, either side; alternate, also the pass one nearer; the snake, its
+    /// order's next pass, and when that one is refused (or there is no order yet) the passes within four, where it
+    /// looks for the nearest open one. A pass not listed is still answered, in the cycle.
+    /// </summary>
+    private List<int> Onto(int k, PassTables.Piece piece, int dir, int? snakeNext, bool atTheEnd)
+    {
+        int n = _skipRows + 1; var onto = new List<int>(8);
+        if (_order == Order.Snake)
+        {
+            // Asked while the turn before is still driven, all of the passes within four: where the order's pass is
+            // refused, or the order is at its end, eight searches that mostly find nothing are too many to wait for on
+            // arrival (a short stretch was driven to its end first, with nothing said).
+            if (snakeNext is { } next) onto.Add(next);
+            if (!atTheEnd || snakeNext is not { } t || _plans.TryGetValue((k, piece, dir, t), out var plan) && !plan.Found
+                || _field!.Lines.Get(t) == null || !_field.Table.Pieces.ContainsKey(t))
+                for (int j = 1; j <= 4; j++) { onto.Add(k + j); onto.Add(k - j); }
+            return onto;
+        }
+        onto.Add(k + n); onto.Add(k - n);
+        if (_order == Order.Alternate && n > 1) { onto.Add(k + n - 1); onto.Add(k - (n - 1)); }
+        return onto;
+    }
 
     /// <summary>The turns from a stretch of pass, driven this way from s on, onto the passes either side: asked for where
     /// not known. Also called for the pass a turn lands on as soon as that turn is made: the worker then has the
     /// whole turn and the pass to find the next ones.</summary>
-    private bool WarmAt(int k, PassTables.Piece piece, int dir, double s, double speed, int? alsoOnto = null)
+    private bool WarmAt(int k, PassTables.Piece piece, int dir, double s, double speed, List<int> onto, bool lead = false)
     {
         if (Environment.GetEnvironmentVariable("SPIKE_SEARCH_SYNC") != null) return true;   // every search in the cycle, as before
         var f = _field!; var sdf = _sdf!;
         bool ready = true;
-        int reach = Math.Max(5, _skipRows + 2);
-        for (int j = alsoOnto is { } far && Math.Abs(far - k) > reach ? 0 : 1; j <= reach; j++)
-            foreach (int k2 in j == 0 ? new[] { alsoOnto!.Value } : new[] { k + j, k - j })
+            foreach (int k2 in onto)
             {
                 if (f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) continue;
                 var key = (k, piece, dir, k2);
@@ -176,7 +206,10 @@ public sealed class SearchTurnBuilder
                 // will be when the answer comes. Three times, then there is no room left on this pass.
                 int again = have ? _again[key] = _again.GetValueOrDefault(key) + 1 : 0;
                 if (again > 3) { _plans[key] = new TurnPlanning.Plan { Miss = "no room left on this pass to start the turn" }; _asked.Remove(key); continue; }
-                double from = have ? s + dir * (4 + 3 * Math.Max(0, speed) * again) : s;
+                // Looked for from where the tractor will be when the answer comes: its speed times twice what a search
+                // has been taking; on a search made again, further on each time. (Asked while the turn before is driven,
+                // s is already where the tractor comes off that turn.)
+                double from = s + dir * (lead ? Math.Max(0, speed) * 2 * _usualJobMs / 1000 * (again + 1) + (have ? 2 : 0) : 0);
                 Enqueue(() =>
                 {
                     var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats);
@@ -263,6 +296,7 @@ public sealed class SearchTurnBuilder
         if (f.Lines.Get(k) == null || f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) return new TurnPlanning.Plan { Miss = "there is no pass there" };
         var (piece, s) = On(p, k);
         if (piece == null) return new TurnPlanning.Plan { Miss = "the tractor is not on a stretch of pass that can be worked" };
+        AskedOffsets[k2 - k] = AskedOffsets.GetValueOrDefault(k2 - k) + 1;
         // Asked for ahead (Warm), it is kept; a question not foreseen is answered here, in the cycle.
         if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || Stale(plan, s, dir))
         {
@@ -308,7 +342,20 @@ public sealed class SearchTurnBuilder
         // The end after this turn: asked for now.
         // From where the tractor comes off this turn: the state machine takes the turn as done 4 m before the end of
         // its 12 m on the next pass.
-        if (plan.To is { } landsOn) WarmAt(k2, landsOn, -dir, plan.EndS - dir * 8, position.Speed);
+        if (plan.To is { } landsOn)
+        {
+            var next = Onto(k2, landsOn, -dir, null, atTheEnd: false);
+            // The snake's order says where it goes after the pass this turn lands on: the passes after it in the order
+            // (the next two: which are worked by then is not known here). Where the order turns back at the edge of the
+            // field that is not the pass two over, and on a short stretch there is no time to find it on arrival.
+            if (_order == Order.Snake && turn.SnakeSequence is { } seq)
+            {
+                int at = seq.IndexOf(k2, Math.Max(turn.SnakeIndex, 0));
+                for (int i = at + 1, n = 0; at >= 0 && i < seq.Count && n < 2; i++)
+                    if (seq[i] != k && seq[i] != k2 && !next.Contains(seq[i])) { next.Add(seq[i]); n++; }
+            }
+            WarmAt(k2, landsOn, -dir, plan.EndS - dir * 8, position.Speed, next);
+        }
         return new Built(path, path[arcAt], null, false);
     }
 
