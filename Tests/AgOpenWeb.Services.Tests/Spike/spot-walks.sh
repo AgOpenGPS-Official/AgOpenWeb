@@ -34,7 +34,7 @@ run)
   sg=$(ec2 describe-security-groups --filters "Name=group-name,Values=$name" --query 'SecurityGroups[0].GroupId' --output text)
   me=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
   old=$(ec2 describe-security-groups --group-ids "$sg" --query 'SecurityGroups[0].IpPermissions[].IpRanges[].CidrIp' --output text)
-  [[ " $old " == *" $me/32 "* ]] || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null
+  echo "$old" | tr '\t' '\n' | grep -qx "$me/32" || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null 2>&1 || true
   attempt() {
   ud=$(mktemp); printf '#!/bin/bash\nshutdown -h +180\ntouch /run/aow-ready\n' > "$ud"
   id=""
