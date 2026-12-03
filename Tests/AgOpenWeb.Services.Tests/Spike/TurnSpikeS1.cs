@@ -827,6 +827,22 @@ public class TurnSpikeS1
                 double e = se, n = sn, h = _startHeading, step = SpeedKmh / 3.6 * Dt, steer = 0;
                 // With AutoSteer off the guidance takes the pass nearest the tractor; engaged from the
                 // first cycle it stays on the track's own pass, wherever the tractor is.
+                // SPIKE_LATE_WARM: the tractor has been working this field. It drives the same pass the other way first, a
+                // third of the way along, until the planner has its table of the field; then AutoSteer goes off, and comes
+                // on again at the late start. The turns at the end ahead were never asked for: a line joined late.
+                if (Late != null && Environment.GetEnvironmentVariable("SPIKE_LATE_WARM") != null && AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Enabled)
+                {
+                    double we = _warmE, wn = _warmN;
+                    for (int i = 0; i < 3; i++) Cycle(we, wn, _warmH);
+                    _pipeline.SetAutoSteerEngaged(true);
+                    for (int i = 0, ready = 0; i < 2000 && ready < 40; i++)
+                    {
+                        Cycle(we, wn, _warmH); AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.SpikeTick();
+                        we += Math.Sin(_warmH) * step / 4; wn += Math.Cos(_warmH) * step / 4;
+                        if (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.TableMs > 0) ready++;
+                    }
+                    _pipeline.SetAutoSteerEngaged(false);
+                }
                 for (int i = 0; i < 3; i++) Cycle(e, n, h);
                 _pipeline.SetAutoSteerEngaged(true);
                 var worked = new HashSet<int>();
@@ -992,7 +1008,7 @@ public class TurnSpikeS1
             res.Fence ??= string.Join(" ", _fence.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
             res.Obstacles ??= string.Join(";", _holes.Select(hl => string.Join(" ", hl.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")))));
         }
-        private double _startHeading;
+        private double _startHeading, _warmE, _warmN, _warmH;
         private static double? Late => double.TryParse(Environment.GetEnvironmentVariable("SPIKE_LATE"), System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : null;
         private (double E, double N, int Pass) StartPoint()
         {
@@ -1013,6 +1029,7 @@ public class TurnSpikeS1
             // SPIKE_LATE=m: AutoSteer comes on this many metres before the end of the stretch (the turn line), as after a
             // dropped turn or a line joined late; the walk ends with its first turn.
             double at = Late is { } late ? bestFrom + bestLen - late : bestFrom + bestLen / 3;
+            (_warmE, _warmN) = PassPt(mid, bestFrom + bestLen / 3); _warmH = PassHeading(mid, bestFrom + bestLen / 3) + Math.PI;
             var (se, sn) = PassPt(mid, at);
             _startHeading = PassHeading(mid, at);
             return (se, sn, mid);

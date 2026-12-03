@@ -103,10 +103,13 @@ public sealed class SearchTurnBuilder
     private static readonly double Slow = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_SEARCH_SLOW"),
         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 1;
 
-    /// <summary>SPIKE_BUDGET=share: a search is given this share of the time the tractor needs to reach the end of the
-    /// stretch it is for, less what it waited behind other jobs; then it hands over the best turn it has. 0: no limit.</summary>
+    /// <summary>A search is given 0.7 of the time the tractor needs to reach the end of the stretch it is for, less what
+    /// it waited behind other jobs; then it hands over the best turn it has (SPIKE_BUDGET=share; 0: no limit). On a
+    /// device 40 times slower than a desktop 31 answers of 51,000 came after the tractor had reached the end, none
+    /// with this. With AutoSteer switched on 8 to 25 m before the end, shares of 0.5, 0.7 and 1 could not be told
+    /// apart from no limit.</summary>
     private static readonly double Budget = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_BUDGET"),
-        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double bv) ? bv : 0;
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double bv) ? bv : 0.7;
     private double _workerEndMs;   // a walk's clock, on the worker: when its last job ended
 
     private void Enqueue(Func<Func<double, bool>?, Action> work, double availS = double.MaxValue)
