@@ -815,6 +815,9 @@ namespace AgOpenWeb.Services.YouTurn
                         return false;
                     }
 
+                    // Where the walk along the turn line leaves the first arc and joins the second (the
+                    // arc's last point and the other arc's first), measured once the legs are on.
+                    int joinFrom = -1, joinTo = -1;
                     if (startClosestTurnPt.TurnLineIndex == goalClosestTurnPt.TurnLineIndex)
                     {
                         for (int a = 0; a < cnt2; cnt2--)
@@ -868,22 +871,32 @@ namespace AgOpenWeb.Services.YouTurn
                             ytList.Add(ytList2[cnt2 - 1]);
                         }
 
-                        // The two arcs across from two pieces of the rounded line (a neck narrower than
-                        // twice the radius between them): the turn line is walked as it is, which is
-                        // drivable along a straight edge but not round a corner of the neck. Walked
-                        // round a corner tighter than the radius, no wide turn (the omega is tried
-                        // instead), as the rounding keeps the walk from bending tighter elsewhere
-                        // (ours). The walk with an arc's last and first point each side.
-                        if (acrossANeck)
+                        // The walk along the outer turn line, with an arc's last and first point each
+                        // side, bending tighter than the radius: no wide turn (the omega is tried
+                        // instead; ours). The rounding keeps the walk itself from bending tighter, but
+                        // the arcs are seated against the turn line as it is, and an arc that reaches
+                        // into a corner the rounding cuts off (its end outside the rounded line) is
+                        // walked from on the line as it is, round that corner: at a 90° tip with a
+                        // 5.4 m radius the arc into the tip and the walk on round it bent at 1.75 m
+                        // once smoothed. So are two arcs across from two pieces of the rounded line, a
+                        // neck narrower than twice the radius between them. This slice leaves the joins
+                        // themselves out (their 2 m chords run off it), and a walk under 4 m long has
+                        // no point measured in it at all: the joins are measured too, once the legs are
+                        // on (below).
+                        if (startClosestTurnPt.TurnLineNum == 0)
                         {
                             int from = Math.Max(0, cnt1 - 2), to = Math.Min(ytList.Count, walkedTo + 2);
                             double bend = TightestBend(ytList.GetRange(from, to - from));
                             if (bend < WalkBendShare * input.TurnRadius)
                             {
-                                FailCreate($"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m");
+                                FailCreate(acrossANeck
+                                    ? $"wide turn: walked through a neck narrower than twice the radius, it bends at {bend:F1} m"
+                                    : $"wide turn: the walk along the turn line from the arcs bends at {bend:F1} m, tighter than the radius");
                                 return false;
                             }
                         }
+                        joinFrom = cnt1 - 1;
+                        joinTo = walkedTo;
                     }
 
                     // Too late to turn? The tractor within a few metres of where the pass crosses
@@ -900,6 +913,26 @@ namespace AgOpenWeb.Services.YouTurn
                     inClosestTurnPt.CurveIndex = NearestIndex(input.GuidancePoints, ytList[0]);
                     outClosestTurnPt.CurveIndex = NearestIndex(nextCurve, ytList[ytList.Count - 1]);
                     if (!AddCurveSequenceLines(input)) return false;
+
+                    // The joins of the walk to the arcs, with the arcs and the legs along the two passes
+                    // round them for the 2 m chords (TightestBendAt): an arc slid short has the chord in
+                    // the leg, on a curve's bend too, and a leg that ran off its pass's end is carried on
+                    // straight. A join that can't be measured (NaN) or bends tighter than JoinBendShare
+                    // of the radius makes no wide turn (ours). Not 0.9 there: the raw joins of an arc to
+                    // the line read 0.71 to 0.84 of the radius in turns the smoothing then drives at the
+                    // radius; the walks refused read 0.26 to 0.4.
+                    if (joinFrom >= 0)
+                    {
+                        int shift = _entryLegPoints + 1;
+                        double atJoins = TightestBendAt(WithStraightEnds(ytList, 3), joinFrom + shift, joinTo + shift);
+                        if (!(atJoins >= JoinBendShare * input.TurnRadius))
+                        {
+                            FailCreate(double.IsNaN(atJoins)
+                                ? "wide turn: the walk along the turn line is too short to measure where it joins the arcs"
+                                : $"wide turn: the walk along the turn line joins the arcs bending at {atJoins:F1} m, tighter than the radius");
+                            return false;
+                        }
+                    }
 
                     double distance;
                     int cnt = ytList.Count;
@@ -1417,6 +1450,9 @@ namespace AgOpenWeb.Services.YouTurn
             return uTurnList;
         }
 
+        // How many points the entry leg put before the first arc in the last AddCurveSequenceLines.
+        private int _entryLegPoints;
+
         private bool AddCurveSequenceLines(YouTurnCreationInput input)
         {
             // Leg length in METRES (user's UTurnExtension, or a headland-derived default).
@@ -1436,8 +1472,10 @@ namespace AgOpenWeb.Services.YouTurn
 
             // Entry leg: walk the current pass inward from the arc start for legLength METRES.
             arcStart = ytList[0];
+            int before = ytList.Count;
             WalkLegByDistance(input.GuidancePoints, ytList[0], inClosestTurnPt.CurveIndex,
                 sameWay ? -1 : 1, legLength, insertFront: true);
+            _entryLegPoints = ytList.Count - before;
 
             // Exit leg: walk the destination pass outward from the arc end for legLength METRES.
             bool outSameWay = isOutSameCurve ? !sameWay : sameWay;
@@ -1642,31 +1680,76 @@ namespace AgOpenWeb.Services.YouTurn
             return best;
         }
 
-        /// <summary>A walk through a neck is a wide turn only with no bend under this share of the U-turn radius.</summary>
+        /// <summary>A walk along the outer turn line is a wide turn only with no bend under this share of the U-turn radius.</summary>
         internal const double WalkBendShare = 0.9;
+
+        /// <summary>
+        /// The tightest bend, as a share of the turn radius, a wide turn's raw path may make where the
+        /// walk along the turn line joins its arcs (before the smoothing; <see cref="TightestBendAt"/>).
+        /// </summary>
+        internal const double JoinBendShare = 0.5;
+
+        /// <summary>The chord <see cref="TightestBend"/> measures a bend over, either side, m.</summary>
+        private const double BendChord = 2.0;
 
         /// <summary>The tightest bend of a path, m: the radius of the circle through each point and the
         /// points 2 m before and after it along the path (a 0.5 m path is smoothed at that scale).
         /// Infinite for a path with no point 2 m from both its ends.</summary>
         internal static double TightestBend(IReadOnlyList<Vec3> line)
         {
-            const double chord = 2.0;
             int n = line.Count;
             if (n < 3) return double.PositiveInfinity;
-            var cum = new double[n];
-            for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Distance(line[i - 1], line[i]);
+            var cum = Cumulative(line);
             double tightest = double.PositiveInfinity;
             for (int i = 0; i < n; i++)
             {
-                if (cum[i] < chord || cum[i] > cum[n - 1] - chord) continue;
-                var a = PointAlong(line, cum, cum[i] - chord);
-                var b = new Vec2(line[i].Easting, line[i].Northing);
-                var c = PointAlong(line, cum, cum[i] + chord);
-                double cross = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (b.Northing - a.Northing) * (c.Easting - a.Easting));
-                if (cross < 1e-9) continue;
-                tightest = Math.Min(tightest, GeometryMath.Distance(a, b) * GeometryMath.Distance(b, c) * GeometryMath.Distance(c, a) / (2 * cross));
+                if (cum[i] < BendChord || cum[i] > cum[n - 1] - BendChord) continue;
+                tightest = Math.Min(tightest, BendAt(line, cum, i));
             }
             return tightest;
+        }
+
+        /// <summary>
+        /// The tightest bend, m, of <paramref name="line"/> at its points <paramref name="from"/> to
+        /// <paramref name="to"/> (both included), each measured as <see cref="TightestBend"/> does, with
+        /// the rest of the line round them for the chords. <see cref="double.NaN"/> when one of them has
+        /// not 2 m of the line either side to be measured over: a bend that can't be measured is not a
+        /// bend that isn't there (a wide turn's walk shorter than two chords, or a join near an end of
+        /// a slice of the path, read as no bend at all).
+        /// </summary>
+        internal static double TightestBendAt(IReadOnlyList<Vec3> line, int from, int to)
+        {
+            int n = line.Count;
+            from = Math.Max(0, from);
+            to = Math.Min(n - 1, to);
+            if (n < 3 || from > to) return double.NaN;
+            var cum = Cumulative(line);
+            double tightest = double.PositiveInfinity;
+            for (int i = from; i <= to; i++)
+            {
+                if (cum[i] < BendChord || cum[i] > cum[n - 1] - BendChord) return double.NaN;
+                tightest = Math.Min(tightest, BendAt(line, cum, i));
+            }
+            return tightest;
+        }
+
+        private static double[] Cumulative(IReadOnlyList<Vec3> line)
+        {
+            var cum = new double[line.Count];
+            for (int i = 1; i < line.Count; i++) cum[i] = cum[i - 1] + Distance(line[i - 1], line[i]);
+            return cum;
+        }
+
+        // The circle through point i and the points BendChord before and after it along the line;
+        // infinity where they are in a line.
+        private static double BendAt(IReadOnlyList<Vec3> line, double[] cum, int i)
+        {
+            var a = PointAlong(line, cum, cum[i] - BendChord);
+            var b = new Vec2(line[i].Easting, line[i].Northing);
+            var c = PointAlong(line, cum, cum[i] + BendChord);
+            double cross = Math.Abs((b.Easting - a.Easting) * (c.Northing - a.Northing) - (b.Northing - a.Northing) * (c.Easting - a.Easting));
+            if (cross < 1e-9) return double.PositiveInfinity;
+            return GeometryMath.Distance(a, b) * GeometryMath.Distance(b, c) * GeometryMath.Distance(c, a) / (2 * cross);
         }
 
         private static Vec2 PointAlong(IReadOnlyList<Vec3> line, double[] cum, double s)
@@ -1677,6 +1760,33 @@ namespace AgOpenWeb.Services.YouTurn
             double t = seg > 1e-9 ? (s - cum[i - 1]) / seg : 0;
             return new Vec2(line[i - 1].Easting + t * (line[i].Easting - line[i - 1].Easting),
                 line[i - 1].Northing + t * (line[i].Northing - line[i - 1].Northing));
+        }
+
+        /// <summary>
+        /// <paramref name="path"/> with a point <paramref name="metres"/> on straight past each end, the
+        /// way the path runs there: a wide turn's leg that ran off its pass's end before a chord's length
+        /// (the chords of <see cref="TightestBendAt"/> reach into the legs) is carried on straight. An end
+        /// with no second point apart from it is repeated, so the path's points are always one further on.
+        /// </summary>
+        private static List<Vec3> WithStraightEnds(List<Vec3> path, double metres)
+        {
+            var result = new List<Vec3>(path.Count + 2);
+            if (path.Count == 0) return result;
+            result.Add(Away(path, 0, 1) ?? path[0]);
+            result.AddRange(path);
+            result.Add(Away(path, path.Count - 1, -1) ?? path[^1]);
+            return result;
+
+            Vec3? Away(List<Vec3> line, int end, int step)
+            {
+                var e = line[end];
+                for (int i = end + step; i >= 0 && i < line.Count; i += step)
+                {
+                    double dE = e.Easting - line[i].Easting, dN = e.Northing - line[i].Northing, d = Math.Sqrt(dE * dE + dN * dN);
+                    if (d > 0.01) return new Vec3(e.Easting + dE / d * metres, e.Northing + dN / d * metres, e.Heading);
+                }
+                return null;
+            }
         }
 
         private List<Vec3>? _walkedFor;
