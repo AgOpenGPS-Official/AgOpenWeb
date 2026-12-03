@@ -3,7 +3,7 @@
 # Copyright (C) 2026 AgOpenWeb Contributors
 # SPDX-License-Identifier: Apache-2.0
 # SPIKE (Plans/UTURN_PLANNER_PLAN.md). Not for develop. The spike's walks on one AWS spot instance:
-# every set of fields with every planner, each split over all the instance's threads.
+# every set of fields with every planner, as a queue of small tasks worked by all the instance's threads.
 #
 #   spot-walks.sh run <out dir> [planners] [sets]     default: "today search search2", all five sets
 #   spot-walks.sh down                                 terminate it
@@ -63,24 +63,25 @@ run)
   echo "=== built, $(on "$ip" nproc) threads $(date +%H:%M)"
   on "$ip" "cat > walks.sh" <<'EOF'
 #!/bin/bash
-# every set with every planner; each job split over all threads
-cd ~/src; n=$(nproc); export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_gcServer=0
+# Every (set, planner, shard) is one task in a queue worked by all the threads: a thread that
+# finishes takes the next task, so no thread waits for a set's slowest walks.
+cd ~/src; n=$(nproc); shards=128
+export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_gcServer=0
 export SPIKE_MAX_POSES=5000 SPIKE_MAX_LEN=250
-for pl in $PLANNERS; do
- for set in $SETS; do
-  d=~/out/$set-$pl; mkdir -p $d
-  for i in $(seq 0 $((n - 1))); do
-    ( case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
-      SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$n dotnet bin-test > $d/s1-$i.log 2>&1 ) &
-  done; wait
-  echo "$set $pl: $(cat $d/s1-*.jsonl | wc -l) walks at $(date +%H:%M)"
- done
-done
+one() { # set planner shard
+  set=$1; pl=$2; i=$3; d=~/out/$set-$pl; mkdir -p $d
+  case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
+  SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$shards dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1 > $d/s1-$i.log 2>&1
+}
+export -f one; export shards
+# The slowest planner's tasks first, so the long ones are not left for the end.
+for pl in $(echo $PLANNERS | tr ' ' '\n' | tac); do for i in $(seq 0 $((shards - 1))); do for set in $SETS; do echo "$set $pl $i"; done; done; done \
+  | xargs -P $n -L 1 bash -c 'one $0 $1 $2'
+for d in ~/out/*; do echo "$(basename $d): $(cat $d/s1-*.jsonl | wc -l) walks"; done
+echo "finished $(date +%H:%M)"
 echo ALL-DONE
 EOF
-  # vstest directly on the built assembly: 64 "dotnet test" at once each run MSBuild first.
-  on "$ip" "sed -i 's#dotnet bin-test#dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1#' walks.sh
-    chmod +x walks.sh; PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 &"
+  on "$ip" "chmod +x walks.sh; PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 < /dev/null &"
   n=0
   while :; do
     got=$(on "$ip" "tail -n +$((n + 1)) walks.log" 2>/dev/null) || { sleep 20; continue; }
