@@ -2,7 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-namespace AgOpenWeb.Services.Tests.Spike;
+namespace AgOpenWeb.Services.YouTurn.Planner;
 
 /// <summary>
 /// SPIKE (Plans/UTURN_PLANNER_PLAN.md). Not for develop. The passes of a track as lines of any

@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using Field = AgOpenWeb.Services.Tests.Spike.TurnPlannerSpikeS3.Field;
-using Piece = AgOpenWeb.Services.Tests.Spike.PassTableSpikeS2.Piece;
-using Plan = AgOpenWeb.Services.Tests.Spike.TurnPlannerSpikeS3.Plan;
+using Field = AgOpenWeb.Services.YouTurn.Planner.TurnPlanning.Field;
+using Piece = AgOpenWeb.Services.YouTurn.Planner.PassTables.Piece;
+using Plan = AgOpenWeb.Services.YouTurn.Planner.TurnPlanning.Plan;
 
-namespace AgOpenWeb.Services.Tests.Spike;
+namespace AgOpenWeb.Services.YouTurn.Planner;
 
 /// <summary>
 /// SPIKE (Plans/UTURN_PLANNER_PLAN.md). Not for develop. A turn found by search, with no turn
@@ -55,7 +55,9 @@ public static class TurnSearchSpike
 
     private static readonly ConcurrentDictionary<string, Sdf> Cache = new();
 
-    public static Sdf SdfFor(string key, Field f) => Cache.GetOrAdd(key, _ =>
+    public static Sdf SdfFor(string key, Field f) => Cache.GetOrAdd(key, _ => BuildSdf(f));
+
+    public static Sdf BuildSdf(Field f)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var s = new Sdf { Cell = 0.5, X0 = f.Fence.Min(p => p.X) - 3, Y0 = f.Fence.Min(p => p.Y) - 3 };
@@ -74,7 +76,7 @@ public static class TurnSearchSpike
         });
         s.BuildMs = sw.Elapsed.TotalMilliseconds;
         return s;
-    });
+    }
 
     /// <summary>Distance to a polygon's edge, negative outside it.</summary>
     private static double Signed(List<(double X, double Y)> poly, double x, double y)
@@ -144,16 +146,16 @@ public static class TurnSearchSpike
     /// inside the fence, where beside a hard fence the whole bar is too, and where no obstacle is in the rig's
     /// way; its runs are where it is the U-turn distance inside the fence.
     /// </summary>
-    public static PassTableSpikeS2.PassTable TableFor(Field f, Sdf s, int kMin, int kMax, double reach)
+    public static PassTables.PassTable TableFor(Field f, Sdf s, int kMin, int kMax, double reach)
     {
-        var t = new PassTableSpikeS2.PassTable();
+        var t = new PassTables.PassTable();
         const double step = 0.25;
         int nb = Math.Max(2, (int)Math.Ceiling(2 * reach / 1.5));
         for (int k = kMin; k <= kMax; k++)
         {
             var line = f.Lines.Get(k);
             if (line == null) continue;
-            var drivable = new List<PassTableSpikeS2.Run>(); var inside = new List<PassTableSpikeS2.Run>();
+            var drivable = new List<PassTables.Run>(); var inside = new List<PassTables.Run>();
             double dFrom = double.NaN, iFrom = double.NaN, prevTurn = -1, prevS = line.Lo;
             for (double at = line.Lo; ; at += step)
             {
@@ -177,15 +179,15 @@ public static class TurnSearchSpike
                     turn = fence - f.FromBoundary;
                 }
                 if (can && double.IsNaN(dFrom)) dFrom = at;
-                if (!can && !double.IsNaN(dFrom)) { drivable.Add(new PassTableSpikeS2.Run(dFrom, prevS)); dFrom = double.NaN; }
+                if (!can && !double.IsNaN(dFrom)) { drivable.Add(new PassTables.Run(dFrom, prevS)); dFrom = double.NaN; }
                 // The turn line's crossing, read between the two places either side of it.
                 double cross = turn != prevTurn ? prevS + (at - prevS) * (0 - prevTurn) / (turn - prevTurn) : at;
                 if (turn >= 0 && double.IsNaN(iFrom)) iFrom = at == line.Lo ? at : cross;
-                if (turn < 0 && !double.IsNaN(iFrom)) { inside.Add(new PassTableSpikeS2.Run(iFrom, last ? prevS : cross)); iFrom = double.NaN; }
+                if (turn < 0 && !double.IsNaN(iFrom)) { inside.Add(new PassTables.Run(iFrom, last ? prevS : cross)); iFrom = double.NaN; }
                 if (last) break;
                 prevTurn = turn; prevS = at;
             }
-            PassTableSpikeS2.Assemble(t, k, drivable, inside);
+            PassTables.Assemble(t, k, drivable, inside);
         }
         return t;
     }
@@ -234,7 +236,7 @@ public static class TurnSearchSpike
         bool anywhere = Environment.GetEnvironmentVariable("SPIKE_LAND_ANYWHERE") != null;
         foreach (var to in targets)
             foreach (double b in anywhere ? LandBack.Concat(Enumerable.Range(7, Math.Max(0, (int)((to.To - to.From) / 10) - 6)).Select(i => i * 10.0)) : LandBack)
-                if ((b <= 60 ? to.EndRun(dir).Length : to.To - to.From) - b >= Math.Min(PassTableSpikeS2.Landing, mine))
+                if ((b <= 60 ? to.EndRun(dir).Length : to.To - to.From) - b >= Math.Min(PassTables.Landing, mine))
                 {
                     var g = On2(to.End(dir) - dir * b);
                     // A place where the rig itself does not fit is no place to land: left in, such places were the cheapest
@@ -262,7 +264,7 @@ public static class TurnSearchSpike
             foreach (var c in goals) { double d = (c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y); if (d < best) { best = d; g = c; } }
             double len = double.MaxValue;
             foreach (var word in Words)
-                if (TurnPlannerSpikeS3.DubinsWord(x, y, th, g.X, g.Y, g.Th, r, word) is { } w) len = Math.Min(len, (w.T + w.P + w.Q) * r);
+                if (TurnPlanning.DubinsWord(x, y, th, g.X, g.Y, g.Th, r, word) is { } w) len = Math.Min(len, (w.T + w.P + w.Q) * r);
             return len == double.MaxValue ? Math.Sqrt(best) : len;
         }
 
@@ -305,7 +307,7 @@ public static class TurnSearchSpike
             foreach (var g in shoot ? (nd.OnPass ? goals : goals.OrderBy(c => lines.IsStraight ? Math.Abs(c.Y - nd.Y) : (c.X - nd.X) * (c.X - nd.X) + (c.Y - nd.Y) * (c.Y - nd.Y)).Take(5)) : Enumerable.Empty<(double S, double Back, Piece To, double X, double Y, double Th)>())
                 foreach (var word in Words)
                 {
-                    if (TurnPlannerSpikeS3.DubinsWord(nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, word) is not { } w) continue;
+                    if (TurnPlanning.DubinsWord(nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, word) is not { } w) continue;
                     double turning = (word[0] != 'S' ? w.T : 0) + (word[1] != 'S' ? w.P : 0) + (word[2] != 'S' ? w.Q : 0);
                     if (turning > 2.5 * Math.PI) continue;
                     double c = nd.G + leave + (w.T + w.P + w.Q) * r + g.Back;
@@ -315,7 +317,7 @@ public static class TurnSearchSpike
             for (int si = 0; si < shots.Count && si < 8; si++)
             {
                 var sh = shots[si];
-                var path = TurnPlannerSpikeS3.Sample(nd.X, nd.Y, nd.Th, sh.Goal.X, sh.Goal.Y, sh.Goal.Th, r, sh.Word, sh.W);
+                var path = TurnPlanning.Sample(nd.X, nd.Y, nd.Th, sh.Goal.X, sh.Goal.Y, sh.Goal.Th, r, sh.Word, sh.W);
                 if (path == null) continue;
                 double cost = nd.G + leave + sh.Goal.Back; bool ok = true;
                 for (int i = 1; i < path.Count && ok; i++)

@@ -1,0 +1,124 @@
+// AgOpenWeb
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Guidance;
+using AgOpenWeb.Models.Pipeline;
+
+namespace AgOpenWeb.Services.YouTurn.Planner;
+
+/// <summary>
+/// SPIKE (Plans/UTURN_PLANNER_PLAN.md). Not for develop. The search planner behind the app's own turn
+/// builder: with AGOPENWEB_UTURN_PLANNER=search, <see cref="YouTurnCreationService.CreateTurnPath"/> asks
+/// here for the path, and everything about the operator stays the state machine's (which pass, when,
+/// the trigger, the messages, following the turn). The field and the pass table are made once for a
+/// track, a boundary and the turn settings, and kept; a turn found is kept until the tractor reaches
+/// its start, a turn refused until something changes. Not covered, so today's builder makes those
+/// turns: a tool offset, a trailed tool, a closed track or a pivot.
+/// </summary>
+public sealed class SearchTurnBuilder
+{
+    public static bool Enabled => Environment.GetEnvironmentVariable("AGOPENWEB_UTURN_PLANNER") == "search";
+
+    static SearchTurnBuilder()
+    {
+        // The limits the offline walks settled on, unless the run sets its own.
+        if (Environment.GetEnvironmentVariable("SPIKE_MAX_POSES") == null) Environment.SetEnvironmentVariable("SPIKE_MAX_POSES", "5000");
+        if (Environment.GetEnvironmentVariable("SPIKE_MAX_LEN") == null) Environment.SetEnvironmentVariable("SPIKE_MAX_LEN", "250");
+    }
+
+    public readonly record struct Built(List<Vec3>? Path, Vec3? ArcStart, string? Reason, bool Unsupported);
+
+    private readonly record struct Key(Models.Track.Track Track, List<Vec3> Points, int Count, Boundary Boundary, int Fence, int Holes,
+        bool Hard, double Width, double Nudge, double FromBoundary, double Radius, double Reach);
+
+    private Key _key;
+    private TurnPlanning.Field? _field;
+    private TurnSearchSpike.Sdf? _sdf;
+    private double _aE, _aN, _h;
+    private readonly Dictionary<(int K, PassTables.Piece Piece, int Dir, int K2), TurnPlanning.Plan> _plans = new();
+    public readonly TurnSearchSpike.Stats Stats = new();
+    public double TableMs;
+
+    private double Across(double e, double n) => (e - _aE) * Math.Cos(_h) - (n - _aN) * Math.Sin(_h);
+    private double Along(double e, double n) => (e - _aE) * Math.Sin(_h) + (n - _aN) * Math.Cos(_h);
+    private (double E, double N) World(double x, double y) =>
+        (_aE + x * Math.Cos(_h) + y * Math.Sin(_h), _aN - x * Math.Sin(_h) + y * Math.Cos(_h));
+
+    public Built Build(Position position, Models.Track.Track track, Boundary? boundary, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, ConfigurationStore config)
+    {
+        if (boundary?.OuterBoundary is not { IsValid: true } outer || track.Points.Count < 2 || track.IsClosed || track.IsPivot
+            || Math.Abs(config.Tool.Offset) > 0.001 || config.Tool.IsToolTrailing || (turn.ReturnPassTargetPath ?? turn.PlannedNextPath) is not { } k2)
+            return new Built(null, null, null, Unsupported: true);
+
+        double width = config.ActualToolWidth - config.Tool.Overlap;
+        var reachSides = PassEnds.RigSides(config, onToolLine: true);
+        var key = new Key(track, track.Points, track.Points.Count, boundary, outer.Points.Count, boundary.InnerBoundaries.Sum(b => b.Points.Count),
+            outer.IsHard, width, guidance.NudgeOffset, config.Guidance.UTurnDistanceFromBoundary, config.Guidance.UTurnRadius,
+            Math.Max(reachSides.Left, reachSides.Right));
+        if (_field == null || key != _key) Prepare(key, track, boundary, outer);
+        var f = _field!; var lines = f.Lines;
+
+        int k = guidance.HowManyPathsAway, dir = guidance.IsHeadingSameWay ? 1 : -1;
+        if (lines.Get(k) == null || lines.Get(k2) == null) return new Built(null, null, "there is no pass there", false);
+        double s = lines.Nearest(k, Across(position.Easting, position.Northing), Along(position.Easting, position.Northing)).S;
+        var piece = f.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => s >= q.From - 5 && s <= q.To + 5);
+        if (piece == null) return new Built(null, null, "the tractor is not on a stretch of pass that can be worked", false);
+
+        // A turn found is the turn until the tractor reaches its start; a turn refused stays refused at this end.
+        if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || plan.Found && (plan.StartS - s) * dir < 2)
+            _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, Stats);
+        if (!plan.Found) return new Built(null, null, plan.Miss, false);
+
+        // The path the state machine takes: a leg on the pass driven, the turn, a leg on the next pass.
+        var pts = new List<(double X, double Y)>();
+        for (double a = 4; a > 0.2; a -= 0.4) { var q = lines.Pose(k, plan.StartS - dir * a); pts.Add((q.X, q.Y)); }
+        int arcAt = pts.Count;
+        pts.AddRange(plan.Path!);
+        for (double a = 0.4; a <= 12; a += 0.4) { var q = lines.Pose(k2, plan.EndS - dir * a); pts.Add((q.X, q.Y)); }
+        var path = new List<Vec3>(pts.Count);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            int j = i + 1 < pts.Count ? i + 1 : i, i0 = j == i ? i - 1 : i;
+            var (e, n) = World(pts[i].X, pts[i].Y); var (e0, n0) = World(pts[i0].X, pts[i0].Y); var (e1, n1) = World(pts[j].X, pts[j].Y);
+            path.Add(new Vec3(e, n, Math.Atan2(e1 - e0, n1 - n0)));
+        }
+        return new Built(path, path[arcAt], null, false);
+    }
+
+    private void Prepare(Key key, Models.Track.Track track, Boundary boundary, BoundaryPolygon outer)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        _key = key; _plans.Clear();
+        var a = track.Points[0]; var b = track.Points[^1];
+        _aE = a.Easting; _aN = a.Northing; _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
+        double edge = Models.Track.PassGeometry.Offset(track, 0, key.Width, key.Nudge);
+        var f = new TurnPlanning.Field
+        {
+            Fence = outer.Points.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+            Holes = boundary.InnerBoundaries.Where(h => h.IsValid && !h.IsDriveThrough)
+                .Select(h => h.Points.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
+            FromBoundary = key.FromBoundary, Width = key.Width, Radius = key.Radius, Hard = key.Hard, Edge = edge,
+        };
+        f.Lines = track.Points.Count == 2 ? PassLines.Straight(key.Width, edge) : new PassLines(k =>
+        {
+            var pass = CurveProcessing.CurvePass(track.Points, Models.Track.PassGeometry.Offset(track, k, key.Width, key.Nudge), false, key.Radius);
+            return pass.Points.Count < 2 ? null
+                : CurveProcessing.ExtendPass(pass).Select(q => (Across(q.Easting, q.Northing), Along(q.Easting, q.Northing))).ToList();
+        });
+        _sdf = TurnSearchSpike.BuildSdf(f);
+        int lo = int.MaxValue, hi = int.MinValue;
+        foreach (var p in f.Fence)
+        {
+            int k = track.Points.Count == 2 ? (int)Math.Floor((p.X - edge) / key.Width + 0.5) : f.Lines.NearestPass(p.X, p.Y, key.Width);
+            lo = Math.Min(lo, k); hi = Math.Max(hi, k);
+        }
+        f.Table = TurnSearchSpike.TableFor(f, _sdf, lo - 3, hi + 3, key.Reach);
+        _field = f;
+        TableMs = sw.Elapsed.TotalMilliseconds;
+    }
+}

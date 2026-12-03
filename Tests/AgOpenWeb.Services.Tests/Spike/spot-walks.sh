@@ -77,6 +77,8 @@ one() { # set planner shard
   set=$1; pl=$2; i=$3; d=~/out/$set-$pl; mkdir -p $d
   ! grep -qs "Passed!" $d/s1-$i.log || return 0   # finished on an instance that was taken back
   case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
+  # app: the app's own state machine with the search planner behind its turn builder.
+  if [ $pl = app ]; then export AGOPENWEB_UTURN_PLANNER=search; pl=today; fi
   SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$shards dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1 > $d/s1-$i.log 2>&1
 }
 export -f one; export shards

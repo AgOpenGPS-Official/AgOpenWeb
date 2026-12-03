@@ -42,6 +42,9 @@ public partial class YouTurnCreationService
         /// </summary>
         public bool ClearanceBlocked { get; init; }
 
+        /// <summary>SPIKE: why the search planner found no turn, in words for the operator.</summary>
+        public string? Reason { get; init; }
+
         /// <summary>
         /// True when the turn built would hand over past the end of the next pass's line
         /// (<see cref="TurnLanding.PastLineEnd"/>), so it was not taken: <see cref="Path"/> is null.
@@ -82,6 +85,8 @@ public partial class YouTurnCreationService
     /// The turn is smoothed as AgOpenGPS (<see cref="TurnPathSmoothing.SmoothYouTurn"/>, 6 points,
     /// not a K-turn); <see cref="GuidanceConfig.UTurnSmoothing"/> smooths only the simple fallback.
     /// </summary>
+    internal readonly Planner.SearchTurnBuilder _searchBuilder = new();
+
     public TurnPathResult CreateTurnPath(
         Position currentPosition,
         Models.Track.Track selectedTrack,
@@ -98,6 +103,16 @@ public partial class YouTurnCreationService
         TurnPathBuilds++;
         if (headlandLine == null)
             return new TurnPathResult(null, false);
+
+        // SPIKE (Plans/UTURN_PLANNER_PLAN.md): the search planner makes the path; today's builder only what it does not cover.
+        if (Planner.SearchTurnBuilder.Enabled)
+        {
+            var built = _searchBuilder.Build(currentPosition, selectedTrack, boundary, guidance, turn, _configStore);
+            if (!built.Unsupported)
+                return built.Path != null
+                    ? new TurnPathResult(built.Path, UsedFallback: false) { ArcStart = built.ArcStart }
+                    : new TurnPathResult(null, UsedFallback: false) { Reason = built.Reason };
+        }
 
         bool turnLeft = turn.IsTurnLeft;
 

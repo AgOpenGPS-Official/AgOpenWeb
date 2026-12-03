@@ -20,6 +20,7 @@ using AgOpenWeb.Services.Section;
 using AgOpenWeb.Services.Tool;
 using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
+using AgOpenWeb.Services.YouTurn.Planner;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NUnit.Framework;
@@ -515,18 +516,18 @@ public class TurnSpikeS1
                 var (f, sdf) = MakeField(search);
                 int curPass = startPass;
                 var follower = new YouTurnGuidanceService();
-                var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
+                var memo = new Dictionary<(int, PassTables.Piece, int, int), TurnPlanning.Plan>();
                 var stats = new TurnSearchSpike.Stats();
-                TurnPlannerSpikeS3.Plan PlanTo(int k, PassTableSpikeS2.Piece p, int dir, int k2) =>
+                TurnPlanning.Plan PlanTo(int k, PassTables.Piece p, int dir, int k2) =>
                     memo.TryGetValue((k, p, dir, k2), out var known) ? known : memo[(k, p, dir, k2)] = search
                         ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, dir > 0 ? p.From : p.To, stats)
                         : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2);
                 int side = _left ? -1 : 1, turnNo = 0;
-                var done = new HashSet<(int, PassTableSpikeS2.Piece)>();
-                var drivenPieces = new HashSet<(int, PassTableSpikeS2.Piece)>();   // done also holds a piece a turn is going to
+                var done = new HashSet<(int, PassTables.Piece)>();
+                var drivenPieces = new HashSet<(int, PassTables.Piece)>();   // done also holds a piece a turn is going to
                 var worked = new HashSet<int>();
-                (int K, PassTableSpikeS2.Piece P, int Dir)? planned = null;
-                TurnPlannerSpikeS3.Plan? plan = null; int sideAfter = side;
+                (int K, PassTables.Piece P, int Dir)? planned = null;
+                TurnPlanning.Plan? plan = null; int sideAfter = side;
                 List<Vec3>? turnPath = null; TurnScore? cur = null; bool turning = false;
                 bool toldNoTurn = false; bool traced = false;
                 int offTicks = 0, engages = 0, lastTurnCycle = 0, turnSteps = 0; var driven = new List<(double, double)>();
@@ -537,11 +538,11 @@ public class TurnSpikeS1
                 const int MaxCycles = 400_000;
 
                 // The mode's next pass from pass k, or why there is none.
-                (TurnPlannerSpikeS3.Plan? Plan, int SideAfter, string Why) Choose(int k, PassTableSpikeS2.Piece p, int dir, double maxBack)
+                (TurnPlanning.Plan? Plan, int SideAfter, string Why) Choose(int k, PassTables.Piece p, int dir, double maxBack)
                 {
                     // The turn from here starts ahead of the tractor; turns further on are asked without that.
                     // A pass in pieces (a neck, a bay, an obstacle) is worked piece by piece: a piece already worked is no place to land.
-                    TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => search
+                    TurnPlanning.Plan PlanFromHere(int k2) => search
                         ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, p.End(dir) - dir * (maxBack + 5), stats, taken: byPiece ? to => done.Contains((k2, to)) : null)
                         : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
                     if (_mode.Snake && search)
@@ -601,7 +602,7 @@ public class TurnSpikeS1
                     if (lookAhead)
                     {
                         // Any pass not yet worked within three, either side; first one from which a further turn can be made.
-                        (TurnPlannerSpikeS3.Plan Plan, int After)? fallback = null;
+                        (TurnPlanning.Plan Plan, int After)? fallback = null;
                         foreach (int sgn in new[] { side, -side })
                             for (int j = 1; j <= 3; j++)
                             {
@@ -779,10 +780,10 @@ public class TurnSpikeS1
         }
 
         /// <summary>The field in the spike's frame with its pass table: the planner's, and the measure of the pieces of pass worked for either planner.</summary>
-        private (TurnPlannerSpikeS3.Field F, TurnSearchSpike.Sdf? Sdf) MakeField(bool needSdf)
+        private (TurnPlanning.Field F, TurnSearchSpike.Sdf? Sdf) MakeField(bool needSdf)
         {
         var c = ConfigurationStore.Instance;
-        var f = new TurnPlannerSpikeS3.Field
+        var f = new TurnPlanning.Field
         {
             Fence = _fence.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
             FromBoundary = _rig.FromBoundary, Width = _rig.Width, Radius = _rig.Radius, Hard = _hard, Edge = _rig.Width / 2,
@@ -796,7 +797,7 @@ public class TurnSpikeS1
         bool lineTable = _curve || Environment.GetEnvironmentVariable("SPIKE_LINETABLE") != null;   // SPIKE_LINETABLE: a straight track through the curve's table, to compare
         if (lineTable) { var span = PassSpan(); f.Table = TurnSearchSpike.TableFor(f, sdf!, span.Lo - 2, span.Hi + 2, Math.Max(reach.Left, reach.Right)); }
         else
-        f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
+        f.Table = PassTables.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
             _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right),
             sdf != null && f.Holes.Count > 0 ? (x, y) => TurnSearchSpike.ObstacleBlocks(f, sdf, x, y) : null);
             return (f, sdf);
@@ -818,7 +819,7 @@ public class TurnSpikeS1
                 _pipeline.SetAutoSteerEngaged(true);
                 var worked = new HashSet<int>();
                 var (mf, _) = MakeField(true);
-                var piecesDriven = new HashSet<(int, PassTableSpikeS2.Piece)>();
+                var piecesDriven = new HashSet<(int, PassTables.Piece)>();
                 IReadOnlyList<Vec3>? seenPath = null; TurnScore? cur = null; bool wasExecuting = false;
                 int plans = 0, fromPass = startPass; double firstStartAhead = double.NaN;
                 string? tracePath = Environment.GetEnvironmentVariable("SPIKE_TRACE");

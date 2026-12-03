@@ -1684,6 +1684,9 @@ public sealed class YouTurnStateMachine
     /// <summary>No turn built: say why, and sound once (<see cref="SoundCreationFailed"/>).</summary>
     private void ReportNoTurn(YouTurnCreationService.TurnPathResult result, YouTurnEffects effects)
     {
+        // SPIKE: the search planner's own reason.
+        if (result.Reason is { } reason && effects.StatusMessage == null)
+            effects.StatusMessage = $"No U-turn onto the next pass: {reason} - take over manually at the end of this pass";
         if (result.ClearanceBlocked && effects.StatusMessage == null)
             effects.StatusMessage = "U-turn blocked: implement would swing into a hard boundary — take over manually.";
         // A turn built (the fallback too) that would hand over past the end of the next pass's line.
