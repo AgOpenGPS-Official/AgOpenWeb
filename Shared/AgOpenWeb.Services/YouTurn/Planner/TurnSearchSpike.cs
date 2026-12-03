@@ -122,8 +122,13 @@ public static class TurnSearchSpike
     private static readonly int Hopeless = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_HOPELESS"), out int hv) ? hv : 0;
     private static readonly int Stale = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_STALE"), out int sv) ? sv : 1000;
     private static int MaxPoses => int.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_POSES"), out int v) ? v : 0;
-    private static (double A, double B)? MaxTurn => Environment.GetEnvironmentVariable("SPIKE_MAX_TURN") is { } t
-        ? (double.Parse(t.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(t.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture)) : null;
+    // The longest turn taken: the plain turn between the two passes (a half circle and the step across) plus 225 m. Tied
+    // to how many passes over the turn goes: a fixed 250 m refused every turn of a 21 m implement skipping 10 passes
+    // (231 m across), and less than about 200 m over the plain turn lost ground (a long turn is often the only way
+    // into part of a field). SPIKE_MAX_TURN="a,b" for a times the plain turn plus b metres, "off" for no limit.
+    private static (double A, double B)? MaxTurn => Environment.GetEnvironmentVariable("SPIKE_MAX_TURN") is not { } t ? (1, 225)
+        : t == "off" ? null
+        : (double.Parse(t.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(t.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Is the pass blocked here by an obstacle: the tractor or any point of the implement's bar, driven either

@@ -27,7 +27,6 @@ public sealed class SearchTurnBuilder
     {
         // The limits the offline walks settled on, unless the run sets its own.
         if (Environment.GetEnvironmentVariable("SPIKE_MAX_POSES") == null) Environment.SetEnvironmentVariable("SPIKE_MAX_POSES", "5000");
-        if (Environment.GetEnvironmentVariable("SPIKE_MAX_LEN") == null) Environment.SetEnvironmentVariable("SPIKE_MAX_LEN", "250");
     }
 
     public readonly record struct Built(List<Vec3>? Path, Vec3? ArcStart, string? Reason, bool Unsupported);

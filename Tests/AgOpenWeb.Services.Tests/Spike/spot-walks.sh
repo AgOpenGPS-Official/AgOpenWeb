@@ -72,7 +72,7 @@ run)
 # finishes takes the next task, so no thread waits for a set's slowest walks.
 cd ~/src; n=$(nproc); shards=128
 export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_gcServer=0
-export SPIKE_MAX_POSES=5000 SPIKE_MAX_LEN=250
+export SPIKE_MAX_POSES=5000
 one() { # set planner shard
   set=$1; pl=$2; i=$3; d=~/out/$set-$pl; mkdir -p $d
   ! grep -qs "Passed!" $d/s1-$i.log || return 0   # finished on an instance that was taken back
