@@ -224,11 +224,17 @@ public static class TurnSearchSpike
         double mine = from.EndRun(dir).Length;
         // Where the turn may come onto the next pass: any piece of it, set back from the piece's end, with room left to drive.
         var goals = new List<(double S, double Back, Piece To, double X, double Y, double Th)>();
+        // SPIKE_LAND_ANYWHERE: every 10 m along the whole of the piece, not only its last 60 m (the next pass may run on far
+        // past the end of the pass driven; the part of it behind the landing is left unworked, and costs its length).
+        bool anywhere = Environment.GetEnvironmentVariable("SPIKE_LAND_ANYWHERE") != null;
         foreach (var to in targets)
-            foreach (double b in LandBack)
-                if (to.EndRun(dir).Length - b >= Math.Min(PassTableSpikeS2.Landing, mine))
+            foreach (double b in anywhere ? LandBack.Concat(Enumerable.Range(7, Math.Max(0, (int)((to.To - to.From) / 10) - 6)).Select(i => i * 10.0)) : LandBack)
+                if ((b <= 60 ? to.EndRun(dir).Length : to.To - to.From) - b >= Math.Min(PassTableSpikeS2.Landing, mine))
                 {
                     var g = On2(to.End(dir) - dir * b);
+                    // A place where the rig itself does not fit is no place to land: left in, such places were the cheapest
+                    // landings of every pose and took all eight tries, so a turn that exists was not found (wide rig, hard fence).
+                    if (!RigFits(f, sdf, g.X, g.Y, g.Th)) continue;
                     goals.Add((to.End(dir) - dir * b, b, to, g.X, g.Y, g.Th));
                 }
         if (goals.Count == 0) { plan.Miss = "room on the next pass"; Done(0); return plan; }
@@ -239,6 +245,9 @@ public static class TurnSearchSpike
         double sStart = dir > 0 ? Math.Max(sTractor + 2, end1 - StartBack) : Math.Min(sTractor - 2, end1 + StartBack);
         if ((end1 - sStart) * dir < 0) { plan.Miss = "the tractor is past the end of the pass"; Done(0); return plan; }
         var start = On1(sStart);
+        // Where the tractor is the rig may not fit as a turn needs it (just landed at the turn line, or on a stretch
+        // driven through between the turn line and the fence): the turn starts at the first place further on where it does.
+        while (!RigFits(f, sdf, start.X, start.Y, start.Th) && (end1 - sStart) * dir >= 1) { sStart += dir; start = On1(sStart); }
         if (!RigFits(f, sdf, start.X, start.Y, start.Th)) { plan.Miss = "the rig does not fit on the pass here"; Done(0); return plan; }
 
         double Heuristic(double x, double y, double th)
@@ -347,6 +356,23 @@ public static class TurnSearchSpike
         if (bestShot == null)
         {
             plan.Miss = expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
+            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
+            {
+                var e1 = On1(end1);
+                Console.Error.WriteLine(FormattableString.Invariant($"NONE {k}->{k2} dir {dir} piece {from.From:F0}..{from.To:F0} runs [{string.Join(" ", from.Runs.Select(q => $"{q.From:F0}..{q.To:F0}"))}] end ({e1.X:F1},{e1.Y:F1}) fence there {sdf.ToFence(e1.X, e1.Y):F1} tractor {sTractor:F0} start {sStart:F0} targets [{string.Join(" | ", targets.Select(q => string.Join(" ", q.Runs.Select(u => $"{u.From:F0}..{u.To:F0}"))))}] goals {goals.Count} [{string.Join(" ", goals.Take(16).Select(g => $"{g.S:F0}"))}] poses {expansions} seen {seen.Count} blocked '{blocked}'"));
+            }
+            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
+                for (int gi = 0; gi + 1 < targets.Count; gi++)
+                {
+                    double gmt = 1e9, mb = 1e9, worstAt = 0;
+                    for (double gs = targets[gi].To; gs <= targets[gi + 1].From; gs += 0.25)
+                    {
+                        var gp = lines.Pose(k2, gs); double ux = Math.Cos(gp.Th), uy = Math.Sin(gp.Th);
+                        gmt = Math.Min(gmt, sdf.ToFence(gp.X, gp.Y));
+                        foreach (int sd in new[] { -1, 1 }) { double v = sdf.ToFence(gp.X - sd * f.Width / 2 * uy, gp.Y + sd * f.Width / 2 * ux); if (v < mb) { mb = v; worstAt = gs; } }
+                    }
+                    Console.Error.WriteLine(FormattableString.Invariant($"   GAP on {k2} {targets[gi].To:F0}..{targets[gi + 1].From:F0}: tractor nearest the fence {gmt:F2}, implement end {mb:F2} at {worstAt:F0}"));
+                }
             plan.MissBy = 0; Done(expansions); return plan;
         }
         // The path: back through the poses to where it left the pass, each step redrawn at 0.5 m, then the curve onto the next pass.
@@ -387,6 +413,8 @@ public static class TurnSearchSpike
         if (plan.Length > maxLen || MaxTurn is { } mt && plan.Length > mt.A * plain + mt.B)
         {
             plan.Miss = FormattableString.Invariant($"the only turn found is {plan.Length:F0} m long");
+            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
+                Console.Error.WriteLine(FormattableString.Invariant($"LONG {k}->{k2} dir {dir} piece {from.From:F0}..{from.To:F0} tractor {sTractor:F0} start {plan.StartS:F0} end {plan.EndS:F0} back {plan.Back1:F0}/{plan.Back2:F0} to {bestTo.From:F0}..{bestTo.To:F0} poses {expansions} targets [{string.Join(" ", targets.Select(q => $"{q.From:F0}..{q.To:F0}"))}] PATH {string.Join(" ", pts.Where((_, i) => i % 5 == 0).Select(q => $"{q.X:F1},{q.Y:F1}"))}"));
             plan.Found = false; plan.Path = null; plan.To = null;
         }
         Done(expansions);

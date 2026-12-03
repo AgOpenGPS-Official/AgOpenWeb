@@ -293,6 +293,7 @@ public class TurnSpikeS1
         public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
         public double WalkMinObstacle = 1e3, WalkImplMinObstacle = 1e3, UntoldMinObstacle = 1e3, UntoldImplMinObstacle = 1e3;   // Untold: before the operator was told there is no turn at this end   // nearest the tractor and the implement came to an obstacle while AutoSteer was on
         public int Searches, SearchPoses, SearchMaxPoses; public double SearchMs, SearchMaxMs;   // the search planner's work
+        public List<string> Detours = new();   // the snake: the order's pass refused, another taken
         public string? Fence, Obstacles, Track;   // SPIKE_PATHS=2: the field and the tractor's track every second, to draw the walk
     }
 
@@ -543,6 +544,7 @@ public class TurnSpikeS1
                 List<Vec3>? turnPath = null; TurnScore? cur = null; bool turning = false;
                 bool toldNoTurn = false; bool traced = false;
                 int offTicks = 0, engages = 0, lastTurnCycle = 0, turnSteps = 0; var driven = new List<(double, double)>();
+                List<int>? snakeSeq = null; int snakeAt = 0;
                 const int MaxCycles = 400_000;
 
                 // The mode's next pass from pass k, or why there is none.
@@ -552,6 +554,44 @@ public class TurnSpikeS1
                     TurnPlannerSpikeS3.Plan PlanFromHere(int k2) => search
                         ? TurnSearchSpike.Search(f, sdf!, k, p, dir, k2, p.End(dir) - dir * (maxBack + 5), stats)
                         : TurnPlannerSpikeS3.PlanTurn(f, k, p, dir, k2, maxBack);
+                    if (_mode.Snake && search)
+                    {
+                        // The app's own snake: its order for the whole field from the pass started on (SwathOrderingService),
+                        // and when the order's pass is refused, the nearest pass still to do within four, the order's side first
+                        // (YouTurnStateMachine.TurnOntoNearestOpenPass). The order is the mode's; only the turn is the planner's.
+                        if (snakeSeq == null)
+                        {
+                            int lo = startPass, hi = startPass;
+                            while (f.Table.Pieces.ContainsKey(lo - 1)) lo--;
+                            while (f.Table.Pieces.ContainsKey(hi + 1)) hi++;
+                            snakeSeq = AgOpenWeb.Services.Track.SwathOrderingService.SkipAndFillFrom(lo, hi, startPass, 2);
+                            if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null) Console.Error.WriteLine($"SNAKE {lo}..{hi} from {startPass}; table passes {f.Table.Pieces.Keys.Min()}..{f.Table.Pieces.Keys.Max()} ({f.Table.Pieces.Count}); order {string.Join(",", snakeSeq)}");
+                        }
+                        int at = snakeSeq.IndexOf(k);
+                        if (at >= 0) snakeAt = at;
+                        int? order = null;
+                        for (int q = snakeAt + 1; q < snakeSeq.Count && order == null; q++) if (!worked.Contains(snakeSeq[q])) order = snakeSeq[q];
+                        if (order is not { } op) return (null, side, "Field complete: all passes worked");
+                        var first = PlanFromHere(op);
+                        if (first.Found && !done.Contains((op, first.To!))) return (first, side, "");
+                        foreach (int sd in new[] { Math.Sign(op - k), -Math.Sign(op - k) })
+                        {
+                            int looked = 0;
+                            foreach (int q in snakeSeq.Distinct().Where(q => q != op && Math.Sign(q - k) == sd && Math.Abs(q - k) <= 4)
+                                         .OrderBy(q => Math.Abs(q - k) < 2 ? 1 : 0).ThenBy(q => Math.Abs(q - k)))
+                            {
+                                if (worked.Contains(q)) continue;
+                                if (++looked > 2) break;
+                                var alt = PlanFromHere(q);
+                                if (alt.Found && !done.Contains((q, alt.To!)))
+                                {
+                                    res.Detours.Add($"pass {k}: the order's pass {op} refused ({(first.Found ? "taken" : first.Miss)}), turned onto {q}");
+                                    return (alt, side, "");
+                                }
+                            }
+                        }
+                        return (null, side, first.Found ? "the next pass is worked already" : $"No U-turn onto the next pass ({op}): " + first.Miss);
+                    }
                     var tries = new List<(int K2, int SideAfter)>();
                     if (_mode.Snake) { tries.Add((k + 2 * side, side)); tries.Add((k + side, -side)); tries.Add((k - side, -side)); }
                     else if (_mode.Alternate) tries.Add((k + (turnNo % 3 == 1 ? -1 : 2) * side, side));
@@ -562,7 +602,9 @@ public class TurnSpikeS1
                         if (!f.Table.Pieces.ContainsKey(k2)) { if (why == "") why = "End of field reached"; continue; }
                         var pl = PlanFromHere(k2);
                         if (pl.Found && !done.Contains((k2, pl.To!))) return (pl, after, "");
-                        why = pl.Found ? (_mode.Snake ? "Field complete: all passes worked" : "the next pass is worked already") : "No U-turn onto the next pass: " + pl.Miss;
+                        // The reason told is the first pass refused; "complete" only when every pass tried is worked.
+                        string w1 = pl.Found ? (_mode.Snake ? "Field complete: all passes worked" : "the next pass is worked already") : $"No U-turn onto the next pass ({k2}): " + pl.Miss;
+                        if (why == "" || why.StartsWith("Field complete") || why.StartsWith("End of field")) why = w1;
                     }
                     if (lookAhead)
                     {
