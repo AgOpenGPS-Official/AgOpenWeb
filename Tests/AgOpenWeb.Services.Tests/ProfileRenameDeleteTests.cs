@@ -184,6 +184,62 @@ public class ProfileRenameDeleteTests
     }
 
     [Test]
+    public void RenameVehicleProfile_TakesItsAutoSteerSettingsWithIt()
+    {
+        // The AutoSteer file stayed under the old name, and the renamed vehicle loaded the
+        // defaults: gains, Minimum To Move, the WAS zero and counts per degree.
+        var store = _configService.Store;
+        store.ActiveVehicleProfileName = "Tractor";
+        store.AutoSteer.ProportionalGain = 77;
+        store.AutoSteer.MinPwm = 31;
+        store.AutoSteer.WasOffset = 321;
+        store.AutoSteer.CountsPerDegree = 98.5;
+        _configService.SaveProfiles("Tractor", "Tool");
+
+        Assert.That(_configService.RenameVehicleProfile("Tractor", "Puma 7"), Is.True);
+        store.AutoSteer.ResetToDefaults();
+        Assert.That(_configService.LoadProfiles("Puma 7", "Tool"), Is.True);
+
+        Assert.That((store.AutoSteer.ProportionalGain, store.AutoSteer.MinPwm, store.AutoSteer.WasOffset, store.AutoSteer.CountsPerDegree),
+            Is.EqualTo((77, 31, 321, 98.5)));
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Tractor.AutoSteer.json")), Is.False, "moved, not copied");
+    }
+
+    [Test]
+    public void RenameVehicleProfile_OntoADeletedVehiclesName_DoesNotTakeItsAutoSteerSettings()
+    {
+        // A deleted vehicle's AutoSteer file stays behind (DeleteVehicleProfile removes the .json only).
+        var store = _configService.Store;
+        store.ActiveVehicleProfileName = "Old Puma";
+        store.AutoSteer.WasOffset = 999;
+        _configService.SaveProfiles("Old Puma", "Tool");
+        store.ActiveVehicleProfileName = "Tractor";
+        store.AutoSteer.ResetToDefaults();
+        _configService.SaveProfiles("Tractor", "Tool");
+        Assert.That(_configService.DeleteVehicleProfile("Old Puma"), Is.True);
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Old Puma.AutoSteer.json")), Is.True, "left behind by the delete");
+
+        // The renamed vehicle's own file takes the place of the stray one.
+        store.AutoSteer.WasOffset = 12;
+        _configService.SaveProfiles("Tractor", "Tool");
+        Assert.That(_configService.RenameVehicleProfile("Tractor", "Old Puma"), Is.True);
+        store.AutoSteer.ResetToDefaults();
+        Assert.That(_configService.LoadProfiles("Old Puma", "Tool"), Is.True);
+        Assert.That(store.AutoSteer.WasOffset, Is.EqualTo(12));
+
+        // A vehicle with no AutoSteer file of its own loads the defaults after the rename, as before it.
+        store.ActiveVehicleProfileName = "Spare";
+        _configService.SaveProfiles("Spare", "Tool");
+        File.Delete(Path.Combine(_vehiclesDir, "Spare.AutoSteer.json"));
+        store.ActiveVehicleProfileName = "Other";
+        Assert.That(_configService.DeleteVehicleProfile("Old Puma"), Is.True);
+        Assert.That(_configService.RenameVehicleProfile("Spare", "Old Puma"), Is.True);
+        store.AutoSteer.WasOffset = 55;
+        Assert.That(_configService.LoadProfiles("Old Puma", "Tool"), Is.True);
+        Assert.That(store.AutoSteer.WasOffset, Is.EqualTo(new AutoSteerConfig().WasOffset), "the defaults, not the deleted vehicle's 12");
+    }
+
+    [Test]
     public void RenameToolProfile_UpdatesActivePointerWhenActive()
     {
         WriteToolFile("OldTool");
