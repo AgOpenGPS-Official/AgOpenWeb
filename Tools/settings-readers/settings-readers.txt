@@ -264,7 +264,38 @@ autosteer.minPwm
   app      PgnBuilder.BuildSteerSettingsPgn
   page     SceneProjector.BuildAutoSteer -> MinPwm
   page     SceneProjector.ConfigFingerprint
-  js       minPwm: used by no script; shown in index.html
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.minPwmLeft
+  writes   AutoSteerConfig.MinPwm, AutoSteerConfig.SideMinExtra
+  app      AutoMotorCalibrationStepViewModel.OnEntering
+  app      AutoMotorCalibrationStepViewModel.RunKpRampAsync
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      PgnBuilder.BuildSteerSettingsPgn
+  page     SceneProjector.BuildAutoSteer -> MinPwm
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  js       sideMinExtra: used by no script; shown in cfg-controls.js
+  save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.minPwmRight
+  writes   AutoSteerConfig.MinPwm, AutoSteerConfig.SideMinExtra
+  app      AutoMotorCalibrationStepViewModel.OnEntering
+  app      AutoMotorCalibrationStepViewModel.RunKpRampAsync
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  app      PgnBuilder.BuildSteerSettingsPgn
+  page     SceneProjector.BuildAutoSteer -> MinPwm
+  page     SceneProjector.BuildAutoSteer -> SideMinExtra
+  page     SceneProjector.ConfigFingerprint
+  routing  RemoteServerWiring.ApplyConfigSet  (via AutoSteerConfig.MinPwmRight > AutoSteerConfig.SetSideMinPwm)
+  js       minPwm: used by no script; shown in cfg-controls.js
+  js       sideMinExtra: used by no script; shown in cfg-controls.js
   save     AgOpenGpsSettings, ConfigurationService
 
 autosteer.minSteerSpeed
@@ -346,6 +377,15 @@ autosteer.refNudgeDistance
   page     SceneProjector.ConfigFingerprint
   js       refNudgeDistance: tracks.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService
+
+autosteer.sideBalance
+  writes   AutoSteerConfig.SideBalance
+  app      PgnBuilder (initializer)
+  app      PgnBuilder.BuildSteerConfigPgn
+  page     SceneProjector.BuildAutoSteer -> SideBalance
+  page     SceneProjector.ConfigFingerprint
+  js       sideBalance: used by no script; shown in index.html
+  save     ConfigurationService
 
 autosteer.sideHillCompensation
   writes   AutoSteerConfig.SideHillCompensation

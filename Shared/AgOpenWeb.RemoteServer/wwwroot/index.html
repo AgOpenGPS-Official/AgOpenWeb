@@ -731,8 +731,14 @@
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.proportionalGain" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.proportionalGain" data-fmt="f0" type="range" min="1" max="200" step="1"></div>
           <div class="as-caphdr">Max Limit (high PWM)</div>
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.maxPwm" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.maxPwm" data-fmt="f0" type="range" min="50" max="255" step="1"></div>
-          <div class="as-caphdr">Minimum To Move (low PWM)</div>
-          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.minPwm" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.minPwm" data-fmt="f0" type="range" min="1" max="200" step="1"></div>
+          <!-- Each side's Minimum To Move and the left / right balance (PGN 252 gets the lower Minimum
+               To Move, PGN 251 bytes 10 and 11 the rest; AutoSteerConfig.SetSideMinPwm, Docs/PGN.md) -->
+          <div class="as-caphdr">Minimum To Move Right</div>
+          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.minPwmRight" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.minPwmRight" data-fmt="f0" type="range" min="1" max="250" step="1"></div>
+          <div class="as-caphdr">Minimum To Move Left</div>
+          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.minPwmLeft" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.minPwmLeft" data-fmt="f0" type="range" min="1" max="250" step="1"></div>
+          <div class="as-caphdr">Slow the Faster Side (%)</div>
+          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.sideBalance" data-fmt="lr">—</span><input class="cfg-slider" data-key="autosteer.sideBalance" data-fmt="lr" type="range" min="-50" max="50" step="1"></div>
         </div>
 
         <!-- Test Mode (expanded only) -->

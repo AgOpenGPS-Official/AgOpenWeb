@@ -274,6 +274,11 @@ public static partial class RemoteServerWiring
             case "autosteer.proportionalGain": if (I(out var a13)) { ast.ProportionalGain = a13; store.MarkChanged(); } return;
             case "autosteer.maxPwm": if (I(out var a14)) { ast.MaxPwm = a14; store.MarkChanged(); } return;
             case "autosteer.minPwm": if (I(out var a15)) { ast.MinPwm = a15; store.MarkChanged(); } return;
+            // The left / right balance (PGN 251 bytes 10 and 11): each side's Minimum To Move sets
+            // MinPwm (the lower) and SideMinExtra (the difference), AutoSteerConfig.SetSideMinPwm
+            case "autosteer.sideBalance": if (I(out var aSb)) { ast.SideBalance = aSb; store.MarkChanged(); } return;
+            case "autosteer.minPwmRight": if (I(out var aMr)) { ast.SetSideMinPwm(right: true, aMr); store.MarkChanged(); } return;
+            case "autosteer.minPwmLeft": if (I(out var aMl)) { ast.SetSideMinPwm(right: false, aMl); store.MarkChanged(); } return;
             // Tab 5 — Turn Sensors
             case "autosteer.turnSensorEnabled": ast.TurnSensorEnabled = B(); store.MarkChanged(); return;
             case "autosteer.pressureSensorEnabled": ast.PressureSensorEnabled = B(); store.MarkChanged(); return;
