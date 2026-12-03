@@ -751,6 +751,11 @@ public sealed class YouTurnPathingService
         if (turn.SnakeSequence is not { } seq) return null;
         for (int i = Math.Max(turn.SnakeIndex + 1, 0); i < seq.Count; i++)
             if (!isWorked(seq[i])) return seq[i];
+        // SPIKE: by stretch, the order is gone through again for the stretches left behind on the other side of a
+        // neck, a bay or an obstacle. Not the pass the tractor is on.
+        if (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.ByPiece)
+            for (int i = 0; i < seq.Count && i < Math.Max(turn.SnakeIndex, 0); i++)
+                if (!isWorked(seq[i])) return seq[i];
         return null;
     }
 

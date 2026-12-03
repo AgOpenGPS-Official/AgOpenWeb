@@ -267,6 +267,15 @@ public sealed class YouTurnStateMachine
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
         bool waitingForPlanner = false;
+        // SPIKE: the snake's order is planned before the planner is asked ahead, as the turn's creation would plan it
+        // (HandleSnakeCreation): asked ahead with no order, the turn onto the order's pass was then looked for in the cycle.
+        if (Planner.SearchTurnBuilder.Enabled && ctx.IsSkipWorkedMode && turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
+        {
+            long stamp = SnakeFieldStamp(ctx.Boundary, ctx.HeadlandLine);
+            if (!YouTurnPathingService.IsSnakeOnPass(turn, guidance.HowManyPathsAway)
+                || !ReferenceEquals(turn.SnakeSequence, _snakePlan) || stamp != _snakePlanFieldStamp)
+                PlanSnake(in ctx, track, abHeading, guidance, turn, stamp);
+        }
         // SPIKE: the search planner looks for its turns off the GPS cycle. The turns this end may need are asked for
         // first; until they are there no turn is made, and the cycle asks again.
         if (Planner.SearchTurnBuilder.Enabled && turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine
@@ -1360,6 +1369,8 @@ public sealed class YouTurnStateMachine
         }
         return pass =>
         {
+            // SPIKE: with the search planner a pass is worked when every stretch of it is.
+            if (_creation._searchBuilder.PassDone(track, pass, isPointCovered) is { } done) return done;
             if (track.IsPathWorked(pass)) return true;
             if (!_coveredPasses.TryGetValue(pass, out bool covered))
                 _coveredPasses[pass] = covered = _pathing.IsPassWorked(track, pass, nudge, boundary, headlandLine, isPointCovered);

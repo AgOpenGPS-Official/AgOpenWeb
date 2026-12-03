@@ -200,6 +200,8 @@ public sealed class SearchTurnBuilder
             // refused, or the order is at its end, eight searches that mostly find nothing are too many to wait for on
             // arrival (a short stretch was driven to its end first, with nothing said).
             if (snakeNext is { } next) onto.Add(next);
+            // The operator's arrow may send this turn to the other side: the pass the skip gives there, and here.
+            if (atTheEnd) { if (!onto.Contains(k + n)) onto.Add(k + n); if (!onto.Contains(k - n)) onto.Add(k - n); }
             if (!atTheEnd || snakeNext is not { } t || _plans.TryGetValue((k, piece, dir, t), out var plan) && !plan.Found
                 || _field!.Lines.Get(t) == null || !_field.Table.Pieces.ContainsKey(t))
                 for (int j = 1; j <= 4; j++) { onto.Add(k + j); onto.Add(k - j); }
@@ -218,17 +220,21 @@ public sealed class SearchTurnBuilder
         if (Environment.GetEnvironmentVariable("SPIKE_SEARCH_SYNC") != null) return true;   // every search in the cycle, as before
         var f = _field!; var sdf = _sdf!;
         bool ready = true;
+        bool bySnakePiece = ByPiece && _order == Order.Snake;
+        var doneNow = bySnakePiece ? new HashSet<(int, PassTables.Piece)>(_done) : null;
             foreach (int k2 in onto)
             {
                 if (f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) continue;
                 var key = (k, piece, dir, k2);
                 bool have = _plans.TryGetValue(key, out var plan);
-                if (have && !Stale(plan!, s, dir)) continue;
+                // A turn found onto a stretch worked since is looked for again (the snake: never onto worked ground).
+                bool landsOnWorked = have && bySnakePiece && plan!.Found && plan.To != null && _done.Contains((k2, plan.To));
+                if (have && !Stale(plan!, s, dir) && !landsOnWorked) continue;
                 ready = false;
                 if (!_asked.Add(key)) continue;
                 // A turn whose start the tractor has reached is looked for again from further on: where the tractor
                 // will be when the answer comes. Three times, then there is no room left on this pass.
-                int again = have ? _again[key] = _again.GetValueOrDefault(key) + 1 : 0;
+                int again = have && !landsOnWorked ? _again[key] = _again.GetValueOrDefault(key) + 1 : 0;
                 if (again > 0) Retries++;
                 if (again > 3) { NoRoomLeft++; _plans[key] = new TurnPlanning.Plan { Miss = "no room left on this pass to start the turn" }; _asked.Remove(key); continue; }
                 // Looked for from where the tractor will be when the answer comes: its speed times twice what a search
@@ -237,7 +243,7 @@ public sealed class SearchTurnBuilder
                 double from = s + dir * (lead ? Math.Max(0, speed) * 2 * _usualJobMs / 1000 * (again + 1) + (have ? 2 : 0) : 0);
                 Enqueue(timeUp =>
                 {
-                    var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats, timeUp: timeUp);
+                    var found = TurnSearchSpike.Search(f, sdf, k, piece, dir, k2, from, Stats, timeUp: timeUp, taken: doneNow != null ? to => doneNow.Contains((k2, to)) : null);
                     return () => { _plans[key] = found; _asked.Remove(key); };
                 }, speed > 0.1 ? (extraM + Math.Max(0, (piece.End(dir) - s) * dir)) / speed : double.MaxValue);
             }
@@ -263,6 +269,7 @@ public sealed class SearchTurnBuilder
         int dir = sameWay ? 1 : -1;
         if (piece == null) { Ahead = null; return double.MaxValue; }
         double d = (piece.End(dir) - s) * dir;
+        if (s >= piece.From && s <= piece.To) _done.Add((k, piece));
         if (_aheadOf != (k, piece, dir)) { _aheadOf = (k, piece, dir); _aheadCause = CauseOfEnd(k, piece, dir); }
         Ahead = d >= 0 ? new PassEnd(k, d, piece.To - piece.From, _aheadCause) : null;
         return d >= 0 ? d : double.MaxValue;
@@ -285,6 +292,29 @@ public sealed class SearchTurnBuilder
             if (past > 0 && past <= 30) behind = true;
         }
         return behind;
+    }
+
+    // ── Worked, by stretch ───────────────────────────────────────────────────────────────────────────────────
+    // A pass in pieces (a neck, a bay, an obstacle) is worked piece by piece. By its number a pass counted as worked
+    // after one of its stretches, and the others were never gone back to.
+    private readonly HashSet<(int K, PassTables.Piece Piece)> _done = new();
+    /// <summary>SPIKE_BOOK=pass: a pass counts as worked by its number, as before.</summary>
+    public static bool ByPiece => Enabled && Environment.GetEnvironmentVariable("SPIKE_BOOK") != "pass";
+
+    /// <summary>Is every stretch of pass k worked: driven by the tractor since the field's table was made, or covered
+    /// on the job's map at its middle. Null: the planner is not in use for this track, or the pass has no stretch.</summary>
+    public bool? PassDone(Models.Track.Track track, int k, Func<double, double, bool>? covered)
+    {
+        if (!ByPiece || !For(track) || !_field!.Table.Pieces.TryGetValue(k, out var pieces)) return null;
+        foreach (var q in pieces)
+        {
+            if (_done.Contains((k, q))) continue;
+            if (covered == null) return false;
+            var mid = _field.Lines.Pose(k, (q.From + q.To) / 2); var (e, n) = World(mid.X, mid.Y);
+            if (!covered(e, n)) return false;
+            _done.Add((k, q));
+        }
+        return true;
     }
 
     /// <summary>The way pass k runs where the tractor is (towards the track's last point), as a compass heading in
@@ -345,9 +375,13 @@ public sealed class SearchTurnBuilder
         if (piece == null) return new TurnPlanning.Plan { Miss = "the tractor is not on a stretch of pass that can be worked" };
         AskedOffsets[k2 - k] = AskedOffsets.GetValueOrDefault(k2 - k) + 1;
         // Asked for ahead (Warm), it is kept; a question not foreseen is answered here, in the cycle.
-        if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || Stale(plan, s, dir))
+        bool bySnakePiece = ByPiece && _order == Order.Snake;
+        if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || Stale(plan, s, dir)
+            || bySnakePiece && plan.Found && plan.To != null && _done.Contains((k2, plan.To)))
         {
-            _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, SyncStats);
+            string why = plan == null ? "new" : Stale(plan, s, dir) ? "stale" : "worked";
+            _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, SyncStats, taken: bySnakePiece ? to => _done.Contains((k2, to)) : null);
+            SyncAsked.Add($"[{why} k{k} d{dir} toEnd{(piece.End(dir) - s) * dir:F0} {(plan.Found ? "found" : plan.Miss)}]");
             SyncAsked.Add(_asked.Contains((k, piece, dir, k2)) ? $"{k2 - k}*" : $"{k2 - k}");
         }
         return plan;
@@ -410,7 +444,7 @@ public sealed class SearchTurnBuilder
     {
         // On the cycle's thread: the frame, and copies of the boundary's and the track's points. The grid of distances
         // and the pass table are the worker's; until they are handed over there is no field (_preparing).
-        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
+        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _done.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
         var a = track.Points[0]; var b = track.Points[^1];
         double aE = _aE = a.Easting, aN = _aN = a.Northing, h = _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
         var points = track.Points.ToList(); bool straight = points.Count == 2;
