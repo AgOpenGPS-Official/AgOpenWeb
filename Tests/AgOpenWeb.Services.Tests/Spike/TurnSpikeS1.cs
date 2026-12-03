@@ -999,6 +999,12 @@ public class TurnSpikeS1
         {
             var s = new TurnScore { FromPass = fromPass, PlanE = e, PlanN = n, Points = p.Count, Left = left,
                 MinFence = double.MaxValue, MinImplFence = double.MaxValue, MinRadius = double.MaxValue };
+            // With the search planner in the app, a path begins with 4 m of the pass driven and ends with 12 m of
+            // the next pass (SearchTurnBuilder.Build). There the implement is on a pass, working up to the fence
+            // as on any pass: its distance to a hard fence is measured on the turn between the two legs only.
+            bool legs = AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Enabled;
+            double total = 0, run = 0;
+            for (int i = 1; i < p.Count; i++) total += Dist(p[i - 1], p[i]);
             for (int i = 0; i < p.Count; i++)
             {
                 s.MinFence = Math.Min(s.MinFence, Fence(p[i].Easting, p[i].Northing));
@@ -1012,6 +1018,8 @@ public class TurnSpikeS1
                     ? Math.Atan2(p[i + 1].Easting - p[i].Easting, p[i + 1].Northing - p[i].Northing)
                     : Math.Atan2(p[i].Easting - p[i - 1].Easting, p[i].Northing - p[i - 1].Northing);
                 double be = p[i].Easting - Math.Sin(hd) * Hitch, bn = p[i].Northing - Math.Cos(hd) * Hitch;
+                if (i > 0) run += Dist(p[i - 1], p[i]);
+                if (legs && (run < 4.2 || total - run < 12.2)) continue;
                 foreach (int side in new[] { -1, 1 })
                     s.MinImplFence = Math.Min(s.MinImplFence,
                         Fence(be + side * Math.Cos(hd) * _rig.Width / 2, bn - side * Math.Sin(hd) * _rig.Width / 2));
