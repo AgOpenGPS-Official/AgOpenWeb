@@ -837,7 +837,8 @@ public class TurnSpikeS1
                     _pipeline.SetAutoSteerEngaged(true);
                     for (int i = 0, ready = 0; i < 2000 && ready < 40; i++)
                     {
-                        Cycle(we, wn, _warmH); AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.SpikeTick();
+                        var wr = Cycle(we, wn, _warmH); AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.SpikeTick();
+                        if (wr.YouTurnNotice is { Length: > 0 } wnote) res.Notices.Add($"warm-up, pass {wr.Guidance?.HowManyPathsAway} at ({we:F0},{wn:F0}) cycle {i} fence {Fence(we, wn):F1} obstacle {(_holes.Count > 0 ? Obstacle(we, wn) : 999):F1} impl obstacle {(_holes.Count > 0 ? ImplObstacle(we, wn, _warmH) : 999):F1} zone {wr.YouTurn?.CurrentZone} dist {wr.YouTurn?.DistanceToHeadland:F0}: {wnote}");
                         we += Math.Sin(_warmH) * step / 4; wn += Math.Cos(_warmH) * step / 4;
                         if (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.TableMs > 0) ready++;
                     }
@@ -934,8 +935,8 @@ public class TurnSpikeS1
                     wasExecuting = executing;
                     if (trace != null && i % 4 == 0)
                         trace.WriteLine(FormattableString.Invariant($"POS {i} {e:F2} {n:F2} {(executing ? 1 : 0)}"));
-                    if (trace != null && (i % 50 == 0 || r.YouTurnNotice is { Length: > 0 }))
-                        trace.WriteLine($"{i} ({e:F1},{n:F1}) h {h * 180 / Math.PI:F0} pass {r.Guidance?.HowManyPathsAway} fence {fd:F1} exec {executing} as {_pipeline.IsAutoSteerEngaged} steer {steer:F1} dist {yt?.DistanceToHeadland:F0} {r.YouTurnNotice}");
+                    if (trace != null && (i % TraceEvery == 0 || r.YouTurnNotice is { Length: > 0 }))
+                        trace.WriteLine($"{i} ({e:F1},{n:F1}) h {h * 180 / Math.PI:F0} pass {r.Guidance?.HowManyPathsAway} fence {fd:F1} exec {executing} as {_pipeline.IsAutoSteerEngaged} steer {steer:F1} dist {(yt?.DistanceToHeadland > 1e9 ? -1 : yt?.DistanceToHeadland):F1} zone {yt?.CurrentZone} path {yt?.TurnPath?.Count} ahead {AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.Ahead} jobs {AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.WorkerJobs} waited {AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.WaitedCycles} {r.YouTurnNotice}");
                     if (_pipeline.IsAutoSteerEngaged && !executing && Fence(e, n) > 0)
                         worked.Add(r.Guidance?.HowManyPathsAway ?? int.MinValue);
                     if (_pipeline.IsAutoSteerEngaged && !executing && fd > 0 && r.Guidance is { } gw)
@@ -1009,6 +1010,7 @@ public class TurnSpikeS1
             res.Obstacles ??= string.Join(";", _holes.Select(hl => string.Join(" ", hl.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")))));
         }
         private double _startHeading, _warmE, _warmN, _warmH;
+        private static readonly int TraceEvery = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_TRACE_EVERY"), out int te) ? te : 50;
         private static double? Late => double.TryParse(Environment.GetEnvironmentVariable("SPIKE_LATE"), System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : null;
         private (double E, double N, int Pass) StartPoint()
         {
