@@ -606,7 +606,11 @@ public sealed class YouTurnStateMachine
     /// (handles omega U-turns where the path's start and end are
     /// physically close but separated by the full loop's arc).
     /// </summary>
-    private static double ComputeRemainingArcLength(
+    // SPIKE: how far along the turn being driven the tractor has come (a point of the path), with the search planner on.
+    private IReadOnlyList<Vec3>? _progressPath;
+    private int _progressIndex;
+
+    private double ComputeRemainingArcLength(
         IReadOnlyList<Vec3> path, Position pivot)
     {
         if (path.Count < 2) return 0;
@@ -614,13 +618,25 @@ public sealed class YouTurnStateMachine
         // Closest path index.
         int closestIdx = 0;
         double minDistSq = double.MaxValue;
-        for (int i = 0; i < path.Count; i++)
+        int from = 0, to = path.Count;
+        if (Planner.SearchTurnBuilder.Enabled)
+        {
+            // SPIKE: the nearest point is looked for only in the 10 m of path after the last one found. A turn that
+            // loops (passes narrower than twice the radius) comes back past its own first metres and its own end: the
+            // nearest point of the whole path was then one near the end, and the turn was taken as done 13 m into it.
+            if (!ReferenceEquals(path, _progressPath)) { _progressPath = path; _progressIndex = 0; }
+            from = _progressIndex; to = from + 1;
+            for (double arc = 0; to < path.Count && arc < 10; to++)
+                arc += Math.Sqrt(Math.Pow(path[to].Easting - path[to - 1].Easting, 2) + Math.Pow(path[to].Northing - path[to - 1].Northing, 2));
+        }
+        for (int i = from; i < to; i++)
         {
             double dx = path[i].Easting - pivot.Easting;
             double dy = path[i].Northing - pivot.Northing;
             double d2 = dx * dx + dy * dy;
             if (d2 < minDistSq) { minDistSq = d2; closestIdx = i; }
         }
+        if (Planner.SearchTurnBuilder.Enabled) _progressIndex = closestIdx;
 
         // Sum segment lengths from closestIdx to end.
         double remaining = 0;
