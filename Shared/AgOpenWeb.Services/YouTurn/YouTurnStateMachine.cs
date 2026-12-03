@@ -210,7 +210,12 @@ public sealed class YouTurnStateMachine
         bool isInCultivatedArea = passZone == TractorZone.InCultivatedArea;
         bool isInHeadlandZone = turn.CurrentZone == TractorZone.InHeadland;
 
-        bool headlandInRange = turn.DistanceToHeadland > MinDistanceToCreate &&
+        // SPIKE: with the search planner there is no fixed distance inside which no turn is planned: the planner is asked
+        // from wherever the tractor is, and says so when no turn can start in what is left of the pass.
+        // (SPIKE_MIN_CREATE=10: today's distance, to compare.)
+        double minToCreate = !Planner.SearchTurnBuilder.Enabled ? MinDistanceToCreate
+            : Environment.GetEnvironmentVariable("SPIKE_MIN_CREATE") is { } mc ? double.Parse(mc, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        bool headlandInRange = turn.DistanceToHeadland > minToCreate &&
                                turn.DistanceToHeadland < MaxDistanceToCreate;
 
         if (turn.TurnPath == null && !turn.IsExecuting && turn.DistanceToHeadland < 100)
@@ -326,6 +331,19 @@ public sealed class YouTurnStateMachine
             effects.StatusMessage = "No U-turn can be made this close to the boundary on this pass. Take over manually at the end of the field.";
         }
 
+        // SPIKE: with the search planner, past the end of the stretch of pass with no turn and nothing said. The rule
+        // above knows the end at the turn line only; a stretch that ends at an obstacle has no headland after it, and
+        // AutoSteer switched on in its last metres drove on to the obstacle with nothing said. Not where the snake
+        // order judges the end itself (in the headland, heading out: a turn or "End of field reached").
+        if (Planner.SearchTurnBuilder.Enabled && turn.TurnPath == null && !turn.IsExecuting && !_creationFailSounded && !_missedSounded
+            && isAlignedWithABLine && !(ctx.IsSkipWorkedMode && turn.SnakeSequence != null && isInHeadlandZone)
+            && _creation._searchBuilder.PastEnd(track, passPoint, guidance.HowManyPathsAway, headingSameWay) == true)
+        {
+            _logger.LogDebug("[YouTurn] Past the end of the stretch of pass with no turn - turn missed");
+            SoundMissed(effects);
+            effects.StatusMessage = "No U-turn can be made from here: the end of this pass is behind. Take over manually.";
+        }
+
         // ── TOO CLOSE TO PLAN ───────────────────────────────────────────
         // "Headland" in this method is the turn line (HeadlandLine: the fence moved in by the
         // U-turn distance from boundary), not the operator's headland. The screen doesn't draw
@@ -346,7 +364,7 @@ public sealed class YouTurnStateMachine
         // field was done.
         if (turn.TurnPath == null && !turn.IsExecuting && !_creationFailSounded && !_missedSounded
             && !(ctx.IsSkipWorkedMode && turn.SnakeSequence != null)
-            && isInCultivatedArea && isAlignedWithABLine && turn.DistanceToHeadland <= MinDistanceToCreate
+            && isInCultivatedArea && isAlignedWithABLine && turn.DistanceToHeadland <= minToCreate
             && !_pathing.CultivatedAhead(track, abHeading, guidance.HowManyPathsAway, ctx.Boundary, ctx.HeadlandLine,
                 passPoint, headingSameWay, from: turn.DistanceToHeadland + 2))
         {
@@ -1718,7 +1736,9 @@ public sealed class YouTurnStateMachine
     private void ReportNoTurn(YouTurnCreationService.TurnPathResult result, YouTurnEffects effects)
     {
         // SPIKE: the search planner's own reason.
-        if (result.Reason is { } reason && effects.StatusMessage == null)
+        // It goes before "direction not changed": the operator's side was refused because no turn was found there, and
+        // with none on the other side either that line was all the operator was told.
+        if (result.Reason is { } reason && (effects.StatusMessage == null || effects.StatusMessage.StartsWith("U-turn direction not changed")))
             effects.StatusMessage = $"No U-turn onto the next pass: {reason} - take over manually at the end of this pass";
         if (result.ClearanceBlocked && effects.StatusMessage == null)
             effects.StatusMessage = "U-turn blocked: implement would swing into a hard boundary — take over manually.";

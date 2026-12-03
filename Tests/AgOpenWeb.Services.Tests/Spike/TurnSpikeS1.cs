@@ -911,6 +911,7 @@ public class TurnSpikeS1
                         cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, OffPath(seenPath, e, n));
                     }
                     if (wasExecuting && !executing && cur != null) { cur.Completed = true; lastTurnCycle = i; }
+                    if (Late != null && wasExecuting && !executing) { res.End = "first turn done"; break; }
                     wasExecuting = executing;
                     if (trace != null && i % 4 == 0)
                         trace.WriteLine(FormattableString.Invariant($"POS {i} {e:F2} {n:F2} {(executing ? 1 : 0)}"));
@@ -989,6 +990,7 @@ public class TurnSpikeS1
             res.Obstacles ??= string.Join(";", _holes.Select(hl => string.Join(" ", hl.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")))));
         }
         private double _startHeading;
+        private static double? Late => double.TryParse(Environment.GetEnvironmentVariable("SPIKE_LATE"), System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : null;
         private (double E, double N, int Pass) StartPoint()
         {
             // The pass with the longest stretch inside the turn area, among passes across the field.
@@ -1005,8 +1007,11 @@ public class TurnSpikeS1
                 else from = double.NaN;
             }
             if (double.IsNaN(bestFrom) || bestLen < 60) throw new InvalidOperationException("no 60 m pass through the middle of the field");
-            var (se, sn) = PassPt(mid, bestFrom + bestLen / 3);
-            _startHeading = PassHeading(mid, bestFrom + bestLen / 3);
+            // SPIKE_LATE=m: AutoSteer comes on this many metres before the end of the stretch (the turn line), as after a
+            // dropped turn or a line joined late; the walk ends with its first turn.
+            double at = Late is { } late ? bestFrom + bestLen - late : bestFrom + bestLen / 3;
+            var (se, sn) = PassPt(mid, at);
+            _startHeading = PassHeading(mid, at);
             return (se, sn, mid);
         }
 

@@ -243,6 +243,25 @@ public sealed class SearchTurnBuilder
         return d >= 0 ? d : double.MaxValue;
     }
 
+    /// <summary>Is the tractor past the end of a stretch of pass k, the way it drives, and on no stretch: between the
+    /// turn line and the fence, or beside an obstacle. Within 30 m of that end. Null: the planner is not in use for
+    /// this track.</summary>
+    public bool? PastEnd(Models.Track.Track track, Position p, int k, bool sameWay)
+    {
+        if (_preparing && ReferenceEquals(track, _key.Track)) return false;
+        if (!For(track)) return null;
+        if (_field!.Lines.Get(k) == null || !_field.Table.Pieces.TryGetValue(k, out var pieces)) return false;
+        double s = _field.Lines.Nearest(k, Across(p.Easting, p.Northing), Along(p.Easting, p.Northing)).S;
+        int dir = sameWay ? 1 : -1; bool behind = false;
+        foreach (var q in pieces)
+        {
+            if (s >= q.From && s <= q.To) return false;
+            double past = (s - q.End(dir)) * dir;
+            if (past > 0 && past <= 30) behind = true;
+        }
+        return behind;
+    }
+
     /// <summary>The way pass k runs where the tractor is (towards the track's last point), as a compass heading in
     /// radians. A pass far from a curved track does not run the way the track does at its nearest point. Null: the
     /// planner is not in use for this track, or there is no such pass.</summary>
