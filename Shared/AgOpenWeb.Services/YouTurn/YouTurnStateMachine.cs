@@ -266,13 +266,14 @@ public sealed class YouTurnStateMachine
 
         if (!ctx.IsAlternateSkipMode) turn.AltSign = 0; // pattern restarts when re-entered
 
+        bool waitingForPlanner = false;
         // SPIKE: the search planner looks for its turns off the GPS cycle. The turns this end may need are asked for
         // first; until they are there no turn is made, and the cycle asks again.
         if (Planner.SearchTurnBuilder.Enabled && turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine
             && !_creation._searchBuilder.Warm(track, passPoint, guidance.HowManyPathsAway, headingSameWay, ctx.UTurnSkipRows,
                 ctx.IsSkipWorkedMode ? Planner.SearchTurnBuilder.Order.Snake : ctx.IsAlternateSkipMode ? Planner.SearchTurnBuilder.Order.Alternate : Planner.SearchTurnBuilder.Order.Skip,
                 ctx.IsSkipWorkedMode ? _pathing.GetNextSnakePath(turn, WorkedPasses(in ctx, track, guidance, turn)) : null))
-            canCreateTurn = false;
+        { canCreateTurn = false; waitingForPlanner = true; }
 
         if (turn.TurnPath == null && !turn.IsExecuting && canCreateTurn && isAlignedWithABLine)
         {
@@ -483,8 +484,34 @@ public sealed class YouTurnStateMachine
         //       arc-length never exceeds the lookahead).
         CheckCompletion(in ctx, guidance, turn, effects);
 
+        // SPIKE: the last word. With the search planner every end of a stretch of pass ends in one of three ways: a
+        // turn, a message that says why there is none, or this. Whatever the rules above did or did not do (a message
+        // already said at another end and latched, an answer still waited for, a case nobody thought of), the tractor
+        // does not come to the end of its pass on AutoSteer with no turn and nothing said about this end. Said once
+        // per end, 4 s before it (10 m at least); while the planner's answer is still waited for, 2 s before (5 m at
+        // least); and past the end. An end is a stretch of pass driven one way: a pass that leaves the field and comes
+        // back has two.
+        if (Planner.SearchTurnBuilder.Enabled && Environment.GetEnvironmentVariable("SPIKE_LAST_WORD") != "0")
+        {
+            var end = _creation._searchBuilder.EndKey;
+            if (effects.TellOperator && end != null) _toldEnd = end;
+            bool pastEnd = _creation._searchBuilder.PastEnd(track, passPoint, guidance.HowManyPathsAway, headingSameWay) == true;
+            double speed = Math.Max(0, currentPosition.Speed);
+            double within = waitingForPlanner ? Math.Max(5, speed * 2) : Math.Max(10, speed * 4);
+            if (turn.TurnPath == null && !turn.IsExecuting && isAlignedWithABLine && end != null && !Equals(end, _toldEnd)
+                && (pastEnd || turn.DistanceToHeadland <= within))
+            {
+                _toldEnd = end;
+                _logger.LogDebug("[YouTurn] {Dist:F1}m from the end of the pass with no turn and nothing said about this end", turn.DistanceToHeadland);
+                effects.StatusMessage = "No U-turn is planned for the end of this pass. Take over manually.";
+                effects.TurnCreationFailedSound = true;
+                effects.TellOperator = true;
+            }
+        }
+
         return effects;
     }
+    private object? _toldEnd;
 
     /// <summary>
     /// Run only the turn-completion checks for a turn that is already executing. The

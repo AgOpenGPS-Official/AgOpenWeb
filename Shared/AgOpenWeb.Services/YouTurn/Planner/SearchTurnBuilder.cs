@@ -313,6 +313,9 @@ public sealed class SearchTurnBuilder
     /// <summary>SPIKE: the builder in use, for the walker to read <see cref="Ahead"/>.</summary>
     public static SearchTurnBuilder? Last;
     private (int, PassTables.Piece?, int) _aheadOf; private EndCause _aheadCause;
+    /// <summary>The end the tractor is driving to, or has just passed: the stretch of pass and the way it is driven.
+    /// One value per end, to say a thing once per end.</summary>
+    public object? EndKey => _aheadOf.Item2 == null ? null : _aheadOf;
 
     private EndCause CauseOfEnd(int k, PassTables.Piece piece, int dir)
     {
