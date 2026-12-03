@@ -11,7 +11,8 @@
 # Uses what Tools/harness-runner/spot-round.sh setup made (key pair, security group, launch
 # template), with its own first boot (no volume, no Docker). The commit checked out here is sent
 # as it is (git archive HEAD): nothing has to be pushed. The instance ends itself after 3 hours
-# whatever happens. These are offline unit-test walks, not scenario harnesses.
+# whatever happens. Results are copied back every minute; an instance taken back is replaced, and
+# the new one runs only the tasks not yet finished. These are offline unit-test walks, not scenario harnesses.
 set -euo pipefail
 cmd=${1:-}; shift || true
 repo="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -21,7 +22,7 @@ region="${AWS_REGION:-$(aws configure get region)}"; export AWS_REGION="$region"
 ec2() { aws ec2 "$@"; }
 ids() { ec2 describe-instances --filters "Name=tag:Name,Values=$tag" "Name=instance-state-name,Values=pending,running" \
   --query 'Reservations[].Instances[].InstanceId' --output text; }
-ssh_opts=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=15)
+ssh_opts=(-o LogLevel=ERROR -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=15)
 on() { local ip=$1; shift; ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"; }
 
 case "$cmd" in
@@ -34,6 +35,7 @@ run)
   me=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
   old=$(ec2 describe-security-groups --group-ids "$sg" --query 'SecurityGroups[0].IpPermissions[].IpRanges[].CidrIp' --output text)
   [[ " $old " == *" $me/32 "* ]] || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null
+  attempt() {
   ud=$(mktemp); printf '#!/bin/bash\nshutdown -h +180\ntouch /run/aow-ready\n' > "$ud"
   id=""
   for subnet in $(ec2 describe-subnets --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text); do
@@ -49,17 +51,20 @@ run)
   rm -f "$ud"
   [ -n "$id" ] || { echo "!! no spot instance of $types"; exit 1; }
   ip=""
+  gone() { case "$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null)" in shutting-down|terminated|stopped|stopping) return 0;; esac; return 1; }
   teardown() { trap - EXIT INT TERM; echo "=== terminating $id $(date +%H:%M)"; ec2 terminate-instances --instance-ids "$id" >/dev/null || echo "!! terminate $id by hand"; [ -z "$ip" ] || ssh-keygen -R "$ip" >/dev/null 2>&1 || true; }
   trap teardown EXIT; trap 'exit 130' INT TERM
   ec2 wait instance-running --instance-ids "$id"
   ip=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
   type=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].InstanceType' --output text)
   echo "=== $id $type $(date +%H:%M)"
-  for i in $(seq 1 60); do on "$ip" test -e /run/aow-ready 2>/dev/null && break; [ "$i" -lt 60 ] || { echo "!! not ready"; exit 1; }; sleep 10; done
+  for i in $(seq 1 60); do on "$ip" test -e /run/aow-ready 2>/dev/null && break; [ "$i" -lt 60 ] || { echo "!! not ready"; exit 1; }; ! gone || return 1; sleep 10; done
   sdk=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$repo/global.json")
-  git -C "$repo" archive HEAD | on "$ip" 'mkdir -p src && tar -C src -xf -'
+  git -C "$repo" archive HEAD | on "$ip" 'mkdir -p src && tar -C src -xf -' || return 1
+  # What an instance taken back had finished is sent up again: its tasks are not run twice.
+  mkdir -p "$out"; rsync -az -e "ssh ${ssh_opts[*]}" "$out/" "ubuntu@${ip}:out/" || return 1
   on "$ip" "set -e; curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version $sdk >/dev/null
-    cd src && ~/.dotnet/dotnet build Tests/AgOpenWeb.Services.Tests/ -c Release 2>&1 | grep -E ' error |Build succeeded|Elapsed' | sort -u"
+    cd src && ~/.dotnet/dotnet build Tests/AgOpenWeb.Services.Tests/ -c Release 2>&1 | grep -E ' error |Build succeeded|Elapsed' | sort -u" || return 1
   echo "=== built, $(on "$ip" nproc) threads $(date +%H:%M)"
   on "$ip" "cat > walks.sh" <<'EOF'
 #!/bin/bash
@@ -70,6 +75,7 @@ export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 
 export SPIKE_MAX_POSES=5000 SPIKE_MAX_LEN=250
 one() { # set planner shard
   set=$1; pl=$2; i=$3; d=~/out/$set-$pl; mkdir -p $d
+  ! grep -qs "Passed!" $d/s1-$i.log || return 0   # finished on an instance that was taken back
   case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
   SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$shards dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1 > $d/s1-$i.log 2>&1
 }
@@ -84,14 +90,22 @@ EOF
   on "$ip" "chmod +x walks.sh; PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 < /dev/null &"
   n=0
   while :; do
-    got=$(on "$ip" "tail -n +$((n + 1)) walks.log" 2>/dev/null) || { sleep 20; continue; }
-    [ -z "$got" ] || { echo "$got"; n=$((n + $(echo "$got" | wc -l))); }
-    [[ "$got" != *ALL-DONE* ]] || break
-    sleep 20
+    if got=$(on "$ip" "tail -n +$((n + 1)) walks.log" 2>/dev/null); then
+      [ -z "$got" ] || { echo "$got"; n=$((n + $(echo "$got" | wc -l))); }
+      # Results come back every minute: an instance taken back loses only the tasks it was on.
+      rsync -az -e "ssh ${ssh_opts[*]}" "ubuntu@${ip}:out/" "$out/" 2>/dev/null || true
+      [[ "$got" != *ALL-DONE* ]] || break
+      echo "-- $(date +%H:%M) $(grep -ls 'Passed!' "$out"/*/s1-*.log 2>/dev/null | wc -l | tr -d ' ') tasks finished"
+    elif gone; then echo "!! $id was taken back $(date +%H:%M)"; trap - EXIT; return 1
+    fi
+    sleep 60
   done
-  mkdir -p "$out"
-  on "$ip" "tar -C out -czf -." | tar -C "$out" -xzf -
+  rsync -az -e "ssh ${ssh_opts[*]}" "ubuntu@${ip}:out/" "$out/"
   echo "=== results in $out $(date +%H:%M)"
+  teardown; return 0
+  }
+  for try in 1 2 3 4; do attempt && exit 0; teardown >/dev/null 2>&1 || true; echo "=== again on a new instance (try $((try + 1)))"; sleep 20; done
+  echo "!! taken back four times"; exit 1
   ;;
 *) sed -n 5,14p "$0"; exit 2 ;;
 esac
