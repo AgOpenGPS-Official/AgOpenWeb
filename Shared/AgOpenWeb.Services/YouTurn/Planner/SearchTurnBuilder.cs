@@ -48,30 +48,82 @@ public sealed class SearchTurnBuilder
     private (double E, double N) World(double x, double y) =>
         (_aE + x * Math.Cos(_h) + y * Math.Sin(_h), _aN - x * Math.Sin(_h) + y * Math.Cos(_h));
 
-    public Built Build(Position position, Models.Track.Track track, Boundary? boundary, GuidanceWorkingState guidance,
-        YouTurnWorkingState turn, ConfigurationStore config)
-    {
-        if (boundary?.OuterBoundary is not { IsValid: true } outer || track.Points.Count < 2 || track.IsClosed || track.IsPivot
-            || Math.Abs(config.Tool.Offset) > 0.001 || config.Tool.IsToolTrailing || (turn.ReturnPassTargetPath ?? turn.PlannedNextPath) is not { } k2)
-            return new Built(null, null, null, Unsupported: true);
+    private int _lastPass;
 
+    /// <summary>
+    /// Made ready for this track, boundary and settings (the field and the pass table built when any of them
+    /// changed). False when the planner does not cover the set-up: today's code then answers.
+    /// </summary>
+    public bool Observe(Models.Track.Track track, Boundary? boundary, GuidanceWorkingState guidance, ConfigurationStore config)
+    {
+        if (!Enabled || boundary?.OuterBoundary is not { IsValid: true } outer || track.Points.Count < 2 || track.IsClosed || track.IsPivot
+            || Math.Abs(config.Tool.Offset) > 0.001 || config.Tool.IsToolTrailing)
+        { _field = null; return false; }
         double width = config.ActualToolWidth - config.Tool.Overlap;
         var reachSides = PassEnds.RigSides(config, onToolLine: true);
         var key = new Key(track, track.Points, track.Points.Count, boundary, outer.Points.Count, boundary.InnerBoundaries.Sum(b => b.Points.Count),
             outer.IsHard, width, guidance.NudgeOffset, config.Guidance.UTurnDistanceFromBoundary, config.Guidance.UTurnRadius,
             Math.Max(reachSides.Left, reachSides.Right));
         if (_field == null || key != _key) Prepare(key, track, boundary, outer);
-        var f = _field!; var lines = f.Lines;
+        _lastPass = guidance.HowManyPathsAway;
+        return true;
+    }
 
-        int k = guidance.HowManyPathsAway, dir = guidance.IsHeadingSameWay ? 1 : -1;
-        if (lines.Get(k) == null || lines.Get(k2) == null) return new Built(null, null, "there is no pass there", false);
-        double s = lines.Nearest(k, Across(position.Easting, position.Northing), Along(position.Easting, position.Northing)).S;
-        var piece = f.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => s >= q.From - 5 && s <= q.To + 5);
-        if (piece == null) return new Built(null, null, "the tractor is not on a stretch of pass that can be worked", false);
+    private bool For(Models.Track.Track track) => _field != null && ReferenceEquals(track, _key.Track);
 
-        // A turn found is the turn until the tractor reaches its start; a turn refused stays refused at this end.
+    /// <summary>The piece of pass k the point is on, and how far along the pass.</summary>
+    private (PassTables.Piece? Piece, double S) On(Position p, int k)
+    {
+        if (_field!.Lines.Get(k) == null) return (null, 0);
+        double s = _field.Lines.Nearest(k, Across(p.Easting, p.Northing), Along(p.Easting, p.Northing)).S;
+        return (_field.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => s >= q.From - 5 && s <= q.To + 5), s);
+    }
+
+    /// <summary>The pass table's answer to "how far to the end of this pass": to the end of the piece the tractor is on;
+    /// <see cref="double.MaxValue"/> past it or on no piece. Null: the planner is not in use for this track.</summary>
+    public double? DistanceToEnd(Models.Track.Track track, Position p, int k, bool sameWay)
+    {
+        if (!For(track)) return null;
+        var (piece, s) = On(p, k);
+        if (piece == null) return double.MaxValue;
+        int dir = sameWay ? 1 : -1;
+        double d = (piece.End(dir) - s) * dir;
+        return d >= 0 ? d : double.MaxValue;
+    }
+
+    /// <summary>Is there such a pass in the field at all.</summary>
+    public bool? HasPass(Models.Track.Track track, int k) => For(track) ? _field!.Table.Pieces.ContainsKey(k) : null;
+
+    /// <summary>The turn from where the tractor is on pass k onto pass k2: kept until the tractor reaches its start;
+    /// a turn refused stays refused at this end.</summary>
+    private TurnPlanning.Plan PlanFor(Position p, int k, bool sameWay, int k2)
+    {
+        var f = _field!; int dir = sameWay ? 1 : -1;
+        if (f.Lines.Get(k) == null || f.Lines.Get(k2) == null || !f.Table.Pieces.ContainsKey(k2)) return new TurnPlanning.Plan { Miss = "there is no pass there" };
+        var (piece, s) = On(p, k);
+        if (piece == null) return new TurnPlanning.Plan { Miss = "the tractor is not on a stretch of pass that can be worked" };
         if (!_plans.TryGetValue((k, piece, dir, k2), out var plan) || plan.Found && (plan.StartS - s) * dir < 2)
             _plans[(k, piece, dir, k2)] = plan = TurnSearchSpike.Search(f, _sdf!, k, piece, dir, k2, s, Stats);
+        return plan;
+    }
+
+    /// <summary>Can a turn at the end ahead land on pass k2: a turn is found. One answer for the state machine's
+    /// question and for the turn itself. Null: the planner is not in use for this track.</summary>
+    public bool? Landable(Models.Track.Track track, Position p, int? fromPass, bool sameWay, int k2) =>
+        For(track) ? PlanFor(p, fromPass ?? _lastPass, sameWay, k2).Found : null;
+
+    /// <summary>Why not, in the planner's words.</summary>
+    public string? WhyNot(Models.Track.Track track, Position p, int? fromPass, bool sameWay, int k2) =>
+        For(track) ? PlanFor(p, fromPass ?? _lastPass, sameWay, k2).Miss : null;
+
+    public Built Build(Position position, Models.Track.Track track, Boundary? boundary, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, ConfigurationStore config)
+    {
+        if ((turn.ReturnPassTargetPath ?? turn.PlannedNextPath) is not { } k2 || !Observe(track, boundary, guidance, config))
+            return new Built(null, null, null, Unsupported: true);
+        var lines = _field!.Lines;
+        int k = guidance.HowManyPathsAway, dir = guidance.IsHeadingSameWay ? 1 : -1;
+        var plan = PlanFor(position, k, guidance.IsHeadingSameWay, k2);
         if (!plan.Found) return new Built(null, null, plan.Miss, false);
 
         // The path the state machine takes: a leg on the pass driven, the turn, a leg on the next pass.

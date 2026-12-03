@@ -152,6 +152,9 @@ public sealed class YouTurnPathingService
     /// operator started beside has a sliver inside (15 m of pass -15 on Olival, J20), which made
     /// both sides count and the tie-break sent the first turn at the edge.
     /// </summary>
+    /// <summary>SPIKE: the search planner, when it is in use (set by the state machine).</summary>
+    public Planner.SearchTurnBuilder? Planner;
+
     public (bool isInside, bool positiveDirection) WouldNextLineBeInsideBoundary(
         Models.Track.Track currentTrack,
         double abHeading,
@@ -176,7 +179,7 @@ public sealed class YouTurnPathingService
 
         // With the tractor's position, a pass must also be long enough inside at this end to
         // land a turn on (IsPathLandable); without it, inside anywhere.
-        bool Inside(int pathsAway) => minInside > 0
+        bool Inside(int pathsAway) => Planner?.HasPass(currentTrack, pathsAway) is { } has ? has : minInside > 0
             ? InsideLength(currentTrack, abHeading, pathsAway, boundary, headlandLine, stopAt: minInside) >= minInside
             : CheckOffsetLineInsideCultivated(currentTrack, abHeading, pathsAway, boundary, headlandLine, config);
         bool negInside = position is { } pn
@@ -243,6 +246,7 @@ public sealed class YouTurnPathingService
     {
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid) return true;
         if (track.Points.Count < 2) return true;
+        if (Planner?.HasPass(track, pathsAway) is { } has) return has;   // SPIKE: the pass table's answer
         return CheckOffsetLineInsideCultivated(track, abHeading, pathsAway, boundary, headlandLine, _configStore);
     }
 
@@ -279,6 +283,8 @@ public sealed class YouTurnPathingService
         if (!IsPathInsideCultivated(track, abHeading, pathsAway, boundary, headlandLine)) return false;
         if (boundary?.OuterBoundary == null || !boundary.OuterBoundary.IsValid) return true;
         if (track.Points.Count < 2) return true;
+        // SPIKE: can it be landed on is whether the planner finds the turn: one answer, not a rule beside the builder's.
+        if (Planner?.Landable(track, position, fromPath, headingSameWay, pathsAway) is { } lands) return lands;
         // Only whether there is enough: stop counting there (the walk is up to 2 km of
         // point-in-polygon tests, and an end of the field asks again every cycle).
         double landing = LandingLength(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead,
@@ -500,6 +506,8 @@ public sealed class YouTurnPathingService
     {
         if (IsPathLandable(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead, fromPath))
             return null;
+        if (Planner?.WhyNot(track, position, fromPath, headingSameWay, pathsAway) is { Length: > 0 } why)
+            return $"No U-turn onto the next pass: {why} - take over manually at the end of this pass";
         var run = Landing(track, abHeading, pathsAway, boundary, headlandLine, position, headingSameWay, headlandAhead, MinLandingLength, fromPath);
         return NoLandingMessage(run, _configStore.Guidance.UTurnDistanceFromBoundary);
     }

@@ -94,6 +94,7 @@ public sealed class YouTurnStateMachine
     {
         _creation = creation;
         _pathing = pathing;
+        if (Planner.SearchTurnBuilder.Enabled) _pathing.Planner = _creation._searchBuilder;
         _logger = logger;
         _configStore = configStore;
     }
@@ -1869,6 +1870,10 @@ public sealed class YouTurnStateMachine
     {
         var turnLine = ctx.HeadlandLine!;
         if (turnLine.Count < 3) return double.MaxValue;
+        // SPIKE: with the search planner the end of the pass is the pass table's, the same end the turn is planned from.
+        if (_creation._searchBuilder.Observe(track, ctx.Boundary, guidance, _configStore)
+            && _creation._searchBuilder.DistanceToEnd(track, passPoint, guidance.HowManyPathsAway, headingSameWay) is { } toEnd)
+            return toEnd;
         // The pass is where the tool runs (passPoint: the pivot moved by the tool offset), not the
         // line the pivot steers: on the edge pass with a side-shift mower the pivot's line runs in
         // the headland the whole way and has no end (field job J12).
