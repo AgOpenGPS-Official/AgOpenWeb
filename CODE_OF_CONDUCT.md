@@ -3,7 +3,7 @@
 Be professional, be respectful, and stick to the project.
 
 - Treat every contributor with respect.
-- Keep discussions focused on AgOpenGPS.
+- Keep discussions focused on AgOpenWeb.
 - Give and accept constructive feedback gracefully.
 - Do not harass, troll, or personally attack anyone.
 
