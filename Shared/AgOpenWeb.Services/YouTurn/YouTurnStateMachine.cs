@@ -1639,6 +1639,13 @@ public sealed class YouTurnStateMachine
             _logger.LogDebug("[YouTurn] The turn would land past the end of pass {Next}'s line - no turn", turn.PlannedNextPath);
             return result with { Path = null, LandsPastLineEnd = true };
         }
+        if (RunAfterLanding(in ctx, track, guidance, turn, result.Path) is var run && run < YouTurnPathingService.MinLandingLength)
+        {
+            // The pass the turn lands on ends again just after it: no turn.
+            _logger.LogDebug("[YouTurn] The turn onto pass {Next} would land {Run:F1} m before that pass ends again - no turn",
+                turn.PlannedNextPath, run);
+            return result with { Path = null, PassEndsAfterLanding = run };
+        }
         _creationFailSounded = false;
         _approachAlarmed = false;
 
@@ -1652,6 +1659,59 @@ public sealed class YouTurnStateMachine
             effects.StatusMessage = $"YouTurn path created ({result.Path.Count} points)";
         effects.SyncTurnPathToMap = true;
         return result;
+    }
+
+    /// <summary>
+    /// Metres the pass a built turn lands on runs from the turn's last point to where that pass ends
+    /// again, the way it is driven after the turn: its end found as the tractor's own is once it is on
+    /// it (<see cref="PassEnds.Find"/>: the first point outside the turn line, a stretch inside the
+    /// fence driven through only where the rig fits beside a hard fence, <see cref="PassEnds.RigFits"/>).
+    /// <see cref="double.MaxValue"/> when it does not end ahead or cannot be told.
+    /// <para>
+    /// The landing test (<see cref="YouTurnPathingService.IsPathLandable"/>) measures the next pass's
+    /// room back from the end at this end, so beside a hard fence a turn could land in a pocket of the
+    /// next pass, a few metres before a bump of the fence the implement does not fit past: the turn at
+    /// that end could not be made and AutoSteer went off just after the hand-back. On a tester's field
+    /// (an 8 m front boom, the normal skip mode, the farm job harness, 1 Dec 2026) the turn landed on
+    /// the next pass 15 m before such a bump, the next turn "would start 3.4 m behind the tractor", and
+    /// AutoSteer went off 0.06 s after the turn handed over: the job ended with 4.6 % of the field
+    /// sprayed. A turn that leaves less than the landing length
+    /// (<see cref="YouTurnPathingService.MinLandingLength"/>) after it is not made
+    /// (<see cref="BuildTurnPath"/>), and the operator is told why at the end of the pass they are on.
+    /// </para>
+    /// <para>
+    /// Beside a hard fence only: a soft fence lets a turn land near the end of a short pass in a
+    /// corner and the turn after it be made from there, as before (the wide turns of
+    /// <c>WideTurnOnGraemesFieldTests</c> land 5 to 15 m before such an end). Ours: the stretch driven
+    /// through and the rig test that make such a pocket are ours (<see cref="PassEnds"/>), and so is
+    /// this check. Called once per turn built, not per cycle: an end where no turn was made is tried
+    /// again every 1.5 s (<see cref="TriedJustNow"/>).
+    /// </para>
+    /// </summary>
+    private double RunAfterLanding(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance,
+        YouTurnWorkingState turn, List<Vec3> path)
+    {
+        if (turn.PlannedNextPath is not int next || path.Count < 2) return double.MaxValue;
+        if (ctx.HeadlandLine is not { Count: >= 3 } turnLine) return double.MaxValue;
+        if (ctx.Boundary?.OuterBoundary is not { IsValid: true, IsHard: true } fence) return double.MaxValue;
+        double width = _configStore.ActualToolWidth - _configStore.Tool.Overlap;
+        double offset = Models.Track.PassGeometry.Offset(track, next, width, guidance.NudgeOffset);
+        var pass = YouTurnCreationService.PassForTurn(track, fence.Points, offset).Pass;
+        if (pass.Count < 2) return double.MaxValue;
+        var end = path[^1];
+        int near = PassEnds.NearestIndex(pass, end.Easting, end.Northing);
+        // The way the turn ends, against the pass's own order there.
+        var before = path[Math.Max(0, path.Count - 3)];
+        double hE = end.Easting - before.Easting, hN = end.Northing - before.Northing;
+        int a = Math.Max(0, near - 1), b = Math.Min(pass.Count - 1, near + 1);
+        if (a == b) return double.MaxValue;
+        bool forward = (pass[b].Easting - pass[a].Easting) * hE + (pass[b].Northing - pass[a].Northing) * hN >= 0;
+        var rig = PassEnds.RigSides(_configStore, onToolLine: true);
+        var passEnd = PassEnds.Find(pass, near, forward, q => _headlandIndex.Contains(turnLine, q.Easting, q.Northing), turnLine,
+            q => fence.IsPointInside(q.Easting, q.Northing), rigFits: PassEnds.RigFits(fence, rig));
+        if (passEnd is not { } e) return double.MaxValue;
+        double run = PassEnds.DistanceAlong(pass, near, forward, end.Easting, end.Northing, e);
+        return run >= 0 ? run : double.MaxValue;
     }
 
     /// <summary>A pass in the field but no room to land a turn on it at this end, when the reason
@@ -1689,6 +1749,9 @@ public sealed class YouTurnStateMachine
         // A turn built (the fallback too) that would hand over past the end of the next pass's line.
         if (result.LandsPastLineEnd && effects.StatusMessage == null)
             effects.StatusMessage = "No U-turn: the next pass ends before this end - take over manually";
+        // A turn built onto a piece of the next pass that ends again just after it (RunAfterLanding).
+        if (result.PassEndsAfterLanding is double run && effects.StatusMessage == null)
+            effects.StatusMessage = PassEndsAfterLandingMessage(run);
         // No real turn fits and the fallback would leave the field (#692): the pass is driven to its
         // end with no turn, so the operator is told, not only sounded at. When the planner tried
         // every start along the pass and the arc always fell outside the turn line, the geometry
@@ -1702,6 +1765,11 @@ public sealed class YouTurnStateMachine
                 : "No U-turn fits inside the boundary at this end - take over manually";
         SoundCreationFailed(effects);
     }
+
+    /// <summary>No turn: the next pass ends again just after the turn would land on it (<see cref="RunAfterLanding"/>).</summary>
+    public static string PassEndsAfterLandingMessage(double runM) => string.Format(CultureInfo.InvariantCulture,
+        "No U-turn onto the next pass: it ends again {0:0} m after the turn, with no room for the next one - take over manually",
+        Math.Max(runM, 0));
 
     /// <summary>The operator's message when no arc of this radius fits inside the turn line at
     /// this end: the geometry refuses the turn, and this says by how much.</summary>
