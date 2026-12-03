@@ -47,7 +47,9 @@ public class TurnSpikeS1
         new("12m-r8", 12, 8, 3),
         new("21m-r8", 21, 8, 10.5),       // wider than twice the radius: the wide turn
     };
-    private static readonly Mode[] Modes =
+    // SPIKE_SKIPS="3,5,10": plain skip modes with these skip counts, in place of the four usual modes.
+    private static readonly Mode[] Modes = Environment.GetEnvironmentVariable("SPIKE_SKIPS") is { Length: > 0 } skips
+        ? skips.Split(',').Select(q => new Mode("skip" + q, int.Parse(q), false, false)).ToArray() : new Mode[]
     {
         new("normal", 0, false, false),
         new("skip1", 1, false, false),
