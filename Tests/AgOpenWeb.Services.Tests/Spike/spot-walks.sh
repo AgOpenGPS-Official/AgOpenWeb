@@ -1,0 +1,96 @@
+#!/bin/bash
+# AgOpenWeb
+# Copyright (C) 2026 AgOpenWeb Contributors
+# SPDX-License-Identifier: Apache-2.0
+# SPIKE (Plans/UTURN_PLANNER_PLAN.md). Not for develop. The spike's walks on one AWS spot instance:
+# every set of fields with every planner, each split over all the instance's threads.
+#
+#   spot-walks.sh run <out dir> [planners] [sets]     default: "today search search2", all five sets
+#   spot-walks.sh down                                 terminate it
+#
+# Uses what Tools/harness-runner/spot-round.sh setup made (key pair, security group, launch
+# template), with its own first boot (no volume, no Docker). The commit checked out here is sent
+# as it is (git archive HEAD): nothing has to be pushed. The instance ends itself after 3 hours
+# whatever happens. These are offline unit-test walks, not scenario harnesses.
+set -euo pipefail
+cmd=${1:-}; shift || true
+repo="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+name=aow-harness-spot; tag=aow-spike-walks
+types="${SPOT_TYPES:-c7a.16xlarge c7i.16xlarge c6a.16xlarge c6i.16xlarge c6id.16xlarge m7a.16xlarge m6i.16xlarge}"
+region="${AWS_REGION:-$(aws configure get region)}"; export AWS_REGION="$region" AWS_PAGER=""
+ec2() { aws ec2 "$@"; }
+ids() { ec2 describe-instances --filters "Name=tag:Name,Values=$tag" "Name=instance-state-name,Values=pending,running" \
+  --query 'Reservations[].Instances[].InstanceId' --output text; }
+ssh_opts=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=15)
+on() { local ip=$1; shift; ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"; }
+
+case "$cmd" in
+down)
+  i=$(ids); [ -z "$i" ] || { ec2 terminate-instances --instance-ids $i >/dev/null; echo "terminating $i"; } ;;
+run)
+  out=${1:?out dir}; planners=${2:-today search search2}; sets=${3:-farm gen isl farmcurve gencurve}
+  [ -z "$(ids)" ] || { echo "!! an instance is already running (spot-walks.sh down)"; exit 2; }
+  sg=$(ec2 describe-security-groups --filters "Name=group-name,Values=$name" --query 'SecurityGroups[0].GroupId' --output text)
+  me=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
+  old=$(ec2 describe-security-groups --group-ids "$sg" --query 'SecurityGroups[0].IpPermissions[].IpRanges[].CidrIp' --output text)
+  [[ " $old " == *" $me/32 "* ]] || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null
+  ud=$(mktemp); printf '#!/bin/bash\nshutdown -h +180\ntouch /run/aow-ready\n' > "$ud"
+  id=""
+  for subnet in $(ec2 describe-subnets --filters Name=default-for-az,Values=true --query 'Subnets[].SubnetId' --output text); do
+    for t in $types; do
+      id=$(ec2 run-instances --launch-template "LaunchTemplateName=$name" --instance-type "$t" --subnet-id "$subnet" \
+        --instance-market-options MarketType=spot --user-data "file://$ud" \
+        --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=60,VolumeType=gp3,DeleteOnTermination=true}' \
+        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$tag}]" \
+        --query 'Instances[0].InstanceId' --output text 2>/dev/null) && [ -n "$id" ] && break 2
+      id=""
+    done
+  done
+  rm -f "$ud"
+  [ -n "$id" ] || { echo "!! no spot instance of $types"; exit 1; }
+  ip=""
+  teardown() { trap - EXIT INT TERM; echo "=== terminating $id $(date +%H:%M)"; ec2 terminate-instances --instance-ids "$id" >/dev/null || echo "!! terminate $id by hand"; [ -z "$ip" ] || ssh-keygen -R "$ip" >/dev/null 2>&1 || true; }
+  trap teardown EXIT; trap 'exit 130' INT TERM
+  ec2 wait instance-running --instance-ids "$id"
+  ip=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+  type=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].InstanceType' --output text)
+  echo "=== $id $type $(date +%H:%M)"
+  for i in $(seq 1 60); do on "$ip" test -e /run/aow-ready 2>/dev/null && break; [ "$i" -lt 60 ] || { echo "!! not ready"; exit 1; }; sleep 10; done
+  sdk=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$repo/global.json")
+  git -C "$repo" archive HEAD | on "$ip" 'mkdir -p src && tar -C src -xf -'
+  on "$ip" "set -e; curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version $sdk >/dev/null
+    cd src && ~/.dotnet/dotnet build Tests/AgOpenWeb.Services.Tests/ -c Release 2>&1 | grep -E ' error |Build succeeded|Elapsed' | sort -u"
+  echo "=== built, $(on "$ip" nproc) threads $(date +%H:%M)"
+  on "$ip" "cat > walks.sh" <<'EOF'
+#!/bin/bash
+# every set with every planner; each job split over all threads
+cd ~/src; n=$(nproc); export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_gcServer=0
+export SPIKE_MAX_POSES=5000 SPIKE_MAX_LEN=250
+for pl in $PLANNERS; do
+ for set in $SETS; do
+  d=~/out/$set-$pl; mkdir -p $d
+  for i in $(seq 0 $((n - 1))); do
+    ( case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
+      SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$n dotnet bin-test > $d/s1-$i.log 2>&1 ) &
+  done; wait
+  echo "$set $pl: $(cat $d/s1-*.jsonl | wc -l) walks at $(date +%H:%M)"
+ done
+done
+echo ALL-DONE
+EOF
+  # vstest directly on the built assembly: 64 "dotnet test" at once each run MSBuild first.
+  on "$ip" "sed -i 's#dotnet bin-test#dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1#' walks.sh
+    chmod +x walks.sh; PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 &"
+  n=0
+  while :; do
+    got=$(on "$ip" "tail -n +$((n + 1)) walks.log" 2>/dev/null) || { sleep 20; continue; }
+    [ -z "$got" ] || { echo "$got"; n=$((n + $(echo "$got" | wc -l))); }
+    [[ "$got" != *ALL-DONE* ]] || break
+    sleep 20
+  done
+  mkdir -p "$out"
+  on "$ip" "tar -C out -czf -." | tar -C "$out" -xzf -
+  echo "=== results in $out $(date +%H:%M)"
+  ;;
+*) sed -n 5,14p "$0"; exit 2 ;;
+esac
