@@ -140,6 +140,10 @@ public sealed class YouTurnStateMachine
         if (isCurve)
         {
             abHeading = LocalCurveHeading(track, currentPosition);
+            // SPIKE: with the search planner the line's heading is the heading of the pass driven, where the tractor is.
+            if (_creation._searchBuilder.Observe(track, ctx.Boundary, guidance, _configStore)
+                && _creation._searchBuilder.PassHeading(track, currentPosition, guidance.HowManyPathsAway) is { } passHeading)
+                abHeading = passHeading;
         }
         else
         {
@@ -770,6 +774,10 @@ public sealed class YouTurnStateMachine
         if (track.Points.Count > 2)
         {
             abHeading = LocalCurveHeading(track, currentPosition);
+            // SPIKE: with the search planner the line's heading is the heading of the pass driven, where the tractor is.
+            if (_creation._searchBuilder.Observe(track, ctx.Boundary, guidance, _configStore)
+                && _creation._searchBuilder.PassHeading(track, currentPosition, guidance.HowManyPathsAway) is { } passHeading)
+                abHeading = passHeading;
         }
         else
         {

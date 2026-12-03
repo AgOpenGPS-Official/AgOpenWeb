@@ -165,7 +165,9 @@ public static class TurnSearchSpike
                 {
                     var p = f.Lines.Pose(k, at);
                     double fence = s.ToFence(p.X, p.Y);
-                    can = fence > 0;
+                    // Half a metre inside, not on the fence: the distances are read from a grid of half-metre cells, and a
+                    // pass that cut a corner of the fence by 8 cm over 20 cm was read as inside all the way.
+                    can = fence > 0.5;
                     if (can && f.Hard)
                     {
                         double ux = Math.Cos(p.Th), uy = Math.Sin(p.Th);

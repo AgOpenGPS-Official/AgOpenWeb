@@ -81,6 +81,21 @@ namespace AgOpenWeb.Services.YouTurn
             return output;
         }
 
+        // SPIKE: with the search planner on, the nearest point of the turn is looked for only in the 10 m of path after the
+        // last one found. A turn found by search may cross itself: the nearest point of the whole path was then on the
+        // later branch, and the tractor followed that one out of the turn.
+        private IReadOnlyList<Vec3>? _progressPath;
+        private int _progressIndex;
+        private (int From, int To) ProgressWindow(IReadOnlyList<Vec3> path, int ptCount)
+        {
+            if (!Planner.SearchTurnBuilder.Enabled) return (0, ptCount);
+            if (!ReferenceEquals(path, _progressPath)) { _progressPath = path; _progressIndex = 0; }
+            int from = Math.Min(_progressIndex, ptCount - 1), to = from + 1;
+            for (double arc = 0; to < ptCount && arc < 10; to++)
+                arc += Math.Sqrt(Math.Pow(path[to].Easting - path[to - 1].Easting, 2) + Math.Pow(path[to].Northing - path[to - 1].Northing, 2));
+            return (from, to);
+        }
+
         private void CalculateStanleyGuidance(YouTurnGuidanceInput input, YouTurnGuidanceOutput output, int ptCount)
         {
             Vec3 pivot = input.SteerPosition;
@@ -90,7 +105,8 @@ namespace AgOpenWeb.Services.YouTurn
             double minDistB = double.MaxValue;
             int A = 0, B = 0;
 
-            for (int t = 0; t < ptCount; t++)
+            var (tFrom, tTo) = ProgressWindow(input.TurnPath, ptCount);
+            for (int t = tFrom; t < tTo; t++)
             {
                 double dist = ((pivot.Easting - input.TurnPath[t].Easting) * (pivot.Easting - input.TurnPath[t].Easting))
                                 + ((pivot.Northing - input.TurnPath[t].Northing) * (pivot.Northing - input.TurnPath[t].Northing));
@@ -109,6 +125,7 @@ namespace AgOpenWeb.Services.YouTurn
             }
 
             // Check if too far away - turn complete
+            if (Planner.SearchTurnBuilder.Enabled) _progressIndex = Math.Max(_progressIndex, Math.Min(A, B));
             if (minDistA > 16)
             {
                 output.IsTurnComplete = true;
@@ -215,7 +232,8 @@ namespace AgOpenWeb.Services.YouTurn
             double minDistB = double.MaxValue;
             int A = 0, B = 0;
 
-            for (int t = 0; t < ptCount; t++)
+            var (tFrom, tTo) = ProgressWindow(input.TurnPath, ptCount);
+            for (int t = tFrom; t < tTo; t++)
             {
                 double dist = ((pivot.Easting - input.TurnPath[t].Easting) * (pivot.Easting - input.TurnPath[t].Easting))
                                 + ((pivot.Northing - input.TurnPath[t].Northing) * (pivot.Northing - input.TurnPath[t].Northing));
@@ -242,6 +260,7 @@ namespace AgOpenWeb.Services.YouTurn
             // traverse — same failure mode as #337, just an earlier exit.
             // Turn completion at the end of the arc is owned by
             // YouTurnStateMachine.Tick's closest-approach check.
+            if (Planner.SearchTurnBuilder.Enabled) _progressIndex = Math.Max(_progressIndex, Math.Min(A, B));
             if (minDistA > 16)
             {
                 output.IsTurnComplete = true;

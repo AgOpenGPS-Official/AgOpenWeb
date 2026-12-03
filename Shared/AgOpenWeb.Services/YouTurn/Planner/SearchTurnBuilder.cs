@@ -85,10 +85,21 @@ public sealed class SearchTurnBuilder
     {
         if (!For(track)) return null;
         var (piece, s) = On(p, k);
-        if (piece == null) return double.MaxValue;
         int dir = sameWay ? 1 : -1;
+        if (piece == null) return double.MaxValue;
         double d = (piece.End(dir) - s) * dir;
         return d >= 0 ? d : double.MaxValue;
+    }
+
+    /// <summary>The way pass k runs where the tractor is (towards the track's last point), as a compass heading in
+    /// radians. A pass far from a curved track does not run the way the track does at its nearest point. Null: the
+    /// planner is not in use for this track, or there is no such pass.</summary>
+    public double? PassHeading(Models.Track.Track track, Position p, int k)
+    {
+        if (!For(track) || _field!.Lines.Get(k) == null) return null;
+        double s = _field.Lines.Nearest(k, Across(p.Easting, p.Northing), Along(p.Easting, p.Northing)).S;
+        double th = _field.Lines.Pose(k, s).Th, c = Math.Cos(th), sn = Math.Sin(th);
+        return Math.Atan2(c * Math.Cos(_h) + sn * Math.Sin(_h), -c * Math.Sin(_h) + sn * Math.Cos(_h));
     }
 
     /// <summary>Is there such a pass in the field at all.</summary>

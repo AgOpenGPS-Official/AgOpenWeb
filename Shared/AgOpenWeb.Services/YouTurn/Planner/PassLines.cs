@@ -96,12 +96,17 @@ public sealed class PassLines
         int kBase = 0;
         while (Get(kBase) == null && kBase < 50) kBase++;
         int est = kBase + (int)Math.Round(Nearest(kBase, x, y).Off / width);
-        int bestK = est; double best = double.MaxValue;
-        for (int k = est - 1; k <= est + 1; k++)
-        {
-            double off = Math.Abs(Nearest(k, x, y).Off);
-            if (off < best) { best = off; bestK = k; }
-        }
+        // From the estimate, pass by pass towards the point while the next one is nearer: far from the track the
+        // passes do not lie a width apart everywhere, and the estimate can be out by more than one.
+        double Off(int k) => Get(k) == null ? double.MaxValue : Math.Abs(Nearest(k, x, y).Off);
+        int bestK = est; double best = Off(est);
+        foreach (int step in new[] { 1, -1 })
+            for (int k = bestK + step, n = 0; n < 20; k += step, n++)
+            {
+                double off = Off(k);
+                if (off >= best) break;
+                best = off; bestK = k;
+            }
         return bestK;
     }
 }
