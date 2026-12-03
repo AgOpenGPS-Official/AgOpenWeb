@@ -290,7 +290,7 @@ public class TurnSpikeS1
         public int Cycles;
         public List<TurnScore> Turns = new();
         public List<string> Notices = new();
-        public int LateJobs, Retries, NoRoomLeft, OutOfTime; public double WorstLateS, MinAvailS;
+        public int LateJobs, Retries, NoRoomLeft, OutOfTime, ArcBehind, MissedOffPath; public string? DropTurnIsPlanned; public double WorstLateS, MinAvailS;
         public List<string> Drops = new();
         public int PassesWithRoom;     // passes with 20 m inside the turn area, on the side walked
         public int PassesWorked;
@@ -855,6 +855,8 @@ public class TurnSpikeS1
                 using var trace = tracePath != null ? new StreamWriter(tracePath) : null;
                 trace?.WriteLine("FENCE " + string.Join(" ", _fence.Select(q => FormattableString.Invariant($"{q.Easting:F2},{q.Northing:F2}"))));
                 trace?.WriteLine(FormattableString.Invariant($"AB {_a.Easting:F2},{_a.Northing:F2} h {_h:F5} w {_rig.Width} d {_rig.FromBoundary} start {startPass}"));
+                bool dropped = false; IReadOnlyList<Vec3>? droppedPath = null;
+                int arcBehind0 = AgOpenWeb.Services.YouTurn.YouTurnStateMachine.SpikeArcBehind, missed0 = AgOpenWeb.Services.YouTurn.YouTurnStateMachine.SpikeMissedOffPath;
                 int engages = 0, offTicks = 0, lastTurnCycle = 0; bool told = false; int toldCycle = 0; string? toldText = null; AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.PassEnd? toldEnd = null;
                 const int MaxCycles = 400_000;
                 var cycleMs = new List<float>(100_000);
@@ -931,7 +933,11 @@ public class TurnSpikeS1
                         cur.DrivenMaxOff = Math.Max(cur.DrivenMaxOff, OffPath(seenPath, e, n));
                     }
                     if (wasExecuting && !executing && cur != null) { cur.Completed = true; lastTurnCycle = i; }
-                    if (Late != null && wasExecuting && !executing) { res.End = "first turn done"; break; }
+                    if ((Late != null || Drop != null) && wasExecuting && !executing) { res.End = "first turn done"; break; }
+                    if (Drop != null && !dropped && !executing && _pipeline.IsAutoSteerEngaged && yt?.TurnPath is { Count: > 12 } dp
+                        && (dp[10].Easting - e) * Math.Sin(h) + (dp[10].Northing - n) * Math.Cos(h) <= 8)
+                    { _pipeline.SetAutoSteerEngaged(false); dropped = true; droppedPath = dp; }
+                    if (dropped && executing && !wasExecuting) res.DropTurnIsPlanned = ReferenceEquals(yt!.TurnPath, droppedPath) ? "the planned path" : "another path";
                     wasExecuting = executing;
                     if (trace != null && i % 4 == 0)
                         trace.WriteLine(FormattableString.Invariant($"POS {i} {e:F2} {n:F2} {(executing ? 1 : 0)}"));
@@ -952,8 +958,8 @@ public class TurnSpikeS1
                     {
                         // The operator's job from here; the walk on this side ends (the harness's operator
                         // would turn by hand). Once, AutoSteer is tried again after 2 s, as an operator would.
-                        if (++offTicks > 20 && engages < 1) { _pipeline.SetAutoSteerEngaged(true); engages++; offTicks = 0; }
-                        else if (offTicks > 20) { res.End = "autosteer off"; break; }
+                        if (++offTicks > (dropped && engages == 0 ? Drop!.Value : 20) && engages < 1) { _pipeline.SetAutoSteerEngaged(true); engages++; offTicks = 0; }
+                        else if (offTicks > 20 && engages >= 1) { res.End = "autosteer off"; break; }
                         steer = 0;
                     }
                     else steer = _pipeline.SimulatorSteerAngle;
@@ -980,7 +986,7 @@ public class TurnSpikeS1
                     {
                         res.TableMs = sb.TableMs; res.Searches = sb.Stats.Searches; res.SearchMs = sb.Stats.Ms; res.SearchMaxMs = sb.Stats.MaxMs;
                         res.SearchPoses = sb.Stats.Expansions; res.SearchMaxPoses = sb.Stats.MaxExpansions;
-                        res.OutOfTime = sb.Stats.OutOfTime; res.LateJobs = sb.LateJobs; res.Retries = sb.Retries; res.NoRoomLeft = sb.NoRoomLeft; res.WorstLateS = sb.WorstLateS; res.MinAvailS = sb.MinAvailS > 1e9 ? -1 : sb.MinAvailS; res.WorkerJobs = sb.WorkerJobs; res.WorkerMs = sb.WorkerMs; res.WorkerMaxMs = sb.WorkerMaxMs; res.WaitedCycles = sb.WaitedCycles;
+                        res.ArcBehind = AgOpenWeb.Services.YouTurn.YouTurnStateMachine.SpikeArcBehind - arcBehind0; res.MissedOffPath = AgOpenWeb.Services.YouTurn.YouTurnStateMachine.SpikeMissedOffPath - missed0; res.OutOfTime = sb.Stats.OutOfTime; res.LateJobs = sb.LateJobs; res.Retries = sb.Retries; res.NoRoomLeft = sb.NoRoomLeft; res.WorstLateS = sb.WorstLateS; res.MinAvailS = sb.MinAvailS > 1e9 ? -1 : sb.MinAvailS; res.WorkerJobs = sb.WorkerJobs; res.WorkerMs = sb.WorkerMs; res.WorkerMaxMs = sb.WorkerMaxMs; res.WaitedCycles = sb.WaitedCycles;
                         res.SyncSearches = sb.SyncStats.Searches; res.SyncSearchMs = sb.SyncStats.Ms; res.SyncAsked = string.Join(" ", sb.SyncAsked); res.AskedOffsets = string.Join(" ", sb.AskedOffsets.OrderBy(q => q.Key).Select(q => q.Key + ":" + q.Value));
                     }
                 }
@@ -1010,6 +1016,10 @@ public class TurnSpikeS1
             res.Obstacles ??= string.Join(";", _holes.Select(hl => string.Join(" ", hl.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")))));
         }
         private double _startHeading, _warmE, _warmN, _warmH;
+        // SPIKE_DROP=n: AutoSteer drops 8 m before the first planned turn leaves its pass (a turn is taken from 5.5 m
+        // before) and comes on again n cycles (n x 0.25 m) later: 24 is on the path's leg 2 m before the turn, 40 is
+        // 2 m past the turn's start, 60 is 7 m past, 100 is 17 m past.
+        private static readonly int? Drop = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_DROP"), out int dv) ? dv : null;
         private static readonly int TraceEvery = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_TRACE_EVERY"), out int te) ? te : 50;
         private static double? Late => double.TryParse(Environment.GetEnvironmentVariable("SPIKE_LATE"), System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : null;
         private (double E, double N, int Pass) StartPoint()

@@ -423,6 +423,18 @@ public sealed class YouTurnStateMachine
                      && IsBehind(arcStart, currentPosition, headingRadians)
                      && IsBehindAlongTrack(track, arcStart, currentPosition, guidance.IsHeadingSameWay))
             {
+                // SPIKE: with the search planner the turn from here is the planner's too. The path is dropped and the
+                // next cycle asks the planner from where the tractor is: a turn it has checked, or its reason for none.
+                // Today's turn from here is an arc tested only for leaving the field.
+                if (Planner.SearchTurnBuilder.Enabled)
+                {
+                    SpikeArcBehind++;
+                    _logger.LogDebug("[YouTurn] Arc start {Dist:F1}m behind the tractor - asking the planner again from here", distToArcStart);
+                    DiscardPlannedTurn(turn);
+                    effects.SyncTurnPathToMap = true;
+                    effects.SyncNextTrackToMap = true;
+                    return effects;
+                }
                 // The arc already begins behind the tractor, so this path cannot be joined.
                 // Turn from here instead, the way a manual turn does; when there is no room
                 // for that either, say so, because the operator has to turn by hand now.
@@ -464,6 +476,7 @@ public sealed class YouTurnStateMachine
                 // the turn out from the boundary, and where the field's headland line is
                 // drawn further in than that, the path begins inside the headland. The
                 // tractor then enters the headland on its pass before it reaches the path.
+                SpikeMissedOffPath++;
                 _logger.LogDebug("[YouTurn] In the headland past the path's start without joining it - turn missed");
                 DiscardPlannedTurn(turn);
                 SoundMissed(effects);
@@ -512,6 +525,8 @@ public sealed class YouTurnStateMachine
         return effects;
     }
     private object? _toldEnd;
+    /// <summary>SPIKE: how often a planned path's arc was behind the tractor, and how often a turn was missed off its path.</summary>
+    public static int SpikeArcBehind, SpikeMissedOffPath;
 
     /// <summary>
     /// Run only the turn-completion checks for a turn that is already executing. The
