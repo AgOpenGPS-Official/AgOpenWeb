@@ -125,28 +125,80 @@ public static class TurnSearchSpike
     /// Is the pass blocked here by an obstacle: the tractor or any point of the implement's bar, driven either
     /// way along the track, nearer one than the U-turn distance. The pass table ends a piece of pass there.
     /// </summary>
-    public static bool ObstacleBlocks(Field f, Sdf s, double x, double y)
+    public static bool ObstacleBlocks(Field f, Sdf s, double x, double y, double th = Math.PI / 2)
     {
         double need = f.FromBoundary - Margin;
         if (s.ToObstacle(x, y) < need) return true;
         int n = Math.Max(2, (int)Math.Ceiling(f.Width / 1.5));
+        double ux = Math.Cos(th), uy = Math.Sin(th);
         for (int i = 0; i <= n; i++)
         {
-            double px = x - f.Width / 2 + f.Width * i / n;
-            if (s.ToObstacle(px, y - Hitch) < need || s.ToObstacle(px, y + Hitch) < need) return true;
+            double o = -f.Width / 2 + f.Width * i / n, px = x - o * uy, py = y + o * ux;
+            if (s.ToObstacle(px - Hitch * ux, py - Hitch * uy) < need || s.ToObstacle(px + Hitch * ux, py + Hitch * uy) < need) return true;
         }
         return false;
     }
 
-    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent);
+    /// <summary>
+    /// The pass table of a track of any shape: each pass walked every quarter metre. It is driven where it is
+    /// inside the fence, where beside a hard fence the whole bar is too, and where no obstacle is in the rig's
+    /// way; its runs are where it is the U-turn distance inside the fence.
+    /// </summary>
+    public static PassTableSpikeS2.PassTable TableFor(Field f, Sdf s, int kMin, int kMax, double reach)
+    {
+        var t = new PassTableSpikeS2.PassTable();
+        const double step = 0.25;
+        int nb = Math.Max(2, (int)Math.Ceiling(2 * reach / 1.5));
+        for (int k = kMin; k <= kMax; k++)
+        {
+            var line = f.Lines.Get(k);
+            if (line == null) continue;
+            var drivable = new List<PassTableSpikeS2.Run>(); var inside = new List<PassTableSpikeS2.Run>();
+            double dFrom = double.NaN, iFrom = double.NaN, prevTurn = -1, prevS = line.Lo;
+            for (double at = line.Lo; ; at += step)
+            {
+                bool last = at > line.Hi;
+                bool can = false; double turn = -1;
+                if (!last)
+                {
+                    var p = f.Lines.Pose(k, at);
+                    double fence = s.ToFence(p.X, p.Y);
+                    can = fence > 0;
+                    if (can && f.Hard)
+                    {
+                        double ux = Math.Cos(p.Th), uy = Math.Sin(p.Th);
+                        for (int i = 0; i <= nb && can; i++)
+                        {
+                            double o = -reach + 2 * reach * i / nb;
+                            can = s.ToFence(p.X - o * uy, p.Y + o * ux) > 0;
+                        }
+                    }
+                    if (can && s.Holes != null) can = !ObstacleBlocks(f, s, p.X, p.Y, p.Th);
+                    turn = fence - f.FromBoundary;
+                }
+                if (can && double.IsNaN(dFrom)) dFrom = at;
+                if (!can && !double.IsNaN(dFrom)) { drivable.Add(new PassTableSpikeS2.Run(dFrom, prevS)); dFrom = double.NaN; }
+                // The turn line's crossing, read between the two places either side of it.
+                double cross = turn != prevTurn ? prevS + (at - prevS) * (0 - prevTurn) / (turn - prevTurn) : at;
+                if (turn >= 0 && double.IsNaN(iFrom)) iFrom = at == line.Lo ? at : cross;
+                if (turn < 0 && !double.IsNaN(iFrom)) { inside.Add(new PassTableSpikeS2.Run(iFrom, last ? prevS : cross)); iFrom = double.NaN; }
+                if (last) break;
+                prevTurn = turn; prevS = at;
+            }
+            PassTableSpikeS2.Assemble(t, k, drivable, inside);
+        }
+        return t;
+    }
+
+    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce; }
 
     /// <summary>
-    /// The turn from pass k (the tractor at <paramref name="yTractor"/> along it, travelling dir)
+    /// The turn from pass k (the tractor at <paramref name="sTractor"/> along it, travelling dir)
     /// onto pass k2, or why there is none. The path returned starts where it leaves the pass driven.
     /// </summary>
-    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double yTractor, Stats? stats = null, int cap = 20000)
+    public static Plan Search(Field f, Sdf sdf, int k, Piece from, int dir, int k2, double sTractor, Stats? stats = null, int cap = 20000)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plan = new Plan();
@@ -164,31 +216,40 @@ public static class TurnSearchSpike
             plan.Tried = expansions;
         }
         if (!f.Table.Pieces.TryGetValue(k2, out var targets)) { plan.Miss = "no pass there"; Done(0); return plan; }
-        double r = f.Radius, x1 = f.PassX(k), x2 = f.PassX(k2), end1 = from.End(dir), th0 = dir * Math.PI / 2, thGoal = -th0;
+        var lines = f.Lines;
+        double r = f.Radius, end1 = from.End(dir), across = Math.Abs(k2 - k) * f.Width;
+        // The pass driven, the way it is driven; the next pass, driven back the other way. s is the distance along a pass.
+        (double X, double Y, double Th) On1(double s) { var p = lines.Pose(k, s); return (p.X, p.Y, dir > 0 ? p.Th : p.Th - Math.PI); }
+        (double X, double Y, double Th) On2(double s) { var p = lines.Pose(k2, s); return (p.X, p.Y, dir > 0 ? p.Th - Math.PI : p.Th); }
         double mine = from.EndRun(dir).Length;
         // Where the turn may come onto the next pass: any piece of it, set back from the piece's end, with room left to drive.
-        var goals = new List<(double Y, double Back, Piece To)>();
+        var goals = new List<(double S, double Back, Piece To, double X, double Y, double Th)>();
         foreach (var to in targets)
             foreach (double b in LandBack)
-                if (to.EndRun(dir).Length - b >= Math.Min(PassTableSpikeS2.Landing, mine)) goals.Add((to.End(dir) - dir * b, b, to));
+                if (to.EndRun(dir).Length - b >= Math.Min(PassTableSpikeS2.Landing, mine))
+                {
+                    var g = On2(to.End(dir) - dir * b);
+                    goals.Add((to.End(dir) - dir * b, b, to, g.X, g.Y, g.Th));
+                }
         if (goals.Count == 0) { plan.Miss = "room on the next pass"; Done(0); return plan; }
 
         double band = f.FromBoundary + 2 * r + f.Width / 2;
         double Rate(double x, double y) => sdf.ToFence(x, y) > band ? 1 + CropWeight : 1;
         // The start: on the pass, ahead of the tractor, no more than StartBack before its end.
-        double yStart = dir > 0 ? Math.Max(yTractor + 2, end1 - StartBack) : Math.Min(yTractor - 2, end1 + StartBack);
-        if ((end1 - yStart) * dir < 0) { plan.Miss = "the tractor is past the end of the pass"; Done(0); return plan; }
-        if (!RigFits(f, sdf, x1, yStart, th0)) { plan.Miss = "the rig does not fit on the pass here"; Done(0); return plan; }
+        double sStart = dir > 0 ? Math.Max(sTractor + 2, end1 - StartBack) : Math.Min(sTractor - 2, end1 + StartBack);
+        if ((end1 - sStart) * dir < 0) { plan.Miss = "the tractor is past the end of the pass"; Done(0); return plan; }
+        var start = On1(sStart);
+        if (!RigFits(f, sdf, start.X, start.Y, start.Th)) { plan.Miss = "the rig does not fit on the pass here"; Done(0); return plan; }
 
         double Heuristic(double x, double y, double th)
         {
             // The shortest curve to the nearest place to land, the field not in the way.
-            double best = double.MaxValue; (double Y, double Back, Piece To) g = goals[0];
-            foreach (var c in goals) { double d = (c.Y - y) * (c.Y - y); if (d < best) { best = d; g = c; } }
+            double best = double.MaxValue; var g = goals[0];
+            foreach (var c in goals) { double d = (c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y); if (d < best) { best = d; g = c; } }
             double len = double.MaxValue;
             foreach (var word in Words)
-                if (TurnPlannerSpikeS3.DubinsWord(x, y, th, x2, g.Y, thGoal, r, word) is { } w) len = Math.Min(len, (w.T + w.P + w.Q) * r);
-            return len == double.MaxValue ? Math.Sqrt((x - x2) * (x - x2) + best) : len;
+                if (TurnPlannerSpikeS3.DubinsWord(x, y, th, g.X, g.Y, g.Th, r, word) is { } w) len = Math.Min(len, (w.T + w.P + w.Q) * r);
+            return len == double.MaxValue ? Math.Sqrt(best) : len;
         }
 
         const double ds = 1.5, cellXy = 0.75; const int bins = 72;
@@ -204,16 +265,17 @@ public static class TurnSearchSpike
             var key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
             if (seen.TryGetValue(key, out double g) && g <= nd.G) return;
             seen[key] = nd.G; nodes.Add(nd);
-            double fc = nd.G + (nd.OnPass ? Math.Abs(x2 - x1) : Heuristic(nd.X, nd.Y, nd.Th));
+            double fc = nd.G + (nd.OnPass ? across : Heuristic(nd.X, nd.Y, nd.Th));
             if (fc > limit) return;
             open.Enqueue(nodes.Count - 1, fc);
         }
         // A turn is not looked for at any price: three times the direct curve from the pass's end plus 250 m is the most.
-        direct = Heuristic(x1, end1 - dir * Math.Min(10, (end1 - yStart) * dir), th0);
+        var near = On1(end1 - dir * Math.Min(10, (end1 - sStart) * dir));
+        direct = Heuristic(near.X, near.Y, near.Th);
         limit = (MaxPoses > 0 ? 1e9 : 3 * direct + 250);
-        Push(new Node(x1, yStart, th0, 0, true, -1));
+        Push(new Node(start.X, start.Y, start.Th, 0, true, -1, sStart));
 
-        double bestCost = double.MaxValue; int bestNode = -1; List<(double X, double Y)>? bestShot = null; Piece? bestTo = null;
+        double bestCost = double.MaxValue; int bestNode = -1; List<(double X, double Y)>? bestShot = null; Piece? bestTo = null; double bestEndS = 0;
         int expansions = 0; string blocked = "";
         while (open.TryDequeue(out int idx, out double fCost))
         {
@@ -221,15 +283,15 @@ public static class TurnSearchSpike
             var nd = nodes[idx];
             if (seen.TryGetValue(Key(nd.X, nd.Y, nd.Th, nd.OnPass), out double sg) && sg < nd.G) continue;
             if (++expansions > (MaxPoses > 0 ? MaxPoses : cap)) break;
-            double leave = nd.OnPass ? (end1 - nd.Y) * dir : 0;   // pass left unworked when the turn starts here
+            double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn starts here
 
             // The direct curve from here onto the next pass, the cheapest that the rig can drive.
-            var shots = new List<(double Cost, string Word, (double T, double P, double Q) W, (double Y, double Back, Piece To) Goal)>();
+            var shots = new List<(double Cost, string Word, (double T, double P, double Q) W, (double S, double Back, Piece To, double X, double Y, double Th) Goal)>();
             bool shoot = nd.OnPass || expansions % 4 == 0;
-            foreach (var g in shoot ? (nd.OnPass ? goals : goals.OrderBy(c => Math.Abs(c.Y - nd.Y)).Take(5)) : Enumerable.Empty<(double Y, double Back, Piece To)>())
+            foreach (var g in shoot ? (nd.OnPass ? goals : goals.OrderBy(c => lines.IsStraight ? Math.Abs(c.Y - nd.Y) : (c.X - nd.X) * (c.X - nd.X) + (c.Y - nd.Y) * (c.Y - nd.Y)).Take(5)) : Enumerable.Empty<(double S, double Back, Piece To, double X, double Y, double Th)>())
                 foreach (var word in Words)
                 {
-                    if (TurnPlannerSpikeS3.DubinsWord(nd.X, nd.Y, nd.Th, x2, g.Y, thGoal, r, word) is not { } w) continue;
+                    if (TurnPlannerSpikeS3.DubinsWord(nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, word) is not { } w) continue;
                     double turning = (word[0] != 'S' ? w.T : 0) + (word[1] != 'S' ? w.P : 0) + (word[2] != 'S' ? w.Q : 0);
                     if (turning > 2.5 * Math.PI) continue;
                     double c = nd.G + leave + (w.T + w.P + w.Q) * r + g.Back;
@@ -239,7 +301,7 @@ public static class TurnSearchSpike
             for (int si = 0; si < shots.Count && si < 8; si++)
             {
                 var sh = shots[si];
-                var path = TurnPlannerSpikeS3.Sample(nd.X, nd.Y, nd.Th, x2, sh.Goal.Y, thGoal, r, sh.Word, sh.W);
+                var path = TurnPlannerSpikeS3.Sample(nd.X, nd.Y, nd.Th, sh.Goal.X, sh.Goal.Y, sh.Goal.Th, r, sh.Word, sh.W);
                 if (path == null) continue;
                 double cost = nd.G + leave + sh.Goal.Back; bool ok = true;
                 for (int i = 1; i < path.Count && ok; i++)
@@ -249,7 +311,7 @@ public static class TurnSearchSpike
                     cost += seg * Rate(path[i].X, path[i].Y);
                 }
                 if (!ok) { blocked = "the rig would not clear the boundary"; continue; }
-                if (cost < bestCost) { bestCost = cost; bestNode = idx; bestShot = path; bestTo = sh.Goal.To; bestAt = expansions; steps.Append(FormattableString.Invariant($"{expansions}:{cost:F0};")); }
+                if (cost < bestCost) { bestCost = cost; bestNode = idx; bestShot = path; bestTo = sh.Goal.To; bestEndS = sh.Goal.S; bestAt = expansions; steps.Append(FormattableString.Invariant($"{expansions}:{cost:F0};")); }
                 break;
             }
 
@@ -258,9 +320,11 @@ public static class TurnSearchSpike
             {
                 if (nd.OnPass && curv == 0)
                 {
-                    double y = nd.Y + dir * ds;
-                    if ((end1 - y) * dir < 0 || !RigFits(f, sdf, x1, y, th0)) continue;
-                    Push(new Node(x1, y, th0, nd.G, true, idx));
+                    double sOn = nd.S + dir * ds;
+                    if ((end1 - sOn) * dir < 0) continue;
+                    var on = On1(sOn);
+                    if (!RigFits(f, sdf, on.X, on.Y, on.Th)) continue;
+                    Push(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn));
                     continue;
                 }
                 double x = nd.X, yy = nd.Y, th = nd.Th, g = nd.G + leave; bool ok = true;
@@ -276,7 +340,7 @@ public static class TurnSearchSpike
                     ok = RigFits(f, sdf, x, yy, th);
                     g += step * Rate(x, yy);
                 }
-                if (ok) Push(new Node(x, yy, th, g, false, idx));
+                if (ok) Push(new Node(x, yy, th, g, false, idx, 0));
             }
         }
 
@@ -293,7 +357,7 @@ public static class TurnSearchSpike
         for (int c = 0; c < chain.Count; c++)
         {
             var nd = nodes[chain[c]];
-            if (nd.OnPass) { pts.Clear(); pts.Add((nd.X, nd.Y)); continue; }
+            if (nd.OnPass) { pts.Clear(); pts.Add((nd.X, nd.Y)); plan.StartS = nd.S; continue; }
             var pr = nodes[nd.Parent];
             double dth = Math.IEEERemainder(nd.Th - pr.Th, 2 * Math.PI);
             double x = pr.X, y = pr.Y, th = pr.Th;
@@ -312,12 +376,13 @@ public static class TurnSearchSpike
         if (pts.Count > 0 && Math.Abs(pts[^1].X - bestShot[0].X) < 1e-6 && Math.Abs(pts[^1].Y - bestShot[0].Y) < 1e-6) pts.RemoveAt(pts.Count - 1);
         pts.AddRange(bestShot);
         plan.Found = true; plan.Path = pts; plan.To = bestTo; plan.Word = chain.Count(c => !nodes[c].OnPass) == 0 ? "direct" : "searched";
-        plan.Back1 = (end1 - pts[0].Y) * dir; plan.Back2 = Math.Abs(bestTo!.End(dir) - pts[^1].Y);
+        plan.EndS = bestEndS; plan.K2 = k2;
+        plan.Back1 = (end1 - plan.StartS) * dir; plan.Back2 = Math.Abs(bestTo!.End(dir) - bestEndS);
         for (int i = 1; i < pts.Count; i++) plan.Length += Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
         plan.Gap = Math.Abs(bestTo.End(dir) - end1);
         // Against the plain turn between two passes this far apart (a half circle and the step across), not against
         // the direct curve to wherever the next pass can be landed on: that curve is itself absurd when the place is 400 m away.
-        double plain = Math.PI * r + Math.Abs(x2 - x1);
+        double plain = Math.PI * r + across;
         double maxLen = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_LEN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ml) ? ml : double.MaxValue;
         if (plan.Length > maxLen || MaxTurn is { } mt && plan.Length > mt.A * plain + mt.B)
         {

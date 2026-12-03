@@ -136,6 +136,9 @@ public class TurnPlannerSpikeS3
             return Inside(x, y) ? best : -best;
         }
         public double PassX(int k) => k * Width + Edge;
+        private PassLines? _lines;
+        /// <summary>The passes as lines; a straight track's unless the walker gives a curve's.</summary>
+        public PassLines Lines { get => _lines ??= PassLines.Straight(Width, Edge); set => _lines = value; }
 
         /// <summary>
         /// The one check of a turn's path. Null when it passes; otherwise which rule it breaks and
@@ -181,6 +184,8 @@ public class TurnPlannerSpikeS3
         public double MissBy = double.MaxValue;
         public List<(double X, double Y)>? Path;
         public Piece? To;
+        public double StartS, EndS;                 // the search's: where along the pass driven the turn starts, and along the next pass it ends
+        public int K2;
     }
 
     /// <summary>

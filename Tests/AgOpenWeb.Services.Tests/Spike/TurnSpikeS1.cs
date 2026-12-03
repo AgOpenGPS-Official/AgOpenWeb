@@ -148,6 +148,36 @@ public class TurnSpikeS1
                 plane.ConvertGeoCoordToWgs84(new GeoCoord(-50 * Math.Cos(ab), -50 * Math.Sin(ab))),
                 plane.ConvertGeoCoordToWgs84(new GeoCoord(50 * Math.Cos(ab), 50 * Math.Sin(ab))),
             }));
+            if ((Environment.GetEnvironmentVariable("SPIKE_TRACKS") ?? "").Contains("curve"))
+            {
+                // Two curves through the middle of the field, as an operator would have driven them: a wave
+                // (no bend tighter than about 80 m) and a bow (one gentle bend the whole way), each kept to
+                // its longest stretch inside the field, 6 m short of the fence at either end.
+                var crnd = new Random(seed * 1000 + i);
+                double CU(double a, double b) => a + crnd.NextDouble() * (b - a);
+                var local = fd.Outer.Select(q => plane.ConvertWgs84ToGeoCoord(q)).Select(g => (E: g.Easting, N: g.Northing)).ToList();
+                bool In(double e, double n)
+                {
+                    bool inside = false;
+                    for (int a = 0, b = local.Count - 1; a < local.Count; b = a++)
+                        if ((local[a].N > n) != (local[b].N > n) && e < (local[b].E - local[a].E) * (n - local[a].N) / (local[b].N - local[a].N) + local[a].E) inside = !inside;
+                    return inside;
+                }
+                foreach (string kindName in new[] { "wave", "bow" })
+                {
+                    double amp = kindName == "wave" ? CU(5, 15) : CU(10, 35), lambda = CU(220, 420), ph = CU(0, 6.28), cab = CU(0, Math.PI), sgn = crnd.Next(2) == 0 ? 1 : -1;
+                    var run = new List<(double E, double N)>(); var bestRun = new List<(double E, double N)>();
+                    for (double t = -450; t <= 450; t += 2)
+                    {
+                        double disp = kindName == "wave" ? amp * Math.Sin(2 * Math.PI * t / lambda + ph) : sgn * amp * (1 - t / 300 * (t / 300));
+                        double e = t * Math.Sin(cab) + disp * Math.Cos(cab), n = t * Math.Cos(cab) - disp * Math.Sin(cab);
+                        if (In(e, n)) { run.Add((e, n)); if (run.Count > bestRun.Count) bestRun = new List<(double E, double N)>(run); }
+                        else run.Clear();
+                    }
+                    if (bestRun.Count < 40) continue;
+                    fd.Tracks.Add(($"Curve {kindName}", bestRun.Skip(3).Take(bestRun.Count - 6).Select(q => plane.ConvertGeoCoordToWgs84(new GeoCoord(q.N, q.E))).ToList()));
+                }
+            }
             list.Add(fd);
         }
         return list;
@@ -198,7 +228,7 @@ public class TurnSpikeS1
         int k = -1;
         using var w = new StreamWriter(outPath, append: false);
         foreach (var field in LoadFields())
-            foreach (var (trackName, trackPts) in field.Tracks.Where(t => t.Points.Count == 2))
+            foreach (var (trackName, trackPts) in field.Tracks.Where(t => (Environment.GetEnvironmentVariable("SPIKE_TRACKS") ?? "").Contains("curve") ? t.Points.Count > 2 : t.Points.Count == 2))
                 foreach (var rig in Rigs)
                     foreach (bool hard in new[] { false, true })
                         foreach (var mode in Modes)
@@ -263,6 +293,7 @@ public class TurnSpikeS1
         public double WalkMinFence;    // nearest the tractor came to the fence in the whole walk
         public double WalkMinObstacle = 1e3, WalkImplMinObstacle = 1e3, UntoldMinObstacle = 1e3, UntoldImplMinObstacle = 1e3;   // Untold: before the operator was told there is no turn at this end   // nearest the tractor and the implement came to an obstacle while AutoSteer was on
         public int Searches, SearchPoses, SearchMaxPoses; public double SearchMs, SearchMaxMs;   // the search planner's work
+        public string? Fence, Obstacles, Track;   // SPIKE_PATHS=2: the field and the tractor's track every second, to draw the walk
     }
 
     private sealed class Walk
@@ -281,15 +312,18 @@ public class TurnSpikeS1
         private GpsCycleResult? _last;
 
         private readonly string _caseKey;
+        private readonly bool _curve;
+        private readonly PassLines _lines;    // the passes in the spike's frame (X across A to B, Y along)
         public Walk(FieldData f, List<Wgs84> track, Rig rig, bool hard, Mode mode, bool left)
         {
-            _caseKey = f.Name + "|" + track[0].Latitude + "," + track[0].Longitude + "," + track[1].Latitude + "," + track[1].Longitude;
+            _curve = track.Count > 2;
+            _caseKey = f.Name + "|" + track.Count + "|" + track[0].Latitude + "," + track[0].Longitude + "," + track[^1].Latitude + "," + track[^1].Longitude;
             _rig = rig; _mode = mode; _hard = hard; _left = left;
             _plane = new LocalPlane(f.Origin, new SharedFieldProperties());
             Vec2 L(Wgs84 p) { var g = _plane.ConvertWgs84ToGeoCoord(p); return new Vec2(g.Easting, g.Northing); }
             _fence = f.Outer.Select(L).ToList();
             _holes = f.Inner.Select(h => h.Select(L).ToList()).ToList();
-            _a = L(track[0]); var b = L(track[1]);
+            _a = L(track[0]); var b = L(track[^1]);
             _h = Math.Atan2(b.Easting - _a.Easting, b.Northing - _a.Northing);
 
             ConfigurationStore.SetInstance(new ConfigurationStore());
@@ -337,7 +371,16 @@ public class TurnSpikeS1
             _pipeline.SetHeadlandLine(head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null);
             _pipeline.SetHeadlandOn(true);
             _pipeline.SetYouTurnConfig(mode.Skip, mode.Snake, 16, 16, mode.Alternate);
-            _track = TrackModel.FromABLine("AB", new Vec3(_a.Easting, _a.Northing, _h), new Vec3(b.Easting, b.Northing, _h));
+            _track = _curve
+                ? TrackModel.FromCurve("Curve", CurveProcessing.CalculateHeadings(track.Select(L).Select(q => new Vec3(q.Easting, q.Northing, 0)).ToList()))
+                : TrackModel.FromABLine("AB", new Vec3(_a.Easting, _a.Northing, _h), new Vec3(b.Easting, b.Northing, _h));
+            // A curve's passes are the lines the guidance steers on: the app's own offset, bend limit and run-on.
+            _lines = !_curve ? PassLines.Straight(rig.Width, rig.Width / 2) : new PassLines(k =>
+            {
+                var pass = CurveProcessing.CurvePass(_track.Points, Models.Track.PassGeometry.Offset(_track, k, rig.Width), false, rig.Radius);
+                return pass.Points.Count < 2 ? null
+                    : CurveProcessing.ExtendPass(pass).Select(q => (Across(q.Easting, q.Northing), Along(q.Easting, q.Northing))).ToList();
+            });
             _pipeline.SetActiveTrack(_track, 0, 0);
             _pipeline.SetYouTurnEnabled(true);
             _pipeline.SetNextUTurnDirectionLeftOverride(left);
@@ -383,14 +426,35 @@ public class TurnSpikeS1
             (_a.Easting + across * Math.Cos(_h) + along * Math.Sin(_h), _a.Northing - across * Math.Sin(_h) + along * Math.Cos(_h));
         private double PassAcross(int pass) => pass * _rig.Width + _rig.Width / 2;
         private int PassOf(double across) => (int)Math.Floor(across / _rig.Width);
+        /// <summary>The point s along a pass (a straight track: s is the distance along it from A).</summary>
+        private (double E, double N) PassPt(int pass, double s)
+        {
+            if (!_curve) return At(PassAcross(pass), s);
+            var p = _lines.Pose(pass, s);
+            return At(p.X, p.Y);
+        }
+        /// <summary>The stretch of s a pass has; none when the track has no such pass.</summary>
+        private (double Lo, double Hi) Range(int pass) =>
+            !_curve ? (-3000, 3000) : _lines.Get(pass) is { } l ? (l.Lo, l.Hi) : (0, -1);
+        /// <summary>The way a pass runs at s, as a heading (0 north).</summary>
+        private double PassHeading(int pass, double s) => _curve ? _h + Math.PI / 2 - _lines.Pose(pass, s).Th : _h;
+        private int PassAt(double e, double n) => _curve ? _lines.NearestPass(Across(e, n), Along(e, n), _rig.Width) : PassOf(Across(e, n));
+        /// <summary>The first and last pass that can lie in the field.</summary>
+        private (int Lo, int Hi) PassSpan()
+        {
+            int lo = int.MaxValue, hi = int.MinValue;
+            foreach (var p in _fence) { int k = PassAt(p.Easting, p.Northing); lo = Math.Min(lo, k); hi = Math.Max(hi, k); }
+            return (lo, hi);
+        }
 
         /// <summary>Metres of a pass inside the turn area, from <paramref name="along"/> on in direction dir.</summary>
         private double Room(int pass, double along, int dir)
         {
-            double room = 0;
+            double room = 0; var range = Range(pass);
             for (double s = 0; s < 2000; s += 0.5)
             {
-                var (e, n) = At(PassAcross(pass), along + dir * s);
+                if (along + dir * s < range.Lo || along + dir * s > range.Hi) break;
+                var (e, n) = PassPt(pass, along + dir * s);
                 // A stretch outside the turn line that stays inside the fence is still the pass
                 // (Docs/UTURN.md, J19): the pass ends where it leaves the field.
                 if (Fence(e, n) <= 0) break;
@@ -401,10 +465,10 @@ public class TurnSpikeS1
         /// <summary>Longest stretch of a pass inside the turn area.</summary>
         private double LongestInside(int pass)
         {
-            double best = 0, run = 0;
-            for (double s = -3000; s < 3000; s += 1)
+            double best = 0, run = 0; var range = Range(pass);
+            for (double s = range.Lo; s < range.Hi; s += 1)
             {
-                var (e, n) = At(PassAcross(pass), s);
+                var (e, n) = PassPt(pass, s);
                 if (InTurnArea(e, n)) { run += 1; best = Math.Max(best, run); } else run = 0;
             }
             return best;
@@ -439,7 +503,7 @@ public class TurnSpikeS1
             try
             {
                 var (se, sn, startPass) = StartPoint();
-                double e = se, n = sn, h = _h, step = SpeedKmh / 3.6 * Dt, steer = 0, xte = 0;
+                double e = se, n = sn, h = _startHeading, step = SpeedKmh / 3.6 * Dt, steer = 0, xte = 0;
                 _pipeline.SetYouTurnEnabled(false);
                 for (int i = 0; i < 3; i++) Cycle(e, n, h);
                 _pipeline.SetAutoSteerEngaged(true);
@@ -451,13 +515,19 @@ public class TurnSpikeS1
                     Holes = _holes.Select(hl => hl.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList()).ToList(),
                 };
                 bool search = (Environment.GetEnvironmentVariable("SPIKE_PLANNER") ?? "").StartsWith("search");
+                if (_curve && !search) throw new InvalidOperationException("a curve is walked by the search planner or today's");
+                f.Lines = _lines;
                 var sdf = search ? TurnSearchSpike.SdfFor(_caseKey, f) : null;
                 var offset = new PolygonOffsetService();
                 var turnLine = offset.CreateInwardOffset(_fence, _rig.FromBoundary) ?? new List<Vec2>();
                 var reach = PassEnds.RigSides(c, onToolLine: true);
+                bool lineTable = _curve || Environment.GetEnvironmentVariable("SPIKE_LINETABLE") != null;   // SPIKE_LINETABLE: a straight track through the curve's table, to compare
+                if (lineTable) { var span = PassSpan(); f.Table = TurnSearchSpike.TableFor(f, sdf!, span.Lo - 2, span.Hi + 2, Math.Max(reach.Left, reach.Right)); }
+                else
                 f.Table = PassTableSpikeS2.Build(f.Fence, turnLine.Select(p => (Across(p.Easting, p.Northing), Along(p.Easting, p.Northing))).ToList(),
                     _rig.Width, f.Edge, _hard, Math.Max(reach.Left, reach.Right), Math.Max(reach.Left, reach.Right),
                     sdf != null && f.Holes.Count > 0 ? (x, y) => TurnSearchSpike.ObstacleBlocks(f, sdf, x, y) : null);
+                int curPass = startPass;
                 var follower = new YouTurnGuidanceService();
                 var memo = new Dictionary<(int, PassTableSpikeS2.Piece, int, int), TurnPlannerSpikeS3.Plan>();
                 var stats = new TurnSearchSpike.Stats();
@@ -522,6 +592,7 @@ public class TurnSpikeS1
                 for (int i = 0; i < MaxCycles; i++)
                 {
                     res.Cycles = i + 1;
+                    if (_drawn != null && i % 10 == 0) _drawn.Append(FormattableString.Invariant($"{e:F1},{n:F1} "));
                     double fd = Fence(e, n);
                     res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
                     if (_holes.Count > 0)
@@ -542,6 +613,12 @@ public class TurnSpikeS1
                         int k = PassOf(Across(e, n));
                         int dir = Math.Cos(h - _h) >= 0 ? 1 : -1;
                         double y = Along(e, n);
+                        if (_curve)
+                        {
+                            // On a curve: the pass the guidance is on, the distance along it, and the way driven against the way it runs there.
+                            k = curPass; y = _lines.Nearest(k, Across(e, n), Along(e, n)).S;
+                            dir = Math.Cos(h - PassHeading(k, y)) >= 0 ? 1 : -1;
+                        }
                         var piece = f.Table.Pieces.GetValueOrDefault(k)?.FirstOrDefault(q => y >= q.From - 5 && y <= q.To + 5);
                         if (piece != null && fd > 0 && _pipeline.IsAutoSteerEngaged) { done.Add((k, piece)); worked.Add(k); }
                         if (piece != null && planned != (k, piece, dir))
@@ -552,13 +629,15 @@ public class TurnSpikeS1
                             if (plan == null) res.Notices.Add($"pass {k}: {why}");
                             if (plan == null) toldNoTurn = true;   // told until a turn is driven: carrying on along the line is the operator's doing
                         }
-                        if (plan != null && (plan.Path![0].Y - 4 * dir - y) * dir <= 0)
+                        if (plan != null && ((search ? plan.StartS : plan.Path![0].Y) - 4 * dir - y) * dir <= 0)
                         {
                             var pts = new List<(double X, double Y)>();
-                            var first = plan.Path[0]; var last = plan.Path[^1];
-                            for (double s = 4; s > 0.2; s -= 0.4) pts.Add((first.X, first.Y - dir * s));
+                            var first = plan.Path![0]; var last = plan.Path[^1];
+                            int toPass = search ? plan.K2 : PassOf(last.X);
+                            // The legs in and out lie on the two passes, whatever their shape.
+                            for (double s = 4; s > 0.2; s -= 0.4) { if (_curve) { var q = _lines.Pose(k, plan.StartS - dir * s); pts.Add((q.X, q.Y)); } else pts.Add((first.X, first.Y - dir * s)); }
                             pts.AddRange(plan.Path);
-                            for (double s = 0.4; s <= 12; s += 0.4) pts.Add((last.X, last.Y - dir * s));
+                            for (double s = 0.4; s <= 12; s += 0.4) { if (_curve) { var q = _lines.Pose(toPass, plan.EndS - dir * s); pts.Add((q.X, q.Y)); } else pts.Add((last.X, last.Y - dir * s)); }
                             turnPath = new List<Vec3>();
                             for (int q = 0; q < pts.Count; q++)
                             {
@@ -568,13 +647,13 @@ public class TurnSpikeS1
                             }
                             // Scored without the legs along the two passes: there the rig is where the pass puts it.
                             var core = turnPath.GetRange(10, plan.Path.Count);
-                            cur = Score(core, e, n, h, k, PassOf(last.X) < k == dir > 0);
+                            cur = Score(core, e, n, h, k, toPass < k == dir > 0, _curve ? toPass : null);
                             cur.StartAhead = 0; cur.Plans = 1; cur.DrivenMinFence = double.MaxValue;
                             if (Environment.GetEnvironmentVariable("SPIKE_PATHS") != null)
                                 cur.Path = string.Join(" ", turnPath.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
                             res.Turns.Add(cur);
                             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null && res.Turns.Count < 40)
-                                Console.Error.WriteLine($"{i} TURN from pass {k} dir {dir} y {y:F1} piece {piece!.From:F0}..{piece.To:F0} -> pass {PassOf(last.X)} {plan.Word} back {plan.Back1}/{plan.Back2} start y {first.Y:F1} end y {last.Y:F1} len {plan.Length:F0}");
+                                Console.Error.WriteLine($"{i} TURN from pass {k} dir {dir} y {y:F1} piece {piece!.From:F0}..{piece.To:F0} -> pass {toPass} {plan.Word} back {plan.Back1}/{plan.Back2} start y {first.Y:F1} end y {last.Y:F1} len {plan.Length:F0}");
                             done.Add((cur.ToPass, plan.To!));   // taken: never the next pass of a later plan
                             toldNoTurn = false;
                             turning = true; turnSteps = 0; driven.Clear(); side = sideAfter; turnNo++; plan = null;
@@ -620,6 +699,7 @@ public class TurnSpikeS1
                                 Console.Error.WriteLine($"{i} DONE at across {Across(e, n):F1} (pass {PassOf(Across(e, n))}) y {Along(e, n):F1} h-off {(h - _h) * 180 / Math.PI:F0}");
                             // The pipeline is put on the pass landed on (the state machine does it for its own turns).
                             _pipeline.SetActiveTrack(_track, cur.ToPass, 0);
+                            curPass = cur.ToPass;
                             continue;
                         }
                         steer = o.SteerAngle; xte = o.DistanceFromCurrentLine;
@@ -657,6 +737,7 @@ public class TurnSpikeS1
                     }
             }
             finally { _pipeline.Stop(); _gps.Stop(); }
+            Draw(res);
             return res;
         }
 
@@ -669,7 +750,7 @@ public class TurnSpikeS1
             {
                 // Start on the pass through the middle of the field's longest chord along the track.
                 var (se, sn, startPass) = StartPoint();
-                double e = se, n = sn, h = _h, step = SpeedKmh / 3.6 * Dt, steer = 0;
+                double e = se, n = sn, h = _startHeading, step = SpeedKmh / 3.6 * Dt, steer = 0;
                 // With AutoSteer off the guidance takes the pass nearest the tractor; engaged from the
                 // first cycle it stays on the track's own pass, wherever the tractor is.
                 for (int i = 0; i < 3; i++) Cycle(e, n, h);
@@ -687,6 +768,7 @@ public class TurnSpikeS1
                 {
                     var r = Cycle(e, n, h);
                     res.Cycles = i + 1;
+                    if (_drawn != null && i % 10 == 0) _drawn.Append(FormattableString.Invariant($"{e:F1},{n:F1} "));
                     double fd = Fence(e, n);
                     res.WalkMinFence = Math.Min(res.WalkMinFence, fd);
                     if (r.YouTurnNotice is { Length: > 0 }) told = true;
@@ -793,24 +875,37 @@ public class TurnSpikeS1
                     }
             }
             finally { _pipeline.Stop(); _gps.Stop(); }
+            Draw(res);
             return res;
         }
 
+        private readonly System.Text.StringBuilder? _drawn = Environment.GetEnvironmentVariable("SPIKE_PATHS") == "2" ? new() : null;
+        private void Draw(WalkResult res)
+        {
+            if (_drawn == null) return;
+            res.Track = _drawn.ToString();
+            res.Fence ??= string.Join(" ", _fence.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")));
+            res.Obstacles ??= string.Join(";", _holes.Select(hl => string.Join(" ", hl.Select(q => FormattableString.Invariant($"{q.Easting:F1},{q.Northing:F1}")))));
+        }
+        private double _startHeading;
         private (double E, double N, int Pass) StartPoint()
         {
             // The pass with the longest stretch inside the turn area, among passes across the field.
             double minA = _fence.Min(p => Across(p.Easting, p.Northing)), maxA = _fence.Max(p => Across(p.Easting, p.Northing));
             int mid = PassOf((minA + maxA) / 2);
+            if (_curve) { var span = PassSpan(); mid = (span.Lo + span.Hi) / 2; }
+            var range = Range(mid);
             // Its longest stretch inside the turn area: start a third of the way along it.
             double bestFrom = double.NaN, bestLen = 0, from = double.NaN;
-            for (double s = -3000; s < 3000; s += 1)
+            for (double s = range.Lo; s < range.Hi; s += 1)
             {
-                var (e, n) = At(PassAcross(mid), s);
+                var (e, n) = PassPt(mid, s);
                 if (InTurnArea(e, n)) { if (double.IsNaN(from)) from = s; if (s - from > bestLen) { bestLen = s - from; bestFrom = from; } }
                 else from = double.NaN;
             }
             if (double.IsNaN(bestFrom) || bestLen < 60) throw new InvalidOperationException("no 60 m pass through the middle of the field");
-            var (se, sn) = At(PassAcross(mid), bestFrom + bestLen / 3);
+            var (se, sn) = PassPt(mid, bestFrom + bestLen / 3);
+            _startHeading = PassHeading(mid, bestFrom + bestLen / 3);
             return (se, sn, mid);
         }
 
@@ -829,7 +924,7 @@ public class TurnSpikeS1
             return best;
         }
 
-        private TurnScore Score(IReadOnlyList<Vec3> p, double e, double n, double h, int fromPass, bool left)
+        private TurnScore Score(IReadOnlyList<Vec3> p, double e, double n, double h, int fromPass, bool left, int? toPass = null)
         {
             var s = new TurnScore { FromPass = fromPass, PlanE = e, PlanN = n, Points = p.Count, Left = left,
                 MinFence = double.MaxValue, MinImplFence = double.MaxValue, MinRadius = double.MaxValue };
@@ -884,8 +979,25 @@ public class TurnSpikeS1
             int dir = Math.Cos(endH - _h) >= 0 ? 1 : -1;
             // Where the path joins the pass: the first point from which it stays within 0.3 m of the line.
             int join = p.Count - 1;
-            while (join > 0 && Math.Abs(Across(p[join - 1].Easting, p[join - 1].Northing) - PassAcross(s.ToPass)) < 0.3) join--;
-            s.LandRoom = Room(s.ToPass, Along(p[join].Easting, p[join].Northing), dir);
+            if (!_curve)
+            {
+                while (join > 0 && Math.Abs(Across(p[join - 1].Easting, p[join - 1].Northing) - PassAcross(s.ToPass)) < 0.3) join--;
+                s.LandRoom = Room(s.ToPass, Along(p[join].Easting, p[join].Northing), dir);
+            }
+            else
+            {
+                // The same measures against a pass of any shape: the nearest pass's line, and the way it runs where the turn ends.
+                (double S, double Off) On(Vec3 q) => _lines.Nearest(s.ToPass, Across(q.Easting, q.Northing), Along(q.Easting, q.Northing));
+                s.ToPass = toPass ?? PassAt(end.Easting, end.Northing);
+                s.PassesOver = Math.Abs(s.ToPass - fromPass);
+                var at = On(end);
+                s.LandOff = Math.Abs(at.Off);
+                double passH = at.Off == double.MaxValue ? _h : PassHeading(s.ToPass, at.S);
+                s.LandHeadingDeg = Math.Abs(Math.IEEERemainder(endH - passH, Math.PI)) * 180 / Math.PI;
+                dir = Math.Cos(endH - passH) >= 0 ? 1 : -1;
+                while (join > 0 && Math.Abs(On(p[join - 1]).Off) < 0.3) join--;
+                s.LandRoom = at.Off == double.MaxValue ? 0 : Room(s.ToPass, On(p[join]).S, dir);
+            }
 
             double d0 = _rig.FromBoundary;
             if (s.MinFence < 0) s.Fails.Add($"LEAVES-FIELD by {-s.MinFence:F1} m");

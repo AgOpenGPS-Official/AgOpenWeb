@@ -136,28 +136,33 @@ public class PassTableSpikeS2
                 }
                 drivable = Minus(drivable, stops);
             }
-            var inside = Cut(turnLine, x);
-            var pieces = new List<Piece>(); var stubs = new List<Run>(); var all = new List<(Run, int)>();
-            for (int d = 0; d < drivable.Count; d++)
-            {
-                var runs = new List<Run>();
-                foreach (var r in inside)
-                {
-                    double from = Math.Max(r.From, drivable[d].From), to = Math.Min(r.To, drivable[d].To);
-                    if (to - from > 0.05) runs.Add(new Run(from, to));
-                }
-                foreach (var r in runs) all.Add((r, d));
-                // A run under the landing length at the outer end of the stretch is not driven on to
-                // (PassEnds.DriveOnLength, J14): the piece ends before it.
-                while (runs.Count > 1 && runs[0].Length < Landing) { stubs.Add(runs[0]); runs.RemoveAt(0); }
-                while (runs.Count > 1 && runs[^1].Length < Landing) { stubs.Add(runs[^1]); runs.RemoveAt(runs.Count - 1); }
-                if (runs.Count > 0) pieces.Add(new Piece(runs));
-            }
-            if (pieces.Count > 0) t.Pieces[k] = pieces;
-            if (stubs.Count > 0) t.Stubs[k] = stubs;
-            if (all.Count > 0) t.AllRuns[k] = all;
+            Assemble(t, k, drivable, Cut(turnLine, x));
         }
         return t;
+    }
+
+    /// <summary>The pieces of one pass from where it can be driven and where it is inside the turn line.</summary>
+    public static void Assemble(PassTable t, int k, List<Run> drivable, List<Run> inside)
+    {
+        var pieces = new List<Piece>(); var stubs = new List<Run>(); var all = new List<(Run, int)>();
+        for (int d = 0; d < drivable.Count; d++)
+        {
+            var runs = new List<Run>();
+            foreach (var r in inside)
+            {
+                double from = Math.Max(r.From, drivable[d].From), to = Math.Min(r.To, drivable[d].To);
+                if (to - from > 0.05) runs.Add(new Run(from, to));
+            }
+            foreach (var r in runs) all.Add((r, d));
+            // A run under the landing length at the outer end of the stretch is not driven on to
+            // (PassEnds.DriveOnLength, J14): the piece ends before it.
+            while (runs.Count > 1 && runs[0].Length < Landing) { stubs.Add(runs[0]); runs.RemoveAt(0); }
+            while (runs.Count > 1 && runs[^1].Length < Landing) { stubs.Add(runs[^1]); runs.RemoveAt(runs.Count - 1); }
+            if (runs.Count > 0) pieces.Add(new Piece(runs));
+        }
+        if (pieces.Count > 0) t.Pieces[k] = pieces;
+        if (stubs.Count > 0) t.Stubs[k] = stubs;
+        if (all.Count > 0) t.AllRuns[k] = all;
     }
 
     public sealed class Diff
