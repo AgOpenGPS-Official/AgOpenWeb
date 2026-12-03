@@ -112,10 +112,16 @@ public class Track : INotifyPropertyChanged
     public bool IsVisible { get; set; } = true;
 
     /// <summary>
-    /// Accumulated nudge offset in meters.
-    /// Positive = right, Negative = left.
+    /// Where the track was left, in metres (+ right of A→B): the pass worked times the pass width
+    /// (<see cref="PassWidth"/>) plus the nudge. Read with <see cref="TrackPassPosition"/>.
     /// </summary>
     public double NudgeDistance { get; set; }
+
+    /// <summary>
+    /// The pass width (the implement's width less its overlap, m) <see cref="NudgeDistance"/> was counted in; 0 when
+    /// not known (a file from before it, an import), read in the width in use then.
+    /// </summary>
+    public double PassWidth { get; set; }
 
     /// <summary>
     /// Set of path numbers that have been worked (driven with sections on).

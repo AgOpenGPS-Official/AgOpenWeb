@@ -1737,15 +1737,16 @@ public partial class MainViewModel
         // The pair goes to the pipeline with the re-pushed track (SetActiveTrack); the
         // cycle's next snapshot mirrors it.
         int mirror = track.NoPassOffset ? 0 : -1;
-        double width = ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap;
+        double width = track.PassWidth > TrackPassPosition.MinWidth ? track.PassWidth : ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap;
         bool isActive = track == SelectedTrack;
         if (isActive)
         {
             _pendingInitialPathsAway = -State.Guidance.HowManyPathsAway + mirror;
             _pendingInitialNudgeOffset = -State.Guidance.NudgeOffset;
         }
-        // NudgeDistance = pass × width + nudge, the same pair as stored on the track
+        // NudgeDistance = pass × width + nudge, the same pair as stored on the track, in the width it was counted in
         track.NudgeDistance = -track.NudgeDistance + mirror * width;
+        track.PassWidth = width;
 
         // The mirror still holds the pre-swap pair until that snapshot lands, so the save
         // keeps the NudgeDistance just set rather than recomputing it from the mirror.

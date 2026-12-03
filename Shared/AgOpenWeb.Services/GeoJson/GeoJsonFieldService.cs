@@ -51,6 +51,7 @@ public partial class GeoJsonFieldService
     {
         FieldPropertyKeys.Role, FieldPropertyKeys.Name, FieldPropertyKeys.TrackType, FieldPropertyKeys.IsClosed,
         FieldPropertyKeys.NoPassOffset, FieldPropertyKeys.NudgeDistance, FieldPropertyKeys.IsVisible,
+        FieldPropertyKeys.PassWidth,
     };
     private static readonly HashSet<string> FlagKeys = new()
     {
@@ -464,6 +465,18 @@ public partial class GeoJsonFieldService
     private static GeoJsonFeature BuildTrackFeature(Projection geo, Models.Track.Track track)
     {
         var coords = geo.ToGeoJsonCoordinates(track.Points);
+        var props = new Dictionary<string, object?>
+        {
+            [FieldPropertyKeys.Role] = FeatureRoles.Track,
+            [FieldPropertyKeys.Name] = track.Name,
+            [FieldPropertyKeys.TrackType] = (int)track.Type,
+            [FieldPropertyKeys.IsClosed] = track.IsClosed,
+            [FieldPropertyKeys.NoPassOffset] = track.NoPassOffset,
+            [FieldPropertyKeys.NudgeDistance] = track.NudgeDistance,
+            [FieldPropertyKeys.IsVisible] = track.IsVisible,
+        };
+        // the width nudgeDistance was counted in, when known (TrackPassPosition); left out when not, so such a file reads as before
+        if (track.PassWidth > 0) props[FieldPropertyKeys.PassWidth] = track.PassWidth;
         return new GeoJsonFeature
         {
             Geometry = new GeoJsonGeometry
@@ -471,16 +484,7 @@ public partial class GeoJsonFieldService
                 Type = GeoJsonTypes.LineString,
                 Coordinates = coords.Select(c => (object)c).ToArray()
             },
-            Properties = WithUnknown(new Dictionary<string, object?>
-            {
-                [FieldPropertyKeys.Role] = FeatureRoles.Track,
-                [FieldPropertyKeys.Name] = track.Name,
-                [FieldPropertyKeys.TrackType] = (int)track.Type,
-                [FieldPropertyKeys.IsClosed] = track.IsClosed,
-                [FieldPropertyKeys.NoPassOffset] = track.NoPassOffset,
-                [FieldPropertyKeys.NudgeDistance] = track.NudgeDistance,
-                [FieldPropertyKeys.IsVisible] = track.IsVisible,
-            }, track.UnknownProperties)
+            Properties = WithUnknown(props, track.UnknownProperties)
         };
     }
 
@@ -638,6 +642,7 @@ public partial class GeoJsonFieldService
             IsClosed = GetBoolProp(feature, FieldPropertyKeys.IsClosed),
             NoPassOffset = GetBoolProp(feature, FieldPropertyKeys.NoPassOffset),
             NudgeDistance = GetDoubleProp(feature, FieldPropertyKeys.NudgeDistance),
+            PassWidth = GetDoubleProp(feature, FieldPropertyKeys.PassWidth) is double pw and > 0 and < 1000 ? pw : 0,
             IsVisible = GetBoolPropDefault(feature, FieldPropertyKeys.IsVisible, true),
             UnknownProperties = Unknown(feature, TrackKeys),
         };
