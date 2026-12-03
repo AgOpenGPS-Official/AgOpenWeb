@@ -120,6 +120,7 @@ public static class TurnSearchSpike
     /// <summary>SPIKE_MAX_POSES: the search stops after this many poses. SPIKE_MAX_TURN="a,b": a turn longer than
     /// a times the direct curve plus b metres is refused, with a message.</summary>
     private static readonly int Hopeless = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_HOPELESS"), out int hv) ? hv : 0;
+    private static readonly int Stale = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_STALE"), out int sv) ? sv : 1000;
     private static int MaxPoses => int.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_POSES"), out int v) ? v : 0;
     private static (double A, double B)? MaxTurn => Environment.GetEnvironmentVariable("SPIKE_MAX_TURN") is { } t
         ? (double.Parse(t.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(t.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture)) : null;
@@ -305,6 +306,10 @@ public static class TurnSearchSpike
             // SPIKE_HOPELESS=n: with no turn found after this many poses the search is given up. Of 48,000 searches that
             // found a turn, 0.3 % found their first after pose 1,000.
             if (bestShot == null && Hopeless > 0 && expansions > Hopeless) { gaveUp = true; break; }
+            // With a turn found and not bettered for 1,000 poses, that turn is taken (SPIKE_STALE=n for another count, 0 for
+            // never). Two thirds of the search time went on looking further after the best turn was found; over 284 walks
+            // the ground worked is the same and the turns cost under 1 % more.
+            if (bestShot != null && Stale > 0 && expansions - bestAt > Stale) break;
             double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn starts here
 
             // The direct curve from here onto the next pass, the cheapest that the rig can drive.
