@@ -240,8 +240,9 @@ obstacle fields, which today's turns were not built for.
 its own. To see which of its faults are AgOpenGPS's, twelve of the test fields were written as
 AgOpenGPS field folders (`Spike/AogExportSpike.cs`: test code; the app still never writes
 AgOpenGPS's formats; each folder is read back with the app's importers and held against its field)
-and one was driven by hand in AgOpenGPS's simulator on 4 Dec, by the maintainer, read from
-screenshots. AgOpenGPS has no walker and no scorer, so this is one line, not a table of thousands:
+and two were driven by hand in AgOpenGPS's simulator on 4 Dec, by the maintainer, read from
+screenshots. AgOpenGPS has no walker and no scorer, so this is two drives, not a table of thousands.
+The first:
 Baetas, the line "1 Principal AB 8 deg", 3 m tool, 6 m radius, 2.8 m from the boundary, normal
 mode, turning left. The fields opened as written.
 
@@ -273,7 +274,30 @@ mode, turning left. The fields opened as written.
   with the reason, drives on the same way, and says nothing more at the boundary. The second
   warning is noted for the warnings work.
 
-Not done: the other eleven fields, the other rigs and modes, and AgOpenGPS's 6.8 release (the
+**A field with obstacles** (I01 blob: two obstacles near the line; 3 m tool, normal mode; 158
+pieces of pass in the field), driven the same day:
+
+| | Passes worked | What goes wrong |
+|---|---|---|
+| AgOpenWeb today | 1 | The tractor reaches an obstacle and AutoSteer drops, with nothing said |
+| AgOpenGPS | 2 | A turn refused beside the obstacle, then none at the end of that pass: it drives out |
+| Search planner, normal mode | 65 | One side of the field worked, then "End of field reached" |
+| Search planner, snake | 155 | Both obstacles worked round |
+
+- **AgOpenGPS does see an obstacle.** It draws a turn line round an inner boundary and takes a
+  pass that crosses it as ended there. Its second pass only clipped that turn line, 3 m from the
+  obstacle itself and clear to drive: it built a turn there, refused it (drawn in red), warned
+  with beeps and a red border, and drove on. Having failed once on that pass it planned no turn
+  for the pass's real end, and left the field with AutoSteer on, the red border still showing and
+  a second beep at the boundary.
+- **Neither it nor AgOpenWeb's present method can work a field with an obstacle near the line.**
+  They fail differently (AgOpenGPS warns, AgOpenWeb says nothing), and both stop within two
+  passes. The planner ends a pass at an obstacle only where the rig would come within the U-turn
+  distance of it, and works a pass cut in two as two stretches.
+- AgOpenWeb's walk and this drive may not have started on the same pass (its record has the
+  tractor 0.1 m inside an obstacle on its first pass), so "1" against "2" means nothing.
+
+Not done: the other ten fields, the other rigs and modes, and AgOpenGPS's 6.8 release (the
 file layout was taken from its current source).
 
 ### Looking turns ahead: the middle ground
