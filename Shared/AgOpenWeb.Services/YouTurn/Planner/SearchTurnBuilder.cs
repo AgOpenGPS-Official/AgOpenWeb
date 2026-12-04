@@ -303,29 +303,57 @@ public sealed class SearchTurnBuilder
 
     // ── Going back ───────────────────────────────────────────────────────────────────────────────────────────
     // The snake's order ends with the stretches it could not get onto when it was beside them (an edge pass in a
-    // corner, the other side of a bay). Not driven to when the turn is longer than the stretch: a drive of 400 m across
-    // the field for 30 m of pass. SPIKE_GOBACK=all: for every stretch, as before.
+    // corner, the other side of a neck or a bay). A far one is driven to when the turn is no longer than the ground it
+    // opens: the stretch it lands on and the stretches still to do beside it, pass after pass. Not 400 m across the
+    // field for 30 m of pass in a corner; the other side of a neck, yes. SPIKE_GOBACK=all: every stretch, as before.
     public static bool GoBackAll => Environment.GetEnvironmentVariable("SPIKE_GOBACK") == "all";
-    private readonly HashSet<(int K, int K2)> _notWorth = new();   // from pass K, the turn found onto K2 was longer than the stretch
+    private readonly HashSet<(int K, int K2)> _notWorth = new();   // from pass K, the turn found onto K2 was longer than the ground it opens
     public int NotWorthCount;
+    private readonly Dictionary<(int K2, PassTables.Piece Piece), double> _opens = new();
+    private int _opensAtDone = -1;
 
-    /// <summary>Before any search: the way across to pass k2 alone is longer than its longest stretch still to do, or
+    /// <summary>The length of pass still to do that a landing on this stretch opens: the stretch and those beside it
+    /// (one or two passes over, alongside), and those beside them.</summary>
+    private double Opens(int k2, PassTables.Piece piece)
+    {
+        if (_opensAtDone != _done.Count) { _opens.Clear(); _opensAtDone = _done.Count; }
+        if (_opens.TryGetValue((k2, piece), out double sum)) return sum;
+        var pieces = _field!.Table.Pieces;
+        var seen = new HashSet<(int, PassTables.Piece)> { (k2, piece) };
+        var todo = new Stack<(int K, PassTables.Piece P)>(); todo.Push((k2, piece));
+        while (todo.Count > 0)
+        {
+            var (k, q) = todo.Pop();
+            sum += q.To - q.From;
+            for (int d = -2; d <= 2; d++)
+            {
+                if (d == 0 || !pieces.TryGetValue(k + d, out var beside)) continue;
+                foreach (var n in beside)
+                    if (n.From < q.To && n.To > q.From && !_done.Contains((k + d, n)) && seen.Add((k + d, n))) todo.Push((k + d, n));
+            }
+        }
+        foreach (var m in seen) _opens[m] = sum;
+        return sum;
+    }
+
+    /// <summary>Before any search: the way across to pass k2 alone is longer than the ground its stretches open, or
     /// the turn found from this pass was (<see cref="NotWorth"/>).</summary>
     public bool WorthGoingBack(int k2)
     {
         if (GoBackAll || _field == null || !_field.Table.Pieces.TryGetValue(k2, out var pieces)) return true;
         if (_notWorth.Contains((_lastPass, k2))) return false;
-        double longest = 0;
-        foreach (var q in pieces) if (!_done.Contains((k2, q))) longest = Math.Max(longest, q.To - q.From);
-        return longest == 0 || Math.Abs(k2 - _lastPass) <= 3 || Math.Abs(k2 - _lastPass) * _key.Width <= longest;
+        if (Math.Abs(k2 - _lastPass) <= 3) return true;
+        double most = 0; bool any = false;
+        foreach (var q in pieces) if (!_done.Contains((k2, q))) { any = true; most = Math.Max(most, Opens(k2, q)); }
+        return !any || Math.Abs(k2 - _lastPass) * _key.Width <= most;
     }
 
-    /// <summary>The turn found onto pass k2 is longer than the stretch it lands on: remembered for this pass.</summary>
+    /// <summary>The turn found onto pass k2 is longer than the ground it opens: remembered for this pass.</summary>
     public bool NotWorth(Models.Track.Track track, Position p, int k, bool sameWay, int k2)
     {
         if (GoBackAll || !For(track)) return false;
         var plan = PlanFor(p, k, sameWay, k2);
-        if (!plan.Found || plan.To == null || plan.Length <= plan.To.To - plan.To.From) return false;
+        if (!plan.Found || plan.To == null || plan.Length <= Opens(k2, plan.To)) return false;
         if (_notWorth.Add((k, k2))) NotWorthCount++;
         return true;
     }
@@ -473,7 +501,7 @@ public sealed class SearchTurnBuilder
     {
         // On the cycle's thread: the frame, and copies of the boundary's and the track's points. The grid of distances
         // and the pass table are the worker's; until they are handed over there is no field (_preparing).
-        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _done.Clear(); _notWorth.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
+        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _done.Clear(); _notWorth.Clear(); _opens.Clear(); _opensAtDone = -1; _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
         var a = track.Points[0]; var b = track.Points[^1];
         double aE = _aE = a.Easting, aN = _aN = a.Northing, h = _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
         var points = track.Points.ToList(); bool straight = points.Count == 2;
