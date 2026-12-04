@@ -603,14 +603,6 @@ public class TurnSpikeS1
                                     }
                                 }
                             }
-                            var cands = new List<(int K2, TurnPlanning.Plan Pl)>();
-                            if (first.Found && !done.Contains((op, first.To!))) cands.Add((op, first));
-                            foreach (int q in Near(k, op, Worked).ToList())
-                            {
-                                var alt = PlanFromHere(q);
-                                if (alt.Found && !done.Contains((q, alt.To!))) cands.Add((q, alt));
-                            }
-                            if (cands.Count == 0) return (null, side, first.Found ? "the next pass is worked already" : $"No U-turn onto the next pass ({op}): " + first.Miss);
                             double Play((int K2, TurnPlanning.Plan Pl) c0)
                             {
                                 var sim = new HashSet<(int, PassTables.Piece)>(done) { (k, p), (c0.K2, c0.Pl.To!) };
@@ -637,8 +629,26 @@ public class TurnSpikeS1
                                     ck = nk; cp = next.To; cd = -cd; sim.Add((ck, cp));
                                 }
                                 // SPIKE_DEPTH_RULE=deadend: only running out of turns counts; otherwise the order's pass (first) is kept.
-                                if (Environment.GetEnvironmentVariable("SPIKE_DEPTH_RULE") == "deadend") return ranOut ? 1 : 0;
+                                if (Environment.GetEnvironmentVariable("SPIKE_DEPTH_RULE") is "deadend" or "lazy") return ranOut ? 1 : 0;
                                 return turns / Math.Max(1, ground);
+                            }
+                            bool lazy = Environment.GetEnvironmentVariable("SPIKE_DEPTH_RULE") == "lazy";
+                            // SPIKE_DEPTH_RULE=lazy: the order's pass is played on first and taken when it does not run out of
+                            // turns; only then are the passes beside it looked at, and the first that does not run out is taken.
+                            if (lazy && first.Found && !done.Contains((op, first.To!)) && Play((op, first)) < 1) return (first, side, "");
+                            var cands = new List<(int K2, TurnPlanning.Plan Pl)>();
+                            if (first.Found && !done.Contains((op, first.To!))) cands.Add((op, first));
+                            foreach (int q in Near(k, op, Worked).ToList())
+                            {
+                                var alt = PlanFromHere(q);
+                                if (alt.Found && !done.Contains((q, alt.To!))) cands.Add((q, alt));
+                            }
+                            if (cands.Count == 0) return (null, side, first.Found ? "the next pass is worked already" : $"No U-turn onto the next pass ({op}): " + first.Miss);
+                            if (lazy)
+                            {
+                                foreach (var c in cands.Skip(first.Found && !done.Contains((op, first.To!)) ? 1 : 0))
+                                    if (Play(c) < 1) { res.Detours.Add($"pass {k}: the order's pass {op} runs out of turns, turned onto {c.K2}"); return (c.Pl, side, ""); }
+                                return (cands[0].Pl, side, "");
                             }
                             var best = cands.Count == 1 ? cands[0] : cands.OrderBy(Play).First();
                             if (best.K2 != op) res.Detours.Add($"pass {k}: looking ahead, turned onto {best.K2} and not the order's {op}");
