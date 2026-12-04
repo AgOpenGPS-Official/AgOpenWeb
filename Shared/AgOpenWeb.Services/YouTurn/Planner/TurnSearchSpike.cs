@@ -260,7 +260,7 @@ public static class TurnSearchSpike
     private static readonly int WayAt = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_WAY"), out int wv) ? wv : 100;
     public static int WayMaps;
 
-    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
+    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len = 0);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce, OutOfTime; }
 
@@ -423,6 +423,12 @@ public static class TurnSearchSpike
                 plan.Miss = FormattableString.Invariant($"the next pass is {nearest:F0} m away at its nearest"); plan.MissBy = 0; Done(0); return plan;
             }
         }
+        // The longest turn taken, held to inside the search (a pose carries the length driven since the pass was left).
+        // Checked only on the turn found, the search's cheapest turn could be a long one round the edge, cheaper than a
+        // short one across the body of the field at three times its length: refused for its length, with no turn left.
+        double lengthCap = Math.Min(MaxTurn is { } mt0 ? mt0.A * (Math.PI * r + across) + mt0.B : double.MaxValue,
+            double.TryParse(Environment.GetEnvironmentVariable("SPIKE_MAX_LEN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ml0) ? ml0 : double.MaxValue);
+        if (Environment.GetEnvironmentVariable("SPIKE_CAP_AFTER") != null) lengthCap = double.MaxValue;
         double limit = double.MaxValue;
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
@@ -516,6 +522,7 @@ public static class TurnSearchSpike
                     double turning = (word[0] != 'S' ? w.T : 0) + (word[1] != 'S' ? w.P : 0) + (word[2] != 'S' ? w.Q : 0);
                     if (turning > 2.5 * Math.PI) continue;
                     double c = nd.G + leave + (w.T + w.P + w.Q) * r + g.Back;
+                    if ((nd.OnPass ? 0 : nd.Len) + (w.T + w.P + w.Q) * r > lengthCap) continue;
                     if (c < bestCost) shots.Add((c, word, w, g));
                 }
             shots.Sort((p, q) => p.Cost.CompareTo(q.Cost));
@@ -561,7 +568,7 @@ public static class TurnSearchSpike
                     ok = RigFits(f, sdf, x, yy, th);
                     g += step * Rate(x, yy);
                 }
-                if (ok) Push(new Node(x, yy, th, g, false, idx, 0));
+                if (ok && (nd.OnPass ? 0 : nd.Len) + ds <= lengthCap) Push(new Node(x, yy, th, g, false, idx, 0, (nd.OnPass ? 0 : nd.Len) + ds));
             }
         }
 
