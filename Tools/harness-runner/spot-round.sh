@@ -218,9 +218,12 @@ run)
 
   # SSH from this machine's address only, as it is now.
   me=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
-  old=$(ec2 describe-security-groups --group-ids "$sg" --query 'SecurityGroups[0].IpPermissions[].IpRanges[].CidrIp' --output text)
+  # One address a line: the CLI's text output puts tabs between several, and the test below for "this machine's is
+  # there already" looked for it between spaces. With two addresses in the group (this one and an old one) the old
+  # one was taken out, this one was added a second time, and AWS refused it as a duplicate: no round started.
+  old=$(ec2 describe-security-groups --group-ids "$sg" --query 'SecurityGroups[0].IpPermissions[].IpRanges[].CidrIp' --output text | tr -s '[:space:]' '\n')
   for c in $old; do [ "$c" = "$me/32" ] || ec2 revoke-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$c" >/dev/null; done
-  [[ " $old " == *" $me/32 "* ]] || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null
+  grep -qxF "$me/32" <<< "$old" || ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 22 --cidr "$me/32" >/dev/null
 
   request() { # instance types: one spot instance of them, its id (empty when none), errors on stderr
     local overrides="" t fleet
