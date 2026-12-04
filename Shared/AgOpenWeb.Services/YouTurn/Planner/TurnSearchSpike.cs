@@ -271,13 +271,13 @@ public static class TurnSearchSpike
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plan = new Plan();
-        int bestAt = 0; double direct = 0; var steps = new System.Text.StringBuilder(); bool outOfTime = false;
+        int bestAt = 0; double direct = 0, nearEnd = -1, nearStart = -1; var steps = new System.Text.StringBuilder(); bool outOfTime = false;
         void Done(int expansions)
         {
             if (Environment.GetEnvironmentVariable("SPIKE_SEARCHLOG") is { } log)
                 lock (Cache)
                     File.AppendAllText(log, FormattableString.Invariant(
-                        $"{(plan.Found ? 1 : 0)},{expansions},{bestAt},{sw.Elapsed.TotalMilliseconds:F1},{plan.Length:F1},{direct:F1},{f.Width},{f.Radius},{(f.Hard ? 1 : 0)},{Math.Abs(k2 - k)},{steps},{plan.Miss}\n"));
+                        $"{(plan.Found ? 1 : 0)},{expansions},{bestAt},{sw.Elapsed.TotalMilliseconds:F1},{plan.Length:F1},{direct:F1},{f.Width},{f.Radius},{(f.Hard ? 1 : 0)},{Math.Abs(k2 - k)},{steps},{nearEnd:F0},{nearStart:F0},{plan.Miss}\n"));
             if (stats == null) return;
             double ms = sw.Elapsed.TotalMilliseconds;
             stats.Searches++; stats.Ms += ms; stats.MaxMs = Math.Max(stats.MaxMs, ms); stats.Expansions += expansions;
@@ -395,6 +395,14 @@ public static class TurnSearchSpike
             return Math.Max(0, 0.92 * d - 10);   // over the cells the way is up to 8 % long, and a cell out at each end
         }
 
+        {
+            var e1 = On1(end1); nearEnd = nearStart = double.MaxValue;
+            foreach (var g in goals)
+            {
+                nearEnd = Math.Min(nearEnd, Math.Sqrt((g.X - e1.X) * (g.X - e1.X) + (g.Y - e1.Y) * (g.Y - e1.Y)));
+                nearStart = Math.Min(nearStart, Math.Sqrt((g.X - start.X) * (g.X - start.X) + (g.Y - start.Y) * (g.Y - start.Y)));
+            }
+        }
         double limit = double.MaxValue;
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
