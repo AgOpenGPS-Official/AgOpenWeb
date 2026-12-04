@@ -42,6 +42,7 @@ public static class TurnSearchSpike
     {
         public double X0, Y0, Cell; public int Nx, Ny; public float[] Outer = Array.Empty<float>(); public float[]? Holes;
         public double BuildMs;
+        public readonly ConcurrentDictionary<int, (int Nx, int Ny, int[] Label)> Rooms = new();
         private static double Read(float[] d, int nx, int ny, double gx, double gy)
         {
             if (gx < 0 || gy < 0 || gx >= nx - 1 || gy >= ny - 1) return -1e3;
@@ -201,6 +202,49 @@ public static class TurnSearchSpike
         return t;
     }
 
+    // ── The flood ────────────────────────────────────────────────────────────────────────────────────────────
+    // Before a search, can the place to land be reached at all? The field's ground the tractor may be on is sorted into
+    // rooms once (cells of 2 m, joined to their eight neighbours); a landing in another room than the tractor's is not
+    // searched for (the other side of a neck too narrow to drive, or of an obstacle against the fence). On the safe
+    // side: a cell counts as free when any place in it could be (the distance at its middle, less the cell's half
+    // diagonal). On 316 walks: 358 searches refused with no pose tried, 11 % of the search time, the same ground.
+    // SPIKE_FLOOD=0: off. Tried and left out: the way over the cells to the nearest landing as the search's sense of
+    // how far it still is; it saved no poses (the direct curve is nearly always the longer of the two).
+    private static readonly int Flood = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_FLOOD"), out int fv) ? fv : 1;
+    private const double Coarse = 2.0;
+    public static int FloodRefused; public static long FloodTicks;
+
+    private static (int Nx, int Ny, int[] Label) RoomsFor(Field f, Sdf s) => s.Rooms.GetOrAdd((int)Math.Round(f.FromBoundary * 100), _ =>
+    {
+        int nx = (int)Math.Ceiling(s.Nx * s.Cell / Coarse) + 1, ny = (int)Math.Ceiling(s.Ny * s.Cell / Coarse) + 1;
+        var lab = new int[nx * ny];   // 0 a wall, -1 free and not yet in a room, else the room
+        double need = f.FromBoundary - Margin - Coarse * 0.71;
+        for (int iy = 0; iy < ny; iy++)
+            for (int ix = 0; ix < nx; ix++)
+            {
+                double x = s.X0 + (ix + 0.5) * Coarse, y = s.Y0 + (iy + 0.5) * Coarse;
+                if (s.ToFence(x, y) >= need && s.ToObstacle(x, y) >= need) lab[iy * nx + ix] = -1;
+            }
+        int room = 0; var stack = new Stack<int>();
+        for (int i = 0; i < lab.Length; i++)
+        {
+            if (lab[i] != -1) continue;
+            lab[i] = ++room; stack.Push(i);
+            while (stack.Count > 0)
+            {
+                int c = stack.Pop(), cx = c % nx, cy = c / nx;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int qx = cx + dx, qy = cy + dy;
+                        if (qx < 0 || qy < 0 || qx >= nx || qy >= ny || lab[qy * nx + qx] != -1) continue;
+                        lab[qy * nx + qx] = room; stack.Push(qy * nx + qx);
+                    }
+            }
+        }
+        return (nx, ny, lab);
+    });
+
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce, OutOfTime; }
@@ -266,6 +310,26 @@ public static class TurnSearchSpike
         while (!RigFits(f, sdf, start.X, start.Y, start.Th) && (end1 - sStart) * dir >= 1) { sStart += dir; start = On1(sStart); }
         if (!RigFits(f, sdf, start.X, start.Y, start.Th)) { plan.Miss = "the rig does not fit on the pass here"; Done(0); return plan; }
 
+        // The flood: landings in another room than the tractor's are dropped; with none left there is no search.
+        int cnx = 0, cny = 0;
+        int CoarseCell(double x, double y)
+        {
+            int ix = (int)((x - sdf.X0) / Coarse), iy = (int)((y - sdf.Y0) / Coarse);
+            return ix < 0 || iy < 0 || ix >= cnx || iy >= cny ? -1 : iy * cnx + ix;
+        }
+        if (Flood > 0)
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            var rooms = RoomsFor(f, sdf); cnx = rooms.Nx; cny = rooms.Ny;
+            int sc = CoarseCell(start.X, start.Y), room = sc < 0 ? 0 : rooms.Label[sc];
+            if (room > 0) goals.RemoveAll(g => { int c = CoarseCell(g.X, g.Y); return c < 0 || rooms.Label[c] != room; });
+            if (room > 0 && goals.Count == 0)
+            {
+                Interlocked.Increment(ref FloodRefused); Interlocked.Add(ref FloodTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+                plan.Miss = "no way onto the next pass from here"; plan.MissBy = 0; Done(0); return plan;
+            }
+            Interlocked.Add(ref FloodTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+        }
         double Heuristic(double x, double y, double th)
         {
             // The shortest curve to the nearest place to land, the field not in the way.
