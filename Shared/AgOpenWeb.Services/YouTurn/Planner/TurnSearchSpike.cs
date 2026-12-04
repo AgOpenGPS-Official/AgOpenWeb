@@ -254,7 +254,8 @@ public static class TurnSearchSpike
     // goes on. SPIKE_ARRIVE="at,cap" (default "300,400"), "off".
     private static readonly (int At, int Cap) Arrive = Environment.GetEnvironmentVariable("SPIKE_ARRIVE") is not { } av ? (300, 400)
         : av == "off" ? (0, 0) : (int.Parse(av.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(av.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture));
-    public static int ArriveRefused, ArriveAsked;
+    public static int ArriveRefused, ArriveAsked, FarRefused;
+    private static readonly double? Far = Environment.GetEnvironmentVariable("SPIKE_FAR") is not { } fa ? 0 : fa == "off" ? null : double.Parse(fa, System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>SPIKE_WAY=n: the priced way to the landing is made for a search with no turn after n poses (0: never).</summary>
     private static readonly int WayAt = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_WAY"), out int wv) ? wv : 100;
     public static int WayMaps;
@@ -401,6 +402,24 @@ public static class TurnSearchSpike
             {
                 nearEnd = Math.Min(nearEnd, Math.Sqrt((g.X - e1.X) * (g.X - e1.X) + (g.Y - e1.Y) * (g.Y - e1.Y)));
                 nearStart = Math.Min(nearStart, Math.Sqrt((g.X - start.X) * (g.X - start.X) + (g.Y - start.Y) * (g.Y - start.Y)));
+            }
+        }
+        // A turn is no shorter than the straight line from where it leaves the pass to where it lands. With every landing
+        // further from the stretch the turn may start on than the longest turn taken, there is none to find: said at
+        // once. SPIKE_FAR=m: m metres short of that (a turn also has to come round); "off".
+        if (Far is { } farShort && MaxTurn is { } longest)
+        {
+            double nearest = double.MaxValue;
+            for (double at = sStart; (end1 - at) * dir >= 0; at += dir * 2)
+            {
+                var q = On1(at);
+                foreach (var g in goals) nearest = Math.Min(nearest, (g.X - q.X) * (g.X - q.X) + (g.Y - q.Y) * (g.Y - q.Y));
+            }
+            nearest = Math.Sqrt(nearest);
+            if (nearest > longest.A * (Math.PI * r + across) + longest.B - farShort)
+            {
+                Interlocked.Increment(ref FarRefused);
+                plan.Miss = FormattableString.Invariant($"the next pass is {nearest:F0} m away at its nearest"); plan.MissBy = 0; Done(0); return plan;
             }
         }
         double limit = double.MaxValue;
