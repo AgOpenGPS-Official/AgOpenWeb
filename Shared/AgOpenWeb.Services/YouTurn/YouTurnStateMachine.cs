@@ -1740,7 +1740,9 @@ public sealed class YouTurnStateMachine
         int here = guidance.HowManyPathsAway;
         int side = _lastStep != 0 && _lastStepTrack == track.Name ? Math.Sign(_lastStep) : 1;
         var (pass, waiting) = _creation._searchBuilder.PassAhead(track, currentPosition, here, guidance.IsHeadingSameWay, side,
-            WorkedPasses(in ctx, track, guidance, turn));
+            WorkedPasses(in ctx, track, guidance, turn),
+            // The skip mode's passes only: the rows skipped stay skipped. The alternate mode works every pass.
+            ctx.IsAlternateSkipMode ? 1 : ctx.UTurnSkipRows + 1);
         string? said = effects.StatusMessage; bool told = effects.TellOperator, sound = effects.TurnCreationFailedSound;
         if (pass is { } ahead)
         {

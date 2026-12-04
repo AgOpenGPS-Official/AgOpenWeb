@@ -343,11 +343,13 @@ public sealed class SearchTurnBuilder
     // three of it still to do) is taken; with none, the first that has a turn at all. Offline this worked a third more
     // ground. Asked for only at an end where the mode's pass is refused: the turns onto those passes, then from each
     // one found the turns on from it.
+    // Only onto passes the mode works: with rows skipped, the passes that many apart from the tractor's (three of
+    // them either side). The passes skipped are the operator's decision (ground not to be worked), never turned onto.
     public static bool LookAhead => Enabled && Environment.GetEnvironmentVariable("SPIKE_AHEAD") != null;
     public int AheadTaken, AheadDeadEnd;
 
     /// <summary>The pass to turn onto instead; Waiting while its turns are still looked for.</summary>
-    public (int? Pass, bool Waiting) PassAhead(Models.Track.Track track, Position p, int k, bool sameWay, int side, Func<int, bool> isWorked)
+    public (int? Pass, bool Waiting) PassAhead(Models.Track.Track track, Position p, int k, bool sameWay, int side, Func<int, bool> isWorked, int step)
     {
         if (!For(track)) return (null, false);
         var (piece, s) = On(p, k); int dir = sameWay ? 1 : -1;
@@ -363,7 +365,7 @@ public sealed class SearchTurnBuilder
         foreach (int sgn in new[] { side, -side })
             for (int j = 1; j <= 3; j++)
             {
-                int c = k + sgn * j;
+                int c = k + sgn * j * step;
                 if (f.Lines.Get(c) == null || !f.Table.Pieces.ContainsKey(c) || isWorked(c)) continue;
                 if (!Known(k, piece, dir, c, out var plan)) { WarmAt(k, piece, dir, s, p.Speed, new List<int> { c }, lead: true); waiting = true; continue; }
                 if (plan is not { Found: true, To: { } to } || _done.Contains((c, to))) continue;
@@ -372,7 +374,7 @@ public sealed class SearchTurnBuilder
                 foreach (int s2 in new[] { 1, -1 })
                     for (int j2 = 1; j2 <= 3; j2++)
                     {
-                        int c2 = c + s2 * j2;
+                        int c2 = c + s2 * j2 * step;
                         if (c2 != k && isWorked(c2)) continue;
                         if (!Known(c, to, -dir, c2, out var next)) { ask.Add(c2); continue; }
                         if (next is { Found: true, To: { } to2 } && !_done.Contains((c2, to2)) && !(c2 == k && ReferenceEquals(to2, piece))) onward = true;
