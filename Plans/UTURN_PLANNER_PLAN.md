@@ -165,8 +165,8 @@ how long the rest will take.
 
 ## The spike's report (2026-12-03)
 
-**In short.** A search planner in the app, behind a switch, works 38 % more of the test fields than
-today's method (185,955 pieces of pass against 135,094, in 6,528 offline walks), plans no turn that
+**In short.** A search planner in the app, behind a switch, works 39 % more of the test fields than
+today's method (187,508 pieces of pass against 135,094, in 6,528 offline walks), plans no turn that
 leaves the field or is tighter than the radius, and never ends a pass on AutoSteer with nothing
 said. On a Raspberry Pi 4B it does its searching off the GPS cycle with no cycle over 100 ms. It is
 spike code: one simplified rig, no offset or trailed implement, no manual turn. What it shows is
@@ -208,14 +208,14 @@ fence, the four modes, both sides. A "piece" is one stretch of one pass.
 
 | Pieces worked | Today | Planner in the app | Search alone, offline |
 |---|---|---|---|
-| Farm | 19,712 | 24,310 | 24,207 |
-| Generated | 49,048 | 62,054 | 62,641 |
-| Obstacles | 13,067 | 33,649 | 33,735 |
+| Farm | 19,712 | 24,340 | 24,207 |
+| Generated | 49,048 | 63,236 | 62,641 |
+| Obstacles | 13,067 | 33,854 | 33,735 |
 | Farm, curves | 1,688 | 2,001 | 2,002 |
-| Generated, curves | 51,579 | 63,941 | 62,736 |
-| All | 135,094 | 185,955 | 185,321 |
+| Generated, curves | 51,579 | 64,077 | 62,736 |
+| All | 135,094 | 187,508 | 185,321 |
 
-In snake mode, which sets out to work every pass, the planner works 84.7 % of the pieces in the
+In snake mode, which sets out to work every pass, the planner works 85.7 % of the pieces in the
 fields. Looking a few passes ahead for a pass that has an onward turn (`search2`, offline only)
 worked 243,448: a further third, not put in the app.
 
@@ -227,7 +227,7 @@ worked 243,448: a further third, not put in the app.
 | Walks that ended 30 m outside the field | 37 | 0 |
 | Walks that ended with nothing said | 764 | 0 |
 | Tractor in an obstacle with nothing said | 702 | 0 |
-| Scorer flags on the planner's turns | | 0 in 179,404 turns |
+| Scorer flags on the planner's turns | | 0 in 180,984 turns |
 
 Read with care: the scorer checks what the search is built to respect, with the same rig model,
 and the walker is the spike's own referee. Today's figures are what the walker saw of today's
@@ -238,7 +238,7 @@ obstacle fields, which today's turns were not built for.
 
 - **A search:** 12 ms on average on the development machine, the slowest about 2 s; about 6 per
   turn (the turn itself and the passes it may be asked for next).
-- **The GPS cycle:** no search runs in it. In the full run 22 cycles were over 100 ms, all within
+- **The GPS cycle:** no search runs in it. In the full run 18 cycles were over 100 ms, all within
   a walk's first 20 cycles (start-up, the table being made).
 - **Raspberry Pi 4B** (about 12 times slower): 1.4 to 2.9 s of worker time per turn, no cycle over
   100 ms (slowest 59 ms), an answer waited for 0.2 to 0.3 s per turn on average. Measured before
@@ -254,9 +254,14 @@ obstacle fields, which today's turns were not built for.
   | With no turn after 300 poses: can anything arrive at the landing, driven backwards from it? | to 884 s |
   | With no turn after 100 poses: the priced way to the landing as the search's sense of distance | to 823 s, and 60 pieces more |
   | A landing further in a straight line than the longest turn taken is refused unsearched | to 691 s |
+  | The longest turn taken held to inside the search, not checked on the turn found | to 624 s |
 
-  The last four are a third off the search time between them. Each refuses only what cannot be a
-  turn, so none of them loses ground.
+  The last five are 40 % off the search time between them, on the sample. On the full run they
+  add 1,553 pieces (185,955 to 187,508), but not evenly: 139 walks work more (1,934 pieces, most of
+  it the far side of a neck in snake mode) and 66 work less (381 pieces). The two refusals are
+  exact and lose nothing. The priced way is the cause of most of the losses (43 of 45 walks traced,
+  the sample of 316 walks showed one), and why it costs those walks is not known. Search times
+  from the full runs are not compared: each ran on a different instance type.
 - **What was tried and dropped:** giving up after 2,000 poses with no turn (no gain, ground
   lost); a fixed 250 m on a turn's length, then the plain turn plus 100 or 75 m (2 to 3.5 % of the
   ground lost; plus 225 m is kept); refusing a landing 75 m short of the longest turn (7 % more
@@ -320,9 +325,13 @@ pass is never reached on AutoSteer with no turn and nothing said.
 
 ### Open and unexplained
 
+- The priced way's losses, above; and two snake walks on one obstacle field (3 m implement) lost
+  76 pieces each when the longest turn was held to inside the search. Neither is traced.
+- A walk's result depends a little on the machine's load: a search has a share of the time left
+  on its pass, and a slower machine cuts it short. One walk gave 19 pieces alone and 1 under load.
 - Normal and alternate modes on the obstacle fields lost 0.8 % between two planner runs (7,460 to
   7,400 and 7,187 to 7,134); the change that did it was not found.
-- 203 turns over 250 m remain, most within the mode's normal step: the long way round a neck or an
+- 342 turns over 250 m remain (5 over 350 m, the longest 384 m), most within the mode's normal step: the long way round a neck or an
   obstacle to the next pass. Whether an operator wants them was not asked.
 - A stretch counts as worked when the tractor enters it; an operator who takes over part-way loses
   the rest of it.
