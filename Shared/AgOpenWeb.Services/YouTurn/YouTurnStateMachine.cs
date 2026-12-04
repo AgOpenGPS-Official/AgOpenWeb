@@ -1127,6 +1127,18 @@ public sealed class YouTurnStateMachine
                 RefuseDirectionSwap(swapped, effects);
         }
 
+        // SPIKE: the pass next door, when the turn onto the order's pass is far longer than a plain turn and one of the
+        // nearest passes still to do has a shorter turn (the passes TurnOntoNearestOpenPass would look at).
+        if (!swappedSide && _creation._searchBuilder.Landable(track, currentPosition, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, target) == true
+            && turn.SnakeSequence is { } orderNow)
+        {
+            int here = guidance.HowManyPathsAway, step = ctx.UTurnSkipRows + 1, orderPass = target;
+            var nextDoor = orderNow.Distinct().Where(q => q != orderPass && q != here && Math.Abs(q - here) <= MaxFallbackStep(step)
+                && (operatorSide == 0 || Math.Sign(q - here) == operatorSide) && !isWorked(q));
+            if (_creation._searchBuilder.PassNextDoor(track, currentPosition, here, guidance.IsHeadingSameWay, target, nextDoor) is { } nearer)
+                target = nearer;
+        }
+
         // The order's next pass may be inside only at the far end (an hourglass field's other
         // lobe): a turn onto it here lands in the headland and drives out of the field.
         bool landable = _pathing.IsPathLandable(track, abHeading, target, ctx.Boundary, ctx.HeadlandLine, currentPosition, guidance.IsHeadingSameWay, turn.DistanceToHeadland, guidance.HowManyPathsAway);

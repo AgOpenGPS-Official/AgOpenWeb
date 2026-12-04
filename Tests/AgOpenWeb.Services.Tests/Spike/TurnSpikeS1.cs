@@ -228,6 +228,8 @@ public class TurnSpikeS1
         // SPIKE_SHARD=i/n runs every n-th walk starting at i; SPIKE_ONLY filters by substring.
         var shard = (Environment.GetEnvironmentVariable("SPIKE_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
         string? only = Environment.GetEnvironmentVariable("SPIKE_ONLY");
+        // SPIKE_IDS=file: only the walks whose ids are its lines.
+        var ids = Environment.GetEnvironmentVariable("SPIKE_IDS") is { } idFile ? new HashSet<string>(File.ReadAllLines(idFile)) : null;
         int k = -1;
         using var w = new StreamWriter(outPath, append: false);
         foreach (var field in LoadFields())
@@ -241,6 +243,7 @@ public class TurnSpikeS1
                                 k++;
                                 if (k % shard[1] != shard[0]) continue;
                                 if (only != null && !id.Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
+                                if (ids != null && !ids.Contains(id)) continue;
                                 var sw = System.Diagnostics.Stopwatch.StartNew();
                                 WalkResult res;
                                 try { res = new Walk(field, trackPts, rig, hard, mode, left).Run(); }

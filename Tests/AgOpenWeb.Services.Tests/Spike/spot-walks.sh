@@ -73,11 +73,14 @@ run)
 cd ~/src; n=$(nproc); shards=128
 export DOTNET_ROOT=~/.dotnet PATH=~/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_gcServer=0
 export SPIKE_MAX_POSES=5000
+[ -n "$SPIKE_ONLY" ] && export SPIKE_ONLY || unset SPIKE_ONLY   # only the walks whose id has this in it (snake1)
 one() { # set planner shard
   set=$1; pl=$2; i=$3; d=~/out/$set-$pl; mkdir -p $d
   ! grep -qs "Passed!" $d/s1-$i.log || return 0   # finished on an instance that was taken back
   case $set in gen) export SPIKE_FIELDS=gen:36:7;; isl) export SPIKE_FIELDS=isl:18:11;; farmcurve) export SPIKE_TRACKS=curve;; gencurve) export SPIKE_TRACKS=curve SPIKE_FIELDS=gen:18:7;; esac
   # app: the app's own state machine with the search planner behind its turn builder.
+  # app+NAME=value: the same with one setting (app+SPIKE_NEAR=50); its results go to their own folder.
+  case $pl in app+*) export "${pl#app+}"; pl=app;; esac
   if [ $pl = app ]; then export AGOPENWEB_UTURN_PLANNER=search; pl=today; fi
   SPIKE_PLANNER=$pl SPIKE_OUT=$d/s1-$i.jsonl SPIKE_SHARD=$i/$shards dotnet test Tests/AgOpenWeb.Services.Tests/bin/Release/net10.0/AgOpenWeb.Services.Tests.dll --filter FullyQualifiedName~TurnSpikeS1 > $d/s1-$i.log 2>&1
 }
@@ -89,7 +92,7 @@ for d in ~/out/*; do echo "$(basename $d): $(cat $d/s1-*.jsonl | wc -l) walks"; 
 echo "finished $(date +%H:%M)"
 echo ALL-DONE
 EOF
-  on "$ip" "chmod +x walks.sh; PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 < /dev/null &"
+  on "$ip" "chmod +x walks.sh; SPIKE_ONLY='${SPIKE_ONLY:-}' PLANNERS='$planners' SETS='$sets' nohup ./walks.sh > walks.log 2>&1 < /dev/null &"
   n=0
   while :; do
     if got=$(on "$ip" "tail -n +$((n + 1)) walks.log" 2>/dev/null); then

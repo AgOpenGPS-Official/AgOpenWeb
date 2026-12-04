@@ -336,6 +336,32 @@ public sealed class SearchTurnBuilder
         return sum;
     }
 
+    // ── The pass next door ───────────────────────────────────────────────────────────────────────────────────
+    // SPIKE_NEAR=m. The snake takes its order's pass whenever a turn onto it exists, and looks at the nearest pass still
+    // to do only when none does. The search finds turns today's method did not, so "exists" came to mean a turn of
+    // 290 m with one of 46 m next door. With the turn onto the order's pass more than m metres longer than the plain
+    // turn that far over, the shortest turn already found onto one of the passes given is taken when it is shorter.
+    public static readonly double? Near = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_NEAR"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double nv) ? nv : null;
+    public int NearTaken;
+
+    public int? PassNextDoor(Models.Track.Track track, Position p, int k, bool sameWay, int k2, IEnumerable<int> others)
+    {
+        if (!For(track)) return null;
+        var (piece, s) = On(p, k); int dir = sameWay ? 1 : -1;
+        if (piece == null || !_plans.TryGetValue((k, piece, dir, k2), out var order) || !order.Found) return null;
+        double Plain(int to) => Math.PI * _key.Radius + Math.Abs(to - k) * _key.Width;
+        double over = order.Length - Plain(k2);
+        int? best = null; double bestLen = order.Length;
+        foreach (int c in others)
+            if (_plans.TryGetValue((k, piece, dir, c), out var alt) && alt.Found && !Stale(alt, s, dir) && alt.To != null && !_done.Contains((c, alt.To)) && alt.Length < bestLen)
+            { best = c; bestLen = alt.Length; }
+        if (Environment.GetEnvironmentVariable("SPIKE_NEARLOG") is { } log)
+            lock (_plans) File.AppendAllText(log, FormattableString.Invariant($"{_key.Width},{_key.Radius},{k},{k2},{order.Length:F0},{over:F0},{best ?? 0},{(best == null ? 0 : bestLen):F0},{(best is { } b ? bestLen - Plain(b) : 0):F0}\n"));
+        if (Near is not { } m || over <= m || best == null) return null;
+        NearTaken++;
+        return best;
+    }
+
     /// <summary>Pass k has a stretch that can be worked and is not yet.</summary>
     public bool HasStretchToDo(int k)
     {
