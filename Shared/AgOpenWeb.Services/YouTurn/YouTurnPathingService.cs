@@ -750,13 +750,23 @@ public sealed class YouTurnPathingService
     {
         if (turn.SnakeSequence is not { } seq) return null;
         for (int i = Math.Max(turn.SnakeIndex + 1, 0); i < seq.Count; i++)
-            if (!isWorked(seq[i])) return seq[i];
+            if (!isWorked(seq[i]) && (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.WorthGoingBack(seq[i]) ?? true)) return seq[i];
         // SPIKE: by stretch, the order is gone through again for the stretches left behind on the other side of a
         // neck, a bay or an obstacle. Not the pass the tractor is on.
         if (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.ByPiece)
             for (int i = 0; i < seq.Count && i < Math.Max(turn.SnakeIndex, 0); i++)
-                if (!isWorked(seq[i])) return seq[i];
+                if (!isWorked(seq[i]) && (AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.WorthGoingBack(seq[i]) ?? true)) return seq[i];
         return null;
+    }
+
+    /// <summary>SPIKE: the passes of the order with a stretch still to do that the snake does not go back for.</summary>
+    public static List<int> SnakeLeftBehind(YouTurnWorkingState turn, Func<int, bool> isWorked)
+    {
+        var left = new List<int>();
+        if (turn.SnakeSequence is { } seq && AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.ByPiece)
+            for (int i = 0; i < seq.Count; i++)
+                if (i != turn.SnakeIndex && !isWorked(seq[i]) && !left.Contains(seq[i])) left.Add(seq[i]);
+        return left;
     }
 
     /// <summary>

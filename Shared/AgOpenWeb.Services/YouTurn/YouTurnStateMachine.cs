@@ -1094,7 +1094,10 @@ public sealed class YouTurnStateMachine
         if (nextPath == null)
         {
             _logger.LogDebug("[YouTurn] Snake sequence complete — field done");
-            effects.StatusMessage = "Field complete — all tracks worked";
+            // SPIKE: stretches not gone back for (the turn to them longer than the stretch) are named.
+            var left = YouTurnPathingService.SnakeLeftBehind(turn, isWorked);
+            effects.StatusMessage = left.Count == 0 ? "Field complete — all tracks worked"
+                : $"The snake is finished. Left to work by hand, the drive to them longer than the stretch: pass {string.Join(", ", left)}";
             SoundCreationFailed(effects);
             return;
         }
@@ -1126,6 +1129,11 @@ public sealed class YouTurnStateMachine
         // The order's next pass may be inside only at the far end (an hourglass field's other
         // lobe): a turn onto it here lands in the headland and drives out of the field.
         bool landable = _pathing.IsPathLandable(track, abHeading, target, ctx.Boundary, ctx.HeadlandLine, currentPosition, guidance.IsHeadingSameWay, turn.DistanceToHeadland, guidance.HowManyPathsAway);
+        // SPIKE: further over than the order's step, and the turn found is longer than the stretch it reaches: not
+        // driven. The order is asked again next cycle and goes on to the next stretch left.
+        if (landable && !swappedSide && Math.Abs(target - guidance.HowManyPathsAway) > Math.Max(2, ctx.UTurnSkipRows + 1)
+            && _creation._searchBuilder.NotWorth(track, currentPosition, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, target))
+            return;
         YouTurnCreationService.TurnPathResult? refused = null;
         if (landable)
         {

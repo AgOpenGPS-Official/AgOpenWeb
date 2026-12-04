@@ -301,6 +301,35 @@ public sealed class SearchTurnBuilder
     /// <summary>SPIKE_BOOK=pass: a pass counts as worked by its number, as before.</summary>
     public static bool ByPiece => Enabled && Environment.GetEnvironmentVariable("SPIKE_BOOK") != "pass";
 
+    // ── Going back ───────────────────────────────────────────────────────────────────────────────────────────
+    // The snake's order ends with the stretches it could not get onto when it was beside them (an edge pass in a
+    // corner, the other side of a bay). Not driven to when the turn is longer than the stretch: a drive of 400 m across
+    // the field for 30 m of pass. SPIKE_GOBACK=all: for every stretch, as before.
+    public static bool GoBackAll => Environment.GetEnvironmentVariable("SPIKE_GOBACK") == "all";
+    private readonly HashSet<(int K, int K2)> _notWorth = new();   // from pass K, the turn found onto K2 was longer than the stretch
+    public int NotWorthCount;
+
+    /// <summary>Before any search: the way across to pass k2 alone is longer than its longest stretch still to do, or
+    /// the turn found from this pass was (<see cref="NotWorth"/>).</summary>
+    public bool WorthGoingBack(int k2)
+    {
+        if (GoBackAll || _field == null || !_field.Table.Pieces.TryGetValue(k2, out var pieces)) return true;
+        if (_notWorth.Contains((_lastPass, k2))) return false;
+        double longest = 0;
+        foreach (var q in pieces) if (!_done.Contains((k2, q))) longest = Math.Max(longest, q.To - q.From);
+        return longest == 0 || Math.Abs(k2 - _lastPass) <= 3 || Math.Abs(k2 - _lastPass) * _key.Width <= longest;
+    }
+
+    /// <summary>The turn found onto pass k2 is longer than the stretch it lands on: remembered for this pass.</summary>
+    public bool NotWorth(Models.Track.Track track, Position p, int k, bool sameWay, int k2)
+    {
+        if (GoBackAll || !For(track)) return false;
+        var plan = PlanFor(p, k, sameWay, k2);
+        if (!plan.Found || plan.To == null || plan.Length <= plan.To.To - plan.To.From) return false;
+        if (_notWorth.Add((k, k2))) NotWorthCount++;
+        return true;
+    }
+
     /// <summary>Is every stretch of pass k worked: driven by the tractor since the field's table was made, or covered
     /// on the job's map at its middle. Null: the planner is not in use for this track, or the pass has no stretch.</summary>
     public bool? PassDone(Models.Track.Track track, int k, Func<double, double, bool>? covered)
@@ -444,7 +473,7 @@ public sealed class SearchTurnBuilder
     {
         // On the cycle's thread: the frame, and copies of the boundary's and the track's points. The grid of distances
         // and the pass table are the worker's; until they are handed over there is no field (_preparing).
-        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _done.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
+        _key = key; _plans.Clear(); _asked.Clear(); _again.Clear(); _done.Clear(); _notWorth.Clear(); _gen++; _field = null; _sdf = null; _preparing = true; Ahead = null;
         var a = track.Points[0]; var b = track.Points[^1];
         double aE = _aE = a.Easting, aN = _aN = a.Northing, h = _h = Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
         var points = track.Points.ToList(); bool straight = points.Count == 2;
