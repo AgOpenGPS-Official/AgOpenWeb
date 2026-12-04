@@ -336,6 +336,57 @@ public sealed class SearchTurnBuilder
         return sum;
     }
 
+    // ── Looking a turn ahead ─────────────────────────────────────────────────────────────────────────────────
+    // SPIKE_AHEAD. The middle ground between one turn at a time and the whole field planned: when the mode's pass has
+    // no turn, the walk does not end there. Every pass still to do within three, either side (the mode's side first),
+    // is looked at, and the first that has a turn and a further turn from where that one lands (onto a pass within
+    // three of it still to do) is taken; with none, the first that has a turn at all. Offline this worked a third more
+    // ground. Asked for only at an end where the mode's pass is refused: the turns onto those passes, then from each
+    // one found the turns on from it.
+    public static bool LookAhead => Enabled && Environment.GetEnvironmentVariable("SPIKE_AHEAD") != null;
+    public int AheadTaken, AheadDeadEnd;
+
+    /// <summary>The pass to turn onto instead; Waiting while its turns are still looked for.</summary>
+    public (int? Pass, bool Waiting) PassAhead(Models.Track.Track track, Position p, int k, bool sameWay, int side, Func<int, bool> isWorked)
+    {
+        if (!For(track)) return (null, false);
+        var (piece, s) = On(p, k); int dir = sameWay ? 1 : -1;
+        if (piece == null) return (null, false);
+        var f = _field!;
+        bool Known(int from, PassTables.Piece q, int d, int to, out TurnPlanning.Plan? plan)
+        {
+            plan = null;
+            if (f.Lines.Get(to) == null || !f.Table.Pieces.ContainsKey(to)) return true;   // no such pass: known, and no turn
+            return _plans.TryGetValue((from, q, d, to), out plan) && !(from == k && Stale(plan, s, dir));
+        }
+        bool waiting = false; int? withOnward = null, any = null;
+        foreach (int sgn in new[] { side, -side })
+            for (int j = 1; j <= 3; j++)
+            {
+                int c = k + sgn * j;
+                if (f.Lines.Get(c) == null || !f.Table.Pieces.ContainsKey(c) || isWorked(c)) continue;
+                if (!Known(k, piece, dir, c, out var plan)) { WarmAt(k, piece, dir, s, p.Speed, new List<int> { c }, lead: true); waiting = true; continue; }
+                if (plan is not { Found: true, To: { } to } || _done.Contains((c, to))) continue;
+                any ??= c;
+                bool onward = false; var ask = new List<int>();
+                foreach (int s2 in new[] { 1, -1 })
+                    for (int j2 = 1; j2 <= 3; j2++)
+                    {
+                        int c2 = c + s2 * j2;
+                        if (c2 != k && isWorked(c2)) continue;
+                        if (!Known(c, to, -dir, c2, out var next)) { ask.Add(c2); continue; }
+                        if (next is { Found: true, To: { } to2 } && !_done.Contains((c2, to2)) && !(c2 == k && ReferenceEquals(to2, piece))) onward = true;
+                    }
+                if (onward) { withOnward ??= c; continue; }
+                if (ask.Count > 0) { WarmAt(c, to, -dir, plan.EndS - dir * 8, p.Speed, ask, extraM: plan.Length + Math.Max(0, (piece.End(dir) - s) * dir)); waiting = true; }
+            }
+        // The first with an onward turn is taken as soon as it is known; a dead end only when nothing is still looked for.
+        if (withOnward is { } w) { AheadTaken++; return (w, false); }
+        if (waiting) return (null, true);
+        if (any is { } a) { AheadTaken++; AheadDeadEnd++; return (a, false); }
+        return (null, false);
+    }
+
     // ── The pass next door ───────────────────────────────────────────────────────────────────────────────────
     // SPIKE_NEAR=m. The snake takes its order's pass whenever a turn onto it exists, and looks at the nearest pass still
     // to do only when none does. The search finds turns today's method did not, so "exists" came to mean a turn of

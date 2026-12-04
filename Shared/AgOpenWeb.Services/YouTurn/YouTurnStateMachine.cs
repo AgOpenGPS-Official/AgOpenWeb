@@ -299,7 +299,13 @@ public sealed class YouTurnStateMachine
                 // answer does (see _failedEnd). Built again on every cycle, a turn that can't be made
                 // (a tractor parked with AutoSteer on, a turn that fits nowhere) filled the 2000 lines
                 // of a bug report's log in 13 s (95 builds).
-                if (turn.TurnPath == null)
+                // SPIKE: the mode's pass has no turn: a turn ahead is looked for before the operator is told (SPIKE_AHEAD).
+                if (turn.TurnPath == null && Planner.SearchTurnBuilder.LookAhead
+                    && TurnAhead(in ctx, track, abHeading, currentPosition, headingRadians, guidance, turn, effects))
+                {
+                    _failedEnd = null; _creationFailSounded = false;
+                }
+                else if (turn.TurnPath == null)
                 {
                     _failedEnd = EndKey(in ctx, track, guidance, turn, EndFieldStamp(in ctx));
                     _failedEndCycles = 0;
@@ -1723,6 +1729,34 @@ public sealed class YouTurnStateMachine
     {
         _logger.LogDebug("[YouTurn] Direction swap refused: path {Path} is outside the field", swappedPath);
         effects.StatusMessage = "U-turn direction not changed: no pass on that side inside the field";
+    }
+
+    /// <summary>SPIKE: no turn onto the mode's pass. The planner's pass ahead (within three, with a turn on from it) is
+    /// turned onto, and the operator is told which. True: a turn is planned, or its turns are still being looked for
+    /// (nothing is said yet).</summary>
+    private bool TurnAhead(in TickContext ctx, Models.Track.Track track, double abHeading, Position currentPosition,
+        double headingRadians, GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects)
+    {
+        int here = guidance.HowManyPathsAway;
+        int side = _lastStep != 0 && _lastStepTrack == track.Name ? Math.Sign(_lastStep) : 1;
+        var (pass, waiting) = _creation._searchBuilder.PassAhead(track, currentPosition, here, guidance.IsHeadingSameWay, side,
+            WorkedPasses(in ctx, track, guidance, turn));
+        string? said = effects.StatusMessage; bool told = effects.TellOperator, sound = effects.TurnCreationFailedSound;
+        if (pass is { } ahead)
+        {
+            AimTurnAt(track, abHeading, guidance, turn, effects, ahead, "Ahead");
+            if (BuildTurnPath(in ctx, track, headingRadians, abHeading, guidance, turn, effects).Path != null)
+            {
+                effects.StatusMessage = $"No U-turn onto the next pass: turning onto pass {ahead} instead";
+                effects.TellOperator = true; effects.TurnCreationFailedSound = false;
+                return true;
+            }
+            effects.StatusMessage = said; effects.TellOperator = told; effects.TurnCreationFailedSound = sound;
+            return false;
+        }
+        if (!waiting) return false;
+        effects.StatusMessage = null; effects.TellOperator = false; effects.TurnCreationFailedSound = false;
+        return true;
     }
 
     private void CreatePathAndSync(
