@@ -255,6 +255,9 @@ public static class TurnSearchSpike
     private static readonly (int At, int Cap) Arrive = Environment.GetEnvironmentVariable("SPIKE_ARRIVE") is not { } av ? (300, 400)
         : av == "off" ? (0, 0) : (int.Parse(av.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(av.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture));
     public static int ArriveRefused, ArriveAsked;
+    /// <summary>SPIKE_WAY=n: the priced way to the landing is made for a search with no turn after n poses (0: never).</summary>
+    private static readonly int WayAt = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_WAY"), out int wv) ? wv : 100;
+    public static int WayMaps;
 
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
 
@@ -322,7 +325,7 @@ public static class TurnSearchSpike
         if (!RigFits(f, sdf, start.X, start.Y, start.Th)) { plan.Miss = "the rig does not fit on the pass here"; Done(0); return plan; }
 
         // The flood: landings in another room than the tractor's are dropped; with none left there is no search.
-        int cnx = 0, cny = 0;
+        int cnx = 0, cny = 0; int[]? roomOf = null; int startCell = -1, startRoom = 0; float[]? way = null; double wayFar = 0;
         int CoarseCell(double x, double y)
         {
             int ix = (int)((x - sdf.X0) / Coarse), iy = (int)((y - sdf.Y0) / Coarse);
@@ -333,6 +336,7 @@ public static class TurnSearchSpike
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var rooms = RoomsFor(f, sdf); cnx = rooms.Nx; cny = rooms.Ny;
             int sc = CoarseCell(start.X, start.Y), room = sc < 0 ? 0 : rooms.Label[sc];
+            roomOf = rooms.Label; startCell = sc; startRoom = room;
             if (room > 0) goals.RemoveAll(g => { int c = CoarseCell(g.X, g.Y); return c < 0 || rooms.Label[c] != room; });
             if (room > 0 && goals.Count == 0)
             {
@@ -353,6 +357,44 @@ public static class TurnSearchSpike
         }
 
         const double ds = 1.5, cellXy = 0.75; const int bins = 72;
+        // The price of the way from every cell to the nearest landing, over the ground the tractor may be on, with ground
+        // in the body of the field at its three times: what is left of a turn that has far to go. The direct curve
+        // knows neither the field nor that price, and over 100 m the search spread out instead of going there. Made
+        // only for a search with no turn after WayAt poses; out from the landings to the tractor's cell and 150 more.
+        void PriceTheWay()
+        {
+            way = new float[roomOf!.Length]; Array.Fill(way, float.MaxValue);
+            var pq = new PriorityQueue<int, float>();
+            float RateOf(int c) => sdf.ToFence(sdf.X0 + (c % cnx + 0.5) * Coarse, sdf.Y0 + (c / cnx + 0.5) * Coarse) - Coarse * 0.71 > band ? (float)(1 + CropWeight) : 1f;
+            foreach (var g in goals) { int c = CoarseCell(g.X, g.Y); if (c >= 0 && way[c] > 0) { way[c] = 0; pq.Enqueue(c, 0); } }
+            float stopAt = float.MaxValue;
+            while (pq.TryDequeue(out int c, out float d))
+            {
+                if (d > way[c]) continue;
+                wayFar = d;
+                if (c == startCell && stopAt == float.MaxValue) stopAt = d + 150;
+                if (d > stopAt) break;
+                int cx = c % cnx, cy = c / cnx; float rc = RateOf(c);
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int qx = cx + dx, qy = cy + dy;
+                        if ((dx == 0 && dy == 0) || qx < 0 || qy < 0 || qx >= cnx || qy >= cny) continue;
+                        int q = qy * cnx + qx;
+                        if (roomOf[q] != startRoom) continue;
+                        float nd2 = d + (float)(dx != 0 && dy != 0 ? Coarse * 1.41421356 : Coarse) * Math.Min(rc, RateOf(q));
+                        if (nd2 < way[q]) { way[q] = nd2; pq.Enqueue(q, nd2); }
+                    }
+            }
+        }
+        double Way(double x, double y)
+        {
+            if (way == null) return 0;
+            int c = CoarseCell(x, y); if (c < 0) return 0;
+            double d = way[c] == float.MaxValue ? wayFar : way[c];
+            return Math.Max(0, 0.92 * d - 10);   // over the cells the way is up to 8 % long, and a cell out at each end
+        }
+
         double limit = double.MaxValue;
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
@@ -365,7 +407,7 @@ public static class TurnSearchSpike
             var key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
             if (seen.TryGetValue(key, out double g) && g <= nd.G) return;
             seen[key] = nd.G; nodes.Add(nd);
-            double fc = nd.G + (nd.OnPass ? across : Heuristic(nd.X, nd.Y, nd.Th));
+            double fc = nd.G + Math.Max(nd.OnPass ? across : Heuristic(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
             if (fc > limit) return;
             open.Enqueue(nodes.Count - 1, fc);
         }
@@ -422,6 +464,13 @@ public static class TurnSearchSpike
             // The time there is for this search (the tractor's way to the end of its pass): when it is up the best turn so
             // far is taken, and with none the search is given up. Not before 200 poses: half the searches are done by then.
             if (timeUp != null && expansions >= 200 && expansions % 32 == 0 && timeUp(sw.Elapsed.TotalMilliseconds)) { outOfTime = true; if (bestShot == null) gaveUp = true; break; }
+            if (bestShot == null && WayAt > 0 && expansions == WayAt && roomOf != null && startRoom > 0)
+            {
+                Interlocked.Increment(ref WayMaps);
+                PriceTheWay();
+                var waiting = open.UnorderedItems.Select(q => q.Element).ToList(); open.Clear();
+                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, w.G + Math.Max(w.OnPass ? across : Heuristic(w.X, w.Y, w.Th), Way(w.X, w.Y))); }
+            }
             if (bestShot == null && Arrive.At > 0 && expansions == Arrive.At)
             {
                 Interlocked.Increment(ref ArriveAsked);
