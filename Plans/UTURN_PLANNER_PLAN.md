@@ -234,6 +234,48 @@ and the walker is the spike's own referee. Today's figures are what the walker s
 code, not verified one by one; most of the silent ends and all the obstacle entries are on the
 obstacle fields, which today's turns were not built for.
 
+### Against AgOpenGPS itself: a first look
+
+"Today" in the tables above is AgOpenWeb's method, which follows AgOpenGPS's with about 90 fixes of
+its own. To see which of its faults are AgOpenGPS's, twelve of the test fields were written as
+AgOpenGPS field folders (`Spike/AogExportSpike.cs`: test code; the app still never writes
+AgOpenGPS's formats; each folder is read back with the app's importers and held against its field)
+and one was driven by hand in AgOpenGPS's simulator on 4 Dec, by the maintainer, read from
+screenshots. AgOpenGPS has no walker and no scorer, so this is one line, not a table of thousands:
+Baetas, the line "1 Principal AB 8 deg", 3 m tool, 6 m radius, 2.8 m from the boundary, normal
+mode, turning left. The fields opened as written.
+
+| On this side of the field (31 passes) | Passes worked | At the end |
+|---|---|---|
+| AgOpenWeb today | 16 | No turn onto 16L: "18 m in, it runs 2.5 m from the boundary, 2.8 m needed" |
+| AgOpenGPS | 29 | No turn at 28L: beeps and a red border, no reason given |
+| Search planner | 31 | No turn at 30L: the next pass is 250 m away at its nearest |
+
+- **AgOpenWeb's stop at 15L is its own.** Its rule wants 20 m of the next pass clear to land on
+  and found 18 (the boundary juts in near that end, then the pass is clear for the rest of the
+  field). AgOpenGPS has no such rule and turns onto the pass; so does the planner.
+- **AgOpenGPS put no turn outside the boundary** on this line, and warned when it had none. The
+  turns that leave the field and the ends where nothing is said, counted against "today" above,
+  were not seen in AgOpenGPS here. That is one line; the line on this field where AgOpenWeb's
+  turns do leave the field (the Norte line, skip worked passes) was not driven.
+- **How AgOpenGPS turns.** It keeps the job going before anything else: in a narrowing corner it
+  starts each turn earlier along the pass until the loop fits inside the turn line, leaving the
+  end of the pass unworked, and its loop bulges to both sides, over ground already worked. It
+  uses the turn line exactly as a limit: the loop is drawn out to it and no further.
+- **How the planner differs.** It carries the pass to the turn line and puts the whole loop on
+  the inside. That is how it makes the two turns AgOpenGPS cannot (28L onto 29L, in the corner,
+  3.0 m from the boundary at its nearest), and it means more of the loop over worked ground than
+  AgOpenGPS's. The planner's cost charges extra only for the body of the field; in the strip by
+  the edge, where these loops are, driving over worked ground costs it nothing. For a job where
+  that matters (a growing crop) neither avoids it on this rig.
+- **At the end with no turn** AgOpenGPS warns early on the pass, drives on with AutoSteer
+  engaged, and warns again as it leaves the field. AgOpenWeb, with either method, says so once,
+  with the reason, drives on the same way, and says nothing more at the boundary. The second
+  warning is noted for the warnings work.
+
+Not done: the other eleven fields, the other rigs and modes, and AgOpenGPS's 6.8 release (the
+file layout was taken from its current source).
+
 ### Looking turns ahead: the middle ground
 
 One of the spike's starting ideas was a planner between one turn at a time and the whole field
