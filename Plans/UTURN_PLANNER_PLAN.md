@@ -240,8 +240,8 @@ obstacle fields, which today's turns were not built for.
 its own. To see which of its faults are AgOpenGPS's, twelve of the test fields were written as
 AgOpenGPS field folders (`Spike/AogExportSpike.cs`: test code; the app still never writes
 AgOpenGPS's formats; each folder is read back with the app's importers and held against its field)
-and two were driven by hand in AgOpenGPS's simulator on 4 Dec, by the maintainer, read from
-screenshots. AgOpenGPS has no walker and no scorer, so this is two drives, not a table of thousands.
+and three were driven by hand in AgOpenGPS's simulator on 4 Dec, by the maintainer, read from
+screenshots. AgOpenGPS has no walker and no scorer, so this is three drives, not a table of thousands.
 The first:
 Baetas, the line "1 Principal AB 8 deg", 3 m tool, 6 m radius, 2.8 m from the boundary, normal
 mode, turning left. The fields opened as written.
@@ -297,7 +297,37 @@ pieces of pass in the field), driven the same day:
 - AgOpenWeb's walk and this drive may not have started on the same pass (its record has the
   tractor 0.1 m inside an obstacle on its first pass), so "1" against "2" means nothing.
 
-Not done: the other ten fields, the other rigs and modes, and AgOpenGPS's 6.8 release (the
+**A bay in the side of the field, with a wide tool** (G04 sidebay; 21 m tool, 8 m radius, 10.5 m
+from the boundary, normal mode), the third drive:
+
+| | The first turn near the bay | Then |
+|---|---|---|
+| AgOpenWeb today | A turn about 500 m long, up to 26 m outside the boundary | Carries on: 9 of 20 passes |
+| AgOpenGPS | A clean wide turn inside the turn line | The pass it lands on leaves the field after a few metres: the tractor drives across the bay, outside the boundary, and comes back in on the far side; from there it turns normally |
+| Search planner | A 46 m turn, 10.5 m from the boundary | Carries on: 9 of 20 passes, never outside |
+
+- **This is what AgOpenWeb's landing rule is for.** AgOpenGPS turns onto a pass whatever the pass
+  does next. On Baetas that worked in its favour; here it takes the tractor out of the field.
+  AgOpenWeb's rule (20 m of the next pass clear) stops this and also stopped the job at Baetas's
+  pinch, where the pass was fine.
+- **AgOpenWeb's 500 m turn is its own.** It is the wide turn walking the turn line the long way
+  round, not something AgOpenGPS did here.
+- **The planner has neither fault**, because the next pass is cut into the stretches that are
+  inside the field and it lands only where there is room to drive on.
+- On its next pass AgOpenGPS met the bay's turn line first and turned there, as at any end; the
+  part of that pass beyond the bay is left.
+
+The walks and the drive did not start on the same pass, so these are the same place and hazard,
+not the same turn.
+
+**What the three drives come to.** AgOpenGPS is better than AgOpenWeb's present method on all
+three, and the faults counted against "today" in the tables above are mostly AgOpenWeb's own:
+turns that leave the field, ends with nothing said, a job stopped for want of two metres of
+landing. AgOpenGPS's own weaknesses are fewer and plainer: no check on where a turn lands, one
+refused turn ending the planning for a pass, obstacles it cannot work round, and no reason given
+with its warnings. The planner did better than both on each drive.
+
+Not done: the other nine fields, the other rigs and modes, and AgOpenGPS's 6.8 release (the
 file layout was taken from its current source).
 
 ### Looking turns ahead: the middle ground
