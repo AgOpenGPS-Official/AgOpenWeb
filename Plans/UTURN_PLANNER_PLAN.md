@@ -299,10 +299,24 @@ far longer than a plain turn (under "What it costs").
   turn (the turn itself and the passes it may be asked for next).
 - **The GPS cycle:** no search runs in it. In the full run 18 cycles were over 100 ms, all within
   a walk's first 20 cycles (start-up, the table being made).
-- **Raspberry Pi 4B** (about 12 times slower): 1.4 to 2.9 s of worker time per turn, no cycle over
-  100 ms (slowest 59 ms), an answer waited for 0.2 to 0.3 s per turn on average. Measured before
-  the savings below, so these are the high figures. The Pi's 10 ms control loop was never more
-  than 300 µs late during these runs (the maintainer's measurement, RT kernel).
+- **Raspberry Pi 4B** (about 12 times slower), 33 walks on the device itself, the app's service
+  and the Hat daemon running beside them:
+
+  | | Before the savings below | With the 1,000-pose stop | As the planner stands |
+  |---|---|---|---|
+  | Worker time per turn (generated / obstacles / curves) | 1.4 / 3.0 / 1.8 s | 0.8 / 1.8 / 1.0 s | 0.5 / 1.3 / 0.5 s |
+  | An answer waited for, per turn | 0.2 / 0.3 / 0.2 s | 0.15 / 0.2 / 0.1 s | 0.07 / 0.18 / 0.05 s |
+  | Slowest single search | 6.7 s | 6.9 s | 7.0 s |
+  | Slowest GPS cycle | 99 ms | 77 ms | 79 ms |
+  | Searches in the GPS cycle | 6 | 6 | 0 |
+
+  No cycle over 100 ms and no answer late in any of the three; 76 °C, not throttled. Snake mode
+  costs the most: 0.9 to 4.2 s of worker time per turn now, on the obstacle fields the high end.
+  The slowest single search has not moved: it is a search that finds a long turn and keeps
+  improving it. The ground worked is the same except one obstacle walk (15 pieces to 9), one of
+  the walks the priced way is known to cost. The Pi's 10 ms control loop was never more than
+  300 µs late during the earlier runs (the maintainer's measurement, RT kernel); it was not read
+  during the last one.
 - **What made it cheaper**, each on the same 316 walks with the same ground worked or more:
 
   | Change | Search time |
