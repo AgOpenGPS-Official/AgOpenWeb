@@ -216,8 +216,8 @@ fence, the four modes, both sides. A "piece" is one stretch of one pass.
 | All | 135,094 | 187,508 | 185,321 |
 
 In snake mode, which sets out to work every pass, the planner works 85.7 % of the pieces in the
-fields. Looking a few passes ahead for a pass that has an onward turn (`search2`, offline only)
-worked 243,448: a further third, not put in the app.
+fields. Looking turns ahead is its own section below; the 243,448 pieces it worked offline early
+on (a third more) were skip mode being sent onto the passes it skips, and are not a gain.
 
 | In 6,528 walks | Today | Planner in the app |
 |---|---|---|
@@ -233,6 +233,65 @@ Read with care: the scorer checks what the search is built to respect, with the 
 and the walker is the spike's own referee. Today's figures are what the walker saw of today's
 code, not verified one by one; most of the silent ends and all the obstacle entries are on the
 obstacle fields, which today's turns were not built for.
+
+### Looking turns ahead: the middle ground
+
+One of the spike's starting ideas was a planner between one turn at a time and the whole field
+planned: look two or three turns on. It was tested three ways. None is in use; each is behind a
+setting that is off.
+
+**1. After a refusal, another pass** (normal, skip and alternate modes; `SPIKE_AHEAD`). When the
+mode's pass has no turn the walk does not end: the nearest pass still to do within three that has
+a turn, and a turn on from it, is turned onto, and the operator is told which. On 316 walks:
+
+| Pieces worked | Off | Any pass within three | Only passes the mode works |
+|---|---|---|---|
+| Normal | 1,827 | 1,827 | 1,827 |
+| Skip one pass | 959 | 3,580 | 1,002 |
+| Alternate | 2,217 | 2,270 | 2,270 |
+| All, with the snake | 9,512 | 12,186 | 9,608 |
+
+The 28 % was skip mode working back through the passes it had skipped. Those are the operator's
+decision (ground not to be worked) and a planner does not override it. Kept to the passes the mode
+works, the gain is 1 %: in normal mode there is no pass still to do within reach when the next one
+is refused, and over half the turns it does make have no turn after them.
+
+**2. The snake's next pass chosen by cost** (offline; `search2`, `SPIKE_DEPTH`). Each pass the
+snake could turn onto is played on by the snake's own rule, and the one whose turns cost the
+fewest metres for the pass they reach is taken. On 82 snake walks: 4,426 pieces with none, 3,838
+looking one turn on, 4,170 at three, 4,190 at five. Worse at every depth. Over a few turns the
+pass next door nearly always looks cheaper, and the price of leaving the snake's pattern (a pass
+orphaned across the field) is paid far later than the horizon reaches. It fails by its own
+measure too: turning per piece worked goes up, 36.8 m to 39.3 m.
+
+**3. The snake guarded against dead ends** (`SPIKE_DEPTH_RULE`, `SPIKE_SNAKE_AHEAD`). The
+order's pass is kept unless playing it on runs out of turns with passes left and a pass beside it
+does not.
+
+| 82 snake walks | Pieces worked | Searches per turn |
+|---|---|---|
+| Offline, none | 4,426 | 1.1 |
+| Offline, every pass played, 3 turns | 4,537 | 6.4 |
+| Offline, played only when the order's pass runs out, 3 turns | 4,537 | 2.4 |
+| In the app, none | 4,509 | 9.8 |
+| In the app, 3 turns | 4,522 | 10.0 |
+| In the app at the Pi's speed, none / 3 turns | 4,515 / 4,506 | 9.8 / 10.0 |
+
+Offline it gains 2.5 %, and played only when needed it costs no search time (the turns it asks
+for are needed a few ends later anyway). Three turns is enough; six is no better. In the app it
+gains 13 pieces, and at the Pi's speed it loses 9, with 5 answers late. The app's snake already
+recovers from most dead ends: it plans its order again from where a turn lands and goes back for
+stretches left behind, and starts from 88.4 % where the offline snake starts from 86.8 %. That
+reading is from the totals, not from walks traced.
+
+**What it comes to.** For this planner in this app a horizon of two or three turns does not pay.
+It is a workable guard against a dead end and a poor chooser of routes, and the one-turn planner
+with the app's recovery already has nearly all a short horizon can see. The ground still unworked
+in snake mode (about 12 % of the pieces) is out of reach, or lost to the shape of the order over
+the whole field, which is the other end of the range and was not tried.
+
+Also tried in the snake and dropped: the pass next door when the turn onto the order's pass is
+far longer than a plain turn (under "What it costs").
 
 ### What it costs
 
@@ -333,7 +392,7 @@ pass is never reached on AutoSteer with no turn and nothing said.
   where it used to fall back to the pass next door at 57 m). The search is right each time; the
   walk as a whole comes out worse, because the order is planned again from wherever the turn
   lands. Preferring the pass next door was tried and is worse overall (above). What would help
-  is an order that looks further than one turn, which the spike did not put in the app.
+  is an order that knows the whole field's shape: a few turns ahead does not see it (above).
 - A walk's result depends a little on the machine's load: a search has a share of the time left
   on its pass, and a slower machine cuts it short. One walk gave 19 pieces alone and 1 under load.
 - Normal and alternate modes on the obstacle fields lost 0.8 % between two planner runs (7,460 to
