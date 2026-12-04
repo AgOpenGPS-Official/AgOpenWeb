@@ -245,6 +245,17 @@ public static class TurnSearchSpike
         return (nx, ny, lab);
     });
 
+    // ── Can anything arrive? ─────────────────────────────────────────────────────────────────────────────────
+    // A search with no turn after ArriveAt poses asks the question the other way round: from the places to land, driven
+    // backwards (straight and the tightest bend either way, the rig fitting at every step), where could the tractor
+    // have come from? Where the loop of a turn does not fit before the landing (a pass's last metres at the turn line,
+    // a corner, a pocket beside a hard fence) those places run out after a few poses, and no turn exists: the search
+    // stops there and not at its limit. When they do not run out within ArriveCap poses nothing is known and the search
+    // goes on. SPIKE_ARRIVE="at,cap" (default "300,400"), "off".
+    private static readonly (int At, int Cap) Arrive = Environment.GetEnvironmentVariable("SPIKE_ARRIVE") is not { } av ? (300, 400)
+        : av == "off" ? (0, 0) : (int.Parse(av.Split(',')[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(av.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture));
+    public static int ArriveRefused, ArriveAsked;
+
     private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S);
 
     public sealed class Stats { public int Searches, Found, Expansions, MaxExpansions; public double Ms, MaxMs; public int ByShotAtOnce, OutOfTime; }
@@ -364,8 +375,37 @@ public static class TurnSearchSpike
         limit = (MaxPoses > 0 ? 1e9 : 3 * direct + 250);
         Push(new Node(start.X, start.Y, start.Th, 0, true, -1, sStart));
 
+        bool ArrivalPossible()
+        {
+            var bseen = new HashSet<(int, int, int, bool)>(); var bopen = new Stack<(double X, double Y, double Th)>();
+            foreach (var g in goals) if (bseen.Add(Key(g.X, g.Y, g.Th, false))) bopen.Push((g.X, g.Y, g.Th));
+            int n = 0;
+            while (bopen.Count > 0)
+            {
+                if (++n > Arrive.Cap) return true;
+                var q = bopen.Pop();
+                foreach (double curv in new[] { 0.0, 1 / r, -1 / r })
+                {
+                    double x = q.X, yy = q.Y, th = q.Th; bool ok = true;
+                    for (int sub = 0; sub < 3 && ok; sub++)
+                    {
+                        double step = ds / 3;
+                        if (curv == 0) { x -= Math.Cos(th) * step; yy -= Math.Sin(th) * step; }
+                        else
+                        {
+                            double sg = Math.Sign(curv), cx = x - sg * r * Math.Sin(th), cy = yy + sg * r * Math.Cos(th);
+                            th -= sg * step / r; x = cx + sg * r * Math.Sin(th); yy = cy - sg * r * Math.Cos(th);
+                        }
+                        ok = RigFits(f, sdf, x, yy, th);
+                    }
+                    if (ok && bseen.Add(Key(x, yy, th, false))) bopen.Push((x, yy, th));
+                }
+            }
+            return false;
+        }
+
         double bestCost = double.MaxValue; int bestNode = -1; List<(double X, double Y)>? bestShot = null; Piece? bestTo = null; double bestEndS = 0;
-        int expansions = 0; string blocked = ""; bool gaveUp = false;
+        int expansions = 0; string blocked = ""; bool gaveUp = false, noArrival = false;
         while (open.TryDequeue(out int idx, out double fCost))
         {
             if (fCost >= bestCost) break;
@@ -382,6 +422,11 @@ public static class TurnSearchSpike
             // The time there is for this search (the tractor's way to the end of its pass): when it is up the best turn so
             // far is taken, and with none the search is given up. Not before 200 poses: half the searches are done by then.
             if (timeUp != null && expansions >= 200 && expansions % 32 == 0 && timeUp(sw.Elapsed.TotalMilliseconds)) { outOfTime = true; if (bestShot == null) gaveUp = true; break; }
+            if (bestShot == null && Arrive.At > 0 && expansions == Arrive.At)
+            {
+                Interlocked.Increment(ref ArriveAsked);
+                if (!ArrivalPossible()) { Interlocked.Increment(ref ArriveRefused); noArrival = true; break; }
+            }
             double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn starts here
 
             // The direct curve from here onto the next pass, the cheapest that the rig can drive.
@@ -445,7 +490,7 @@ public static class TurnSearchSpike
 
         if (bestShot == null)
         {
-            plan.Miss = outOfTime ? "no turn found in the time there was" : gaveUp || expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
+            plan.Miss = noArrival ? "the turn does not fit before the next pass" : outOfTime ? "no turn found in the time there was" : gaveUp || expansions > (MaxPoses > 0 ? MaxPoses : cap) ? "the search gave up" : blocked != "" ? blocked : "no way onto the next pass from here";
             if (Environment.GetEnvironmentVariable("SPIKE_TRACE") != null)
             {
                 var e1 = On1(end1);
