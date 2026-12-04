@@ -581,6 +581,69 @@ public class TurnSpikeS1
                         for (int q = 0; byPiece && q < snakeSeq.Count && order == null; q++) if (snakeSeq[q] != k && !Worked(snakeSeq[q])) order = snakeSeq[q];
                         if (order is not { } op) return (null, side, "Field complete: all passes worked");
                         var first = PlanFromHere(op);
+                        if (lookAhead)
+                        {
+                            // Looking turns ahead (search2): the order's pass and the nearest passes still to do are each played
+                            // on for SPIKE_DEPTH more turns (default 3) by the snake's own rule, on a copy of what is worked, and
+                            // the one whose turns cost the least for the pass they reach is taken: metres of turn for a metre
+                            // of pass, a play that runs out of turns with passes left counting 300 m more.
+                            int depth = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_DEPTH"), out int dv) ? dv : 3;
+                            IEnumerable<int> Near(int from, int towards, Func<int, bool> isDone)
+                            {
+                                foreach (int sd in new[] { Math.Sign(towards - from), -Math.Sign(towards - from) })
+                                {
+                                    if (sd == 0) continue;
+                                    int looked = 0;
+                                    foreach (int q in snakeSeq.Distinct().Where(q => q != towards && Math.Sign(q - from) == sd && Math.Abs(q - from) <= 4)
+                                                 .OrderBy(q => Math.Abs(q - from) < 2 ? 1 : 0).ThenBy(q => Math.Abs(q - from)))
+                                    {
+                                        if (isDone(q)) continue;
+                                        if (++looked > 2) break;
+                                        yield return q;
+                                    }
+                                }
+                            }
+                            var cands = new List<(int K2, TurnPlanning.Plan Pl)>();
+                            if (first.Found && !done.Contains((op, first.To!))) cands.Add((op, first));
+                            foreach (int q in Near(k, op, Worked).ToList())
+                            {
+                                var alt = PlanFromHere(q);
+                                if (alt.Found && !done.Contains((q, alt.To!))) cands.Add((q, alt));
+                            }
+                            if (cands.Count == 0) return (null, side, first.Found ? "the next pass is worked already" : $"No U-turn onto the next pass ({op}): " + first.Miss);
+                            double Play((int K2, TurnPlanning.Plan Pl) c0)
+                            {
+                                var sim = new HashSet<(int, PassTables.Piece)>(done) { (k, p), (c0.K2, c0.Pl.To!) };
+                                bool SimWorked(int q) => f.Table.Pieces.GetValueOrDefault(q)?.All(pc => sim.Contains((q, pc))) ?? true;
+                                double turns = c0.Pl.Length, ground = c0.Pl.To!.To - c0.Pl.To.From; bool ranOut = false;
+                                int ck = c0.K2, cd = -dir; var cp = c0.Pl.To!;
+                                for (int d = 0; d < depth; d++)
+                                {
+                                    int ia = snakeSeq.IndexOf(ck); int? o = null;
+                                    for (int q = ia + 1; q < snakeSeq.Count && o == null; q++) if (!SimWorked(snakeSeq[q])) o = snakeSeq[q];
+                                    for (int q = 0; q < snakeSeq.Count && o == null; q++) if (snakeSeq[q] != ck && !SimWorked(snakeSeq[q])) o = snakeSeq[q];
+                                    if (o is not { } on) break;   // the field is done: nothing more to pay
+                                    TurnPlanning.Plan? next = null; int nk = on;
+                                    var t = PlanTo(ck, cp, cd, on);
+                                    if (t.Found && !sim.Contains((on, t.To!))) next = t;
+                                    else
+                                        foreach (int q in Near(ck, on, SimWorked).ToList())
+                                        {
+                                            var alt = PlanTo(ck, cp, cd, q);
+                                            if (alt.Found && !sim.Contains((q, alt.To!))) { next = alt; nk = q; break; }
+                                        }
+                                    if (next == null) { turns += 300; ranOut = true; break; }
+                                    turns += next.Length; ground += next.To!.To - next.To.From;
+                                    ck = nk; cp = next.To; cd = -cd; sim.Add((ck, cp));
+                                }
+                                // SPIKE_DEPTH_RULE=deadend: only running out of turns counts; otherwise the order's pass (first) is kept.
+                                if (Environment.GetEnvironmentVariable("SPIKE_DEPTH_RULE") == "deadend") return ranOut ? 1 : 0;
+                                return turns / Math.Max(1, ground);
+                            }
+                            var best = cands.Count == 1 ? cands[0] : cands.OrderBy(Play).First();
+                            if (best.K2 != op) res.Detours.Add($"pass {k}: looking ahead, turned onto {best.K2} and not the order's {op}");
+                            return (best.Pl, side, "");
+                        }
                         if (first.Found && !done.Contains((op, first.To!))) return (first, side, "");
                         foreach (int sd in new[] { Math.Sign(op - k), -Math.Sign(op - k) })
                         {
