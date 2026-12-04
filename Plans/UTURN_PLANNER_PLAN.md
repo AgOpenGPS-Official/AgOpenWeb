@@ -236,22 +236,35 @@ obstacle fields, which today's turns were not built for.
 
 ### What it costs
 
-- **A search:** 16 ms on average on the development machine, the slowest about 2 s; about 6 per
+- **A search:** 12 ms on average on the development machine, the slowest about 2 s; about 6 per
   turn (the turn itself and the passes it may be asked for next).
 - **The GPS cycle:** no search runs in it. In the full run 22 cycles were over 100 ms, all within
   a walk's first 20 cycles (start-up, the table being made).
 - **Raspberry Pi 4B** (about 12 times slower): 1.4 to 2.9 s of worker time per turn, no cycle over
   100 ms (slowest 59 ms), an answer waited for 0.2 to 0.3 s per turn on average. Measured before
-  two later savings (below). The Pi's 10 ms control loop was never more than 300 µs late during
-  these runs (the maintainer's measurement, RT kernel).
-- **What made it cheaper:** a search stops when its best turn has not improved for 1,000 poses
-  (44 % of search time, the same ground); a search gets 0.7 of the time left on its stretch of
-  pass (late answers 7 to 0 at the Pi's speed); a landing that cannot be reached at all is refused
-  before any pose is tried (11 %, the same ground).
-- **What is still slow:** searches that run to the 5,000-pose limit and find nothing are about
-  40 % of the search time, most of it one rig (3 m implement, 6 m radius, hard fence). Whether
-  those turns exist was not traced. Giving up after 2,000 poses was tried and reverted: no gain,
-  ground lost.
+  the savings below, so these are the high figures. The Pi's 10 ms control loop was never more
+  than 300 µs late during these runs (the maintainer's measurement, RT kernel).
+- **What made it cheaper**, each on the same 316 walks with the same ground worked or more:
+
+  | Change | Search time |
+  |---|---|
+  | A search stops when its best turn has not improved for 1,000 poses | 44 % less |
+  | A search gets 0.7 of the time left on its stretch of pass | late answers 7 to 0 at the Pi's speed |
+  | A landing in ground the tractor cannot reach from here is refused unsearched | 1,034 s to 918 s |
+  | With no turn after 300 poses: can anything arrive at the landing, driven backwards from it? | to 884 s |
+  | With no turn after 100 poses: the priced way to the landing as the search's sense of distance | to 823 s, and 60 pieces more |
+  | A landing further in a straight line than the longest turn taken is refused unsearched | to 691 s |
+
+  The last four are a third off the search time between them. Each refuses only what cannot be a
+  turn, so none of them loses ground.
+- **What was tried and dropped:** giving up after 2,000 poses with no turn (no gain, ground
+  lost); a fixed 250 m on a turn's length, then the plain turn plus 100 or 75 m (2 to 3.5 % of the
+  ground lost; plus 225 m is kept); refusing a landing 75 m short of the longest turn (7 % more
+  time for a second, hidden limit on length). A limit on length always buys time with ground.
+- **What is still slow:** searches that find nothing are about 215 s of the 691 s, most of them
+  for a landing within reach that the rig cannot get to (a neck the tractor fits through and the
+  implement does not; a landing behind the tractor past worked ground). Distance cannot tell them
+  apart, and none of the checks above sees them.
 - **Not measured:** the hot-path budgets (`WorkCounters`). Allocation in the search loop is
   heavy; it is on the worker thread, not in the cycle.
 
@@ -291,6 +304,9 @@ pass is never reached on AutoSteer with no turn and nothing said.
   rule that should not touch it).
 - **Limits are judgement, not data alone.** How long a turn may be, when a far stretch is worth
   the drive, when to give up: each was tried two or three ways, and each first try lost ground.
+- **Why a search fails.** Three guesses at the slow failures were wrong before a trace showed the
+  cause (not failing searches in general, not the loop at the fence, but landings far from the
+  end of the pass). The search log had to record more before the question could be put to data.
 
 ### What the spike did not do
 
@@ -311,7 +327,7 @@ pass is never reached on AutoSteer with no turn and nothing said.
 - A stretch counts as worked when the tractor enters it; an operator who takes over part-way loses
   the rest of it.
 - The test fields are too small for a 21 m implement skipping 10 passes.
-- An outside review of the spike code (4 Dec) listed more of this kind: failed searches kept for
+- An outside review of the spike code (3 Dec) listed more of this kind: failed searches kept for
   an end, a stale plan searched again in the cycle, the cap on finding the nearest curve pass.
   Real, and not seen in the runs.
 
