@@ -1133,6 +1133,20 @@ public sealed class YouTurnStateMachine
                 RefuseDirectionSwap(swapped, effects);
         }
 
+        // SPIKE: turns ahead (SPIKE_SNAKE_AHEAD). The order's pass is kept unless playing it on runs out of turns and one
+        // of the nearest passes still to do does not; nothing is said while those turns are still looked for.
+        if (!swappedSide && Planner.SearchTurnBuilder.SnakeDepth > 0 && Planner.SearchTurnBuilder.Enabled && turn.SnakeSequence is { } playOrder)
+        {
+            int here = guidance.HowManyPathsAway, step = ctx.UTurnSkipRows + 1, orderPass = target;
+            var beside = playOrder.Distinct().Where(q => q != orderPass && q != here && Math.Abs(q - here) <= MaxFallbackStep(step)
+                    && (operatorSide == 0 || Math.Sign(q - here) == operatorSide) && !isWorked(q))
+                .OrderBy(q => Math.Sign(q - here) == Math.Sign(orderPass - here) ? 0 : 1)
+                .ThenBy(q => Math.Abs(q - here) < step ? 1 : 0).ThenBy(q => Math.Abs(q - here)).ToList();
+            var (other, wait) = _creation._searchBuilder.SnakeAhead(track, currentPosition, here, guidance.IsHeadingSameWay, target, playOrder, beside, isWorked);
+            if (wait) return;
+            if (other is { } o) target = o;
+        }
+
         // SPIKE: the pass next door, when the turn onto the order's pass is far longer than a plain turn and one of the
         // nearest passes still to do has a shorter turn (the passes TurnOntoNearestOpenPass would look at).
         if (!swappedSide && _creation._searchBuilder.Landable(track, currentPosition, guidance.HowManyPathsAway, guidance.IsHeadingSameWay, target) == true

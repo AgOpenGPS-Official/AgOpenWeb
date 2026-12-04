@@ -389,6 +389,80 @@ public sealed class SearchTurnBuilder
         return (null, false);
     }
 
+    // ── The snake, turns ahead ───────────────────────────────────────────────────────────────────────────────
+    // SPIKE_SNAKE_AHEAD=n. The order's pass is played on for n more turns by the snake's own rule (its order's next pass
+    // still to do, else the nearest within four that has a turn), on a copy of what is worked. When that play runs out
+    // of turns with passes left, the nearest passes still to do are played the same way and the first that does not
+    // run out is turned onto. A guard against driving into a corner; it does not choose the cheaper route (tried
+    // offline: choosing by the cost of turning over a few turns loses ground at every depth). The turns it needs are
+    // asked of the worker and waited for; most are the turns the walk needs next anyway.
+    public static readonly int SnakeDepth = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_SNAKE_AHEAD"), out int sd) ? sd : 0;
+    public int SnakePlays, SnakeRanOut, SnakeAheadTaken;
+
+    /// <summary>The pass to turn onto in place of the order's; Waiting while turns are still looked for.</summary>
+    public (int? Pass, bool Waiting) SnakeAhead(Models.Track.Track track, Position p, int k, bool sameWay, int target,
+        List<int> seq, IReadOnlyList<int> others, Func<int, bool> isWorked)
+    {
+        if (!For(track)) return (null, false);
+        var (piece, s) = On(p, k); int dir = sameWay ? 1 : -1;
+        if (piece == null) return (null, false);
+        var f = _field!;
+        bool Exists(int q) => f.Lines.Get(q) != null && f.Table.Pieces.ContainsKey(q);
+        // 0: turns all the way; 1: runs out; 2: no turn onto this pass at all; -1: not yet known (asked for).
+        int Play(int c0)
+        {
+            if (!Exists(c0)) return 2;
+            if (!_plans.TryGetValue((k, piece, dir, c0), out var plan0) || Stale(plan0, s, dir))
+            { WarmAt(k, piece, dir, s, p.Speed, new List<int> { c0 }, lead: true); return -1; }
+            if (plan0 is not { Found: true, To: { } to0 } || _done.Contains((c0, to0))) return 2;
+            var sim = new HashSet<(int, PassTables.Piece)>(_done) { (k, piece), (c0, to0) };
+            bool SimWorked(int q) => !f.Table.Pieces.TryGetValue(q, out var ps) || isWorked(q) || ps.All(pc => sim.Contains((q, pc)));
+            int ck = c0, cd = -dir; var cp = to0;
+            for (int d = 0; d < SnakeDepth; d++)
+            {
+                int ia = seq.IndexOf(ck); int? o = null;
+                for (int q = ia + 1; q < seq.Count && o == null; q++) if (!SimWorked(seq[q])) o = seq[q];
+                for (int q = 0; q < seq.Count && o == null; q++) if (seq[q] != ck && !SimWorked(seq[q])) o = seq[q];
+                if (o is not { } on) return 0;   // the field is done
+                var tries = new List<int> { on };
+                foreach (int sgn in new[] { Math.Sign(on - ck), -Math.Sign(on - ck) })
+                {
+                    if (sgn == 0) continue;
+                    int looked = 0;
+                    foreach (int q in seq.Distinct().Where(q => q != on && Math.Sign(q - ck) == sgn && Math.Abs(q - ck) <= 4)
+                                 .OrderBy(q => Math.Abs(q - ck) < 2 ? 1 : 0).ThenBy(q => Math.Abs(q - ck)))
+                    {
+                        if (SimWorked(q)) continue;
+                        if (++looked > 2) break;
+                        tries.Add(q);
+                    }
+                }
+                TurnPlanning.Plan? next = null; int nk = on;
+                foreach (int q in tries)
+                {
+                    if (!Exists(q)) continue;
+                    if (!_plans.TryGetValue((ck, cp, cd, q), out var t))
+                    { WarmAt(ck, cp, cd, cd > 0 ? cp.From : cp.To, p.Speed, new List<int> { q }, extraM: 1e4); return -1; }
+                    if (t is { Found: true, To: { } tto } && !sim.Contains((q, tto))) { next = t; nk = q; break; }
+                }
+                if (next == null) return 1;
+                ck = nk; cp = next.To!; cd = -cd; sim.Add((ck, cp));
+            }
+            return 0;
+        }
+        int order = Play(target);
+        if (order == -1) return (null, true);
+        if (order == 0) return (null, false);
+        SnakePlays++; if (order == 1) SnakeRanOut++;
+        foreach (int c in others)
+        {
+            int r = Play(c);
+            if (r == -1) return (null, true);
+            if (r == 0) { SnakeAheadTaken++; return (c, false); }
+        }
+        return (null, false);
+    }
+
     // ── The pass next door ───────────────────────────────────────────────────────────────────────────────────
     // SPIKE_NEAR=m. The snake takes its order's pass whenever a turn onto it exists, and looks at the nearest pass still
     // to do only when none does. The search finds turns today's method did not, so "exists" came to mean a turn of
