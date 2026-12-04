@@ -1,8 +1,10 @@
 # U-turns: a planner that builds turns and checks them, in place of a rule per field shape
 
-**Status:** proposed 2026-12-02. A spike **before Release 1**, to gather the data for a decision
-made afterwards: the maintainer's exception to Release 1's "defects only". Nothing is built.
-`develop` and the present U-turn code are untouched by the spike.
+**Status:** spike done 2026-12-03, on the branch `spike/uturn-planner` (not merged, not for
+`develop`). Its report is the last section, **The spike's report**; the decision is the
+maintainer's and is not made here. The sections before it are the proposal of 2026-12-02 as it was
+written: the design in it (candidates, then one check) was dropped during the spike for a search,
+and the report says why.
 
 ## Why
 
@@ -160,3 +162,180 @@ how long the rest will take.
   its reason.
 - How long the spike takes is not known before S1 and S2 are done; they are the first report.
 - The order as an optimisation (issue #19) is not part of this: the orders stay as they are.
+
+## The spike's report (2026-12-03)
+
+**In short.** A search planner in the app, behind a switch, works 38 % more of the test fields than
+today's method (185,955 pieces of pass against 135,094, in 6,528 offline walks), plans no turn that
+leaves the field or is tighter than the radius, and never ends a pass on AutoSteer with nothing
+said. On a Raspberry Pi 4B it does its searching off the GPS cycle with no cycle over 100 ms. It is
+spike code: one simplified rig, no offset or trailed implement, no manual turn. What it shows is
+that the method works; what it does not give is the code.
+
+### What was built, and how the design changed
+
+- **S1, the scorer and the walker.** The real `GpsPipelineService` driven offline by a bicycle
+  model at 9 km/h, whole fields, every turn scored by rules that do not depend on who planned it
+  (leaves the field, tighter than the radius, implement over a hard fence, lands off the pass or
+  without 20 m of room, and more).
+- **S2, the pass table.** Every pass cut once into the stretches that can be worked. Against
+  `PassEnds.Find` it agrees within 1 m in 6,805 of 6,820 soft-fence cases on the farm fields; the
+  15 that differ were not looked at one by one. Straight passes cost under 1 ms a track; with
+  curves (a pass is a line of any shape, walked every 0.25 m against a grid of distances to the
+  fence) the table and its grid take 20 to 53 ms on the development machine and up to 1.7 s on the
+  Pi, once per field and setting.
+- **S3 as proposed did not hold.** Six Dubins shapes at a few set-backs, then one check, needed a
+  rule added for each thing the check let through (long diagonals, hooks), and beside a hard fence
+  it needed the shapes today's code has. The maintainer's question settled it: the shapes beside a
+  hard fence are new rules to fit a case, and the cases are unbounded. So the design became **what
+  is true of every turn, a cost, and a search**.
+- **The search** is Hybrid A* (Dolgov and others, 2008): poses expanded by 1.5 m straights and
+  arcs at the U-turn radius, the direct Dubins curve onto the next pass tried from each. True of
+  every turn: forward only, no tighter than the radius, the tractor the U-turn distance from fence
+  and obstacles, and beside a hard fence or an obstacle the whole implement too. The cost is
+  length, with ground in the body of the field counted three times. It knows no turn shape and no
+  kind of field; an obstacle is only ground the rig may not be on.
+- **In the app** (`AGOPENWEB_UTURN_PLANNER=search`): `YouTurnCreationService` asks the planner for
+  the path, and the state machine asks it where the pass ends, whether a pass can be landed on and
+  why not. Searches run on a worker thread, asked for ahead while the pass is driven.
+
+### The comparison
+
+Five sets of fields: the five farm fields of the job harness (704 walks), 36 generated fields with
+bays, necks, tips and slanted ends (2,304), 18 with obstacles (1,152), and curved tracks on the farm
+(64) and generated fields (2,304). Four rigs (3 m, 6 m, 12 m and 21 m implements), soft and hard
+fence, the four modes, both sides. A "piece" is one stretch of one pass.
+
+| Pieces worked | Today | Planner in the app | Search alone, offline |
+|---|---|---|---|
+| Farm | 19,712 | 24,310 | 24,207 |
+| Generated | 49,048 | 62,054 | 62,641 |
+| Obstacles | 13,067 | 33,649 | 33,735 |
+| Farm, curves | 1,688 | 2,001 | 2,002 |
+| Generated, curves | 51,579 | 63,941 | 62,736 |
+| All | 135,094 | 185,955 | 185,321 |
+
+In snake mode, which sets out to work every pass, the planner works 84.7 % of the pieces in the
+fields. Looking a few passes ahead for a pass that has an onward turn (`search2`, offline only)
+worked 243,448: a further third, not put in the app.
+
+| In 6,528 walks | Today | Planner in the app |
+|---|---|---|
+| Planned turns that leave the field | 230 | 0 |
+| Planned turns tighter than the radius | 1,157 | 0 |
+| Turns driven more than 1 m outside the fence | 112 | 0 |
+| Walks that ended 30 m outside the field | 37 | 0 |
+| Walks that ended with nothing said | 764 | 0 |
+| Tractor in an obstacle with nothing said | 702 | 0 |
+| Scorer flags on the planner's turns | | 0 in 179,404 turns |
+
+Read with care: the scorer checks what the search is built to respect, with the same rig model,
+and the walker is the spike's own referee. Today's figures are what the walker saw of today's
+code, not verified one by one; most of the silent ends and all the obstacle entries are on the
+obstacle fields, which today's turns were not built for.
+
+### What it costs
+
+- **A search:** 16 ms on average on the development machine, the slowest about 2 s; about 6 per
+  turn (the turn itself and the passes it may be asked for next).
+- **The GPS cycle:** no search runs in it. In the full run 22 cycles were over 100 ms, all within
+  a walk's first 20 cycles (start-up, the table being made).
+- **Raspberry Pi 4B** (about 12 times slower): 1.4 to 2.9 s of worker time per turn, no cycle over
+  100 ms (slowest 59 ms), an answer waited for 0.2 to 0.3 s per turn on average. Measured before
+  two later savings (below). The Pi's 10 ms control loop was never more than 300 µs late during
+  these runs (the maintainer's measurement, RT kernel).
+- **What made it cheaper:** a search stops when its best turn has not improved for 1,000 poses
+  (44 % of search time, the same ground); a search gets 0.7 of the time left on its stretch of
+  pass (late answers 7 to 0 at the Pi's speed); a landing that cannot be reached at all is refused
+  before any pose is tried (11 %, the same ground).
+- **What is still slow:** searches that run to the 5,000-pose limit and find nothing are about
+  40 % of the search time, most of it one rig (3 m implement, 6 m radius, hard fence). Whether
+  those turns exist was not traced. Giving up after 2,000 poses was tried and reverted: no gain,
+  ground lost.
+- **Not measured:** the hot-path budgets (`WorkCounters`). Allocation in the search loop is
+  heavy; it is on the worker thread, not in the cycle.
+
+### `Docs/UTURN.md`'s rules in the new design
+
+| Rule today | Becomes |
+|---|---|
+| The turn line, not the headland | A constraint of the search (the U-turn distance from the fence) |
+| One end of a pass; driven through beside the fence; the rig beside a hard fence | The pass table's cutting |
+| 20 m of room on the next pass | The table, and where the search may land |
+| The wide turn, its walk of the turn line, rounded corners, the acute tip | Nothing: the search finds the turn |
+| The loop moved in; the retry with the line moved in; `PassSeatWall` | Nothing: the search starts the turn where it fits |
+| The fallback semicircle and `LeavesField` | Nothing: no fallback; no turn found is said |
+| Hard fence: the implement's sweep, the setback loop | A constraint (the rig as a shape at every pose) |
+| The open curve's ends as a boundary; `TurnLanding` | Not done: curves are cut as the app extends them |
+| The snake's order, the nearest open pass, the arrow, the 1.5 s retry | Stay in the state machine; "nearest open pass" still builds turns to see |
+| First turn's side, the trigger, the alarm, the hand-back at 4 m, the pass shown | Stay, unchanged |
+| The manual turn | Not done (today's code) |
+| "Headland too narrow" | Not done |
+
+New with the planner, not in today's rules: a pass in stretches is worked stretch by stretch
+(bays, necks, obstacles); the longest turn is the plain turn plus 225 m; a far stretch is driven
+to only when the turn is no longer than the ground it opens; and a last word, so that the end of a
+pass is never reached on AutoSteer with no turn and nothing said.
+
+### What was harder than expected
+
+- **The referee.** The walker and the scorer had faults that looked like findings (re-plans
+  counted as turns, AutoSteer on too early, passes never marked worked, the implement measured on
+  the straight legs). Every large number had to be traced once before it could be believed.
+- **Time, once in the app.** The search alone was easy; asking for it early enough, for the right
+  passes, without searching in the cycle and without answers arriving late, took as long as the
+  search did.
+- **The snake.** The order belongs to today's code and is thrown away whenever a turn lands off
+  it. The planner makes turns today's method refuses, so the order is re-planned often, and its
+  behaviour on a field in pieces is not well understood (one field's result changes by half with a
+  rule that should not touch it).
+- **Limits are judgement, not data alone.** How long a turn may be, when a far stretch is worth
+  the drive, when to give up: each was tried two or three ways, and each first try lost ground.
+
+### What the spike did not do
+
+- The tests that touch the U-turn were not sorted into those that assert an outcome and those that
+  assert the method. With the switch off the app's 652 U-turn tests pass.
+- Offset and trailed implements, closed tracks, pivots and the manual turn use today's code. The
+  rig is a 1 m hitch and a symmetric bar.
+- The harness's J, C, P, T and U fields and the testers' fields were not walked, only the farm
+  fields and the generated ones. No scenario harness was run with the switch on.
+- A turn's path is the search's arcs and straights, not smoothed.
+
+### Open and unexplained
+
+- Normal and alternate modes on the obstacle fields lost 0.8 % between two planner runs (7,460 to
+  7,400 and 7,187 to 7,134); the change that did it was not found.
+- 203 turns over 250 m remain, most within the mode's normal step: the long way round a neck or an
+  obstacle to the next pass. Whether an operator wants them was not asked.
+- A stretch counts as worked when the tractor enters it; an operator who takes over part-way loses
+  the rest of it.
+- The test fields are too small for a 21 m implement skipping 10 passes.
+- An outside review of the spike code (4 Dec) listed more of this kind: failed searches kept for
+  an end, a stale plan searched again in the cycle, the cap on finding the nearest curve pass.
+  Real, and not seen in the runs.
+
+### What the full work would be
+
+Written again, not merged: the spike's planner is 1,440 lines in `YouTurn/Planner/` with statics
+and settings read from the environment. By this report's estimate, which is not measured:
+
+- **Kept as it is:** following a turn, the trigger and alarm, the arrow, the modes' orders, the
+  messages' path to the operator, the settings and the wire.
+- **Replaced:** building the turn (`YouTurnCreationService`, 3,050 lines with its orchestration),
+  `PassEnds`, `PassSeatWall`, `TurnLanding` and the landing checks in the pathing service.
+- **To be built that the spike has not:** the rig from `RigGeometry` (hitch, offset, trailed),
+  the manual turn as one checked candidate, open and closed curves, smoothing, the table kept per
+  field and rebuilt only for what changed, the worker as a service with its thread stated, the
+  hot-path budgets, and the U-turn tests sorted and carried over.
+- **Separate work it feeds:** the warnings before the end of a pass (50 % and 20 % left, the
+  length of a long turn at a high skip), for which the planner supplies the data.
+
+### This report's recommendation
+
+Go ahead with the search planner, as its own work after this spike, on the evidence above: the
+gain is large on every set, the faults it removes are the ones the fix history is made of, and the
+cost fits the slowest device tried. Two things should be seen first, because the walks here cannot
+show them: the planner on the scenario harnesses with the switch on, and a tester's judgement of
+the turns themselves (their shape, their length, where they start), since every figure in this
+report counts ground and rule breaks, not whether an operator would accept the turn.
