@@ -759,13 +759,14 @@ public sealed class YouTurnPathingService
         return null;
     }
 
-    /// <summary>SPIKE: the passes of the order with a stretch still to do that the snake does not go back for.</summary>
+    /// <summary>SPIKE: the passes of the order with a stretch that can be worked and is still to do when the snake ends.</summary>
     public static List<int> SnakeLeftBehind(YouTurnWorkingState turn, Func<int, bool> isWorked)
     {
         var left = new List<int>();
         if (turn.SnakeSequence is { } seq && AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.ByPiece)
             for (int i = 0; i < seq.Count; i++)
-                if (i != turn.SnakeIndex && !isWorked(seq[i]) && !left.Contains(seq[i])) left.Add(seq[i]);
+                if (i != turn.SnakeIndex && !isWorked(seq[i]) && !left.Contains(seq[i])
+                    && AgOpenWeb.Services.YouTurn.Planner.SearchTurnBuilder.Last?.HasStretchToDo(seq[i]) == true) left.Add(seq[i]);
         return left;
     }
 

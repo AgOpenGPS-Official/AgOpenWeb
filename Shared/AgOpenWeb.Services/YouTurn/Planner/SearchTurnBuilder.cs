@@ -336,6 +336,14 @@ public sealed class SearchTurnBuilder
         return sum;
     }
 
+    /// <summary>Pass k has a stretch that can be worked and is not yet.</summary>
+    public bool HasStretchToDo(int k)
+    {
+        if (_field == null || !_field.Table.Pieces.TryGetValue(k, out var pieces)) return false;
+        foreach (var q in pieces) if (!_done.Contains((k, q))) return true;
+        return false;
+    }
+
     /// <summary>Before any search: the way across to pass k2 alone is longer than the ground its stretches open, or
     /// the turn found from this pass was (<see cref="NotWorth"/>).</summary>
     public bool WorthGoingBack(int k2)

@@ -1094,10 +1094,11 @@ public sealed class YouTurnStateMachine
         if (nextPath == null)
         {
             _logger.LogDebug("[YouTurn] Snake sequence complete — field done");
-            // SPIKE: stretches not gone back for (the turn to them longer than the stretch) are named.
+            // SPIKE: the passes with a stretch still to do are named: not driven to (the turn longer than the ground it
+            // opens) or no turn onto them was found.
             var left = YouTurnPathingService.SnakeLeftBehind(turn, isWorked);
             effects.StatusMessage = left.Count == 0 ? "Field complete — all tracks worked"
-                : $"The snake is finished. Left to work by hand, the drive to them longer than the stretch: pass {string.Join(", ", left)}";
+                : $"The snake is finished. Still to work by hand: pass {string.Join(", ", left.OrderBy(k => k))}";
             SoundCreationFailed(effects);
             return;
         }
