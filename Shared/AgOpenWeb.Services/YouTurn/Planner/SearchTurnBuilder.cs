@@ -341,6 +341,8 @@ public sealed class SearchTurnBuilder
     // to do only when none does. The search finds turns today's method did not, so "exists" came to mean a turn of
     // 290 m with one of 46 m next door. With the turn onto the order's pass more than m metres longer than the plain
     // turn that far over, the shortest turn already found onto one of the passes given is taken when it is shorter.
+    // Tried on all 1,632 snake walks and left off: it loses ground at every m (150: 818 pieces of 83,397; 100: 1,647;
+    // 50: 2,359; 25: 4,844). The long turn onto the order's pass is more often right than the short one next door.
     public static readonly double? Near = double.TryParse(Environment.GetEnvironmentVariable("SPIKE_NEAR"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double nv) ? nv : null;
     public int NearTaken;
 

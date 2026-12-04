@@ -266,6 +266,9 @@ obstacle fields, which today's turns were not built for.
   lost); a fixed 250 m on a turn's length, then the plain turn plus 100 or 75 m (2 to 3.5 % of the
   ground lost; plus 225 m is kept); refusing a landing 75 m short of the longest turn (7 % more
   time for a second, hidden limit on length). A limit on length always buys time with ground.
+  In the snake, taking the pass next door when the turn onto the order's pass is far longer than
+  a plain turn (tried at 25, 50, 100 and 150 m over plain on all 1,632 snake walks): it loses
+  ground at every value, 818 pieces of 83,397 at the mildest.
 - **What is still slow:** searches that find nothing are about 215 s of the 691 s, most of them
   for a landing within reach that the rig cannot get to (a neck the tractor fits through and the
   implement does not; a landing behind the tractor past worked ground). Distance cannot tell them
@@ -325,8 +328,12 @@ pass is never reached on AutoSteer with no turn and nothing said.
 
 ### Open and unexplained
 
-- The priced way's losses, above; and two snake walks on one obstacle field (3 m implement) lost
-  76 pieces each when the longest turn was held to inside the search. Neither is traced.
+- The walks that lose ground to the search's later changes were traced: the search now finds a
+  long turn onto the snake's next pass where it found none before, and the snake takes it (269 m
+  where it used to fall back to the pass next door at 57 m). The search is right each time; the
+  walk as a whole comes out worse, because the order is planned again from wherever the turn
+  lands. Preferring the pass next door was tried and is worse overall (above). What would help
+  is an order that looks further than one turn, which the spike did not put in the app.
 - A walk's result depends a little on the machine's load: a search has a share of the time left
   on its pass, and a slower machine cuts it short. One walk gave 19 pieces alone and 1 under load.
 - Normal and alternate modes on the obstacle fields lost 0.8 % between two planner runs (7,460 to
