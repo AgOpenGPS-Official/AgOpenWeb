@@ -315,8 +315,8 @@ far longer than a plain turn (under "What it costs").
   The slowest single search has not moved: it is a search that finds a long turn and keeps
   improving it. The ground worked is the same except one obstacle walk (15 pieces to 9), one of
   the walks the priced way is known to cost. The Pi's 10 ms control loop was never more than
-  300 µs late during the earlier runs (the maintainer's measurement, RT kernel); it was not read
-  during the last one.
+  300 µs late during any of these runs, the last included (the latest tick seen 288 µs; the
+  maintainer's measurement, RT kernel).
 - **What made it cheaper**, each on the same 316 walks with the same ground worked or more:
 
   | Change | Search time |
