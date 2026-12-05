@@ -8,9 +8,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 
 /// <summary>
 /// The U-turn planner (Plans/UTURN_PLANNER_BUILD_PLAN.md): the allowed area, the pass table and
-/// the search made once for one <see cref="PlannerInputs"/>, and the questions asked of them. Built
-/// so far: the passes, where a stretch ends, and a turn (step 1.6). Which stretch comes next is
-/// step 1.7, and with it this is the <see cref="ITurnPlanner"/>.
+/// the search made once for one <see cref="PlannerInputs"/>, and the four questions asked of them
+/// (<see cref="ITurnPlanner"/>): the passes, where a stretch ends, which stretch comes next
+/// (<see cref="PassOrder"/>) and a turn.
 /// <para><b>A turn's path</b> is the line the tractor drives from where it leaves its pass to
 /// where it joins the other: points half a metre apart (<see cref="TurnSearch.PointSpacing"/>),
 /// each with the tractor's heading there, the first on the pass driven and the last on the pass
@@ -22,12 +22,13 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// <see cref="Make"/>, <see cref="Turn"/> and <see cref="ManualTurn"/> take time and are called
 /// off the GPS cycle; the rest are lookups.</para>
 /// </summary>
-public sealed class TurnPlanner
+public sealed class TurnPlanner : ITurnPlanner
 {
     private readonly AllowedArea _area;
     private readonly PassTable _table;
     private readonly TurnSearch _search;
     private readonly RigFit _rig;
+    private readonly PassOrder _order;
 
     private TurnPlanner(PlannerInputs inputs, AllowedArea area)
     {
@@ -36,6 +37,7 @@ public sealed class TurnPlanner
         _table = PassTable.Build(inputs, area);
         _search = new TurnSearch(_table);
         _rig = new RigFit(inputs, area);
+        _order = new PassOrder(_table);
     }
 
     /// <summary>A planner for these inputs. With the planner there was before, what the field's
@@ -62,6 +64,14 @@ public sealed class TurnPlanner
 
     /// <inheritdoc cref="ITurnPlanner.Locate"/>
     public Place Locate(Vec2 position, int pass, Along way) => _table.Locate(position, pass, way);
+
+    // ── 3. Which stretch comes next ─────────────────────────────────────────────────────────────
+
+    /// <inheritdoc cref="ITurnPlanner.FirstTurnSide"/>
+    public FirstSide FirstTurnSide(StretchId on, Along way, TurnMode mode) => _order.FirstTurnSide(on, way, mode);
+
+    /// <inheritdoc cref="ITurnPlanner.Next"/>
+    public NextAnswer Next(StretchId from, Along way, TurnMode mode, DriveState drive) => _order.Next(from, way, mode, drive);
 
     // ── 4. A turn ───────────────────────────────────────────────────────────────────────────────
 

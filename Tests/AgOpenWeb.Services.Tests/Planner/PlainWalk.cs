@@ -135,7 +135,8 @@ public static class PlainWalk
             if (answer.Lands != to.Stretch) res.Faults.Add($"{on.Id} to {to.Stretch}: the answer lands on {answer.Lands}");
             if (landed == null) { res.Faults.Add($"{on.Id}: the planner offered {to.Stretch}, which is no stretch"); res.End = "the planner offered a stretch that does not exist"; break; }
             if (answer.LandsAt < landed.From - 0.5 || answer.LandsAt > landed.To + 0.5) res.Faults.Add($"{on.Id} to {to.Stretch}: the turn lands outside the stretch");
-            if (Math.Abs(answer.Length - verdict.Length) > 2) res.Faults.Add($"{on.Id} to {to.Stretch}: the answer says {answer.Length:F0} m, the path measures {verdict.Length:F0} m");
+            // The judge leaves out what lies along the two passes; a path may run some metres along the pass it lands on.
+            if (answer.Length < verdict.Length - 2 || answer.Length > verdict.Length + 12) res.Faults.Add($"{on.Id} to {to.Stretch}: the answer says {answer.Length:F0} m, the path measures {verdict.Length:F0} m");
             if (mode is { Order: TurnOrder.Normal, SkipRows: > 0 } && to.Stretch.Pass != on.Id.Pass
                 && Math.Abs(to.Stretch.Pass - on.Id.Pass) % (mode.SkipRows + 1) != 0)
                 res.Faults.Add($"{on.Id} to {to.Stretch}: a pass the skip leaves out");

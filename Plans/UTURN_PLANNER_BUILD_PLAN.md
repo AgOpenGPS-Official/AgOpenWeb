@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.6 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.7 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -263,7 +263,7 @@ of 18,455 above); and a budget that runs out with a turn in hand gives that turn
 
 **1.6 The turn.** Built: `TurnPlanner`, the allowed area, the pass table and the search made once
 for one `PlannerInputs` (the area kept from the planner before where the field's shape has not
-changed), answering questions 1, 2 and 4. It is the `ITurnPlanner` when 1.7 adds question 3.
+changed), answering questions 1, 2 and 4. With 1.7 it is the `ITurnPlanner`.
 - *The automatic turn* (`Turn`): the tractor's pose and two stretches. The tractor is placed on
   its pass by its nearest point; one not yet on its stretch (driving in from the fence, through a
   notch) gets the turn planned from where the stretch begins. A stretch there is none of is
@@ -295,16 +295,44 @@ here, 108 where no turn fits, 49 the pass not in the field, 5 the budget spent, 
 
 Not built: no turn is made from a ring that has no end (1.3); the order never asks for one (1.7).
 
-**1.7 The order.** A refused turn is not the end (Settled, below): the answer is a list, the
-mode's next pass first and its further passes after. A stretch that ends at an obstacle with more of the same pass beyond it is
-driven round (Settled, below): the rest of the pass comes before the next pass, in every mode. A stretch too short to be worth a turn in and a turn out (the pocket between two
-obstacles of the round) is settled here too. Then:  Question 3: the next stretch in each mode over a table in pieces, the first
-turn's side from where there is ground, a far stretch only when the turn is no longer than the
-ground it opens. Today this is spread over the state machine and `YouTurnPathingService`, and it
-is where the spike understood least (the snake's order thrown away after a turn off it). The
-order stays one turn ahead, as now; the route over a whole field (issue #19) is not part of this.
-Not carried over, each measured and worse: the pass next door, looking turns ahead by cost, the
-snake's dead-end guard, a tighter limit on length.
+**1.7 The order.** Built: `PassOrder` (question 3), and with it `TurnPlanner` is the
+`ITurnPlanner`. It keeps nothing: the answer comes from the stretch the tractor is on, the way it
+drives, the mode, the side the work goes and the stretches worked. So after a refused turn, a
+turn by hand or a drive elsewhere the order goes on from where the tractor is; there is no
+pattern to lose (the snake's order thrown away after a turn off it was the spike's weakest part).
+- *The answer is a list* (at most 8 stretches from 5 passes), the mode's choice first. A refused
+  turn is not the end (Settled, below): the caller asks for a turn onto each in order.
+- *Round the obstacle*: a stretch that ends at an obstacle is followed by the rest of its pass,
+  the same way, in every mode. A pocket between two obstacles with the landing room at neither
+  end has no turn onto it: it is passed over for the stretch beyond, and on another pass it comes
+  last in the list, for its reason. Such stretches are the operator's, by hand.
+- *Normal*: the pass the rows skipped plus one over, then the ones after at the same step, never
+  one the skip leaves out; with that side done, the other side. *Alternate*: AgOpenGPS's pattern
+  (out by the step, back by one less) read from what is worked, and tested against the present
+  `AdvanceAlternate` for skips of 1, 2, 3 and 5; where that pattern runs off the field the order
+  goes on with what is left. *Snake*: every step-th pass out, the ones between on the way back.
+- *A pass in pieces*: the stretches not worked, nearest first, each driven the way that begins
+  nearer (or the only way it can be landed on).
+- *The first turn's side*: the metres of the mode's next pass that lie in the work area, each
+  side; a side counts with the landing room; with both, the side with more of the field; with
+  neither, the one with more ground.
+- *How far round is still "round it"* (was Open): a stretch further off than it is long is not
+  offered. Measured both ways on 47 fields: without the rule 687 moves by hand in place of 695,
+  and the turns longer (99 % under 127 m in place of 117 m, the longest 398 m in place of 368 m).
+  The rule stays; it decides little.
+
+The plain walk now runs on the planner (`PlannerWalkTests`: 47 fields in the test run, one case
+in thirteen by hand). 426 fields, all four modes: every field worked to the end with no stretch
+left, 24,354 turns, none breaking a rule; half under 35 m, 99 % under 120 m, the longest 369 m.
+4,354 moves by hand, 2,180 of them onto a stretch no turn may land on (2,423 such stretches);
+most of the rest are the 20 m landing room at an end. 48 fields needed no hand at all. The farm
+fields carry over half the hand moves on 30 fields (many obstacles, many short pieces). A field
+takes 6.4 s of planning at the mean, 92 s at the most, on a busy machine.
+
+Not built, and not asked of the order: the route over a whole field (issue #19). Not carried
+over, each measured and worse in the spike: the pass next door, looking turns ahead by cost, the
+snake's dead-end guard, a tighter limit on length. For Phase 2 to look at: skip mode ends with
+the passes between left to the operator (as now), so its walk has the most moves by hand.
 
 **1.8 The present tests.** The 836 tests that touch the U-turn are sorted: those that assert what
 the operator gets from a turn become tests of the planner here; those about the trigger, the arrow
@@ -426,8 +454,3 @@ again as the planner's rules.
 
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
-- **How far round is still "round it".** Round a pole is a few metres; round a deep bay on every
-  pass is the bay's edge driven twice per pass, where working one side of the bay and then the
-  other is one long move. The spike's rule was that a far stretch is driven to only when the turn
-  is no longer than the ground it opens. To be settled in 1.7 with the plain walk on the bay and
-  neck fields: both ways measured by ground worked, moves by hand and metres driven off the passes.
