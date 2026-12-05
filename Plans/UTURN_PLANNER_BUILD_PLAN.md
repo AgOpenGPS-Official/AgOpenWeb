@@ -120,7 +120,8 @@ question from the tractor's pose with its own reason when refused. The path leav
 follower takes (point spacing, headings). Whether a turn may cross itself is decided here: the
 spike's did, and the follower had to be changed for it.
 
-**1.7 The order.** A stretch that ends at an obstacle with more of the same pass beyond it is
+**1.7 The order.** A refused turn is not the end (Settled, below): the answer is a list, the
+mode's next pass first and its further passes after. A stretch that ends at an obstacle with more of the same pass beyond it is
 driven round (Settled, below): the rest of the pass comes before the next pass, in every mode. A stretch too short to be worth a turn in and a turn out (the pocket between two
 obstacles of the round) is settled here too. Then:  Question 3: the next stretch in each mode over a table in pieces, the first
 turn's side from where there is ground, a far stretch only when the turn is no longer than the
@@ -140,8 +141,9 @@ removal with it.
 
 **Phase 1 is done when**
 - over every field, mode, tool width and skip of 1.1, the judge finds no rule broken in any turn;
-- every stretch the plain walk leaves unworked has a reason, and each kind of reason has been
-  looked at on at least one field and found true;
+- the plain walk, going on by hand where there is no turn, works every stretch of every field;
+  every move by hand has the planner's reason, and each kind of reason has been looked at on at
+  least one field and found true;
 - on the three fields driven in AgOpenGPS the plain walk works at least what AgOpenGPS did;
 - offset and trailed tools, the manual turn, open and closed curves are answered by the planner
   (or, for pivots, decided otherwise in 1.3);
@@ -225,11 +227,26 @@ again as the planner's rules.
   spike turned onto the next pass and left what lay beyond, half the field.) The job harness's
   obstacle fields expect the present method (through the obstacle, sections closed); their
   expectation is written again on purpose, with Phase 2.
+- **The field gets worked, one way or another** (the maintainer, 2026-12-04: nobody leaves ground
+  unworked that they can reach by hand, or by a long turn they agreed to). What follows from it:
+  - *A refused turn is not the end.* The order (1.7) gives the mode's next pass first, then the
+    mode's further passes on that side, nearest first, never one that skip mode leaves out; the
+    operator is told only when none of them has a turn, with the reason for the nearest.
+  - *What is beyond Max Turn Length is said as that*: the turn's length and the setting, so the
+    operator raises the setting or drives there. It is not "the field is done".
+  - *After a drive by hand the work goes on.* Wherever AutoSteer is switched on again, the planner
+    answers from there with what is still unworked (Phase 2: the drive's state outlives a
+    hand-over).
+  - *It is measured that way.* The spike's walker and the job harness stop at the first "take
+    over", so they count a refusal as everything after it lost (the 2 to 3.5 % for a 250 m limit
+    is that). The plain walk goes on by hand, to the nearest stretch not worked, and reports the
+    ground the planner worked before any hand move, the moves by hand, and what no one could
+    work. Phase 1's measure of a setting or a rule is the first two, not ground "lost".
+- **Max Turn Length's default: 400 m, proposed** from the spike's full run (181,000 turns: half
+  under 34 m, 99 % under 136 m, 99.9 % under 247 m, the longest 368 m). It refuses nothing the
+  spike made; the operator lowers it. Not yet agreed.
 
 ## Open
 
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
-
-- **Max Turn Length's default**, taken in 1.1 from the spike's turn lengths. The spike's own limit
-  (the plain turn plus 225 m) is not one number: a fixed 250 m lost 2 to 3.5 % of the ground.
