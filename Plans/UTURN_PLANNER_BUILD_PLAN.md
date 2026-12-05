@@ -245,8 +245,21 @@ again as the planner's rules.
 - **Max Turn Length's default: 400 m, proposed** from the spike's full run (181,000 turns: half
   under 34 m, 99 % under 136 m, 99.9 % under 247 m, the longest 368 m). It refuses nothing the
   spike made; the operator lowers it. Not yet agreed.
+- **A neck or a bay is an obstacle that happens to be part of the fence** (the maintainer,
+  2026-12-04: the constriction of a neck is like part of a round obstacle, the corner of a bay
+  like part of a square one). So there is one rule, not two: whatever ends a stretch, where the
+  pass has another stretch beyond it, the rest of the same pass comes first, reached by a turn
+  round what is in the way, and the next pass only when no such turn is found. The search already
+  makes no difference between them (both are ground the rig may not be on); the order (1.7) and
+  the cause given to the operator must not either. The job that starts in the notch of Quinta
+  Torta (J5 of the round) is this case.
 
 ## Open
 
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
+- **How far round is still "round it".** Round a pole is a few metres; round a deep bay on every
+  pass is the bay's edge driven twice per pass, where working one side of the bay and then the
+  other is one long move. The spike's rule was that a far stretch is driven to only when the turn
+  is no longer than the ground it opens. To be settled in 1.7 with the plain walk on the bay and
+  neck fields: both ways measured by ground worked, moves by hand and metres driven off the passes.
