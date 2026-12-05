@@ -24,7 +24,8 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// <list type="bullet">
 /// <item>it can be <i>driven</i> where the tractor is inside the fence, beside a hard fence the
 /// whole implement is too, the tractor is the U-turn distance from every obstacle and the
-/// implement is off them;</item>
+/// implement is off them (the implement where <see cref="RigFit"/> puts it behind a tractor
+/// driving straight);</item>
 /// <item>it is <i>inside the turn line</i> where the tractor is the U-turn distance inside the
 /// fence. Only there can a turn begin or land.</item>
 /// </list>
@@ -35,7 +36,7 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// J14): the stretch ends before it.</para>
 /// <para><b>A tool to one side.</b> The tractor steers beside the pass, on one side going with
 /// the track and on the other coming back. A stretch is ground that can be worked either way: the
-/// tractor's place on both sides is asked. Step 1.4 (the rig) may make that finer.</para>
+/// tractor's place on both sides is asked, and the implement's behind it each way.</para>
 /// <para><b>Thread.</b> A table does not change once built: any thread may read it, and two at
 /// once. <see cref="Build"/> uses the thread pool and is called off the GPS cycle. No answer
 /// allocates but <see cref="Locate"/>'s one <see cref="Place"/>.</para>
@@ -50,7 +51,6 @@ public sealed class PassTable
     public const double InsideFence = 0.5;
 
     private const double RunOn = 10.0;        // an AB line is carried this far past the fence
-    private const double BarStep = 1.0;       // the implement is looked at every metre across, or less
 
     private readonly int _first;
     private readonly Line?[] _lines;
@@ -180,9 +180,13 @@ public sealed class PassTable
         var margin = new float[count];   // metres inside the turn line; negative outside it
 
         double fromBoundary = inputs.Settings.DistanceFromBoundary;
-        double side = inputs.Rig.Tool.Offset, half = Math.Max(0, inputs.Rig.Tool.Width / 2);
+        double side = inputs.Rig.Tool.Offset;
         bool hard = inputs.Field.FenceIsHard, obstacles = inputs.Field.Obstacles.Count > 0;
-        int across = Math.Max(2, (int)Math.Ceiling(2 * half / BarStep));
+        var rig = new RigFit(inputs, area);
+        double reach = rig.Reach + 1;
+        // Driving a pass the implement is inside a hard fence and off every obstacle; how far, a turn's matter.
+        double offFence = hard ? AllowedArea.ReadsTooFarBy : double.NegativeInfinity;
+        double offObstacle = obstacles ? AllowedArea.ReadsTooFarBy : double.NegativeInfinity;
         bool anyBlocked = false;
 
         for (int i = 0; i < count; i++)
@@ -190,27 +194,25 @@ public sealed class PassTable
             var (e, n, h) = line.At(line.S0 + i * step);
             double re = Math.Cos(h), rn = -Math.Sin(h);   // a metre to the right of the pass
 
-            // The tractor: on the pass, or with a tool to one side beside it, on either side.
-            double fence = area.ToFence(e - re * side, n - rn * side), obstacle = area.ToObstacle(e - re * side, n - rn * side);
-            if (side != 0)
-            {
-                fence = Math.Min(fence, area.ToFence(e + re * side, n + rn * side));
-                obstacle = Math.Min(obstacle, area.ToObstacle(e + re * side, n + rn * side));
-            }
+            // The tractor going with the track and coming back: on the pass, or with a tool to one side beside it.
+            var with = new Vec3(e - re * side, n - rn * side, h);
+            var against = new Vec3(e + re * side, n + rn * side, h + Math.PI);
+            double fence = Math.Min(area.ToFence(with.Easting, with.Northing), area.ToFence(against.Easting, against.Northing));
+            double obstacle = Math.Min(area.ToObstacle(with.Easting, with.Northing), area.ToObstacle(against.Easting, against.Northing));
             margin[i] = (float)(fence - fromBoundary);
             inField |= fence > 0;
             var b = fence <= InsideFence ? Block.Fence : obstacle < fromBoundary ? Block.Obstacle : Block.None;
 
-            // The implement, from end to end: inside a hard fence, and off every obstacle. Not asked
-            // where the nearest fence or obstacle is further off than the implement reaches.
-            double reach = half + Math.Abs(side) + 1;
+            // The implement, straight behind the tractor either way. Not asked where the nearest
+            // fence or obstacle is further off than any of it reaches.
             if (b == Block.None && ((hard && fence < reach) || (obstacles && obstacle < reach)))
-                for (int k = 0; k <= across && b == Block.None; k++)
-                {
-                    double o = -half + 2 * half * k / across, be = e + re * o, bn = n + rn * o;
-                    if (hard && area.ToFence(be, bn) <= AllowedArea.ReadsTooFarBy) b = Block.Fence;
-                    else if (obstacles && area.ToObstacle(be, bn) <= AllowedArea.ReadsTooFarBy) b = Block.Obstacle;
-                }
+            {
+                var behindWith = rig.Start(with); var behindAgainst = rig.Start(against);
+                if (hard && !(rig.ImplementKeeps(with, behindWith, offFence, double.NegativeInfinity)
+                        && rig.ImplementKeeps(against, behindAgainst, offFence, double.NegativeInfinity))) b = Block.Fence;
+                else if (obstacles && !(rig.ImplementKeeps(with, behindWith, double.NegativeInfinity, offObstacle)
+                        && rig.ImplementKeeps(against, behindAgainst, double.NegativeInfinity, offObstacle))) b = Block.Obstacle;
+            }
             block[i] = b;
             anyBlocked |= b != Block.None;
         }

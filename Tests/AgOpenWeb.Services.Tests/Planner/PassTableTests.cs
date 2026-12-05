@@ -158,7 +158,9 @@ public class PassTableTests
         // A 21 m implement: pass 1 runs at 31.5 m, the tractor 8.5 m from the pond and the implement over it.
         var cut = Table(Rectangle, width: 21, obstacles: Square(40, 90, 20)).Stretches(1);
         Assert.That(cut, Has.Count.EqualTo(2));
-        Assert.That(cut[0].To, Is.EqualTo(90).Within(0.5));
+        // The implement is a metre behind the tractor: coming back it reaches the pond a metre sooner.
+        Assert.That(cut[0].To, Is.EqualTo(89).Within(0.5));
+        Assert.That(cut[1].From, Is.EqualTo(111).Within(0.5));
         Assert.That(cut[0].High.Cause, Is.EqualTo(EndCause.Obstacle));
         // A 12 m one on pass 2 (30 m) ends 4 m short of it: whole.
         Assert.That(Table(Rectangle, width: 12, obstacles: Square(40, 90, 20)).Stretches(2), Has.Count.EqualTo(1));
