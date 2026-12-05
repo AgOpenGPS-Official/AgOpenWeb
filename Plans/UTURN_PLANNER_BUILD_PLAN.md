@@ -1,7 +1,9 @@
 # The U-turn planner: built for production, then wired into the app
 
 **Status:** agreed 2026-12-04; Phase 1 in progress (step 1.1 built). It follows the spike of
-[UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
+[UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it. The spike's
+figures (its last full run walk by walk, the harness round's reports) are in
+[uturn-spike/](uturn-spike/).
 
 ## Decided
 
@@ -41,7 +43,8 @@ cancellation and is the same on every machine.
 
 ## The round, traced (2026-12-04)
 
-Each new finding of the round followed from its evidence (`~/Documents/AgOpenWeb-spike-round-planner/`)
+Each new finding of the round followed from its evidence (the dumps, kept by the maintainer; the
+reports are in [uturn-spike/harness-round/](uturn-spike/harness-round/))
 to its cause, by reading the dumps, the logs and the code. None is reproduced in a test yet; where
 a cause rests on an inference it says so.
 
