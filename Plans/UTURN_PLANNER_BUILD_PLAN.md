@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 and 1.2 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.3 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -107,10 +107,57 @@ table's: a pass is carried on past the end of its curve to the fence unless that
 line's real end (the app's own `CurvePass` says which), and there the stretch ends with the cause
 "the line ends".
 
-**1.3 The pass table.** Question 1 and 2, for straight lines, curves, open curves and closed
-tracks. The 15 cases of 6,820 where the spike's table and `PassEnds.Find` differed are looked at
-one by one. Whether a pivot's rings are passes of this table or pivots keep no automatic turn is
-decided here from what today's code does for them.
+**1.3 The pass table.** Built (`PassTable`): questions 1 and 2. Every pass is a line of any shape,
+the one the app makes for it (an AB line, a curve's pass with no bend tighter than the U-turn
+radius and run on past its ends, a closed track's ring, a pivot's circle), walked every quarter
+metre against the allowed area and cut into stretches by the present method's own rules
+(`PassEnds`): driven where the tractor is in the field, inside the turn line where it is the U-turn
+distance from the fence; nearer than that and back again is driven through; a run under the
+landing room at the outer end is left off. The biggest farm field's 200 passes take 10 to 20 ms on
+the development machine, a curve of 249 points 40 ms.
+
+Held three ways. On fields whose answers anyone can work out. On the corpus (692 tables, 432 of
+them curves, 56,000 stretches) against the fence and the obstacles themselves, edge by edge: no
+stretch has the tractor out of the field, nearer an obstacle than the U-turn distance, or the
+implement over a hard fence or on an obstacle, and the table's line is the app's. And against
+`PassEnds.Find` as the state machine asks it, on the farm fields' AB lines with a soft fence:
+7,228 pass ends, 6,671 the same within a metre. The 557 that differ, each sorted by what the fence
+itself says between the two ends:
+
+- 538: today's turn line is not round that part of the field. The fence moved in by the U-turn
+  distance falls into several pieces where a field has a neck, and the app keeps the largest
+  (`PolygonOffsetService.CreateInwardOffset`). The table has every piece.
+- 12 (six passes): the pass comes within half a metre of the fence (3 to 46 cm) and today drives
+  on. The table ends the stretch there: it drives a pass only where the tractor's middle is half
+  a metre inside the fence (`PassTable.InsideFence`). The one rule of the two that differs by
+  intent; half a tractor is over the fence there.
+- 5: a stretch of 0.3 to 1.5 m, shorter than the spacing of the points today walks, or a corner of
+  the fence the pass cuts by 3 cm between two of them. Today's walk steps over both.
+- 2: a run of 17.5 m that today's points measure as 20 m and drive on to, and one of 20.7 m they
+  measure as under 20 and stop before. By today's own rule the table is right in both.
+
+None is a fault of the table (the test fails if one ever is).
+
+Decided here:
+
+- **A pivot's circles are passes of this table**, as a closed track's rings are. A ring that can be
+  driven all the way round is one stretch with no end (`EndCause.NoEnd`): no turn is made from it,
+  as today, and the operator moves to the next ring. A ring the fence cuts is a pass with two ends
+  like any other, turned at.
+- **A pass beside an obstacle** ends where the tractor comes within the U-turn distance of it, or
+  where the implement would be on it. The spike kept the whole implement the U-turn distance off
+  on a pass too, which left a pass unworked that ran clear of a pole by metres.
+- **A tool to one side**: the tractor steers on one side of the pass going with the track and on
+  the other coming back. A stretch is ground that can be worked either way, so the tractor's place
+  on both sides is asked. Step 1.4 may make this finer.
+- **Which passes are in the table**: those a point of the fence lies beside, then outwards either
+  way until five running have no ground in the field (a ring in the middle of a field has all the
+  fence on one side of it).
+
+Left for later steps: `Locate` takes a point to the nearest place on the pass, and on a curve that
+comes back past itself the nearest place can be on the wrong limb (2.2, where the tractor's last
+place is known); the wiring must show that the headings the app's track points carry are the ones
+`CurveProcessing.CalculateHeadings` gives (2.1).
 
 **1.4 The rig.** From `RigGeometry`: hitch length, a tool to one side, a trailed tool. An offset
 tool moves where the tractor lands so that the tool is on its pass. A trailed tool's place depends
@@ -160,7 +207,7 @@ removal with it.
   least one field and found true;
 - on the three fields driven in AgOpenGPS the plain walk works at least what AgOpenGPS did;
 - offset and trailed tools, the manual turn, open and closed curves are answered by the planner
-  (or, for pivots, decided otherwise in 1.3);
+  (a pivot's whole ring has no turn: 1.3);
 - the same input gives the same answer on the development machine and the Pi;
 - the cost on the Pi is no worse than the spike's (0.5 / 1.3 / 0.5 s of search per turn, slowest
   search 7 s);
@@ -229,7 +276,8 @@ again as the planner's rules.
   whatever is picked is wrong for some of the users. In Phase 1 it is one of the planner's options
   (1.1) and the search holds to it (1.5); a turn refused for it says so, with the length it would
   have needed. In Phase 2 it becomes a U-turn setting (config, wire, the settings page, `en.json`).
-- **Pivots** are decided in 1.3, from what the present method does for them.
+- **Pivots**: a pivot's circles are passes of the table, as a closed track's rings are (1.3). A
+  ring that can be driven all the way round has no end and no turn is made from it, as today.
 - **Max Turn Length counts the whole turn, in metres**: what the operator sees on the map. A low
   value refuses every turn of a wide tool at a high skip (a 21 m tool skipping 10 passes has a
   plain turn of over 230 m), so the refusal names the setting and the length the turn needs.
