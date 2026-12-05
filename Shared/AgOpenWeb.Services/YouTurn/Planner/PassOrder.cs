@@ -228,18 +228,8 @@ internal sealed class PassOrder
         for (double s = nearest.From + 0.5; s < nearest.To; s += 1)
         {
             var p = _table.PointOn(pass, s, Along.WithTrack);
-            if (Inside(work, p.Easting, p.Northing)) metres += 1;
+            if (GeometryMath.IsPointInPolygon(work, p)) metres += 1;
         }
         return metres;
-    }
-
-    private static bool Inside(IReadOnlyList<Vec2> ring, double e, double n)
-    {
-        bool inside = false;
-        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
-            if ((ring[i].Northing > n) != (ring[j].Northing > n)
-                && e < (ring[j].Easting - ring[i].Easting) * (n - ring[i].Northing) / (ring[j].Northing - ring[i].Northing) + ring[i].Easting)
-                inside = !inside;
-        return inside;
     }
 }
