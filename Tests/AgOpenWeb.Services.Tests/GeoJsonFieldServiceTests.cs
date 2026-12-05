@@ -161,6 +161,31 @@ public class GeoJsonFieldServiceTests
     }
 
     [Test]
+    public void SaveAndLoad_TheWidthATracksPassWasCountedIn_IsKept_AndLeftOutWhenNotKnown()
+    {
+        // nudgeDistance is the pass times this width plus the nudge (TrackPassPosition)
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Kept", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = -128, PassWidth = 8 },
+            new() { Name = "Not known", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 0.4 },
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(loaded[0].PassWidth, Is.EqualTo(8).Within(1e-9));
+        Assert.That(loaded[0].NudgeDistance, Is.EqualTo(-128).Within(1e-9));
+        Assert.That(loaded[0].UnknownProperties, Is.Null.Or.Empty, "a key the app reads is never kept as unknown");
+        Assert.That(loaded[1].PassWidth, Is.EqualTo(0));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"passWidth\"").Count, Is.EqualTo(1),
+            "written only where it is known: a file without it reads as before");
+    }
+
+    [Test]
     public void SaveAndLoad_TrackHeadings_AreSegmentHeadings()
     {
         // A track's headings are worked out again on load: each point takes the heading of the
