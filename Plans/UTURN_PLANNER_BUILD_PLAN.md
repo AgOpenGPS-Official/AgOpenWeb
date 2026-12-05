@@ -193,13 +193,11 @@ again as the planner's rules.
   (1.1) and the search holds to it (1.5); a turn refused for it says so, with the length it would
   have needed. In Phase 2 it becomes a U-turn setting (config, wire, the settings page, `en.json`).
 - **Pivots** are decided in 1.3, from what the present method does for them.
+- **Max Turn Length counts the whole turn, in metres**: what the operator sees on the map. A low
+  value refuses every turn of a wide tool at a high skip (a 21 m tool skipping 10 passes has a
+  plain turn of over 230 m), so the refusal names the setting and the length the turn needs.
 
 ## Open
 
-- **What Max Turn Length counts, and its default.** The spike's limit was the plain turn (half
-  circle and the passes crossed) plus 225 m, because a fixed 250 m lost 2 to 3.5 % of the ground:
-  with a 21 m tool skipping 10 passes the plain turn alone is over 230 m. Two ways: the whole
-  turn in metres (what the operator reads on the map, but a low value refuses every turn of a wide
-  tool at a high skip), or the detour allowed beyond the plain turn (never refuses a plain turn,
-  harder to explain). Proposed: the whole turn in metres, the refusal naming the setting, and the
-  default taken from the spike's turn lengths in 1.1.
+- **Max Turn Length's default**, taken in 1.1 from the spike's turn lengths. The spike's own limit
+  (the plain turn plus 225 m) is not one number: a fixed 250 m lost 2 to 3.5 % of the ground.
