@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (step 1.1 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 and 1.2 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -89,9 +89,23 @@ The fields: the farm fields and the generated ones the spike used, and those it 
 harness's J, C, P, T and U fields, the testers' fields in the tests, and the twelve exported for
 AgOpenGPS with what AgOpenGPS did on the three driven.
 
-**1.2 The allowed area.** The fence moved in, less each obstacle, as a grid of distances; built
-once per field and setting, and again only for what changed. Open curves' ends (`CurveEndOpening`
-today) are settled here: the spike cut curves as the app extends them and left this open.
+**1.2 The allowed area.** Built (`AllowedArea`): how far any point is inside the fence and from
+the nearest obstacle, on a grid of points half a metre apart, read between them. It is made from
+the field's shape alone, so the U-turn distance, the radius and the rig change nothing in it, and a
+new area keeps the part of the one before whose shape is the same (an obstacle added leaves the
+fence's distances). Held against distances worked out edge by edge at 236,000 points over the
+corpus: on allowed ground within 15 m of a fence or an obstacle it reads at most 0.18 m short (on
+the line into a corner) and at most 0.08 m too far (within a metre of an obstacle's corner). The
+biggest farm field with its 82 obstacles takes 22 ms on the development machine, 40 ms with a
+fence point every 2 m.
+
+Open curves' ends are settled: **the area needs nothing for them.** The present method gives the
+U-turn a boundary of its own across the opening of a curve whose ends face each other
+(`CurveEndOpening`), because it builds a turn against a turn line. The planner turns on any ground
+it may drive on, and the opening is such ground. What is left of the question is the pass
+table's: a pass is carried on past the end of its curve to the fence unless that end is the
+line's real end (the app's own `CurvePass` says which), and there the stretch ends with the cause
+"the line ends".
 
 **1.3 The pass table.** Question 1 and 2, for straight lines, curves, open curves and closed
 tracks. The 15 cases of 6,820 where the spike's table and `PassEnds.Find` differed are looked at
