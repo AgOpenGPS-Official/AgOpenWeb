@@ -1,0 +1,257 @@
+# The U-turn planner: built for production, then wired into the app
+
+**Status:** agreed 2026-12-04; Phase 1 in progress (step 1.1 built). It follows the spike of
+[UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
+
+## Decided
+
+- **The search planner replaces the present U-turn method** (the maintainer, 2026-12-04). The present
+  method does worse than AgOpenGPS on the fields compared and needs a fix per field shape.
+- **Nothing of the spike's code is kept.** It was written to learn from: statics, settings read from
+  the environment, one simplified rig. Its wiring into the app failed the scenario harnesses (24 new
+  findings, none gone; the spike's report has the round). What is kept is what it showed: the
+  method, the settings that work, and the things that were tried and lost ground.
+- **Two phases, in this order.** Phase 1 makes the planner fit for production as a component with
+  no part of the app in it. Phase 2 wires it in. The spike did both at once and could not tell a
+  fault of the planner from a fault of the wiring; the order here is so that each can be told.
+
+## What "the planner" is
+
+One component that answers questions about a field and never acts. It is given the field (fence,
+obstacles, which are hard), the track with its nudge, the rig, and the operator's U-turn settings.
+It answers:
+
+1. **The passes**: every pass cut into the stretches that can be worked, each with its two ends,
+   and at each end whether a turn may land there and, if not, why.
+2. **Where this stretch ends** ahead of the tractor, how far that is, and what ends it (fence,
+   obstacle, end of the line). The warnings work reads this; it is not built here.
+3. **Which stretch comes next** in the mode driven (normal, alternate skip, snake), and which side
+   the first turn goes.
+4. **A turn** from a pose on one stretch onto the end of another: a path, or no turn and the reason
+   in words for the operator. The manual turn is the same question from where the tractor is now.
+
+True of every turn it returns, checked by a judge that is not part of it: forward only, no bend
+tighter than `UTurnRadius`, the tractor `UTurnDistanceFromBoundary` from fence and obstacles, beside
+a hard fence or an obstacle the whole implement too, landing on the pass along it with 20 m of
+room. In skip mode it never lands on a pass the mode leaves out: those are the operator's.
+
+It holds no state of a drive (what is worked, what was asked before): the caller passes that in.
+It knows nothing of the state machine, the GPS cycle or threads; a search takes a budget and a
+cancellation and is the same on every machine.
+
+## The round, traced (2026-12-04)
+
+Each new finding of the round followed from its evidence (`~/Documents/AgOpenWeb-spike-round-planner/`)
+to its cause, by reading the dumps, the logs and the code. None is reproduced in a test yet; where
+a cause rests on an inference it says so.
+
+| Finding | Cause | Belongs to |
+|---|---|---|
+| First turn points at the edge (39 jobs) | The spike answered "is this pass inside?" from the pass table, which is cut at the turn line (2 m in). The first turn's side asks it of the operator's headland with 20 m needed; both were dropped, both sides had "ground", and the tie went to the edge | The spike's wiring |
+| A turn "executing" 40 s after landing (24 jobs) | The turns ended on time, at the end of their path. The harness counts the tractor "on the pass" on any pass line, heading right, and these turns loop past one mid-turn. Behind it: the search gave a 133 m turn onto the neighbouring pass (16 m the wrong way, then 85 m across worked ground) where the present method's is about 74 m; one on another field crosses itself. Why the search chose them is not known | The harness's rule; and **the planner** |
+| Manual turn not started; its settings without effect; 25 m out of the field; 8 m overlap (3 harnesses) | One cause. The spike's follower keeps how far along a turn the tractor is and starts again only for a new list object; the manual path is one list, refilled. From the second manual turn on, the turn was "complete" in the cycle it started: the pass moved with no turn driven, and guidance swerved the tractor across the headland and out | The spike's wiring (the follower) |
+| "The end of this pass is behind", T8 | The same follower: it looks only ahead of where the tractor was, so backing up 7 m mid-turn read as leaving the path and the turn was dropped | The spike's wiring (the follower) |
+| "The end of this pass is behind", J5 | The pass crosses the field twice with a notch outside the fence between; the job starts in the notch, driving onto the second stretch. The spike's rule saw "past the end of a stretch, on none" and did not look for a stretch ahead | The spike's wiring |
+| Offset tool 3 m beside its pass, J8 | The present builder made every turn (the spike hands offset tools to it), with the spike's follower still on: a turn joined 17 m along its path, on a pass shorter than the entry leg, was "complete" at once. Says nothing about an offset rig in the planner, which never ran | The spike's wiring (the follower) |
+| Refused with 78 % left, J6 | The spike's last word spoke in the tick a turn completed, on the distance to the end of the pass just left (0.1 m). The planner was never asked | The spike's wiring |
+| 49 % unworked, J2 | **The design.** 13 obstacles, eleven of 1 to 7 m², none marked drive-through. The present method drives through them with the sections closed and sprays 98.5 %. The planner ends the stretch at each (rightly: the tractor may not be on it) and in normal mode turns onto the next pass; nothing comes back for the stretch beyond. About 1,500 of 4,200 m of pass driven | **The planner (the order)**, and the harness's expectation |
+| Field left in J3, C9, U2, T12 | The same stop and the same ground on both sides; only the message's words differ | Nothing |
+| Look-ahead, turn-off delay, sections or zones (settings sweep) | The probe's own noise: its baseline runs differ by more than the effect. AutoSteer is off in it and no turn is made. The same noise on `develop` | Not the planner; the harness |
+| `editDragIdx is not defined` (web client) | A load-order race in the page, on `develop` too: `map-input.js` reads a variable `tracks.js` declares later | Not the planner; its own issue |
+
+**What it comes to.** Of the round's new findings, four causes are the spike's wiring: one table
+made to answer a question about another area, a follower that cannot take a path joined late, a
+refilled list or a tractor backing up, and two of the spike's own rules about the end of a pass.
+Two are the planner's and change Phase 1: **obstacles and the order** (settled below: round it), and **long turns
+onto the neighbouring pass** (1.5). The rest is not the planner's.
+
+**What the wiring faults have in common**, for Phase 2: each was a spike change switched on by one
+global switch while the present code ran beside it, or a planner answer slipped into a present
+helper with other arguments. Phase 2 has one builder for every rig before the switch is turned,
+and no helper answers from two sources.
+
+## Phase 1: the planner
+
+Each step ends with tests that run in the unit test projects, offline, with no app. The steps land
+in this order because each is the ground the next is tested on.
+
+**1.1 The contract and the referee.** The types of the four questions and their answers, and the
+options (the spike's settings that are kept, as one record with defaults, none from the
+environment). Then, before any planner code, the two test tools:
+- *The judge*: the spike's scorer written again. It takes a field, a rig and any path and says
+  which rule it breaks. It shares no code with the planner.
+- *The plain walk*: a field worked from the planner's answers alone, the tractor placed exactly on
+  each path, no pipeline and no steering. It says which stretches were worked and, for each that
+  was not, the reason the planner gave. It is deterministic, so a change in its result is a change
+  in the planner.
+
+The fields: the farm fields and the generated ones the spike used, and those it did not: the job
+harness's J, C, P, T and U fields, the testers' fields in the tests, and the twelve exported for
+AgOpenGPS with what AgOpenGPS did on the three driven.
+
+**1.2 The allowed area.** The fence moved in, less each obstacle, as a grid of distances; built
+once per field and setting, and again only for what changed. Open curves' ends (`CurveEndOpening`
+today) are settled here: the spike cut curves as the app extends them and left this open.
+
+**1.3 The pass table.** Question 1 and 2, for straight lines, curves, open curves and closed
+tracks. The 15 cases of 6,820 where the spike's table and `PassEnds.Find` differed are looked at
+one by one. Whether a pivot's rings are passes of this table or pivots keep no automatic turn is
+decided here from what today's code does for them.
+
+**1.4 The rig.** From `RigGeometry`: hitch length, a tool to one side, a trailed tool. An offset
+tool moves where the tractor lands so that the tool is on its pass. A trailed tool's place depends
+on the path behind it, which a search over poses does not carry: the proposal is to search with a
+shape that covers it and then check the turn found with the tool trailed along it, searching on if
+it fails. This is the step most likely to change the design, so it comes before the search is
+finished, not after.
+
+**1.5 The search.** First, the two long turns of the round (Olival pass 3 to 4, 133 m; Quinta
+pass -28 to -27, 116 m, crossing itself) are run again on their fields until it is known why the
+search took them over the 74 m turn, and the judge reports every turn's length against the plain
+turn's, so that such turns show without a harness. Then:  Hybrid A* as the spike left it: 1.5 m steps, the direct curve tried from each
+pose, length as the cost with the body of the field counted three times, the longest turn from the
+operator's Max Turn Length (below), and the five savings that were measured (unreachable ground, the backward check,
+the priced way, too far for the longest turn, the length held inside the search). The budget is
+counted in poses, not time, so the answer does not depend on the machine's load. Why a search
+found nothing is part of its answer, not a log file.
+
+**1.6 The turn.** Question 4 on top of the search: the automatic turn, and the manual turn as one
+question from the tractor's pose with its own reason when refused. The path leaves in the form the
+follower takes (point spacing, headings). Whether a turn may cross itself is decided here: the
+spike's did, and the follower had to be changed for it.
+
+**1.7 The order.** A refused turn is not the end (Settled, below): the answer is a list, the
+mode's next pass first and its further passes after. A stretch that ends at an obstacle with more of the same pass beyond it is
+driven round (Settled, below): the rest of the pass comes before the next pass, in every mode. A stretch too short to be worth a turn in and a turn out (the pocket between two
+obstacles of the round) is settled here too. Then:  Question 3: the next stretch in each mode over a table in pieces, the first
+turn's side from where there is ground, a far stretch only when the turn is no longer than the
+ground it opens. Today this is spread over the state machine and `YouTurnPathingService`, and it
+is where the spike understood least (the snake's order thrown away after a turn off it). The
+order stays one turn ahead, as now; the route over a whole field (issue #19) is not part of this.
+Not carried over, each measured and worse: the pass next door, looking turns ahead by cost, the
+snake's dead-end guard, a tighter limit on length.
+
+**1.8 The present tests.** The 836 tests that touch the U-turn are sorted: those that assert what
+the operator gets from a turn become tests of the planner here; those about the trigger, the arrow
+and the buttons wait for Phase 2; those that assert how the present code gets there are listed for
+removal with it.
+
+**1.9 What it costs.** Time and allocation per question on the development machine and on the Pi
+4B, on the same sample each time, and a budget set from the figures for the table and for a search.
+
+**Phase 1 is done when**
+- over every field, mode, tool width and skip of 1.1, the judge finds no rule broken in any turn;
+- the plain walk, going on by hand where there is no turn, works every stretch of every field;
+  every move by hand has the planner's reason, and each kind of reason has been looked at on at
+  least one field and found true;
+- on the three fields driven in AgOpenGPS the plain walk works at least what AgOpenGPS did;
+- offset and trailed tools, the manual turn, open and closed curves are answered by the planner
+  (or, for pivots, decided otherwise in 1.3);
+- the same input gives the same answer on the development machine and the Pi;
+- the cost on the Pi is no worse than the spike's (0.5 / 1.3 / 0.5 s of search per turn, slowest
+  search 7 s);
+- no statics, no environment settings, and the planner's files meet `develop`'s rules.
+
+## Phase 2: into the app
+
+The planner stays behind a switch, off, until this phase's end; the present method is the default
+and is not changed meanwhile.
+
+**2.1 The service.** Registered once in `BackendServices`, its config injected, its thread
+stated. It owns a worker: questions are asked ahead while a pass is driven, a search never runs in
+the GPS cycle, and an answer that comes after the field, track or setting changed is dropped. The
+table is made on the field's open step and let go on its close step.
+
+**2.2 The cycle.** `UTurnStep` reads answers and posts questions; nothing is allocated per fix and
+the hot-path budgets hold with the switch on.
+
+**2.3 The state machine.** It keeps what is about the person: the trigger and the alarm, the
+arrow, a skip changed mid-turn, backing out, the retry, the hand-back. The creation path per mode
+goes: every mode asks the same four questions. Each finding of the round that tracing put here is
+a failing test first: the first turn's side on Olival from pass -6, a job started in the notch
+of Quinta Torta (J5), and nothing about the end of a pass judged in the tick a turn completes on
+values taken before it (J6). What is worked and what is not becomes the drive's state passed to the
+planner, with the spike's open point settled (a stretch taken over part-way).
+
+**2.4 Following a turn.** If turns may cross themselves (1.6) the follower keeps how far along
+the turn the tractor is, and that belongs to the turn (started new with every turn, whoever built
+it), from where the tractor joins the path, and it takes backing up. Tests, failing first: two
+manual turns in a row; a turn joined 17 m along its path; 7 m backed up mid-turn (T8). If turns
+may not cross themselves, the follower is not changed.
+
+**2.5 The operator's words.** Every reason through `YouTurnEffects.TellOperator`, in `en.json`.
+The data for the warnings work is offered; the warnings are not built here.
+
+**2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
+written again as a test tool, and held against the plain walk of 1.1 field by field. A difference
+between the two is a fault of the wiring or of following, by construction. Big runs on spot.
+
+**2.7 The switch-over.** In its own changes, after the proof below: the switch on by default; then
+the present builder removed (`YouTurnCreationService`, `PassEnds`, `PassSeatWall`, `TurnLanding`,
+the landing checks in the pathing service) with the tests listed in 1.8; `Docs/UTURN.md` written
+again as the planner's rules.
+
+**Phase 2 is done when**
+- a full harness round, the planner on against `develop`, has no new finding, and the findings of
+  the present method on the compared fields are gone;
+- the pipeline walk and the plain walk agree, or each difference is explained;
+- on the Pi no GPS cycle is over 100 ms, no answer is late, and the control loop is as it was;
+- a tester has driven it and judged the turns themselves: their shape, their length, where they
+  start. The spike's figures count ground and rules, not whether an operator accepts a turn.
+
+## Not in this work
+
+- The warnings before a pass ends, and at the fence (their own work; the planner gives the data).
+- The route over a whole field (issue #19).
+- Fixes to the present method. The three faults found against AgOpenGPS (the landing rule on
+  Baetas, the 500 m turn round the bay, the obstacle with nothing said) become tests the planner
+  must pass, not PRs to code that is going.
+
+## Settled with the maintainer (2026-12-04)
+
+- **Phase 1 is merged to `develop` step by step.** Its code is new files that nothing in the app
+  calls, so no behaviour changes, each step is reviewed small, and CI holds it.
+- **The longest turn is the operator's setting, Max Turn Length**, not a number in the code:
+  whatever is picked is wrong for some of the users. In Phase 1 it is one of the planner's options
+  (1.1) and the search holds to it (1.5); a turn refused for it says so, with the length it would
+  have needed. In Phase 2 it becomes a U-turn setting (config, wire, the settings page, `en.json`).
+- **Pivots** are decided in 1.3, from what the present method does for them.
+- **Max Turn Length counts the whole turn, in metres**: what the operator sees on the map. A low
+  value refuses every turn of a wide tool at a high skip (a 21 m tool skipping 10 passes has a
+  plain turn of over 230 m), so the refusal names the setting and the length the turn needs.
+- **A pass that meets an obstacle is driven round it.** Where a stretch ends at an obstacle that
+  is not drive-through and the pass goes on beyond it, the next stretch is the rest of the same
+  pass, reached by a turn round the obstacle, in every mode; the next pass only when no such turn
+  is found, and then with its reason. It is what a driver does at a pole, and it asks nothing new
+  of the search: a landing on the same pass, the same way. (The round's largest loss, J2: the
+  spike turned onto the next pass and left what lay beyond, half the field.) The job harness's
+  obstacle fields expect the present method (through the obstacle, sections closed); their
+  expectation is written again on purpose, with Phase 2.
+- **The field gets worked, one way or another** (the maintainer, 2026-12-04: nobody leaves ground
+  unworked that they can reach by hand, or by a long turn they agreed to). What follows from it:
+  - *A refused turn is not the end.* The order (1.7) gives the mode's next pass first, then the
+    mode's further passes on that side, nearest first, never one that skip mode leaves out; the
+    operator is told only when none of them has a turn, with the reason for the nearest.
+  - *What is beyond Max Turn Length is said as that*: the turn's length and the setting, so the
+    operator raises the setting or drives there. It is not "the field is done".
+  - *After a drive by hand the work goes on.* Wherever AutoSteer is switched on again, the planner
+    answers from there with what is still unworked (Phase 2: the drive's state outlives a
+    hand-over).
+  - *It is measured that way.* The spike's walker and the job harness stop at the first "take
+    over", so they count a refusal as everything after it lost (the 2 to 3.5 % for a 250 m limit
+    is that). The plain walk goes on by hand, to the nearest stretch not worked, and reports the
+    ground the planner worked before any hand move, the moves by hand, and what no one could
+    work. Phase 1's measure of a setting or a rule is the first two, not ground "lost".
+- **Max Turn Length's default is 400 m** (the maintainer, 2026-12-04), from the spike's full run
+  (181,000 turns: half under 34 m, 99 % under 136 m, 99.9 % under 247 m, the longest 368 m). It
+  refuses nothing the spike made; the operator lowers it.
+
+## Open
+
+- **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
+  longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
+- **How far round is still "round it".** Round a pole is a few metres; round a deep bay on every
+  pass is the bay's edge driven twice per pass, where working one side of the bay and then the
+  other is one long move. The spike's rule was that a far stretch is driven to only when the turn
+  is no longer than the ground it opens. To be settled in 1.7 with the plain walk on the bay and
+  neck fields: both ways measured by ground worked, moves by hand and metres driven off the passes.

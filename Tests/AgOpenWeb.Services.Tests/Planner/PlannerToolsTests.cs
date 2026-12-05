@@ -1,0 +1,206 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Models.Track;
+using AgOpenWeb.Services.YouTurn.Planner;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+/// <summary>
+/// Step 1.1 of Plans/UTURN_PLANNER_BUILD_PLAN.md: the planner's contract, and the two tools every
+/// later step is tested with, tried on turns worked out by hand.
+/// </summary>
+[TestFixture]
+public class PlannerToolsTests
+{
+    private static readonly TurnMode Normal = new(TurnOrder.Normal);
+    private static readonly StretchId First = new(0, 0);
+
+    // ── The contract ────────────────────────────────────────────────────────────────────────────
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void A_pass_lies_where_the_app_puts_it(bool noPassOffset)
+    {
+        var track = Models.Track.Track.FromABLine("AB", new Vec3(0, 0, 0), new Vec3(0, 100, 0));
+        track.NoPassOffset = noPassOffset;
+        var inputs = new RectanglePlanner().Inputs with
+        {
+            Track = new PlannerTrack(track.Points, NoPassOffset: noPassOffset, Nudge: 0.7),
+            Rig = new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, 1.5, -1, 0, 0, 0), 5.8),
+        };
+        foreach (int pass in new[] { -7, -1, 0, 1, 12 })
+        {
+            Assert.That(inputs.PassOffset(pass), Is.EqualTo(PassGeometry.Offset(track, pass, 5.8, 0.7)).Within(1e-9), $"pass {pass}");
+            foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                Assert.That(inputs.SteerOffset(pass, way),
+                    Is.EqualTo(PassGeometry.Offset(track, pass, 5.8, 0.7, PassGeometry.ToolShift(1.5, way == Along.WithTrack))).Within(1e-9), $"pass {pass} {way}");
+        }
+    }
+
+    [Test]
+    public void Every_reason_for_no_turn_is_a_sentence_of_its_own()
+    {
+        var said = Enum.GetValues<RefusalReason>().Select(r => new TurnRefusal(r, 15, 20).Sentence()).ToList();
+        Assert.That(said, Is.Unique);
+        Assert.That(said, Has.All.EndsWith("."));
+        Assert.That(said, Has.None.EqualTo("No turn."));
+        Assert.That(new TurnRefusal(RefusalReason.NoRoomToLand, 15, 20).Sentence(), Does.Contain("15 m").And.Contain("20 m"));
+    }
+
+    // ── The judge ───────────────────────────────────────────────────────────────────────────────
+
+    private static Verdict JudgeFirstTurn(RectanglePlanner planner, out TurnAnswer answer)
+    {
+        var pose = planner.PointOn(0, 50, Along.WithTrack);
+        answer = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack));
+        return new TurnJudge(planner.Inputs).Judge(new JudgedTurn(answer.Path!, 0, Along.WithTrack, 1, Along.AgainstTrack, pose));
+    }
+
+    [Test]
+    public void A_half_circle_inside_the_field_breaks_no_rule()
+    {
+        var v = JudgeFirstTurn(new RectanglePlanner(), out var answer);
+        Assert.That(v.Breaches, Is.Empty, v.ToString());
+        Assert.That(v.Length, Is.EqualTo(Math.PI * 6).Within(0.5));
+        Assert.That(v.PlainLength, Is.EqualTo(Math.PI * 6).Within(1e-6));
+        Assert.That(v.MinFence, Is.EqualTo(2).Within(0.05));
+        Assert.That(v.MinRadius, Is.EqualTo(6).Within(0.3));
+        Assert.That(v.LandRoom, Is.GreaterThan(100));
+        Assert.That(answer.Length, Is.EqualTo(v.Length).Within(0.5));
+    }
+
+    [TestCase(RectanglePlanner.Fault.OverTheFence, "LEAVES-FIELD")]
+    [TestCase(RectanglePlanner.Fault.TooTight, "TIGHTER-THAN-RADIUS")]
+    [TestCase(RectanglePlanner.Fault.LandsBeside, "LANDS-OFF-PASS")]
+    public void A_turn_made_wrong_breaks_its_rule(RectanglePlanner.Fault fault, string rule)
+    {
+        var v = JudgeFirstTurn(new RectanglePlanner(fault: fault), out _);
+        Assert.That(v.Breaches.Select(b => b.Rule), Does.Contain(rule), v.ToString());
+    }
+
+    [Test]
+    public void Beside_a_hard_fence_the_implement_counts_and_beside_a_soft_one_it_does_not()
+    {
+        // 12 m of implement on a 6 m radius: its outer end swings 4 m past the tractor's line, over the fence 2 m away.
+        var soft = JudgeFirstTurn(new RectanglePlanner(hard: false), out _);
+        var hard = JudgeFirstTurn(new RectanglePlanner(hard: true), out _);
+        Assert.That(soft.Breaches, Is.Empty, soft.ToString());
+        Assert.That(hard.Breaches.Select(b => b.Rule), Is.EquivalentTo(new[] { "IMPLEMENT-OVER-HARD-FENCE" }), hard.ToString());
+        Assert.That(hard.MinImplementFence, Is.LessThan(0));
+        // A 3 m implement keeps its distance: 2 m set, the bar a metre behind the tractor.
+        var narrow = JudgeFirstTurn(new RectanglePlanner(hard: true, toolWidth: 3), out _);
+        Assert.That(narrow.Breaches.Select(b => b.Rule), Is.EquivalentTo(new[] { "IMPLEMENT-NEAR-HARD-FENCE" }), narrow.ToString());
+    }
+
+    [Test]
+    public void An_obstacle_in_the_turn_is_seen_for_the_tractor_and_the_implement()
+    {
+        var planner = new RectanglePlanner(toolWidth: 3);
+        var pose = planner.PointOn(0, 50, Along.WithTrack);
+        var path = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!;
+        IReadOnlyList<Vec2> Pole(double e, double n) => new List<Vec2> { new(e - 0.5, n - 0.5), new(e + 0.5, n - 0.5), new(e + 0.5, n + 0.5), new(e - 0.5, n + 0.5) };
+        Verdict With(double e, double n) => new TurnJudge(planner.Inputs with { Field = planner.Inputs.Field with { Obstacles = new[] { Pole(e, n) } } })
+            .Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.AgainstTrack, pose));
+
+        // The half circle's top is at (12, 198) on passes at 6 and 18 east.
+        Assert.That(With(12, 198).Breaches.Select(b => b.Rule), Does.Contain("ON-OBSTACLE"));
+        Assert.That(With(12, 196).Breaches.Select(b => b.Rule), Does.Contain("NEAR-OBSTACLE"));
+        Assert.That(With(50, 100).Breaches, Is.Empty);
+        // On the pass landed on, 30 m ahead of the landing: room to land, and no more than that.
+        var ahead = With(18, 160);
+        Assert.That(ahead.LandRoom, Is.EqualTo(192 - 160 - 0.5 - 2).Within(1.0));
+        Assert.That(ahead.Breaches, Is.Empty, ahead.ToString());
+        Assert.That(With(18, 180).Breaches.Select(b => b.Rule), Does.Contain("LANDS-WITHOUT-ROOM"));
+    }
+
+    [Test]
+    public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
+    {
+        var planner = new RectanglePlanner();
+        var pose = planner.PointOn(0, 50, Along.WithTrack);
+        var path = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!.ToList();
+        var judge = new TurnJudge(planner.Inputs);
+        var ahead = planner.PointOn(0, 80, Along.WithTrack);
+        Assert.That(judge.Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.AgainstTrack, ahead)).Breaches.Select(b => b.Rule), Does.Contain("STARTS-BEHIND"));
+        path.Insert(10, path[8]);
+        Assert.That(judge.Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.AgainstTrack, pose)).Breaches.Select(b => b.Rule), Does.Contain("REVERSES"));
+        Assert.That(judge.Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.WithTrack, pose)).Breaches.Select(b => b.Rule), Does.Contain("LANDS-ACROSS"));
+    }
+
+    [Test]
+    public void The_plain_turn_is_a_half_circle_or_the_loop_of_three_arcs()
+    {
+        Assert.That(TurnJudge.PlainTurnLength(6, 12), Is.EqualTo(Math.PI * 6).Within(1e-9));
+        Assert.That(TurnJudge.PlainTurnLength(6, 30), Is.EqualTo(Math.PI * 6 + 18).Within(1e-9));
+        Assert.That(TurnJudge.PlainTurnLength(6, 0), Is.EqualTo(7 * Math.PI / 3 * 6).Within(1e-9));
+        Assert.That(TurnJudge.PlainTurnLength(6, 3), Is.InRange(Math.PI * 6, 7 * Math.PI / 3 * 6));
+    }
+
+    // ── The plain walk ──────────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
+    {
+        var planner = new RectanglePlanner();   // 100 m wide, passes 12 m apart: passes 0 to 7
+        var res = PlainWalk.Run(planner, First, Along.WithTrack, Normal);
+        Assert.That(res.Faults, Is.Empty, string.Join("; ", res.Faults));
+        Assert.That(res.Breaches, Is.Empty);
+        Assert.That(res.Turns, Has.Count.EqualTo(7));
+        Assert.That(res.Worked.Select(w => w.Stretch.Pass), Is.EqualTo(Enumerable.Range(0, 8)));
+        Assert.That(res.Unworked, Is.Empty);
+        Assert.That(res.End, Is.EqualTo("the field is done"));
+        // Each pass is driven from where the turn lands to where the next leaves: its length less a radius at each end.
+        Assert.That(res.Worked[3].Metres, Is.EqualTo(196 - 12).Within(0.01));
+    }
+
+    [Test]
+    public void The_same_walk_twice_is_the_same_walk()
+    {
+        var a = PlainWalk.Run(new RectanglePlanner(), First, Along.WithTrack, Normal);
+        var b = PlainWalk.Run(new RectanglePlanner(), First, Along.WithTrack, Normal);
+        Assert.That(b.Turns.Select(t => string.Join(" ", t.Answer.Path!.Select(p => $"{p.Easting:R},{p.Northing:R}"))),
+            Is.EqualTo(a.Turns.Select(t => string.Join(" ", t.Answer.Path!.Select(p => $"{p.Easting:R},{p.Northing:R}")))));
+    }
+
+    [Test]
+    public void A_walk_that_ends_early_gives_every_stretch_left_its_reason()
+    {
+        // From pass 3 towards pass 0: passes 4 to 7 are never asked for.
+        var res = PlainWalk.Run(new RectanglePlanner(), new StretchId(3, 0), Along.WithTrack, Normal, across: -1);
+        Assert.That(res.Worked.Select(w => w.Stretch.Pass), Is.EqualTo(new[] { 3, 2, 1, 0 }));
+        Assert.That(res.End, Is.EqualTo("the mode's next pass is not in the field"));
+        Assert.That(res.Unworked.Select(u => u.Stretch.Pass), Is.EqualTo(new[] { 4, 5, 6, 7 }));
+        Assert.That(res.Unworked.Select(u => u.Reason), Has.All.EqualTo("never asked for: the mode's next pass is not in the field"));
+    }
+
+    [Test]
+    public void With_no_turn_the_walk_goes_on_by_hand_and_the_field_gets_worked()
+    {
+        var res = PlainWalk.Run(new RectanglePlanner(), new StretchId(3, 0), Along.WithTrack, Normal, across: -1, byHand: true);
+        Assert.That(res.Worked.Select(w => w.Stretch.Pass), Is.EqualTo(new[] { 3, 2, 1, 0, 4, 5, 6, 7 }));
+        Assert.That(res.HandMoves, Has.Count.EqualTo(1));
+        Assert.That(res.HandMoves[0], Is.EqualTo((new StretchId(0, 0), new StretchId(4, 0), "the mode's next pass is not in the field")));
+        Assert.That(res.Unworked, Is.Empty);
+        Assert.That(res.End, Is.EqualTo("the field is done"));
+        Assert.That(res.Faults, Is.Empty, string.Join("; ", res.Faults));
+        // What the planner worked before anyone drove by hand, and what was worked in all.
+        Assert.That(res.MetresBeforeHand, Is.LessThan(res.Metres * 0.55).And.GreaterThan(res.Metres * 0.45));
+    }
+
+    [Test]
+    public void The_walk_carries_the_judges_breaches_and_finds_what_the_judge_cannot()
+    {
+        var bad = PlainWalk.Run(new RectanglePlanner(fault: RectanglePlanner.Fault.OverTheFence), First, Along.WithTrack, Normal);
+        Assert.That(bad.Breaches.Select(b => b.Rule).Distinct(), Does.Contain("LEAVES-FIELD"));
+        Assert.That(bad.Turns, Has.Count.EqualTo(7), "the walk goes on: every turn is judged");
+
+        var lied = PlainWalk.Run(new RectanglePlanner(fault: RectanglePlanner.Fault.WrongLength), First, Along.WithTrack, Normal);
+        Assert.That(lied.Breaches, Is.Empty);
+        Assert.That(lied.Faults, Has.Count.EqualTo(7));
+        Assert.That(lied.Faults[0], Does.Contain("the answer says 49 m, the path measures 18 m"));
+    }
+}

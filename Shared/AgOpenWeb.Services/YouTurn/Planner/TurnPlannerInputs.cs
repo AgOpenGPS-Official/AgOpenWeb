@@ -1,0 +1,111 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Models.Track;
+
+namespace AgOpenWeb.Services.YouTurn.Planner;
+
+/// <summary>Which way a pass is driven: the way the track runs from A to B, or against it.</summary>
+public enum Along
+{
+    WithTrack = 1,
+    AgainstTrack = -1,
+}
+
+/// <summary>
+/// The ground a turn is planned in (Plans/UTURN_PLANNER_BUILD_PLAN.md). Points are the field's own
+/// eastings and northings, in metres.
+/// </summary>
+/// <param name="Fence">The outer boundary.</param>
+/// <param name="FenceIsHard">Beside a hard fence the whole implement keeps the U-turn distance in a
+/// turn; beside a soft one only the tractor does.</param>
+/// <param name="Obstacles">The inner boundaries that are not drive-through. The tractor always
+/// keeps the U-turn distance from one, and in a turn the whole implement does too.</param>
+/// <param name="WorkArea">The operator's headland line, where there is one: the ground that is
+/// worked. It decides the first turn's side and nothing else: a turn is laid out against the fence
+/// and <see cref="TurnSettings.DistanceFromBoundary"/>, never against the headland.</param>
+public sealed record PlannerField(
+    IReadOnlyList<Vec2> Fence,
+    bool FenceIsHard,
+    IReadOnlyList<IReadOnlyList<Vec2>> Obstacles,
+    IReadOnlyList<Vec2>? WorkArea = null);
+
+/// <summary>The track the passes are laid beside, as the operator has it now.</summary>
+/// <param name="Points">The reference line: two points for an AB line, more for a curve. A point's
+/// heading is not read.</param>
+/// <param name="IsClosed">A curve that ends where it starts.</param>
+/// <param name="NoPassOffset">A track driven on the line itself (<see cref="Track.NoPassOffset"/>).</param>
+/// <param name="Nudge">The track's nudge, metres, positive to the right of A to B.</param>
+public sealed record PlannerTrack(
+    IReadOnlyList<Vec3> Points,
+    bool IsClosed = false,
+    bool NoPassOffset = false,
+    double Nudge = 0);
+
+/// <summary>The tractor's implement, and how far apart it puts the passes.</summary>
+/// <param name="Tool">Where the tool hangs and its size (<see cref="RigGeometry.Geometry"/>).</param>
+/// <param name="PassSpacing">The tool's width less the overlap, metres.</param>
+public sealed record PlannerRig(ToolGeometry Tool, double PassSpacing);
+
+/// <summary>The operator's U-turn settings.</summary>
+/// <param name="Radius">The tightest bend a turn may have (<c>UTurnRadius</c>).</param>
+/// <param name="DistanceFromBoundary">How near the fence and the obstacles a turn may come
+/// (<c>UTurnDistanceFromBoundary</c>).</param>
+/// <param name="MaxTurnLength">The longest turn that is made, the whole turn in metres. A turn that
+/// would be longer is refused, with the length it needs.</param>
+/// <param name="LandingRoom">How much of a pass must lie ahead of where a turn lands on it.</param>
+public sealed record TurnSettings(
+    double Radius,
+    double DistanceFromBoundary,
+    double MaxTurnLength,
+    double LandingRoom = TurnSettings.DefaultLandingRoom)
+{
+    /// <summary>The 20 m of AgOpenGPS and of the present method.</summary>
+    public const double DefaultLandingRoom = 20.0;
+
+    /// <summary>Max Turn Length as installed: longer than any turn of the spike's 181,000 (the
+    /// longest was 368 m; 99 % were under 136 m). The operator lowers it.</summary>
+    public const double DefaultMaxTurnLength = 400.0;
+}
+
+/// <summary>
+/// How hard the planner looks for a turn. These are not the operator's: they are what the spike of
+/// December 2026 measured as working (Plans/UTURN_PLANNER_PLAN.md, "What it costs"), kept in one
+/// place so that a test can change one. The budget counts poses, never time: the same question has
+/// the same answer on every machine.
+/// </summary>
+/// <param name="MaxPoses">A search stops after expanding this many poses.</param>
+/// <param name="StopAfterNoGain">A search that has a turn stops when this many poses have not
+/// bettered it.</param>
+/// <param name="StepLength">The length of one step of the search, metres.</param>
+/// <param name="BodyCost">A metre driven in the body of the field costs this many metres driven at
+/// its edge: a turn is made at the edge.</param>
+public sealed record SearchOptions(
+    int MaxPoses = 5000,
+    int StopAfterNoGain = 1000,
+    double StepLength = 1.5,
+    double BodyCost = 3.0);
+
+/// <summary>Everything a planner is made for. When any of it changes, a new planner is made.</summary>
+public sealed record PlannerInputs(
+    PlannerField Field,
+    PlannerTrack Track,
+    PlannerRig Rig,
+    TurnSettings Settings,
+    SearchOptions? Search = null)
+{
+    public SearchOptions Search { get; init; } = Search ?? new SearchOptions();
+
+    /// <summary>Where pass <paramref name="pass"/> lies on the ground: metres from the track, positive
+    /// to the right of A to B. The same as <see cref="PassGeometry.Offset"/> gives the app.</summary>
+    public double PassOffset(int pass) =>
+        Rig.PassSpacing * pass + (Track.NoPassOffset ? 0 : 0.5 * Rig.PassSpacing) + Track.Nudge;
+
+    /// <summary>The line the tractor steers so that the tool runs on pass <paramref name="pass"/>
+    /// driven <paramref name="way"/>: with a tool to one side, the tractor is beside the pass.</summary>
+    public double SteerOffset(int pass, Along way) =>
+        PassOffset(pass) - PassGeometry.ToolShift(Rig.Tool.Offset, way == Along.WithTrack);
+}
