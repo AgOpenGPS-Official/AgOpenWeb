@@ -95,8 +95,8 @@ it fails. This is the step most likely to change the design, so it comes before 
 finished, not after.
 
 **1.5 The search.** Hybrid A* as the spike left it: 1.5 m steps, the direct curve tried from each
-pose, length as the cost with the body of the field counted three times, the longest turn the plain
-turn plus 225 m, and the five savings that were measured (unreachable ground, the backward check,
+pose, length as the cost with the body of the field counted three times, the longest turn from the
+operator's Max Turn Length (below), and the five savings that were measured (unreachable ground, the backward check,
 the priced way, too far for the longest turn, the length held inside the search). The budget is
 counted in poses, not time, so the answer does not depend on the machine's load. Why a search
 found nothing is part of its answer, not a log file.
@@ -184,13 +184,22 @@ again as the planner's rules.
   Baetas, the 500 m turn round the bay, the obstacle with nothing said) become tests the planner
   must pass, not PRs to code that is going.
 
-## Open, for the maintainer
+## Settled with the maintainer (2026-12-04)
 
-1. **Where Phase 1 lives.** Proposed: merged to `develop` step by step. Its code is new files that
-   nothing in the app calls, so no behaviour changes, each step is reviewed small, and CI holds it.
-   The other way is one long branch until Phase 2 ends. Either is the same exception to Release 1's
-   scope that the spike was.
-2. **Long turns.** 342 of the spike's turns were over 250 m, the long way round a neck or an
-   obstacle. The planner will make them unless told not to; whether operators want them needs a
-   tester, and until then the limit stays the spike's.
-3. **Pivots**, if 1.3 finds the present method turns on them.
+- **Phase 1 is merged to `develop` step by step.** Its code is new files that nothing in the app
+  calls, so no behaviour changes, each step is reviewed small, and CI holds it.
+- **The longest turn is the operator's setting, Max Turn Length**, not a number in the code:
+  whatever is picked is wrong for some of the users. In Phase 1 it is one of the planner's options
+  (1.1) and the search holds to it (1.5); a turn refused for it says so, with the length it would
+  have needed. In Phase 2 it becomes a U-turn setting (config, wire, the settings page, `en.json`).
+- **Pivots** are decided in 1.3, from what the present method does for them.
+
+## Open
+
+- **What Max Turn Length counts, and its default.** The spike's limit was the plain turn (half
+  circle and the passes crossed) plus 225 m, because a fixed 250 m lost 2 to 3.5 % of the ground:
+  with a 21 m tool skipping 10 passes the plain turn alone is over 230 m. Two ways: the whole
+  turn in metres (what the operator reads on the map, but a low value refuses every turn of a wide
+  tool at a high skip), or the detour allowed beyond the plain turn (never refuses a plain turn,
+  harder to explain). Proposed: the whole turn in metres, the refusal naming the setting, and the
+  default taken from the spike's turn lengths in 1.1.
