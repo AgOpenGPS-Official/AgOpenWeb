@@ -37,6 +37,10 @@ public sealed class Verdict
     public double MinRadius = double.MaxValue;
     public double MaxGap;
     public double LandOff, LandAcrossDeg, LandRoom;
+    /// <summary>The path, with the pass ahead of where it lands, goes over its own line (a keyhole turn): measured, not a breach.</summary>
+    public bool CrossesItself;
+    /// <summary>How many times the plain turn's length the turn is.</summary>
+    public double TimesPlain => PlainLength > 0 ? Length / PlainLength : 0;
 
     public override string ToString() => Clean ? "clean" : string.Join("; ", Breaches);
 }
@@ -167,6 +171,30 @@ public sealed class TurnJudge
         v.Length = cum[join] - cum[lead];
         v.PlainLength = PlainTurnLength(_in.Settings.Radius,
             _in.SteerOffset(turn.ToPass, turn.LandWay) - _in.SteerOffset(turn.FromPass, turn.Way));
+
+        // Over its own line: two pieces more than 3 m of path apart that cross, the pass landed on counted for the
+        // landing room ahead (a keyhole turn ends short of its own line, and the tractor drives over it on the pass).
+        var line = p.Select(pt => new Vec2(pt.Easting, pt.Northing)).ToList();
+        var along = new List<double>(cum);
+        double landS = to.Project(p[^1].Easting, p[^1].Northing).S;
+        for (double ahead = 1; ahead <= _in.Settings.LandingRoom; ahead++)
+        {
+            double sAhead = landS + (int)turn.LandWay * ahead;
+            if (sAhead < 0 || sAhead > to.Length) break;
+            var pt = to.PointAt(sAhead);
+            line.Add(new Vec2(pt.Easting, pt.Northing)); along.Add(cum[^1] + ahead);
+        }
+        for (int i = 0; i + 1 < p.Count && !v.CrossesItself; i++)
+            for (int j = i + 2; j + 1 < line.Count; j++)
+            {
+                if (along[j] - along[i + 1] < 3) continue;
+                double ax = line[i + 1].Easting - line[i].Easting, ay = line[i + 1].Northing - line[i].Northing;
+                double bx = line[j + 1].Easting - line[j].Easting, by = line[j + 1].Northing - line[j].Northing;
+                double cx = line[j].Easting - line[i].Easting, cy = line[j].Northing - line[i].Northing, den = ax * by - ay * bx;
+                if (Math.Abs(den) < 1e-12) continue;
+                double onFirst = (cx * by - cy * bx) / den, onSecond = (cx * ay - cy * ax) / den;
+                if (onFirst >= 0 && onFirst <= 1 && onSecond >= 0 && onSecond <= 1) { v.CrossesItself = true; break; }
+            }
 
         // Forward only: no step that turns back on the one before.
         for (int i = 2; i < p.Count; i++)

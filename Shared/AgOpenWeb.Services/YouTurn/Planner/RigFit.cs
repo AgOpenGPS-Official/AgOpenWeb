@@ -130,12 +130,16 @@ public sealed class RigFit
             new Vec2(workE - halfE, workN - halfN), new Vec2(workE + halfE, workN + halfN));
     }
 
-    /// <summary>May the rig be at this pose in a turn: the tractor and the implement.</summary>
-    public bool FitsInTurn(Vec3 pose, in RigState state) =>
-        TractorFitsInTurn(pose) && ImplementKeeps(pose, state, _hard ? _fromBoundary : double.NegativeInfinity, _fromBoundary);
+    /// <summary>May the rig be at this pose in a turn: the tractor and the implement.
+    /// <paramref name="give"/> is how much short of the U-turn distance a reading may be: a turn is
+    /// laid out on distances read from a grid, and one that begins or lands exactly on the turn line
+    /// reads a few centimetres either side of it.</summary>
+    public bool FitsInTurn(Vec3 pose, in RigState state, double give = 0) =>
+        TractorFitsInTurn(pose, give)
+        && ImplementKeeps(pose, state, _hard ? _fromBoundary - give : double.NegativeInfinity, _fromBoundary - give);
 
     /// <summary>The tractor alone: the U-turn distance from the fence and from every obstacle.</summary>
-    public bool TractorFitsInTurn(Vec3 pose) => _area.Clearance(pose.Easting, pose.Northing) >= _fromBoundary;
+    public bool TractorFitsInTurn(Vec3 pose, double give = 0) => _area.Clearance(pose.Easting, pose.Northing) >= _fromBoundary - give;
 
     /// <summary>
     /// Whether every edge of the implement is at least <paramref name="fromFence"/> metres inside

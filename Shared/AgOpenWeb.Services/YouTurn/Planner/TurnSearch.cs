@@ -1,0 +1,530 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+
+namespace AgOpenWeb.Services.YouTurn.Planner;
+
+/// <summary>
+/// A turn found by search (Plans/UTURN_PLANNER_BUILD_PLAN.md, step 1.5): from one stretch of pass
+/// onto another, with no turn shapes and no rule for any kind of field, only what is true of every
+/// turn and a cost.
+/// <para><b>What is true.</b> The tractor drives forward and bends no tighter than the U-turn
+/// radius; at every pose the rig fits (<see cref="RigFit.FitsInTurn"/>: the tractor the U-turn
+/// distance from fence and obstacles, the implement too from every obstacle and from a hard fence,
+/// a trailed tool where this very path has swung it); the turn leaves the stretch driven ahead of
+/// the tractor, and joins the other stretch along it with the landing room ahead; it is no longer
+/// than the operator's Max Turn Length.</para>
+/// <para><b>The cost.</b> The turn's length, a metre in the body of the field counted
+/// <see cref="SearchOptions.BodyCost"/> times (a turn is made at the edge when it can be, across
+/// the crop when nothing else will do), and the pass left unworked at either end counted once.</para>
+/// <para><b>The search</b> is Hybrid A* (Dolgov, Thrun, Montemerlo and Diebel, 2008): poses are
+/// moved on by a short straight or the tightest bend either way, one kept per cell of ground and
+/// heading, and from each pose the direct curve onto the other stretch is tried
+/// (<see cref="DubinsCurve"/>), so the ordinary turn is found at the first pose and the search
+/// only works where the field makes it. Five things it does not search for: a landing in ground
+/// the tractor cannot get to; a landing nothing can arrive at; a landing further off than the
+/// longest turn; what is longer than the longest turn; and, far from the landing, any way but
+/// towards it.</para>
+/// <para><b>The same question has the same answer</b> on every machine and under any load: the
+/// budget is counted in poses, never in time, and nothing here is random or shared.</para>
+/// <para><b>Thread.</b> Nothing changes once made: any thread may ask, and two at once. A
+/// question may take seconds and is asked off the GPS cycle, with a cancellation.</para>
+/// </summary>
+public sealed class TurnSearch
+{
+    /// <summary>How much short of the U-turn distance a pose of a turn may read. The distances
+    /// are read from a grid (<see cref="AllowedArea.ReadsShortBy"/>), and a turn begins and lands
+    /// on the turn line itself.</summary>
+    public const double Give = 0.1;
+
+    /// <summary>A turn's poses are this far apart, metres.</summary>
+    public const double PointSpacing = 0.5;
+
+    // A turn begins no more than this far before the end of its pass, and this far ahead of the tractor.
+    private const double StartBack = 80, AheadOfTractor = 2;
+    // Where on the stretch a turn may land: this far in from the end it is entered at.
+    private static readonly double[] LandBack = { 0, 2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 60 };
+    // One pose is kept per cell of this size and this many headings.
+    private const double CellXy = 0.75;
+    private const int Bins = 72;
+    // The direct curve is tried from every pose on the pass and every fourth off it, to the nearest landings.
+    private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8;
+    private const double MostTurning = 2.5 * Math.PI;
+    // The ground in rooms, and the way to the landing priced, on cells of this size.
+    private const double Coarse = 2.0;
+    // With no turn yet after this many poses: the way is priced; it is asked whether anything can arrive.
+    private const int PriceWayAt = 100, AskArrivalAt = 300, ArrivalPoses = 400;
+
+    private readonly PassTable _table;
+    private readonly PlannerInputs _in;
+    private readonly AllowedArea _area;
+    private readonly RigFit _rig;
+    private readonly bool _trailed;
+    private readonly double _r, _fromBoundary, _band;
+
+    // The rooms: the ground the tractor may be on, cut where it cannot pass. 0 is no ground.
+    private readonly double _e0, _n0;
+    private readonly int _cnx, _cny;
+    private readonly int[] _room;
+
+    public TurnSearch(PassTable table)
+    {
+        _table = table;
+        _in = table.Inputs;
+        _area = table.Area;
+        _rig = new RigFit(_in, _area);
+        _trailed = _in.Rig.Tool.Mount is Models.Tool.ToolMount.Trailing or Models.Tool.ToolMount.TBT;
+        _r = _in.Settings.Radius;
+        _fromBoundary = _in.Settings.DistanceFromBoundary;
+        // The edge of the field, where a turn is made: as deep as a turn of this rig reaches.
+        _band = _fromBoundary + 2 * _r + _in.Rig.PassSpacing / 2;
+
+        double e1 = double.MinValue, n1 = double.MinValue;
+        _e0 = _n0 = double.MaxValue;
+        foreach (var p in _in.Field.Fence)
+        {
+            _e0 = Math.Min(_e0, p.Easting); e1 = Math.Max(e1, p.Easting);
+            _n0 = Math.Min(_n0, p.Northing); n1 = Math.Max(n1, p.Northing);
+        }
+        _e0 -= Coarse; _n0 -= Coarse;
+        _cnx = (int)Math.Ceiling((e1 + Coarse - _e0) / Coarse) + 1;
+        _cny = (int)Math.Ceiling((n1 + Coarse - _n0) / Coarse) + 1;
+        _room = Rooms();
+    }
+
+    /// <summary>
+    /// The ground sorted into rooms, once: cells joined to their eight neighbours. A landing in
+    /// another room than the tractor's cannot be reached (the far side of a neck too narrow to
+    /// drive, or of an obstacle against the fence) and is not searched for. On the safe side: a
+    /// cell is ground when any place in it could be (the distance at its middle, and its half
+    /// diagonal).
+    /// </summary>
+    private int[] Rooms()
+    {
+        var label = new int[_cnx * _cny];   // 0 no ground, -1 ground in no room yet, else the room
+        double need = _fromBoundary - Give - Coarse * 0.71;
+        for (int iy = 0; iy < _cny; iy++)
+            for (int ix = 0; ix < _cnx; ix++)
+                if (_area.Clearance(_e0 + (ix + 0.5) * Coarse, _n0 + (iy + 0.5) * Coarse) >= need) label[iy * _cnx + ix] = -1;
+        int rooms = 0;
+        var stack = new Stack<int>();
+        for (int i = 0; i < label.Length; i++)
+        {
+            if (label[i] != -1) continue;
+            label[i] = ++rooms; stack.Push(i);
+            while (stack.Count > 0)
+            {
+                int c = stack.Pop(), cx = c % _cnx, cy = c / _cnx;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int qx = cx + dx, qy = cy + dy;
+                        if (qx < 0 || qy < 0 || qx >= _cnx || qy >= _cny || label[qy * _cnx + qx] != -1) continue;
+                        label[qy * _cnx + qx] = rooms; stack.Push(qy * _cnx + qx);
+                    }
+            }
+        }
+        return label;
+    }
+
+    private int CoarseCell(double x, double y)
+    {
+        int ix = (int)Math.Floor((x - _e0) / Coarse), iy = (int)Math.Floor((y - _n0) / Coarse);
+        return ix < 0 || iy < 0 || ix >= _cnx || iy >= _cny ? -1 : iy * _cnx + ix;
+    }
+
+    /// <summary>The plain turn between two passes <paramref name="apart"/> metres apart, with no
+    /// field in the way: a half circle and the straight between, or, nearer than twice the radius,
+    /// the loop of three arcs.</summary>
+    public static double PlainTurnLength(double radius, double apart)
+    {
+        apart = Math.Abs(apart);
+        if (apart >= 2 * radius) return Math.PI * radius + (apart - 2 * radius);
+        return radius * (Math.PI + 4 * Math.Acos((2 * radius + apart) / (4 * radius)));
+    }
+
+    /// <summary>
+    /// The turn from stretch <paramref name="from"/>, driven <paramref name="way"/> with the tractor
+    /// <paramref name="tractorAt"/> metres along its pass, onto stretch <paramref name="to"/>, to be
+    /// driven <paramref name="landWay"/>; or why there is none. The path begins where it leaves the
+    /// pass driven.
+    /// </summary>
+    public TurnAnswer Find(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
+    {
+        double longest = _in.Settings.MaxTurnLength;
+        var first = Run(from, way, tractorAt, to, landWay, longest, maxPoses ?? _in.Search.MaxPoses, cancel);
+        if (first.Answer.Path != null || !first.HeldByLength) return first.Answer;
+
+        // No turn, and the longest turn was what stopped some of the looking: the operator is told
+        // how long the turn would be, so the same is asked again with no limit.
+        var again = Run(from, way, tractorAt, to, landWay, double.MaxValue, maxPoses ?? _in.Search.MaxPoses, cancel);
+        if (again.Answer.Path == null) return first.Answer;
+        return TurnAnswer.Refused(new TurnRefusal(RefusalReason.LongerThanMaxTurnLength, longest, again.Answer.Length),
+            first.Answer.Report with { Poses = first.Answer.Report.Poses + again.Answer.Report.Poses }) with { PlainLength = again.Answer.PlainLength };
+    }
+
+    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len, RigState Rig);
+
+    private readonly record struct Landing(double S, double Back, double X, double Y, double Th);
+
+    private static Vec3 Pose(double x, double y, double th)
+    {
+        double h = (Math.PI / 2 - th) % (2 * Math.PI);
+        return new Vec3(x, y, h < 0 ? h + 2 * Math.PI : h);
+    }
+
+    private bool Fits(double x, double y, double th, in RigState rig) => _rig.FitsInTurn(Pose(x, y, th), rig, Give);
+
+    private (TurnAnswer Answer, bool HeldByLength) Run(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, double longest, int maxPoses, CancellationToken cancel)
+    {
+        int k = from.Id.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
+        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost;
+        double across = Math.Abs(_in.SteerOffset(k2, landWay) - _in.SteerOffset(k, way));
+        double plain = way != landWay ? PlainTurnLength(r, across) : 0;
+        double end1 = from.Exit(way);
+        (TurnAnswer, bool) No(RefusalReason why, SearchStop stop, int poses = 0, int landings = 0, double have = 0, double needed = 0, bool held = false) =>
+            (TurnAnswer.Refused(new TurnRefusal(why, have, needed), new SearchReport(poses, 0, landings, stop)) with { PlainLength = plain }, held);
+
+        (double X, double Y, double Th) On1(double s) { var p = _table.PointOn(k, s, way); return (p.Easting, p.Northing, Math.PI / 2 - p.Heading); }
+        (double X, double Y, double Th) On2(double s) { var p = _table.PointOn(k2, s, landWay); return (p.Easting, p.Northing, Math.PI / 2 - p.Heading); }
+
+        // ── Where the turn may land ─────────────────────────────────────────────────────────────
+        var entry = landWay == Along.WithTrack ? to.Low : to.High;
+        if (!entry.CanLand) return (TurnAnswer.Refused(entry.WhyNot ?? new TurnRefusal(RefusalReason.NoRoomToLand), new SearchReport(0, 0, 0, SearchStop.NotSearched)) with { PlainLength = plain }, false);
+        double room = _in.Settings.LandingRoom, enter = to.Entry(landWay);
+        var landings = new List<Landing>();
+        double most = 0;
+        foreach (double back in LandBack)
+        {
+            double s = enter + landDir * back;
+            if (to.Length - back < room) break;
+            // The landing room: pass ahead of the landing, inside the turn line all the way.
+            double ahead = 0;
+            for (; ahead < room; ahead += PointSpacing)
+            {
+                var q = On2(s + landDir * ahead);
+                if (_area.Clearance(q.X, q.Y) < _fromBoundary - Give) break;
+            }
+            most = Math.Max(most, ahead);
+            if (ahead < room) continue;
+            var g = On2(s);
+            // A place where the rig itself does not fit is no place to land. (A trailed tool is not asked here:
+            // where it is when the tractor lands is the turn's doing.)
+            if (_trailed ? !_rig.TractorFitsInTurn(Pose(g.X, g.Y, g.Th), Give) : !Fits(g.X, g.Y, g.Th, _rig.Start(Pose(g.X, g.Y, g.Th)))) continue;
+            landings.Add(new Landing(s, back, g.X, g.Y, g.Th));
+        }
+        if (landings.Count == 0) return No(RefusalReason.NoRoomToLand, SearchStop.NotSearched, have: most, needed: room);
+
+        // ── Where it may begin: on the stretch, ahead of the tractor, not far before the end ────
+        double sStart = dir > 0 ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end1 - StartBack), from.From)
+                                : Math.Min(Math.Min(tractorAt - AheadOfTractor, end1 + StartBack), from.To);
+        if ((end1 - sStart) * dir < 0) return No(RefusalReason.TooLateToStart, SearchStop.NotSearched, landings: landings.Count);
+        var start = On1(sStart);
+
+        // ── Landings in another room than the tractor's ─────────────────────────────────────────
+        int startCell = CoarseCell(start.X, start.Y), startRoom = startCell < 0 ? 0 : _room[startCell];
+        if (startRoom > 0)
+        {
+            landings.RemoveAll(g => { int c = CoarseCell(g.X, g.Y); return c < 0 || _room[c] != startRoom; });
+            if (landings.Count == 0) return No(RefusalReason.NotReachable, SearchStop.NotSearched);
+        }
+
+        // ── Every landing further off than the longest turn ─────────────────────────────────────
+        // A turn is no shorter than the straight line from where it leaves the pass to where it lands.
+        if (longest < double.MaxValue)
+        {
+            double nearest = double.MaxValue;
+            for (double at = sStart; ; at += dir * 2)
+            {
+                if ((end1 - at) * dir < 0) at = end1;
+                var q = On1(at);
+                foreach (var g in landings) nearest = Math.Min(nearest, (g.X - q.X) * (g.X - q.X) + (g.Y - q.Y) * (g.Y - q.Y));
+                if (at == end1) break;
+            }
+            nearest = Math.Sqrt(nearest);
+            if (nearest > longest) return No(RefusalReason.LongerThanMaxTurnLength, SearchStop.NotSearched, landings: landings.Count, have: longest, needed: nearest);
+        }
+
+        double Rate(double x, double y) => _area.ToFence(x, y) > _band ? bodyCost : 1;
+
+        Landing Nearest(double x, double y)
+        {
+            double best = double.MaxValue; var g = landings[0];
+            foreach (var c in landings) { double d = (c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y); if (d < best) { best = d; g = c; } }
+            return g;
+        }
+        // What is left of a turn from a pose, at the least: the shortest curve to the nearest landing, the field not in the way.
+        double Direct(double x, double y, double th)
+        {
+            var g = Nearest(x, y);
+            double len = DubinsCurve.ShortestLength(x, y, th, g.X, g.Y, g.Th, r);
+            return len == double.MaxValue ? Math.Sqrt((g.X - x) * (g.X - x) + (g.Y - y) * (g.Y - y)) : len;
+        }
+
+        // The price of the way from every cell to the nearest landing, over the ground the tractor may be on, with the
+        // body of the field at its cost: what is left of a turn that has far to go. The direct curve knows neither the
+        // field nor that price, and over 100 m a search spreads out instead of going there. Made only for a search
+        // with no turn after PriceWayAt poses; out from the landings to the tractor's cell and 150 m more.
+        float[]? way2 = null; double wayFar = 0;
+        void PriceTheWay()
+        {
+            way2 = new float[_room.Length]; Array.Fill(way2, float.MaxValue);
+            var pq = new PriorityQueue<int, float>();
+            float RateOf(int c) => _area.ToFence(_e0 + (c % _cnx + 0.5) * Coarse, _n0 + (c / _cnx + 0.5) * Coarse) - Coarse * 0.71 > _band ? (float)bodyCost : 1f;
+            foreach (var g in landings) { int c = CoarseCell(g.X, g.Y); if (c >= 0 && way2[c] > 0) { way2[c] = 0; pq.Enqueue(c, 0); } }
+            float stopAt = float.MaxValue;
+            while (pq.TryDequeue(out int c, out float d))
+            {
+                if (d > way2[c]) continue;
+                wayFar = d;
+                if (c == startCell && stopAt == float.MaxValue) stopAt = d + 150;
+                if (d > stopAt) break;
+                int cx = c % _cnx, cy = c / _cnx; float rc = RateOf(c);
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int qx = cx + dx, qy = cy + dy;
+                        if ((dx == 0 && dy == 0) || qx < 0 || qy < 0 || qx >= _cnx || qy >= _cny) continue;
+                        int q = qy * _cnx + qx;
+                        if (_room[q] != startRoom) continue;
+                        float nd = d + (float)(dx != 0 && dy != 0 ? Coarse * 1.41421356 : Coarse) * Math.Min(rc, RateOf(q));
+                        if (nd < way2[q]) { way2[q] = nd; pq.Enqueue(q, nd); }
+                    }
+            }
+        }
+        double Way(double x, double y)
+        {
+            if (way2 == null) return 0;
+            int c = CoarseCell(x, y); if (c < 0) return 0;
+            double d = way2[c] == float.MaxValue ? wayFar : way2[c];
+            return Math.Max(0, 0.92 * d - 10);   // over the cells the way is up to 8 % long, and a cell out at each end
+        }
+
+        var nodes = new List<Node>();
+        var open = new PriorityQueue<int, double>();
+        var seen = new Dictionary<long, double>();
+        long Key(double x, double y, double th, bool on)
+        {
+            long ix = (long)Math.Floor((x - _e0) / CellXy) + 8, iy = (long)Math.Floor((y - _n0) / CellXy) + 8;
+            double turn = th % (2 * Math.PI); if (turn < 0) turn += 2 * Math.PI;
+            long bin = (long)(turn / (2 * Math.PI) * Bins) % Bins;
+            return ((ix * 1_000_000 + iy) * Bins + bin) * 2 + (on ? 1 : 0);
+        }
+        double Left(in Node nd) => Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
+        void Push(in Node nd)
+        {
+            long key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
+            if (seen.TryGetValue(key, out double g) && g <= nd.G) return;
+            seen[key] = nd.G; nodes.Add(nd);
+            open.Enqueue(nodes.Count - 1, nd.G + Left(nd));
+        }
+        Push(new Node(start.X, start.Y, start.Th, 0, true, -1, sStart, 0, _rig.Start(Pose(start.X, start.Y, start.Th))));
+
+        // Asked the other way round: from the landings driven backwards (straight and the tightest bend either way, the
+        // rig fitting at every step), where could the tractor have come from? Where the loop of a turn does not fit
+        // before the landing (a corner, a pocket beside a hard fence) those places run out after a few poses, and there
+        // is no turn. When they do not run out within ArrivalPoses nothing is known. A trailed tool is not asked: where
+        // it would be is not known backwards, and the tractor alone running out is still an answer.
+        bool ArrivalPossible()
+        {
+            var bseen = new HashSet<long>(); var bopen = new Stack<(double X, double Y, double Th)>();
+            foreach (var g in landings) if (bseen.Add(Key(g.X, g.Y, g.Th, false))) bopen.Push((g.X, g.Y, g.Th));
+            int n = 0;
+            while (bopen.Count > 0)
+            {
+                if (++n > ArrivalPoses) return true;
+                var q = bopen.Pop();
+                for (int bend = -1; bend <= 1; bend++)
+                {
+                    double x = q.X, y = q.Y, th = q.Th; bool ok = true;
+                    for (int sub = 0; sub < 3 && ok; sub++)
+                    {
+                        double step = ds / 3;
+                        if (bend == 0) { x -= Math.Cos(th) * step; y -= Math.Sin(th) * step; }
+                        else
+                        {
+                            double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
+                            th -= bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                        }
+                        var pose = Pose(x, y, th);
+                        ok = _trailed ? _rig.TractorFitsInTurn(pose, Give) : _rig.FitsInTurn(pose, _rig.Start(pose), Give);
+                    }
+                    if (ok && bseen.Add(Key(x, y, th, false))) bopen.Push((x, y, th));
+                }
+            }
+            return false;
+        }
+
+        double bestCost = double.MaxValue; int bestNode = -1, bestAt = 0; Landing bestLanding = default;
+        List<(double X, double Y, double Th)>? bestCurve = null;
+        var curve = new List<(double X, double Y, double Th)>();
+        var shots = new List<(double Cost, DubinsCurve.Parts Parts, Landing To)>();
+        var near = new Landing[NearLandings]; var nearAt = new double[NearLandings];
+        int poses = 0; bool held = false;
+        var stop = SearchStop.NothingLeft;
+        while (open.TryDequeue(out int idx, out double fCost))
+        {
+            if (fCost >= bestCost) { stop = SearchStop.BestProven; break; }
+            var nd = nodes[idx];
+            if (seen.TryGetValue(Key(nd.X, nd.Y, nd.Th, nd.OnPass), out double sg) && sg < nd.G) continue;
+            if (++poses > maxPoses) { poses--; stop = SearchStop.Budget; break; }
+            // With a turn found and not bettered for this many poses, that turn is taken.
+            if (bestCurve != null && poses - bestAt > _in.Search.StopAfterNoGain) { stop = SearchStop.NoGain; break; }
+            if (poses % 32 == 0 && cancel.IsCancellationRequested) { stop = SearchStop.Cancelled; break; }
+            if (bestCurve == null && poses == PriceWayAt && startRoom > 0)
+            {
+                PriceTheWay();
+                var waiting = new List<int>(open.Count);
+                foreach (var w in open.UnorderedItems) waiting.Add(w.Element);
+                waiting.Sort();   // the order they were made in: the queue's own order is not kept
+                open.Clear();
+                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, w.G + Left(w)); }
+            }
+            if (bestCurve == null && poses == AskArrivalAt && !ArrivalPossible()) { stop = SearchStop.NothingArrives; break; }
+
+            double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn begins here
+            double lenSoFar = nd.OnPass ? 0 : nd.Len;
+            // A turn leaves the pass only from where the rig fits as a turn needs it (a stretch is driven through
+            // between the turn line and the fence, and no turn begins there).
+            bool mayTurn = !nd.OnPass || Fits(nd.X, nd.Y, nd.Th, nd.Rig);
+
+            // The direct curve from here onto the other stretch, the cheapest that the rig can drive.
+            if (mayTurn && (nd.OnPass || poses % ShootEvery == 0))
+            {
+                shots.Clear();
+                int count = landings.Count;
+                if (!nd.OnPass && count > NearLandings)
+                {
+                    // The landings nearest this pose.
+                    count = 0;
+                    foreach (var g in landings)
+                    {
+                        double d = Sq(g.X - nd.X) + Sq(g.Y - nd.Y);
+                        if (count == NearLandings && d >= nearAt[count - 1]) continue;
+                        int j = count < NearLandings ? count++ : NearLandings - 1;
+                        for (; j > 0 && nearAt[j - 1] > d; j--) { near[j] = near[j - 1]; nearAt[j] = nearAt[j - 1]; }
+                        near[j] = g; nearAt[j] = d;
+                    }
+                }
+                for (int gi = 0; gi < count; gi++)
+                {
+                    var g = !nd.OnPass && landings.Count > NearLandings ? near[gi] : landings[gi];
+                    for (int kind = 0; kind < DubinsCurve.Kinds; kind++)
+                    {
+                        if (!DubinsCurve.TryMake((DubinsCurve.Kind)kind, nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, out var parts)) continue;
+                        if (parts.Turning > MostTurning) continue;
+                        if (lenSoFar + parts.Radii * r > longest) { held = true; continue; }
+                        double c = nd.G + leave + parts.Radii * r + g.Back;
+                        if (c < bestCost) shots.Add((c, parts, g));
+                    }
+                }
+                shots.Sort(static (p, q) => p.Cost.CompareTo(q.Cost));
+                for (int si = 0; si < shots.Count && si < CurvesTried; si++)
+                {
+                    var sh = shots[si];
+                    curve.Clear();
+                    if (!DubinsCurve.Walk(sh.Parts, nd.X, nd.Y, nd.Th, sh.To.X, sh.To.Y, sh.To.Th, r, PointSpacing, curve)) continue;
+                    double cost = nd.G + leave + sh.To.Back, px = nd.X, py = nd.Y; bool ok = true;
+                    var rig = nd.Rig;
+                    for (int i = 0; i < curve.Count && ok; i++)
+                    {
+                        var q = curve[i];
+                        rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
+                        ok = Fits(q.X, q.Y, q.Th, rig);
+                        cost += Math.Sqrt(Sq(q.X - px) + Sq(q.Y - py)) * Rate(q.X, q.Y);
+                        px = q.X; py = q.Y;
+                    }
+                    if (!ok) continue;
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost; bestNode = idx; bestLanding = sh.To; bestAt = poses;
+                        bestCurve = new List<(double X, double Y, double Th)>(curve);
+                    }
+                    break;
+                }
+            }
+
+            // On along the pass: wherever the stretch goes, to its end.
+            if (nd.OnPass && nd.S != end1)
+            {
+                double sOn = nd.S + dir * ds;
+                if ((end1 - sOn) * dir < 0) sOn = end1;
+                var on = On1(sOn);
+                Push(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th))));
+            }
+            if (!mayTurn) continue;
+            // Off it, or on from here: straight, or the tightest bend either way.
+            for (int bend = -1; bend <= 1; bend++)
+            {
+                if (nd.OnPass && bend == 0) continue;
+                if (lenSoFar + ds > longest) { held = true; continue; }
+                double x = nd.X, y = nd.Y, th = nd.Th, g = nd.G + leave; bool ok = true;
+                var rig = nd.Rig;
+                for (int sub = 0; sub < 3 && ok; sub++)
+                {
+                    double step = ds / 3;
+                    if (bend == 0) { x += Math.Cos(th) * step; y += Math.Sin(th) * step; }
+                    else
+                    {
+                        double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
+                        th += bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                    }
+                    rig = _rig.Step(rig, Pose(x, y, th));
+                    ok = Fits(x, y, th, rig);
+                    g += step * Rate(x, y);
+                }
+                if (ok) Push(new Node(x, y, th, g, false, idx, 0, lenSoFar + ds, rig));
+            }
+        }
+
+        if (bestCurve == null)
+        {
+            var why = stop switch
+            {
+                SearchStop.Budget => RefusalReason.BudgetSpent,
+                SearchStop.Cancelled => RefusalReason.Cancelled,
+                _ => RefusalReason.NoTurnFits,
+            };
+            return No(why, stop, poses, landings.Count, held: held);
+        }
+
+        // The path: back through the poses to where it left the pass, each step drawn again, then the curve.
+        var chain = new List<int>();
+        for (int i = bestNode; i >= 0 && !nodes[i].OnPass; i = nodes[i].Parent) chain.Add(i);
+        chain.Reverse();
+        var leaves = nodes[chain.Count > 0 ? nodes[chain[0]].Parent : bestNode];
+        var path = new List<Vec3> { Pose(leaves.X, leaves.Y, leaves.Th) };
+        double length = 0;
+        foreach (int c in chain)
+        {
+            var nd = nodes[c]; var pr = nodes[nd.Parent];
+            double turned = Math.IEEERemainder(nd.Th - pr.Th, 2 * Math.PI);
+            int bend = Math.Abs(turned) < 1e-9 ? 0 : Math.Sign(turned);
+            double x = pr.X, y = pr.Y, th = pr.Th;
+            for (int sub = 0; sub < 3; sub++)
+            {
+                double step = ds / 3;
+                if (bend == 0) { x += Math.Cos(th) * step; y += Math.Sin(th) * step; }
+                else
+                {
+                    double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
+                    th += bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                }
+                path.Add(Pose(x, y, th));
+                length += step;
+            }
+        }
+        double lx = path[^1].Easting, ly = path[^1].Northing;
+        foreach (var q in bestCurve)
+        {
+            length += Math.Sqrt(Sq(q.X - lx) + Sq(q.Y - ly));
+            path.Add(Pose(q.X, q.Y, q.Th));
+            lx = q.X; ly = q.Y;
+        }
+        return (new TurnAnswer(path, null, to.Id, leaves.S, bestLanding.S, length, plain, new SearchReport(poses, bestAt, landings.Count, stop)), held);
+    }
+
+    private static double Sq(double v) => v * v;
+}
