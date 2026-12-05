@@ -1,0 +1,89 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using AgOpenWeb.Services.YouTurn.Planner;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+/// <summary>Whole fields worked from the planner's answers alone (the plain walk of step 1.1, on the planner of
+/// steps 1.2 to 1.7): the order, the turns and the judge together.</summary>
+[TestFixture]
+public class PlannerWalkTests
+{
+    private static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+
+    private sealed record Walked(string Id, WalkResult Result, double Ground, double Ms, int Pockets, int ToPockets);
+
+    /// <summary>One case in <paramref name="every"/> of the corpus (field, track, rig, fence, mode), walked from the
+    /// first stretch of its lowest pass, on by hand where there is no turn.</summary>
+    private static List<Walked> Walk(int every, int offset = 0)
+    {
+        var cases = PlannerCorpus.Cases().Where((_, i) => i % every == offset).ToList();
+        var all = new System.Collections.Concurrent.ConcurrentBag<Walked>();
+        Parallel.ForEach(cases, c =>
+        {
+            var planner = TurnPlanner.Make(c.Inputs);
+            if (planner.PassRange is not { } range) return;
+            double ground = 0;
+            for (int k = range.Lowest; k <= range.Highest; k++) ground += planner.Stretches(k).Where(s => s.Low.Cause != EndCause.NoEnd).Sum(s => s.Length);
+            var start = planner.Stretches(range.Lowest)[0];
+            if (start.Low.Cause == EndCause.NoEnd) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var result = PlainWalk.Run(planner, start.Id, Along.WithTrack, c.Mode, byHand: true);
+            bool Pocket(StretchId id) => planner.Stretches(id.Pass)[id.Index] is { Low.CanLand: false, High.CanLand: false };
+            int pockets = 0;
+            for (int k = range.Lowest; k <= range.Highest; k++) pockets += planner.Stretches(k).Count(s => Pocket(s.Id));
+            all.Add(new Walked(c.Id, result, ground, sw.Elapsed.TotalMilliseconds, pockets, result.HandMoves.Count(h => Pocket(h.To))));
+        });
+        return all.OrderBy(w => w.Id, StringComparer.Ordinal).ToList();
+    }
+
+    [Test]
+    public void Fields_of_the_corpus_are_worked_and_every_turn_keeps_every_rule() => Report(Walk(every: 119), atLeast: 40);
+
+    [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]
+    public void The_corpus_one_case_in_thirteen() => Report(Walk(every: 13, offset: 5), atLeast: 400);
+
+    [Test, Explicit("one walk, told in full")]
+    public void Tell()
+    {
+        var c = PlannerCorpus.Cases().Where((_, i) => i % 119 == 0).Where(x => x.ModeName == (Environment.GetEnvironmentVariable("WALK_MODE") ?? "skip1")).Skip(int.Parse(Environment.GetEnvironmentVariable("WALK_N") ?? "0")).First();
+        var planner = TurnPlanner.Make(c.Inputs);
+        var range = planner.PassRange!.Value;
+        Console.WriteLine(F($"{c.Id}: passes {range.Lowest} to {range.Highest}; pieces {string.Join(" ", Enumerable.Range(range.Lowest, range.Highest - range.Lowest + 1).Select(k => $"{k}:[{string.Join(",", planner.Stretches(k).Select(s => F($"{s.From:F0}..{s.To:F0}{(s.Low.CanLand ? "" : "x")}{(s.High.CanLand ? "" : "X")}")))}]"))}"));
+        var r = PlainWalk.Run(planner, planner.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, byHand: true);
+        Console.WriteLine("worked: " + string.Join(" ", r.Worked.Select(w => F($"{w.Stretch.Pass}.{w.Stretch.Index}({w.Metres:F0})"))));
+        foreach (var h in r.HandMoves) Console.WriteLine(F($"HAND {h.From} -> {h.To}: {h.Why}"));
+    }
+
+    private static void Report(List<Walked> all, int atLeast)
+    {
+        int turns = all.Sum(w => w.Result.Turns.Count), hand = all.Sum(w => w.Result.HandMoves.Count);
+        double ground = all.Sum(w => w.Ground), driven = all.Sum(w => w.Result.Metres), before = all.Sum(w => w.Result.MetresBeforeHand);
+        Console.WriteLine(F($"{all.Count} fields walked: {turns} turns, {hand} moves by hand ({all.Count(w => w.Result.HandMoves.Count == 0)} fields with none)"));
+        // A stretch with the landing room at neither end has no turn onto it by rule: the operator's, by hand.
+        int pockets = all.Sum(w => w.Pockets), toPockets = all.Sum(w => w.ToPockets);
+        Console.WriteLine(F($"  {toPockets} of the moves by hand are onto a stretch no turn may land on (under the landing room at both ends: {pockets} such stretches)"));
+        foreach (var g in all.GroupBy(w => w.Id[0] is 'G' or 'I' && char.IsDigit(w.Id[1]) ? (w.Id[0] == 'G' ? "generated" : "generated, obstacles") : "farm").OrderBy(g => g.Key))
+            Console.WriteLine(F($"  {g.Key,-20} {g.Count(),3} fields: {g.Sum(w => w.Result.Turns.Count),5} turns, {g.Sum(w => w.Result.HandMoves.Count),4} by hand ({g.Sum(w => w.ToPockets)} onto such stretches), {g.Count(w => w.Result.HandMoves.Count == 0)} fields with none"));
+        Console.WriteLine(F($"  pass driven: {100 * driven / ground:F1} % of what the tables hold; before the first move by hand {100 * before / ground:F1} %"));
+        foreach (var g in all.GroupBy(w => w.Id.Split('|')[^1]).OrderBy(g => g.Key))
+            Console.WriteLine(F($"  {g.Key,-7} {g.Count(),3} fields: {g.Sum(w => w.Result.Turns.Count),5} turns, {g.Sum(w => w.Result.HandMoves.Count),4} by hand, driven {100 * g.Sum(w => w.Result.Metres) / g.Sum(w => w.Ground):F1} %, before a hand move {100 * g.Sum(w => w.Result.MetresBeforeHand) / g.Sum(w => w.Ground):F1} %, stretches left {g.Sum(w => w.Result.Unworked.Count)}"));
+        foreach (var g in all.SelectMany(w => w.Result.HandMoves.Select(h => (Mode: w.Id.Split('|')[^1], Why: System.Text.RegularExpressions.Regex.Replace(h.Why, @"( stretch)? ?-?\d+(\.\d+)?", " #")))).GroupBy(h => h).OrderByDescending(g => g.Count()).Take(14))
+            Console.WriteLine(F($"  by hand {g.Count(),4} {g.Key.Mode,-7}: {g.Key.Why}"));
+        var lengths = all.SelectMany(w => w.Result.Turns).Select(t => t.Answer.Length).OrderBy(x => x).ToList();
+        if (lengths.Count > 0) Console.WriteLine(F($"  turns: half under {lengths[lengths.Count / 2]:F0} m, 99 % under {lengths[lengths.Count * 99 / 100]:F0} m, the longest {lengths[^1]:F0} m"));
+        Console.WriteLine(F($"  a field takes {all.Average(w => w.Ms) / 1000:F1} s to walk at the mean, {all.Max(w => w.Ms) / 1000:F1} s at the most (all cores busy)"));
+        foreach (var g in all.GroupBy(w => System.Text.RegularExpressions.Regex.Replace(w.Result.End, @"-?\d+(\.\d+)?", "#")).OrderByDescending(g => g.Count()))
+            Console.WriteLine(F($"  ended {g.Count(),3}: {g.Key}; stretches left {g.Sum(w => w.Result.Unworked.Count)}"));
+        var faults = all.SelectMany(w => w.Result.Faults.Select(f => w.Id + ": " + f)).ToList();
+        var breaches = all.SelectMany(w => w.Result.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{w.Id}: {t.From} -> {t.To}: {t.Verdict}"))).ToList();
+        foreach (var f in faults.Take(10)) Console.WriteLine("  FAULT " + f);
+        foreach (var b in breaches.Take(10)) Console.WriteLine("  BREAKS " + b);
+        Assert.That(all.Count, Is.GreaterThanOrEqualTo(atLeast));
+        Assert.That(breaches, Is.Empty);
+        Assert.That(faults, Is.Empty);
+    }
+}
