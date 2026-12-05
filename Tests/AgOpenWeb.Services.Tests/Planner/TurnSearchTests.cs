@@ -1,0 +1,392 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Services.YouTurn.Planner;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+[TestFixture]
+public class TurnSearchTests
+{
+    private static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The job harness's rig on the farm fields: the 8 m mounted sprayer, radius 8 m, 2 m from the fence.</summary>
+    internal static PlannerInputs Harness(string field, int track, bool obstacles = false, bool hard = false)
+    {
+        var f = PlannerCorpus.Field(field);
+        return new PlannerInputs(
+            new PlannerField(f.Fence, hard, obstacles ? f.Obstacles : Array.Empty<IReadOnlyList<Vec2>>()),
+            new PlannerTrack(f.Tracks[track].Points),
+            new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 8, 0, -1.5, 0, 0, 0), PassSpacing: 8),
+            new TurnSettings(8, 2, PlannerCorpus.MaxTurnLength));
+    }
+
+    private static readonly IReadOnlyList<IReadOnlyList<Vec2>> NoObstacles = Array.Empty<IReadOnlyList<Vec2>>();
+
+    private static List<Vec2> Ring(params (double E, double N)[] points) => points.Select(p => new Vec2(p.E, p.N)).ToList();
+
+    /// <summary>A field 300 m square with an AB line north along its west side, unless another fence is given.</summary>
+    private static PlannerInputs Box(ToolGeometry tool, double radius, double fromBoundary, bool hard = false,
+        IReadOnlyList<IReadOnlyList<Vec2>>? obstacles = null, IReadOnlyList<Vec2>? fence = null, double maxTurn = PlannerCorpus.MaxTurnLength) => new(
+        new PlannerField(fence ?? Ring((0, 0), (300, 0), (300, 300), (0, 300)), hard, obstacles ?? NoObstacles),
+        new PlannerTrack(new List<Vec3> { new(20, 50, 0), new(20, 150, 0) }),
+        new PlannerRig(tool, PassSpacing: tool.Width),
+        new TurnSettings(radius, fromBoundary, maxTurn));
+
+    private sealed record Asked(TurnAnswer Answer, Verdict? Verdict, PassTable Table);
+
+    /// <summary>The turn from the end ahead of a stretch onto another, the tractor 60 m before that end, and the judge's verdict on it.</summary>
+    private static Asked Ask(PlannerInputs inputs, StretchId from, Along way, StretchId to, Along landWay, int? maxPoses = null, CancellationToken cancel = default, double? tractorAt = null)
+    {
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var a = table.Stretches(from.Pass)[from.Index]; var b = table.Stretches(to.Pass)[to.Index];
+        double at = tractorAt ?? a.Exit(way) - (int)way * Math.Min(60, a.Length);
+        var answer = new TurnSearch(table).Find(a, way, at, b, landWay, maxPoses, cancel);
+        var verdict = answer.Path == null ? null : new TurnJudge(inputs).Judge(new JudgedTurn(answer.Path, from.Pass, way, to.Pass, landWay, table.PointOn(from.Pass, at, way)));
+        return new Asked(answer, verdict, table);
+    }
+
+    // ── The ordinary turn ───────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public void In_open_ground_the_turn_is_the_plain_turn_found_at_once([Values("3m-r6", "6m-r6", "12m-r8", "21m-r8")] string rigName, [Values] bool hard)
+    {
+        var rig = PlannerCorpus.Rigs.First(r => r.Name == rigName);
+        var inputs = Box(rig.Tool, rig.Radius, rig.FromBoundary, hard);
+        foreach (var (way, land) in new[] { (Along.WithTrack, Along.AgainstTrack), (Along.AgainstTrack, Along.WithTrack) })
+            foreach (int to in new[] { 4, 6 })
+            {
+                var asked = Ask(inputs, new StretchId(5, 0), way, new StretchId(to, 0), land);
+                Assert.That(asked.Answer.Refusal, Is.Null, $"{rigName} {way} onto {to}");
+                Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+                Assert.That(asked.Answer.PlainLength, Is.EqualTo(TurnJudge.PlainTurnLength(rig.Radius, rig.Width)).Within(1e-9), "the planner's plain turn is the judge's");
+                Assert.That(asked.Answer.Length, Is.EqualTo(asked.Verdict.Length).Within(1.0), "the length it says is the length the judge measures");
+                // The square end leaves no room beyond the pass, so a turn that swings out first is a little longer than the plain one.
+                Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.25 + 2), $"{rigName} {way} onto {to}");
+                Assert.That(asked.Answer.Report.FoundAt, Is.LessThan(120), "found among the first poses, on the pass");
+                Assert.That(asked.Answer.Lands, Is.EqualTo(new StretchId(to, 0)));
+                // The path begins on the pass where it says it leaves it, and ends where it says it lands.
+                var leaves = asked.Table.PointOn(5, asked.Answer.LeavesAt, way); var lands = asked.Table.PointOn(to, asked.Answer.LandsAt, land);
+                Assert.That(GeometryMath.Distance(asked.Answer.Path![0], leaves), Is.LessThan(0.01));
+                Assert.That(GeometryMath.Distance(asked.Answer.Path[^1], lands), Is.LessThan(0.06));
+                Assert.That(Math.Abs(Math.IEEERemainder(asked.Answer.Path[^1].Heading - lands.Heading, 2 * Math.PI)), Is.LessThan(0.011));
+            }
+    }
+
+    [Test]
+    public void A_trailed_tool_is_carried_round_the_turn_beside_a_hard_fence()
+    {
+        var tool = new ToolGeometry(ToolMount.Trailing, 12, 0, -0.8, 4, 1.5, 0, 0);
+        var asked = Ask(Box(tool, 8, 3, hard: true), new StretchId(5, 0), Along.WithTrack, new StretchId(6, 0), Along.AgainstTrack);
+        Assert.That(asked.Answer.Refusal, Is.Null);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        // The judge puts the tool where the app's own drawing of it does, on this path.
+        Assert.That(asked.Verdict.MinImplementFence, Is.GreaterThan(3 - TurnJudge.Tolerance));
+    }
+
+    [Test]
+    public void A_pass_that_meets_an_obstacle_is_turned_round_it_onto_the_same_pass()
+    {
+        // A 10 m square in the way of pass 5 (its line is at 20 + 5.5 x 6 = 53 m east).
+        var obstacle = Ring((48, 145), (58, 145), (58, 155), (48, 155));
+        var inputs = Box(Rear6, 6, 2, obstacles: new[] { obstacle });
+        var asked = Ask(inputs, new StretchId(5, 0), Along.WithTrack, new StretchId(5, 1), Along.WithTrack);
+        Assert.That(asked.Answer.Refusal, Is.Null);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(asked.Verdict.MinObstacle, Is.GreaterThan(2 - TurnJudge.Tolerance));
+        Assert.That(asked.Answer.Lands, Is.EqualTo(new StretchId(5, 1)));
+        Assert.That(asked.Answer.LandsAt, Is.GreaterThan(155 - 50), "beyond the obstacle (an AB line is measured from abreast of A, 50 m north)");
+    }
+
+    // ── The same question, the same answer ──────────────────────────────────────────────────────
+
+    [Test]
+    public void The_same_question_has_the_same_answer_asked_again_and_asked_by_two_at_once()
+    {
+        var inputs = Harness("Olival", 0);
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var search = new TurnSearch(table);
+        var from = table.Stretches(3)[0]; var to = table.Stretches(4)[0];
+        TurnAnswer One() => search.Find(from, Along.AgainstTrack, from.From + 60, to, Along.WithTrack);
+        var first = One();
+        var others = new TurnAnswer[8];
+        Parallel.For(0, others.Length, i => others[i] = One());
+        // Another planner made from the same inputs answers the same too.
+        var again = new TurnSearch(PassTable.Build(inputs, AllowedArea.Build(inputs.Field))).Find(from, Along.AgainstTrack, from.From + 60, to, Along.WithTrack);
+        foreach (var other in others.Append(again))
+        {
+            Assert.That(other.Report, Is.EqualTo(first.Report));
+            Assert.That(other.Path, Is.EqualTo(first.Path));
+        }
+    }
+
+    // ── The two long turns of the round of 4 December 2026 ──────────────────────────────────────
+
+    [Test]
+    public void Olival_pass_3_onto_4_is_long_because_pass_4_begins_85_m_further_back()
+    {
+        // The round: "a 133 m turn onto the neighbouring pass (16 m the wrong way, then 85 m across worked ground)".
+        var asked = Ask(Harness("Olival", 0), new StretchId(3, 0), Along.AgainstTrack, new StretchId(4, 0), Along.WithTrack);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(asked.Answer.Length, Is.InRange(110, 125));
+        Assert.That(asked.Verdict.TimesPlain, Is.GreaterThan(2), "the judge shows such a turn without a harness");
+        // The fence runs beside pass 3 to its end, 2 m off: beside that end pass 4's line is outside the field, and
+        // pass 4 begins where the fence steps back. From the end of pass 3 to the first place on pass 4 is 85 m in a
+        // straight line; no turn between the two is shorter, and half a circle (25 m) must be turned first.
+        var end3 = asked.Table.PointOn(3, asked.Table.Stretches(3)[0].From, Along.AgainstTrack);
+        var start4 = asked.Table.PointOn(4, asked.Table.Stretches(4)[0].From, Along.WithTrack);
+        Assert.That(GeometryMath.Distance(end3, start4), Is.InRange(80, 90));
+        var beside = asked.Table.PointOn(4, asked.Table.Stretches(3)[0].From, Along.WithTrack);
+        Assert.That(new TurnJudge(asked.Table.Inputs).FenceDistance(beside.Easting, beside.Northing), Is.LessThan(0), "pass 4 beside the end of pass 3 is outside the fence");
+        Assert.That(asked.Answer.Length, Is.LessThan(Math.PI * 8 + GeometryMath.Distance(end3, start4) + 10), "half a circle and the way there: no longer than it must be");
+        // The pass is worked to its end first: a turn begun 85 m earlier, as the present method's, would be 74 m.
+        Assert.That(Math.Abs(asked.Answer.LeavesAt - asked.Table.Stretches(3)[0].From), Is.LessThan(2));
+    }
+
+    [Test]
+    public void Quinta_Torta_a_turn_onto_the_next_pass_at_a_slanted_fence_goes_over_its_own_line()
+    {
+        // The round: "one on another field crosses itself". Passes 8 m apart and a radius of 8 m: the turn is a loop.
+        // Where the fence slants across the end there is no room to swing out first on the fence's side, so the
+        // tractor bends away from the next pass and comes round over its own line: a keyhole, as a driver makes it.
+        var asked = Ask(Harness("Quinta Torta", 0), new StretchId(-20, 1), Along.WithTrack, new StretchId(-19, 0), Along.AgainstTrack);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(asked.Verdict.CrossesItself, Is.True);
+        Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.5));
+        // On a square end the same rig turns without crossing.
+        var square = Ask(Box(Harness("Olival", 0).Rig.Tool, 8, 2), new StretchId(5, 0), Along.WithTrack, new StretchId(6, 0), Along.AgainstTrack);
+        Assert.That(square.Verdict!.CrossesItself, Is.False);
+    }
+
+    // ── No turn, and why ────────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public void A_turn_longer_than_Max_Turn_Length_is_refused_with_the_length_it_needs()
+    {
+        // Two squares joined by a neck 12 m wide, and a pass that is cut by the fence between them: the turn from
+        // its first stretch onto its second goes through the neck.
+        Asked Through(double maxTurn) => Ask(TwoSquares(neck: 12, maxTurn), new StretchId(1, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack);
+
+        var free = Through(400);
+        Assert.That(free.Answer.Path, Is.Not.Null, free.Answer.Refusal?.Sentence());
+        Assert.That(free.Verdict!.Clean, Is.True, free.Verdict.ToString());
+        Console.WriteLine(F($"through the neck: {free.Answer.Length:F1} m, {free.Answer.Report}"));
+
+        // A setting under that length: no turn, the reason, the setting and the length the turn needs.
+        double under = Math.Floor(free.Answer.Length) - 10;
+        var refused = Through(under);
+        Assert.That(refused.Answer.Path, Is.Null);
+        Assert.That(refused.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.LongerThanMaxTurnLength));
+        Assert.That(refused.Answer.Refusal.Have, Is.EqualTo(under));
+        Assert.That(refused.Answer.Refusal.Needed, Is.EqualTo(free.Answer.Length).Within(3));
+        Assert.That(refused.Answer.Refusal.Sentence(), Does.Contain(F($"Max Turn Length is {under:F0} m")));
+
+        // Further off in a straight line than the longest turn: said without a search, with that distance.
+        var far = Through(15);
+        Assert.That(far.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.LongerThanMaxTurnLength));
+        Assert.That(far.Answer.Report, Is.EqualTo(new SearchReport(0, 0, far.Answer.Report.Landings, SearchStop.NotSearched)));
+        Assert.That(far.Answer.Refusal.Needed, Is.InRange(20, 30));
+    }
+
+    [Test]
+    public void On_Olival_a_lower_Max_Turn_Length_gives_the_turn_begun_early()
+    {
+        // The 117 m turn works pass 3 to its end. With Max Turn Length at 100 m that turn is not made, and the one
+        // that is leaves pass 3 before its end: the operator's setting chooses between the two.
+        var inputs = Harness("Olival", 0);
+        inputs = inputs with { Settings = inputs.Settings with { MaxTurnLength = 100 } };
+        var asked = Ask(inputs, new StretchId(3, 0), Along.AgainstTrack, new StretchId(4, 0), Along.WithTrack);
+        Assert.That(asked.Answer.Path, Is.Not.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(asked.Answer.Length, Is.LessThanOrEqualTo(100));
+        Console.WriteLine(F($"{asked.Answer.Length:F1} m, leaving pass 3 {asked.Answer.LeavesAt - asked.Table.Stretches(3)[0].From:F1} m before its end"));
+        Assert.That(asked.Answer.LeavesAt - asked.Table.Stretches(3)[0].From, Is.GreaterThan(10));
+    }
+
+    private static readonly ToolGeometry Rear6 = new(ToolMount.RearFixed, 6, 0, -1, 0, 0, 0);
+
+    /// <summary>Two squares joined by a neck, and pass 1 cut by the fence between them.</summary>
+    private static PlannerInputs TwoSquares(double neck, double maxTurn = PlannerCorpus.MaxTurnLength) => Box(Rear6, 6, 2, maxTurn: maxTurn,
+        fence: Ring((0, 0), (100, 0), (100, 100), (50 + neck / 2, 100), (50 + neck / 2, 120), (100, 120), (100, 220), (0, 220), (0, 120), (50 - neck / 2, 120), (50 - neck / 2, 100), (0, 100)));
+
+    [Test]
+    public void A_budget_that_runs_out_and_a_question_called_off_say_so()
+    {
+        // Through the neck the turn is found after some 1,200 poses.
+        var inputs = TwoSquares(neck: 12);
+        var spent = Ask(inputs, new StretchId(1, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack, maxPoses: 100);
+        Assert.That(spent.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.BudgetSpent));
+        Assert.That(spent.Answer.Report, Is.EqualTo(new SearchReport(100, 0, spent.Answer.Report.Landings, SearchStop.Budget)));
+
+        using var called = new CancellationTokenSource();
+        called.Cancel();
+        var off = Ask(inputs, new StretchId(1, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack, cancel: called.Token);
+        Assert.That(off.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.Cancelled));
+        Assert.That(off.Answer.Report.Poses, Is.LessThanOrEqualTo(32));
+
+        // A budget that runs out with a turn in hand gives that turn: the best found so far.
+        var olival = Ask(Harness("Olival", 0), new StretchId(3, 0), Along.AgainstTrack, new StretchId(4, 0), Along.WithTrack, maxPoses: 10);
+        Assert.That(olival.Answer.Path, Is.Not.Null);
+        Assert.That(olival.Answer.Report.Stop, Is.EqualTo(SearchStop.Budget));
+        Assert.That(olival.Verdict!.Clean, Is.True, olival.Verdict.ToString());
+    }
+
+    [Test]
+    public void A_stretch_with_no_room_to_land_is_refused_before_any_search()
+    {
+        var inputs = Harness("Olival", 0);
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var short11 = table.Stretches(11)[0];
+        Assert.That(short11.High.CanLand, Is.False, "pass 11 is a corner of the field");
+        var asked = Ask(inputs, new StretchId(10, 0), Along.WithTrack, new StretchId(11, 0), Along.AgainstTrack);
+        Assert.That(asked.Answer.Refusal, Is.EqualTo(short11.High.WhyNot));
+        Assert.That(asked.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.NoRoomToLand));
+        Assert.That(asked.Answer.Report.Poses, Is.Zero);
+    }
+
+    [Test]
+    public void A_tractor_past_the_end_of_its_stretch_is_too_late()
+    {
+        var inputs = Box(Rear6, 6, 2);
+        var asked = Ask(inputs, new StretchId(5, 0), Along.WithTrack, new StretchId(6, 0), Along.AgainstTrack, tractorAt: 247);
+        Assert.That(asked.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.TooLateToStart));
+        // Two metres ahead of the tractor is the soonest a turn begins.
+        var justInTime = Ask(inputs, new StretchId(5, 0), Along.WithTrack, new StretchId(6, 0), Along.AgainstTrack, tractorAt: 230);
+        Assert.That(justInTime.Answer.Path, Is.Not.Null);
+        Assert.That(justInTime.Answer.LeavesAt, Is.GreaterThanOrEqualTo(232));
+        Assert.That(justInTime.Verdict!.Clean, Is.True, justInTime.Verdict.ToString());
+    }
+
+    [Test]
+    public void Ground_beyond_a_slit_nothing_can_pass_is_not_reachable_and_not_searched_for()
+    {
+        var asked = Ask(TwoSquares(neck: 0.6), new StretchId(1, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack);
+        Assert.That(asked.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.NotReachable));
+        Assert.That(asked.Answer.Report.Poses, Is.Zero);
+        // With the neck 12 m wide the same turn is made, through it.
+        var through = Ask(TwoSquares(neck: 12), new StretchId(1, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack);
+        Assert.That(through.Answer.Path, Is.Not.Null, through.Answer.Refusal?.Sentence());
+        Assert.That(through.Verdict!.Clean, Is.True, through.Verdict.ToString());
+        Assert.That(through.Verdict.MinFence, Is.GreaterThan(2 - TurnJudge.Tolerance));
+    }
+
+    // ── The corpus ──────────────────────────────────────────────────────────────────────────────
+
+    private sealed record Swept(string Id, TurnAnswer Answer, Verdict? Verdict, double Gap, double Ms);
+
+    /// <summary>One question in <paramref name="every"/> of: each field, track, rig, fence soft and hard, from the end of
+    /// every stretch either way onto the nearest stretch of the pass on either side.</summary>
+    private static List<Swept> Sweep(int every)
+    {
+        var cases = (from field in PlannerCorpus.Fields
+                     from track in Enumerable.Range(0, field.Tracks.Count)
+                     from rig in PlannerCorpus.Rigs
+                     from hard in new[] { false, true }
+                     select (field, track, rig, hard)).ToList();
+        var all = new System.Collections.Concurrent.ConcurrentBag<Swept>();
+        Parallel.For(0, cases.Count, ci =>
+        {
+            var c = cases[ci];
+            var inputs = PlannerCorpus.Inputs(c.field, c.track, c.rig, c.hard);
+            var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+            if (table.PassRange is not { } range) return;
+            var search = new TurnSearch(table); var judge = new TurnJudge(inputs);
+            int n = ci;
+            for (int k = range.Lowest; k <= range.Highest; k++)
+                foreach (var from in table.Stretches(k))
+                    foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                        foreach (int step in new[] { -1, 1 })
+                        {
+                            if (from.Low.Cause == EndCause.NoEnd || n++ % every != 0) continue;
+                            var landWay = (Along)(-(int)way);
+                            var end = table.PointOn(k, from.Exit(way), way);
+                            Stretch? to = null; double gap = double.MaxValue;
+                            foreach (var s in table.Stretches(k + step))
+                            {
+                                double d = GeometryMath.Distance(table.PointOn(k + step, s.Entry(landWay), landWay), end);
+                                if (d < gap) { gap = d; to = s; }
+                            }
+                            if (to == null) continue;
+                            double at = from.Exit(way) - (int)way * Math.Min(60, from.Length);
+                            var sw = System.Diagnostics.Stopwatch.StartNew();
+                            var a = search.Find(from, way, at, to, landWay);
+                            double ms = sw.Elapsed.TotalMilliseconds;
+                            var v = a.Path == null ? null : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way)));
+                            all.Add(new Swept(F($"{c.field.Name}|{c.field.Tracks[c.track].Name}|{c.rig.Name}|{(c.hard ? "hard" : "soft")}: {from.Id} {way} -> {to.Id}"), a, v, gap, ms));
+                        }
+        });
+        return all.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
+    }
+
+    [Test]
+    public void Every_turn_found_on_the_corpus_keeps_every_rule() => Judged(Sweep(every: 200), atLeast: 1200);
+
+    [Test, Explicit("eight minutes of processor time: one question in twenty, for the figures")]
+    public void The_corpus_one_question_in_twenty() => Judged(Sweep(every: 20), atLeast: 12000);
+
+    private static void Judged(List<Swept> all, int atLeast)
+    {
+        var found = all.Where(s => s.Answer.Path != null).ToList();
+        static double Pct(IEnumerable<double> values, double p) { var v = values.OrderBy(x => x).ToList(); return v.Count == 0 ? 0 : v[(int)Math.Min(v.Count - 1, p * v.Count)]; }
+        Console.WriteLine(F($"{all.Count} turns asked for, {found.Count} found, {found.Count(s => s.Verdict!.CrossesItself)} of them over their own line"));
+        foreach (var g in all.Where(s => s.Answer.Path == null).GroupBy(s => (s.Answer.Refusal!.Reason, s.Answer.Report.Stop)).OrderByDescending(g => g.Count()))
+            Console.WriteLine(F($"  no turn, {g.Key.Reason} ({g.Key.Stop}): {g.Count()}"));
+        Console.WriteLine(F($"  length: half under {Pct(found.Select(s => s.Answer.Length), 0.5):F0} m, 99 % under {Pct(found.Select(s => s.Answer.Length), 0.99):F0} m, the longest {found.Max(s => s.Answer.Length):F0} m"));
+        Console.WriteLine(F($"  times the plain turn: half under {Pct(found.Select(s => s.Verdict!.TimesPlain), 0.5):F2}, 90 % under {Pct(found.Select(s => s.Verdict!.TimesPlain), 0.9):F2}, 99 % under {Pct(found.Select(s => s.Verdict!.TimesPlain), 0.99):F2}"));
+        Console.WriteLine(F($"  poses: half under {Pct(all.Select(s => (double)s.Answer.Report.Poses), 0.5):F0}, 99 % under {Pct(all.Select(s => (double)s.Answer.Report.Poses), 0.99):F0}; ended by {string.Join(", ", all.GroupBy(s => s.Answer.Report.Stop).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}"))}"));
+        Console.WriteLine(F($"  time on this machine, all cores busy: half under {Pct(all.Select(s => s.Ms), 0.5):F0} ms, 99 % under {Pct(all.Select(s => s.Ms), 0.99):F0} ms, the longest {all.Max(s => s.Ms):F0} ms"));
+        // How near the rules the turns come, by the judge's own measure: the planner reads a grid and knows the
+        // tractor's heading, the judge measures the fence itself and takes the heading from point to point.
+        double Short(Swept s, double measured) => s.Id.Contains('|') ? PlannerCorpus.Rigs.First(r => s.Id.Contains("|" + r.Name + "|")).FromBoundary - measured : 0;
+        var hard = found.Where(s => s.Id.Contains("|hard:")).ToList();
+        Console.WriteLine(F($"  short of the U-turn distance at the worst: the tractor from the fence {found.Max(s => Short(s, s.Verdict!.MinFence)):F2} m, from an obstacle {found.Max(s => Short(s, s.Verdict!.MinObstacle)):F2} m; the implement from a hard fence {(hard.Count == 0 ? 0 : hard.Max(s => Short(s, s.Verdict!.MinImplementFence))):F2} m, from an obstacle {found.Max(s => Short(s, s.Verdict!.MinImplementObstacle)):F2} m (the judge allows {TurnJudge.Tolerance} m)"));
+        var broken = found.Where(s => !s.Verdict!.Clean).ToList();
+        foreach (var g in broken.SelectMany(s => s.Verdict!.Breaches.Select(b => (b.Rule, b.By, s.Id))).GroupBy(b => b.Rule))
+            Console.WriteLine(F($"  BREAKS {g.Key}: {g.Count()}, the worst by {g.Max(b => b.By):F2} ({g.OrderByDescending(b => b.By).First().Id})"));
+        Assert.That(found.Count, Is.GreaterThan(atLeast));
+        Assert.That(broken.Select(s => s.Id + ": " + s.Verdict), Is.Empty);
+        // No turn is longer than Max Turn Length, and each says the length the judge measures.
+        Assert.That(found.Max(s => s.Answer.Length), Is.LessThanOrEqualTo(PlannerCorpus.MaxTurnLength));
+        Assert.That(found.Max(s => Math.Abs(s.Answer.Length - s.Verdict!.Length)), Is.LessThan(5));
+    }
+
+    [Test, Explicit("looks at every turn onto the neighbouring pass of a field")]
+    [TestCase("Olival", 0)]
+    [TestCase("Quinta Torta", 0)]
+    public void Look(string field, int track)
+    {
+        var inputs = Harness(field, track);
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var search = new TurnSearch(table);
+        var judge = new TurnJudge(inputs);
+        var (lo, hi) = table.PassRange!.Value;
+        if (Environment.GetEnvironmentVariable("PLANNER_DUMP") is { } dumpTo)
+        {
+            File.WriteAllLines(Path.Combine(dumpTo, field.Replace(' ', '_') + "_fence.csv"), inputs.Field.Fence.Select(p => F($"{p.Easting:F2},{p.Northing:F2}")));
+            File.WriteAllLines(Path.Combine(dumpTo, field.Replace(' ', '_') + "_passes.csv"), Enumerable.Range(lo, hi - lo + 1).SelectMany(k => table.Stretches(k).Select(st =>
+            { var p = table.PointOn(k, st.From, Along.WithTrack); var q = table.PointOn(k, st.To, Along.WithTrack); return F($"{k},{p.Easting:F2},{p.Northing:F2},{q.Easting:F2},{q.Northing:F2}"); })));
+        }
+        for (int k = lo; k <= hi; k++)
+            foreach (var from in table.Stretches(k))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int step in new[] { -1, 1 })
+                    {
+                        var landWay = (Along)(-(int)way);
+                        var end = table.PointOn(k, from.Exit(way), way);
+                        var to = table.Stretches(k + step).OrderBy(s => { var p = table.PointOn(k + step, s.Entry(landWay), landWay); return GeometryMath.Distance(p, end); }).FirstOrDefault();
+                        if (to == null) continue;
+                        double at = from.Exit(way) - (int)way * Math.Min(60, from.Length);
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var a = search.Find(from, way, at, to, landWay);
+                        double ms = sw.Elapsed.TotalMilliseconds;
+                        string verdict = a.Path == null ? a.Refusal!.Reason.ToString() : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way))).ToString();
+                        Console.WriteLine(F($"{from.Id} {way} -> {to.Id}: {a.Length,6:F1} m plain {a.PlainLength,5:F1} leaves {from.Exit(way) - a.LeavesAt:F1} lands {a.LandsAt - to.Entry(landWay):F1} poses {a.Report.Poses,5} at {a.Report.FoundAt,4} {a.Report.Stop} {ms,6:F1} ms  {verdict}"));
+                        if (a.Path != null && Environment.GetEnvironmentVariable("PLANNER_DUMP") is { } dir)
+                            File.WriteAllLines(Path.Combine(dir, F($"{field.Replace(' ', '_')}_{k}.{from.Id.Index}_{(int)way}_{step}.csv")), a.Path.Select(p => F($"{p.Easting:F2},{p.Northing:F2}")));
+                    }
+    }
+}
