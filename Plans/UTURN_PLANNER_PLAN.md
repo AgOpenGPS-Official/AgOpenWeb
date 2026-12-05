@@ -1,8 +1,9 @@
 # U-turns: a planner that builds turns and checks them, in place of a rule per field shape
 
 **Status:** spike done 2026-12-03, on the branch `spike/uturn-planner` (not merged, not for
-`develop`). Its report is the last section, **The spike's report**; the decision is the
-maintainer's and is not made here. The sections before it are the proposal of 2026-12-02 as it was
+`develop`). Its report is the last section, **The spike's report**. Decided by the maintainer on
+2026-12-04: the search planner replaces the present method, built again from nothing; the work is
+[UTURN_PLANNER_BUILD_PLAN.md](UTURN_PLANNER_BUILD_PLAN.md). The sections before it are the proposal of 2026-12-02 as it was
 written: the design in it (candidates, then one check) was dropped during the spike for a search,
 and the report says why.
 
@@ -492,7 +493,7 @@ pass is never reached on AutoSteer with no turn and nothing said.
 - Offset and trailed implements, closed tracks, pivots and the manual turn use today's code. The
   rig is a 1 m hitch and a symmetric bar.
 - The harness's J, C, P, T and U fields and the testers' fields were not walked, only the farm
-  fields and the generated ones. No scenario harness was run with the switch on.
+  fields and the generated ones.
 - A turn's path is the search's arcs and straights, not smoothed.
 
 ### Open and unexplained
@@ -516,6 +517,31 @@ pass is never reached on AutoSteer with no turn and nothing said.
   an end, a stale plan searched again in the cycle, the cap on finding the nearest curve pass.
   Real, and not seen in the runs.
 
+### The scenario harnesses with the switch on (2026-12-04)
+
+One full round on spot, the spike's last commit with `AGOPENWEB_UTURN_PLANNER=search` against the
+commit of `develop` it branched from. All 18 comparisons ran; **24 new findings, none gone**, in
+seven of them (the five job groups, the settings sweep, the web client). Not traced; grouped by the
+harness's own words:
+
+| Finding | Where |
+|---|---|
+| Before the first turn the arrow points at the edge the operator started from, onto a pass with no ground | 39 jobs |
+| One turn in 16 still "executing" 40 s (100 m) after the tractor is on its pass | 24 jobs |
+| The manual turn starts no turn in 2 of 3 taps; its settings change nothing; in one job the tractor then ran 25 m out of the field unwarned (Safety) | 3 harnesses |
+| "The end of this pass is behind" said 4 s into a job, nothing sprayed; in another, two turns missed | 2 jobs |
+| A turn refused with 78 % of the field left; two jobs end with 49 % unworked, where `develop`'s worst is 6 % | 3 jobs |
+| With a tool 2.5 m to one side a turn ends with the implement 3 m beside its pass | 1 job |
+| Look-ahead and turn-off delay show no effect on the sections | Settings sweep |
+| A page script error (`editDragIdx is not defined`); the spike changed no page code | Web client |
+
+What it shows: none of these is a turn that leaves the field or cuts inside the radius, which is
+what the search answers for. They are where the planner meets the rest of the U-turn code, and in
+what the spike's walker could not see: it chose the first turn's side itself, never pressed the
+manual button, and never walked the harness's own fields. This report said the manual turn and the
+offset tool use today's code untouched with the switch on; the round shows the spike broke both.
+The offline figures above stand for the search; they do not stand for the spike's wiring.
+
 ### What the full work would be
 
 Written again, not merged: the spike's planner is 1,440 lines in `YouTurn/Planner/` with statics
@@ -536,7 +562,7 @@ and settings read from the environment. By this report's estimate, which is not 
 
 Go ahead with the search planner, as its own work after this spike, on the evidence above: the
 gain is large on every set, the faults it removes are the ones the fix history is made of, and the
-cost fits the slowest device tried. Two things should be seen first, because the walks here cannot
-show them: the planner on the scenario harnesses with the switch on, and a tester's judgement of
-the turns themselves (their shape, their length, where they start), since every figure in this
-report counts ground and rule breaks, not whether an operator would accept the turn.
+cost fits the slowest device tried. Two things the walks here cannot show: the planner on the
+scenario harnesses (since run, above: the search held, the spike's wiring did not), and a tester's
+judgement of the turns themselves (their shape, their length, where they start), since every
+figure in this report counts ground and rule breaks, not whether an operator would accept the turn.
