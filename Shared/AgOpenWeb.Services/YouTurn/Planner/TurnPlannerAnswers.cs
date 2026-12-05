@@ -1,0 +1,230 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using AgOpenWeb.Models.Base;
+
+namespace AgOpenWeb.Services.YouTurn.Planner;
+
+// ── Question 1: the passes ──────────────────────────────────────────────────────────────────────
+
+/// <summary>One stretch of a pass: <paramref name="Index"/> counts the pass's stretches from 0 the
+/// way the track runs.</summary>
+public readonly record struct StretchId(int Pass, int Index)
+{
+    public override string ToString() => Index > 0
+        ? FormattableString.Invariant($"pass {Pass} stretch {Index + 1}")
+        : FormattableString.Invariant($"pass {Pass}");
+}
+
+/// <summary>What ends a stretch of pass.</summary>
+public enum EndCause
+{
+    /// <summary>The fence, less the U-turn distance.</summary>
+    Fence,
+    /// <summary>An obstacle, less the U-turn distance.</summary>
+    Obstacle,
+    /// <summary>The track itself ends here (a curve's end).</summary>
+    LineEnd,
+}
+
+/// <summary>One end of a stretch.</summary>
+/// <param name="Cause">What ends the stretch here.</param>
+/// <param name="CanLand">Whether a turn may land at this end, to drive the stretch from here.</param>
+/// <param name="WhyNot">When it may not: the reason. Null when it may.</param>
+public sealed record StretchEnd(EndCause Cause, bool CanLand, TurnRefusal? WhyNot = null);
+
+/// <summary>
+/// A part of a pass that can be worked: the tractor on it is in the field, the U-turn distance from
+/// the fence and from every obstacle, and where the fence is hard the implement fits. A pass that
+/// leaves the field and comes back, or meets an obstacle, has more than one.
+/// </summary>
+/// <param name="From">Where it starts, metres along the pass the way the track runs
+/// (<see cref="ITurnPlanner.PointOn"/> gives the point).</param>
+/// <param name="To">Where it ends; more than <paramref name="From"/>.</param>
+/// <param name="Low">Its end at <paramref name="From"/>.</param>
+/// <param name="High">Its end at <paramref name="To"/>.</param>
+public sealed record Stretch(StretchId Id, double From, double To, StretchEnd Low, StretchEnd High)
+{
+    public double Length => To - From;
+
+    /// <summary>The end reached driving <paramref name="way"/>.</summary>
+    public StretchEnd EndAhead(Along way) => way == Along.WithTrack ? High : Low;
+
+    /// <summary>Where along the pass the stretch is entered when driven <paramref name="way"/>.</summary>
+    public double Entry(Along way) => way == Along.WithTrack ? From : To;
+
+    /// <summary>Where along the pass it is left when driven <paramref name="way"/>.</summary>
+    public double Exit(Along way) => way == Along.WithTrack ? To : From;
+}
+
+// ── Question 2: where this stretch ends ─────────────────────────────────────────────────────────
+
+/// <summary>Where a point on a pass is, of the pass's stretches.</summary>
+public enum PlaceKind
+{
+    /// <summary>On a stretch.</summary>
+    OnStretch,
+    /// <summary>On none, with one ahead: before the first stretch (driving in from the fence), or
+    /// between two (a notch in the fence, beside an obstacle).</summary>
+    BeforeStretch,
+    /// <summary>On none and none ahead: past the pass's last stretch the way it is driven.</summary>
+    PastLastStretch,
+    /// <summary>The pass has no stretch at all.</summary>
+    NoStretch,
+}
+
+/// <summary>The answer to "where is the tractor on this pass, and where does the pass end ahead".
+/// The warnings before the end of a pass read this.</summary>
+/// <param name="Stretch">The stretch the point is on, or the one ahead of it; null when there is none.</param>
+/// <param name="S">The point, metres along the pass the way the track runs.</param>
+/// <param name="ToEnd">Metres to the end ahead of <paramref name="Stretch"/>, the way driven; 0 when
+/// there is no stretch.</param>
+/// <param name="ToStretch">Metres to the start of <paramref name="Stretch"/>; 0 when on it.</param>
+public sealed record Place(PlaceKind Kind, StretchId? Stretch, double S, double ToEnd, double ToStretch, EndCause? EndAhead);
+
+// ── Question 3: which stretch comes next ────────────────────────────────────────────────────────
+
+/// <summary>The order the passes are worked in.</summary>
+public enum TurnOrder
+{
+    /// <summary>The next pass each time, <see cref="TurnMode.SkipRows"/> passes left out between.</summary>
+    Normal,
+    /// <summary>Alternate skip: out by the skip, back to fill in.</summary>
+    Alternate,
+    /// <summary>The snake: every pass, nearest unworked first, never onto worked ground.</summary>
+    Snake,
+}
+
+/// <summary>The mode the operator drives in. In <see cref="TurnOrder.Normal"/> with rows skipped the
+/// passes left out are the operator's choice: no answer of the planner ever lands on one.</summary>
+public sealed record TurnMode(TurnOrder Order, int SkipRows = 0);
+
+/// <summary>
+/// What of a drive the planner must be told, since it keeps none of it: the stretches worked, and
+/// which way over the passes the work goes.
+/// </summary>
+/// <param name="Worked">The stretches driven so far, the one the tractor is on included.</param>
+/// <param name="Across">+1 when the work goes to higher pass numbers (to the right of A to B), -1 to
+/// lower: the first turn's side, or the operator's arrow.</param>
+/// <param name="TurnsMade">How many turns have been driven.</param>
+public sealed record DriveState(IReadOnlySet<StretchId> Worked, int Across, int TurnsMade = 0);
+
+/// <summary>A stretch to turn onto, and the way it is then driven.</summary>
+public readonly record struct NextStretch(StretchId Stretch, Along Way);
+
+/// <summary>Why the order has nothing more.</summary>
+public enum OrderEnd
+{
+    /// <summary>There is more: <see cref="NextAnswer.Candidates"/> is not empty.</summary>
+    None,
+    /// <summary>Every stretch the mode works is worked.</summary>
+    FieldDone,
+    /// <summary>The mode's next pass is not in the field, and the mode goes to no other.</summary>
+    NoPassThatWay,
+}
+
+/// <summary>The answer to "which stretch next": the stretches to try, the mode's choice first. The
+/// caller asks for a turn onto each in order and takes the first that is found.</summary>
+public sealed record NextAnswer(IReadOnlyList<NextStretch> Candidates, OrderEnd End = OrderEnd.None);
+
+/// <summary>The answer to "which side does the first turn go": the side with ground to work.</summary>
+/// <param name="Across">+1 or -1 as <see cref="DriveState.Across"/>; 0 when neither side has ground.</param>
+/// <param name="GroundHigher">Metres of the mode's next pass at this end on the +1 side that lie in
+/// the work area; <paramref name="GroundLower"/> the same on the -1 side.</param>
+public sealed record FirstSide(int Across, double GroundHigher, double GroundLower);
+
+// ── Question 4: a turn ──────────────────────────────────────────────────────────────────────────
+
+/// <summary>A turn asked for: from the tractor on one stretch onto another.</summary>
+/// <param name="Pose">Where the tractor is (heading in radians, clockwise from north).</param>
+/// <param name="From">The stretch it is on.</param>
+/// <param name="Way">The way it drives it.</param>
+/// <param name="To">The stretch to land on.</param>
+/// <param name="LandWay">The way that stretch is then driven. The same pass and the same way is a
+/// turn round an obstacle.</param>
+/// <param name="MaxPoses">This question's budget, when not <see cref="SearchOptions.MaxPoses"/>.</param>
+public sealed record TurnRequest(Vec3 Pose, StretchId From, Along Way, StretchId To, Along LandWay, int? MaxPoses = null);
+
+/// <summary>A manual turn asked for: from where the tractor is now, to one side.</summary>
+/// <param name="Pass">The pass the tractor is on.</param>
+/// <param name="Across">+1 to turn towards higher pass numbers, -1 towards lower.</param>
+/// <param name="PassesOver">How many passes over the turn lands (the skip + 1).</param>
+public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, int? MaxPoses = null);
+
+/// <summary>Why there is no turn.</summary>
+public enum RefusalReason
+{
+    /// <summary>The pass has less than the landing room at this end.</summary>
+    NoRoomToLand,
+    /// <summary>The pass is not in the field at all.</summary>
+    PassNotInField,
+    /// <summary>The landing is in ground the rig cannot get to from here.</summary>
+    NotReachable,
+    /// <summary>The shortest turn found is longer than Max Turn Length.</summary>
+    LongerThanMaxTurnLength,
+    /// <summary>Every turn tried leaves the allowed ground or is tighter than the radius.</summary>
+    NoTurnFits,
+    /// <summary>The turn would have to begin behind the tractor.</summary>
+    TooLateToStart,
+    /// <summary>The search's budget ran out with no turn found: not known whether there is one.</summary>
+    BudgetSpent,
+    /// <summary>The question was called off.</summary>
+    Cancelled,
+}
+
+/// <summary>No turn, and why. <paramref name="Have"/> and <paramref name="Needed"/> are metres where
+/// the reason has an amount (room to land, the turn's length).</summary>
+public sealed record TurnRefusal(RefusalReason Reason, double Have = 0, double Needed = 0)
+{
+    /// <summary>The reason as a whole sentence for the operator, in English.</summary>
+    public string Sentence() => Reason switch
+    {
+        RefusalReason.NoRoomToLand => Inv($"The next pass has only {Have:F0} m in the field at this end; {Needed:F0} m is needed to turn onto it."),
+        RefusalReason.PassNotInField => "The next pass is not in the field.",
+        RefusalReason.NotReachable => "The next pass cannot be reached from here.",
+        RefusalReason.LongerThanMaxTurnLength => Inv($"The turn would be {Needed:F0} m long; Max Turn Length is {Have:F0} m."),
+        RefusalReason.NoTurnFits => "No turn fits between here and the next pass.",
+        RefusalReason.TooLateToStart => "The tractor is too near the end of the pass to start the turn.",
+        RefusalReason.BudgetSpent => "No turn was found in the time allowed.",
+        RefusalReason.Cancelled => "The turn was no longer needed.",
+        _ => "No turn.",
+    };
+
+    private static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>What a search did, for the cost figures and for finding out why.</summary>
+/// <param name="Poses">Poses expanded.</param>
+public sealed record SearchReport(int Poses);
+
+/// <summary>
+/// The answer to "a turn": a path, or none and the reason. True of every path: forward only, no bend
+/// tighter than the radius, the tractor the U-turn distance from fence and obstacles, beside a hard
+/// fence or an obstacle the whole implement too, ending on the pass along it with the landing room
+/// ahead.
+/// </summary>
+/// <param name="Path">The line the tractor drives, a point's heading in radians clockwise from
+/// north. It begins on the pass driven, at or ahead of the tractor, and ends on the pass landed on.
+/// Made new for every answer and never changed afterwards. Null when refused.</param>
+/// <param name="Refusal">Null when there is a path.</param>
+/// <param name="Lands">The stretch landed on.</param>
+/// <param name="LeavesAt">Where the path leaves the pass driven, metres along that pass.</param>
+/// <param name="LandsAt">Where it joins the pass landed on, metres along that pass.</param>
+/// <param name="Length">The path's length from <paramref name="LeavesAt"/> to <paramref name="LandsAt"/>.</param>
+/// <param name="PlainLength">The length of the plain turn between two passes this far apart, with no
+/// field in the way: what <paramref name="Length"/> is judged against.</param>
+public sealed record TurnAnswer(
+    IReadOnlyList<Vec3>? Path,
+    TurnRefusal? Refusal,
+    StretchId? Lands,
+    double LeavesAt,
+    double LandsAt,
+    double Length,
+    double PlainLength,
+    SearchReport Report)
+{
+    public static TurnAnswer Refused(TurnRefusal why, SearchReport? report = null) =>
+        new(null, why, null, 0, 0, 0, 0, report ?? new SearchReport(0));
+}
