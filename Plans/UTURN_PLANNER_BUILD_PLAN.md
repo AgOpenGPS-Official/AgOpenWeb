@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.3 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.4 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -159,12 +159,33 @@ comes back past itself the nearest place can be on the wrong limb (2.2, where th
 place is known); the wiring must show that the headings the app's track points carry are the ones
 `CurveProcessing.CalculateHeadings` gives (2.1).
 
-**1.4 The rig.** From `RigGeometry`: hitch length, a tool to one side, a trailed tool. An offset
-tool moves where the tractor lands so that the tool is on its pass. A trailed tool's place depends
-on the path behind it, which a search over poses does not carry: the proposal is to search with a
-shape that covers it and then check the turn found with the tool trailed along it, searching on if
-it fails. This is the step most likely to change the design, so it comes before the search is
-finished, not after.
+**1.4 The rig.** Built (`RigFit`): may the tractor be at this pose, with the implement where it
+then is. The implement is placed as the app places it (`RigGeometry`, and a trailed tool by the
+kinematics of `ImplementSweptPath`): mounted behind or ahead, to one side, with a body length,
+trailed, tow-between. Round a turn its corners are within 2.4 cm of the app's for all six kinds
+tried. The rules are the judge's: in a turn the tractor keeps the U-turn distance from fence and
+obstacles, the whole implement keeps it from every obstacle and from a hard fence.
+
+**The design changed here, as expected: a trailed tool is carried with the path, not covered by a
+shape.** The proposal was to search with a shape that covers wherever the tool might be and check
+the turn found afterwards. A shape that covers a 12 m tool swinging on a drawbar is most of a
+circle, and refuses turns that fit; a smaller one lets through turns that then fail the check.
+Instead whoever walks a path keeps the tool's place (`RigState`: a value, two pivots and two
+headings) beside each pose and steps it on, as the app's own tool position does. Each pose of a
+turn is asked about with the tool where that very path has put it, so a turn made of poses that
+fit, fits, and nothing is checked afterwards. What it gives up: the search (1.5) treats two ways
+of reaching the same pose as one, and they may have the tool at different angles; the one kept is
+the cheaper, so a turn may be missed, never a wrong one made.
+
+The pass table now asks the rig where the implement is on a pass (straight behind the tractor,
+going each way), so a tool behind the axle reaches an obstacle a metre sooner coming back than
+going. An edge of the implement costs two or three looks in open ground and one every half metre
+beside the fence; the table of the biggest farm field takes 20 to 30 ms.
+
+Left for 1.5: the app takes a tractor's heading on a path from one point to the next, so with
+points half a metre apart on a 6 m bend it puts the end of a 21 m implement 0.4 m from where the
+tractor's real heading does. The turn's points are to be near enough together (or the judge's
+reading changed) that the two agree within its tolerance.
 
 **1.5 The search.** First, the two long turns of the round (Olival pass 3 to 4, 133 m; Quinta
 pass -28 to -27, 116 m, crossing itself) are run again on their fields until it is known why the
