@@ -27,6 +27,9 @@ public enum EndCause
     Obstacle,
     /// <summary>The track itself ends here (a curve's end).</summary>
     LineEnd,
+    /// <summary>Nothing: the pass is a ring that lies in the field all the way round (a closed track,
+    /// a pivot's circle). It is driven round and round, and no turn is made from it.</summary>
+    NoEnd,
 }
 
 /// <summary>One end of a stretch.</summary>

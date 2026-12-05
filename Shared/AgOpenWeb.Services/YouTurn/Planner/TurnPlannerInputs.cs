@@ -37,13 +37,16 @@ public sealed record PlannerField(
 /// <param name="Points">The reference line: two points for an AB line, more for a curve. A point's
 /// heading is not read.</param>
 /// <param name="IsClosed">A curve that ends where it starts.</param>
+/// <param name="IsPivot">A water pivot: its passes are circles about the middle of its points, as
+/// the app makes them (<see cref="Track.PivotCircle"/>).</param>
 /// <param name="NoPassOffset">A track driven on the line itself (<see cref="Track.NoPassOffset"/>).</param>
 /// <param name="Nudge">The track's nudge, metres, positive to the right of A to B.</param>
 public sealed record PlannerTrack(
     IReadOnlyList<Vec3> Points,
     bool IsClosed = false,
     bool NoPassOffset = false,
-    double Nudge = 0);
+    double Nudge = 0,
+    bool IsPivot = false);
 
 /// <summary>The tractor's implement, and how far apart it puts the passes.</summary>
 /// <param name="Tool">Where the tool hangs and its size (<see cref="RigGeometry.Geometry"/>).</param>

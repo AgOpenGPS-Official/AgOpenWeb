@@ -90,29 +90,38 @@ public sealed class TurnJudge
         return radius * (Math.PI + 4 * alpha);
     }
 
-    /// <summary>The line the tractor steers on a pass driven one way, as the app makes it: an AB
-    /// line carried on past both fences, a curve's pass as <see cref="CurveProcessing.CurvePass"/>
-    /// gives it (not carried on past its ends).</summary>
+    /// <summary>The line the tractor steers on a pass driven one way, as the app makes it
+    /// (<c>GuidanceStep</c>): an AB line carried on past both fences; a curve's pass from
+    /// <see cref="CurveProcessing.CurvePass"/> with no bend tighter than the U-turn radius, run on
+    /// past its ends (<see cref="CurveProcessing.ExtendPass"/>); a closed track's ring; a pivot's
+    /// circle.</summary>
     public PassLine Line(int pass, Along way)
     {
         if (_lines.TryGetValue((pass, way), out var line)) return line;
         double off = _in.SteerOffset(pass, way);
         var pts = _in.Track.Points;
-        List<Vec2> made;
-        if (pts.Count == 2)
+        List<Vec3> made;
+        if (_in.Track.IsPivot)
+        {
+            var (centre, radius) = new Models.Track.Track { Points = pts.ToList(), IsClosed = _in.Track.IsClosed }.PivotCircle();
+            made = CurveProcessing.PivotPass(centre, radius, off);
+        }
+        else if (pts.Count == 2)
         {
             double h = Math.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
             double fe = Math.Sin(h), fn = Math.Cos(h), re = Math.Cos(h), rn = -Math.Sin(h);
             double ae = pts[0].Easting + re * off, an = pts[0].Northing + rn * off;
-            made = new List<Vec2> { new(ae - fe * _reach, an - fn * _reach), new(ae + fe * _reach, an + fn * _reach) };
+            made = new List<Vec3> { new(ae - fe * _reach, an - fn * _reach, h), new(ae + fe * _reach, an + fn * _reach, h) };
         }
         else
         {
             // The app offsets a curve by its points' headings; the planner's track carries none, so they are worked out here.
             var headed = CurveProcessing.CalculateHeadings(pts.ToList());
-            made = CurveProcessing.CurvePass(headed, off, _in.Track.IsClosed).Points.Select(p => new Vec2(p.Easting, p.Northing)).ToList();
+            bool closed = _in.Track.IsClosed;
+            var curve = Math.Abs(off) < 0.01 ? CurveProcessing.ReferencePass(headed, closed) : CurveProcessing.CurvePass(headed, off, closed, _in.Settings.Radius);
+            made = closed || curve.Points.Count < 2 ? curve.Points : CurveProcessing.ExtendPass(curve);
         }
-        return _lines[(pass, way)] = new PassLine(made);
+        return _lines[(pass, way)] = new PassLine(made.Select(p => new Vec2(p.Easting, p.Northing)).ToList());
     }
 
     public Verdict Judge(JudgedTurn turn)
