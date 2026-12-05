@@ -1,0 +1,114 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+
+namespace AgOpenWeb.Services.YouTurn.Planner;
+
+/// <summary>
+/// The U-turn planner (Plans/UTURN_PLANNER_BUILD_PLAN.md): the allowed area, the pass table and
+/// the search made once for one <see cref="PlannerInputs"/>, and the questions asked of them. Built
+/// so far: the passes, where a stretch ends, and a turn (step 1.6). Which stretch comes next is
+/// step 1.7, and with it this is the <see cref="ITurnPlanner"/>.
+/// <para><b>A turn's path</b> is the line the tractor drives from where it leaves its pass to
+/// where it joins the other: points half a metre apart (<see cref="TurnSearch.PointSpacing"/>),
+/// each with the tractor's heading there, the first on the pass driven and the last on the pass
+/// landed on, heading along it. It has no leg along either pass: the passes are the guidance's.
+/// It may go over its own line, and the pass landed on may go over it: where passes are nearer
+/// than twice the radius and the fence leaves no room to swing out, a keyhole is the only forward
+/// turn there is. Whoever follows a path keeps how far along it the tractor is.</para>
+/// <para><b>Thread.</b> Nothing changes once made: any thread may ask, and two at once.
+/// <see cref="Make"/>, <see cref="Turn"/> and <see cref="ManualTurn"/> take time and are called
+/// off the GPS cycle; the rest are lookups.</para>
+/// </summary>
+public sealed class TurnPlanner
+{
+    private readonly AllowedArea _area;
+    private readonly PassTable _table;
+    private readonly TurnSearch _search;
+    private readonly RigFit _rig;
+
+    private TurnPlanner(PlannerInputs inputs, AllowedArea area)
+    {
+        Inputs = inputs;
+        _area = area;
+        _table = PassTable.Build(inputs, area);
+        _search = new TurnSearch(_table);
+        _rig = new RigFit(inputs, area);
+    }
+
+    /// <summary>A planner for these inputs. With the planner there was before, what the field's
+    /// shape alone decides is kept where the shape has not changed (a new track, another tool or
+    /// setting: the distances to the fence and the obstacles are not worked out again).</summary>
+    public static TurnPlanner Make(PlannerInputs inputs, TurnPlanner? earlier = null) =>
+        new(inputs, AllowedArea.Build(inputs.Field, earlier?._area));
+
+    /// <summary>What this planner was made for.</summary>
+    public PlannerInputs Inputs { get; }
+
+    // ── 1. The passes ───────────────────────────────────────────────────────────────────────────
+
+    /// <inheritdoc cref="ITurnPlanner.PassRange"/>
+    public (int Lowest, int Highest)? PassRange => _table.PassRange;
+
+    /// <inheritdoc cref="ITurnPlanner.Stretches"/>
+    public IReadOnlyList<Stretch> Stretches(int pass) => _table.Stretches(pass);
+
+    /// <inheritdoc cref="ITurnPlanner.PointOn"/>
+    public Vec3 PointOn(int pass, double s, Along way) => _table.PointOn(pass, s, way);
+
+    // ── 2. Where this stretch ends ──────────────────────────────────────────────────────────────
+
+    /// <inheritdoc cref="ITurnPlanner.Locate"/>
+    public Place Locate(Vec2 position, int pass, Along way) => _table.Locate(position, pass, way);
+
+    // ── 4. A turn ───────────────────────────────────────────────────────────────────────────────
+
+    private Stretch? Find(StretchId id)
+    {
+        var all = _table.Stretches(id.Pass);
+        return id.Index >= 0 && id.Index < all.Count ? all[id.Index] : null;
+    }
+
+    /// <summary>
+    /// A turn from the tractor on one stretch onto another, or the reason there is none. The
+    /// stretch driven is worked as far as the turn allows; the tractor may still be short of it
+    /// (driving in from the fence, or through a notch), and the turn is then planned from where
+    /// the stretch begins.
+    /// </summary>
+    public TurnAnswer Turn(TurnRequest request, CancellationToken cancel = default)
+    {
+        if (Find(request.From) is not { } from || Find(request.To) is not { } to)
+            return TurnAnswer.Refused(new TurnRefusal(RefusalReason.PassNotInField));
+        double tractorAt = _table.Locate(new Vec2(request.Pose.Easting, request.Pose.Northing), from.Id.Pass, request.Way).S;
+        return _search.Find(from, request.Way, tractorAt, to, request.LandWay, request.MaxPoses, cancel);
+    }
+
+    /// <summary>
+    /// A manual turn, or the reason there is none: the operator turns here, so the turn leaves the
+    /// pass <see cref="TurnSearch.AheadOfTractor"/> metres ahead of the tractor and nowhere else, to
+    /// the side asked for, and lands on the pass that many over, driven back the other way, beside
+    /// where it left or as soon after as that pass can be landed on. The rules are every turn's:
+    /// where the tractor is nearer the fence than the U-turn distance there is no manual turn.
+    /// </summary>
+    public TurnAnswer ManualTurn(ManualTurnRequest request, CancellationToken cancel = default)
+    {
+        int target = request.Pass + Math.Sign(request.Across) * Math.Max(1, request.PassesOver);
+        if (!_table.HasLine(request.Pass) || _table.Stretches(target).Count == 0)
+            return TurnAnswer.Refused(new TurnRefusal(RefusalReason.PassNotInField));
+
+        var landWay = request.Way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
+        double tractorAt = _table.Locate(new Vec2(request.Pose.Easting, request.Pose.Northing), request.Pass, request.Way).S;
+        double leaveAt = tractorAt + (int)request.Way * TurnSearch.AheadOfTractor;
+        var leave = _table.PointOn(request.Pass, leaveAt, request.Way);
+        if (!_rig.FitsInTurn(leave, _rig.Start(leave), TurnSearch.Give))
+            return TurnAnswer.Refused(new TurnRefusal(RefusalReason.NoRoomToTurnHere));
+
+        // The stretch of the other pass beside where the turn leaves, or the next one the way it is then driven.
+        var beside = _table.Locate(new Vec2(leave.Easting, leave.Northing), target, landWay);
+        if (beside.Stretch is not { } id || Find(id) is not { } to)
+            return TurnAnswer.Refused(new TurnRefusal(RefusalReason.NoRoomToLand, 0, Inputs.Settings.LandingRoom));
+        return _search.FindFromHere(request.Pass, request.Way, leaveAt, to, landWay, beside.S, request.MaxPoses, cancel);
+    }
+}

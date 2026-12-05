@@ -171,6 +171,9 @@ public enum RefusalReason
     NoTurnFits,
     /// <summary>The turn would have to begin behind the tractor.</summary>
     TooLateToStart,
+    /// <summary>A manual turn asked for where the rig may not be in a turn: nearer the fence or an
+    /// obstacle than the U-turn distance.</summary>
+    NoRoomToTurnHere,
     /// <summary>The search's budget ran out with no turn found: not known whether there is one.</summary>
     BudgetSpent,
     /// <summary>The question was called off.</summary>
@@ -190,6 +193,7 @@ public sealed record TurnRefusal(RefusalReason Reason, double Have = 0, double N
         RefusalReason.LongerThanMaxTurnLength => Inv($"The turn would be {Needed:F0} m long; Max Turn Length is {Have:F0} m."),
         RefusalReason.NoTurnFits => "No turn fits between here and the next pass.",
         RefusalReason.TooLateToStart => "The tractor is too near the end of the pass to start the turn.",
+        RefusalReason.NoRoomToTurnHere => "There is no room to turn here: the tractor is too near the boundary or an obstacle.",
         RefusalReason.BudgetSpent => "No turn was found in the time allowed.",
         RefusalReason.Cancelled => "The turn was no longer needed.",
         _ => "No turn.",
