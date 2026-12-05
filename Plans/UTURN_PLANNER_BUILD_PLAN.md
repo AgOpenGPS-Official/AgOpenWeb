@@ -62,7 +62,7 @@ a cause rests on an inference it says so.
 **What it comes to.** Of the round's new findings, four causes are the spike's wiring: one table
 made to answer a question about another area, a follower that cannot take a path joined late, a
 refilled list or a tractor backing up, and two of the spike's own rules about the end of a pass.
-Two are the planner's and change Phase 1: **obstacles and the order** (below), and **long turns
+Two are the planner's and change Phase 1: **obstacles and the order** (settled below: round it), and **long turns
 onto the neighbouring pass** (1.5). The rest is not the planner's.
 
 **What the wiring faults have in common**, for Phase 2: each was a spike change switched on by one
@@ -120,8 +120,8 @@ question from the tractor's pose with its own reason when refused. The path leav
 follower takes (point spacing, headings). Whether a turn may cross itself is decided here: the
 spike's did, and the follower had to be changed for it.
 
-**1.7 The order.** A stretch that ends at an obstacle with more of the same pass beyond it: see
-Open, below. A stretch too short to be worth a turn in and a turn out (the pocket between two
+**1.7 The order.** A stretch that ends at an obstacle with more of the same pass beyond it is
+driven round (Settled, below): the rest of the pass comes before the next pass, in every mode. A stretch too short to be worth a turn in and a turn out (the pocket between two
 obstacles of the round) is settled here too. Then:  Question 3: the next stretch in each mode over a table in pieces, the first
 turn's side from where there is ground, a far stretch only when the turn is no longer than the
 ground it opens. Today this is spread over the state machine and `YouTurnPathingService`, and it
@@ -217,21 +217,17 @@ again as the planner's rules.
 - **Max Turn Length counts the whole turn, in metres**: what the operator sees on the map. A low
   value refuses every turn of a wide tool at a high skip (a 21 m tool skipping 10 passes has a
   plain turn of over 230 m), so the refusal names the setting and the length the turn needs.
+- **A pass that meets an obstacle is driven round it.** Where a stretch ends at an obstacle that
+  is not drive-through and the pass goes on beyond it, the next stretch is the rest of the same
+  pass, reached by a turn round the obstacle, in every mode; the next pass only when no such turn
+  is found, and then with its reason. It is what a driver does at a pole, and it asks nothing new
+  of the search: a landing on the same pass, the same way. (The round's largest loss, J2: the
+  spike turned onto the next pass and left what lay beyond, half the field.) The job harness's
+  obstacle fields expect the present method (through the obstacle, sections closed); their
+  expectation is written again on purpose, with Phase 2.
 
 ## Open
 
-- **A pass that meets an obstacle.** The round's largest loss (J2: half the field). Where a
-  stretch ends at an obstacle that is not drive-through and the pass goes on beyond it, three ways:
-  1. *Round it* (proposed): the next stretch is the rest of the same pass, reached by a turn round
-     the obstacle, in every mode; the next pass only when no such turn is found. It is what a
-     driver does at a pole, and it needs nothing new of the search: a landing on the same pass,
-     the same way.
-  2. *Come back*: the turn goes to the next pass as now, and the order returns for the stretches
-     beyond. The snake does this today; normal and skip modes would need it.
-  3. *Leave it*: the operator marks small obstacles drive-through. Not for a pole.
-
-  The job harness's obstacle fields expect the present method (through the obstacle, sections
-  closed); their expectation is written again on purpose once this is settled.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
 
