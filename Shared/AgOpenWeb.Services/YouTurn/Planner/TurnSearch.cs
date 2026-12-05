@@ -43,7 +43,10 @@ public sealed class TurnSearch
     public const double PointSpacing = 0.5;
 
     // A turn begins no more than this far before the end of its pass, and this far ahead of the tractor.
-    private const double StartBack = 80, AheadOfTractor = 2;
+    private const double StartBack = 80;
+
+    /// <summary>A turn begins at least this far ahead of the tractor, metres.</summary>
+    public const double AheadOfTractor = 2;
     // Where on the stretch a turn may land: this far in from the end it is entered at.
     private static readonly double[] LandBack = { 0, 2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 60 };
     // One pose is kept per cell of this size and this many headings.
@@ -148,18 +151,41 @@ public sealed class TurnSearch
     /// <summary>
     /// The turn from stretch <paramref name="from"/>, driven <paramref name="way"/> with the tractor
     /// <paramref name="tractorAt"/> metres along its pass, onto stretch <paramref name="to"/>, to be
-    /// driven <paramref name="landWay"/>; or why there is none. The path begins where it leaves the
-    /// pass driven.
+    /// driven <paramref name="landWay"/>; or why there is none. The stretch is worked as far as the
+    /// turn allows: the turn begins near its end, and lands near the end the other is entered at.
+    /// The path begins where it leaves the pass driven.
     /// </summary>
     public TurnAnswer Find(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
     {
+        double end = from.Exit(way);
+        double start = way == Along.WithTrack ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end - StartBack), from.From)
+                                              : Math.Min(Math.Min(tractorAt - AheadOfTractor, end + StartBack), from.To);
+        return Answer(new Question(from.Id.Pass, way, start, end, to, landWay, null), maxPoses, cancel);
+    }
+
+    /// <summary>
+    /// The turn that leaves pass <paramref name="pass"/> at <paramref name="leaveAt"/> and nowhere
+    /// else (a manual turn: the operator turns here, not at the end of the pass), onto stretch
+    /// <paramref name="to"/> at or after <paramref name="landNear"/> the way it is then driven.
+    /// </summary>
+    public TurnAnswer FindFromHere(int pass, Along way, double leaveAt, Stretch to, Along landWay, double landNear, int? maxPoses = null, CancellationToken cancel = default) =>
+        Answer(new Question(pass, way, leaveAt, leaveAt, to, landWay, landNear), maxPoses, cancel);
+
+    /// <summary>One question: the pass driven from <paramref name="StartAt"/> to <paramref name="EndAt"/>, anywhere
+    /// between which the turn may leave it, and where it lands (near <paramref name="LandNear"/>, or with none at the
+    /// end the stretch is entered at).</summary>
+    private readonly record struct Question(int Pass, Along Way, double StartAt, double EndAt, Stretch To, Along LandWay, double? LandNear);
+
+    private TurnAnswer Answer(in Question q, int? maxPoses, CancellationToken cancel)
+    {
         double longest = _in.Settings.MaxTurnLength;
-        var first = Run(from, way, tractorAt, to, landWay, longest, maxPoses ?? _in.Search.MaxPoses, cancel);
+        int budget = maxPoses ?? _in.Search.MaxPoses;
+        var first = Run(q, longest, budget, cancel);
         if (first.Answer.Path != null || !first.HeldByLength) return first.Answer;
 
         // No turn, and the longest turn was what stopped some of the looking: the operator is told
         // how long the turn would be, so the same is asked again with no limit.
-        var again = Run(from, way, tractorAt, to, landWay, double.MaxValue, maxPoses ?? _in.Search.MaxPoses, cancel);
+        var again = Run(q, double.MaxValue, budget, cancel);
         if (again.Answer.Path == null) return first.Answer;
         return TurnAnswer.Refused(new TurnRefusal(RefusalReason.LongerThanMaxTurnLength, longest, again.Answer.Length),
             first.Answer.Report with { Poses = first.Answer.Report.Poses + again.Answer.Report.Poses }) with { PlainLength = again.Answer.PlainLength };
@@ -177,13 +203,14 @@ public sealed class TurnSearch
 
     private bool Fits(double x, double y, double th, in RigState rig) => _rig.FitsInTurn(Pose(x, y, th), rig, Give);
 
-    private (TurnAnswer Answer, bool HeldByLength) Run(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, double longest, int maxPoses, CancellationToken cancel)
+    private (TurnAnswer Answer, bool HeldByLength) Run(in Question asked, double longest, int maxPoses, CancellationToken cancel)
     {
-        int k = from.Id.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
+        var way = asked.Way; var landWay = asked.LandWay; var to = asked.To;
+        int k = asked.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
         double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost;
         double across = Math.Abs(_in.SteerOffset(k2, landWay) - _in.SteerOffset(k, way));
         double plain = way != landWay ? PlainTurnLength(r, across) : 0;
-        double end1 = from.Exit(way);
+        double end1 = asked.EndAt;
         (TurnAnswer, bool) No(RefusalReason why, SearchStop stop, int poses = 0, int landings = 0, double have = 0, double needed = 0, bool held = false) =>
             (TurnAnswer.Refused(new TurnRefusal(why, have, needed), new SearchReport(poses, 0, landings, stop)) with { PlainLength = plain }, held);
 
@@ -192,14 +219,15 @@ public sealed class TurnSearch
 
         // ── Where the turn may land ─────────────────────────────────────────────────────────────
         var entry = landWay == Along.WithTrack ? to.Low : to.High;
-        if (!entry.CanLand) return (TurnAnswer.Refused(entry.WhyNot ?? new TurnRefusal(RefusalReason.NoRoomToLand), new SearchReport(0, 0, 0, SearchStop.NotSearched)) with { PlainLength = plain }, false);
+        if (asked.LandNear == null && !entry.CanLand) return (TurnAnswer.Refused(entry.WhyNot ?? new TurnRefusal(RefusalReason.NoRoomToLand), new SearchReport(0, 0, 0, SearchStop.NotSearched)) with { PlainLength = plain }, false);
         double room = _in.Settings.LandingRoom, enter = to.Entry(landWay);
+        if (asked.LandNear is { } nearTo) enter = landDir > 0 ? Math.Max(nearTo, enter) : Math.Min(nearTo, enter);
         var landings = new List<Landing>();
         double most = 0;
         foreach (double back in LandBack)
         {
             double s = enter + landDir * back;
-            if (to.Length - back < room) break;
+            if ((to.Exit(landWay) - s) * landDir < room) break;
             // The landing room: pass ahead of the landing, inside the turn line all the way.
             double ahead = 0;
             for (; ahead < room; ahead += PointSpacing)
@@ -218,8 +246,7 @@ public sealed class TurnSearch
         if (landings.Count == 0) return No(RefusalReason.NoRoomToLand, SearchStop.NotSearched, have: most, needed: room);
 
         // ── Where it may begin: on the stretch, ahead of the tractor, not far before the end ────
-        double sStart = dir > 0 ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end1 - StartBack), from.From)
-                                : Math.Min(Math.Min(tractorAt - AheadOfTractor, end1 + StartBack), from.To);
+        double sStart = asked.StartAt;
         if ((end1 - sStart) * dir < 0) return No(RefusalReason.TooLateToStart, SearchStop.NotSearched, landings: landings.Count);
         var start = On1(sStart);
 
