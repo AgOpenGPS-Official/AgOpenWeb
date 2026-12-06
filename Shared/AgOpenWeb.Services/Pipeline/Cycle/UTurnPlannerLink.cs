@@ -30,7 +30,7 @@ namespace AgOpenWeb.Services.Pipeline;
 /// track are compared by reference, as the present turn line is (<see cref="UTurnStep"/>), the
 /// hard and drive-through flags by value, since they are switched on the same objects.</para>
 /// </summary>
-internal sealed class UTurnPlannerLink
+internal sealed class UTurnPlannerLink : IPlannerView
 {
     private readonly TurnPlannerService _service;
     private readonly ConfigurationStore _config;
@@ -52,6 +52,9 @@ internal sealed class UTurnPlannerLink
 
     /// <summary>Looks at one stretch now: whether it is worked (the one a turn is planned from).</summary>
     public bool IsWorked(StretchId id) => _worked.LookAt(id, _isCovered);
+
+    /// <summary>A planner turn driven to its end (<see cref="WorkedStretches.TurnDriven"/>).</summary>
+    public void TurnDriven(StretchId from, Along way, NextStretch landedOn) => _worked.TurnDriven(from, way, landedOn);
 
     /// <summary>The planner for this fix's inputs, once made.</summary>
     public ITurnPlanner? Planner => _service.Planner;
@@ -96,6 +99,9 @@ internal sealed class UTurnPlannerLink
         CallOff();
         return _question = _service.AskTurn(request);
     }
+
+    /// <summary>The first turn's side, asked of the planner's worker (it walks the work area).</summary>
+    public PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode) => _service.AskFirstSide(on, way, mode);
 
     /// <summary>Puts a manual turn to the planner; the question asked before is called off.</summary>
     public PlannerQuestion AskManual(ManualTurnRequest request)

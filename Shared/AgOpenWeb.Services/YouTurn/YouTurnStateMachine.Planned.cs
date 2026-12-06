@@ -1,0 +1,382 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Pipeline;
+using AgOpenWeb.Models.YouTurn;
+using AgOpenWeb.Services.YouTurn.Planner;
+using Microsoft.Extensions.Logging;
+
+namespace AgOpenWeb.Services.YouTurn;
+
+/// <summary>
+/// What the state machine is given of the search planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.3), by
+/// the GPS cycle's link to it: the planner made for this fix's field and track, where the tractor is
+/// on its stretch, the stretches worked, and the one question put to the planner.
+/// </summary>
+internal interface IPlannerView
+{
+    ITurnPlanner? Planner { get; }
+    Place? Here { get; }
+    IReadOnlySet<StretchId> Worked { get; }
+    bool IsWorked(StretchId id);
+    void TurnDriven(StretchId from, Along way, NextStretch landedOn);
+    PlannerQuestion Ask(TurnRequest request);
+    PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode);
+    void CallOff();
+}
+
+/// <summary>
+/// The automatic U-turn with the search planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.3b). The state
+/// machine keeps what is about the person: the trigger and the alarm, the arrow, the hand-back, a turn
+/// missed; the turn itself comes from the planner, in every mode by the same questions: where this
+/// stretch ends (the link's place), which stretch comes next (<see cref="ITurnPlanner.Next"/>, with the
+/// stretches worked and the side the work goes), and a turn onto each candidate in order, searched
+/// on the planner's worker; the first found is the turn. With none, the operator is told why, once.
+/// <para><b>Thread.</b> The GPS cycle's worker, as the rest of the state machine.</para>
+/// </summary>
+public sealed partial class YouTurnStateMachine
+{
+    /// <summary>The end being planned: the stretch and the way it is driven, the planner asked, the
+    /// candidates and the one being asked about.</summary>
+    private sealed class PlannedEnd(ITurnPlanner planner, StretchId from, Along way)
+    {
+        public ITurnPlanner Planner { get; } = planner;
+        public StretchId From { get; } = from;
+        public Along Way { get; } = way;
+        public IReadOnlyList<NextStretch>? Candidates;
+        public int Index;
+        public PlannerQuestion? Question;
+        public PlannerQuestion<FirstSide>? Side;
+        public TurnRefusal? FirstRefusal;
+        /// <summary>A turn was taken, or the operator told there is none: nothing more is asked at this end.</summary>
+        public bool Settled;
+        public bool Accepted;
+        public double LeavesAt;
+        public NextStretch Onto;
+    }
+
+    private PlannedEnd? _plannedEnd;
+    // How far along the planner turn's path the tractor has come: the index of its nearest point.
+    private int _pathProgress;
+    // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
+    private int _across;
+    private int _plannerTurnsMade;
+    // The turn planned or driven is the planner's: its completion moves onto the pass it lands on and nothing else.
+    private bool _plannerTurn;
+
+    /// <summary>The planner's turns: the side the work goes, 0 before the first turn on this track.</summary>
+    internal int PlannerAcross => _across;
+
+    private void ForgetPlanner()
+    {
+        _plannedEnd?.Question?.CallOff();
+        _plannedEnd?.Side?.CallOff();
+        _plannedEnd = null;
+        _across = 0;
+        _plannerTurnsMade = 0;
+        _plannerTurn = false;
+    }
+
+    /// <summary>The mode the operator drives in, as the planner reads it. The skip means the same to both:
+    /// the step is the rows skipped plus one, and at least 2 outside the normal mode.</summary>
+    private static TurnMode PlannerMode(in TickContext ctx) => new(
+        ctx.IsSkipWorkedMode ? TurnOrder.Snake : ctx.IsAlternateSkipMode ? TurnOrder.Alternate : TurnOrder.Normal,
+        Math.Max(0, ctx.UTurnSkipRows));
+
+    /// <summary>
+    /// One cycle with the search planner: the turn planned from the planner, triggered and completed.
+    /// The same gate as <see cref="Tick"/>: AutoSteer engaged, a track, U-turns on, a turn line.
+    /// </summary>
+    internal YouTurnEffects TickPlanned(in TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn, IPlannerView view)
+    {
+        var effects = new YouTurnEffects();
+        var track = ctx.SelectedTrack;
+        if (track == null || track.Points.Count < 2) return effects;
+
+        var position = ctx.CurrentPosition;
+        double headingRadians = position.Heading * Math.PI / 180.0;
+        double abHeading = track.Points.Count > 2
+            ? LocalCurveHeading(track, position)
+            : Math.Atan2(track.Points[1].Easting - track.Points[0].Easting, track.Points[1].Northing - track.Points[0].Northing);
+        double headingDiff = headingRadians - abHeading;
+        while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
+        while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
+        if (!turn.IsExecuting) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
+        bool aligned = Math.Abs(headingDiff) < AlignmentTolerance || Math.Abs(headingDiff) > Math.PI - AlignmentTolerance;
+
+        var here = view.Here;
+        turn.DistanceToHeadland = aligned && here is { Stretch: not null, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch }
+            ? here.ToEnd : double.MaxValue;
+        if (ctx.HeadlandLine != null)
+            turn.CurrentZone = DetermineZone(position.Easting, position.Northing, ctx.Boundary, ctx.HeadlandLine);
+        turn.DistanceToTrigger = 0;
+
+        // The operator's arrow with a turn planned and not yet driven: planned again to that side.
+        if (turn.NextUTurnDirectionLeftOverride.HasValue && turn.TurnPath != null && !turn.IsExecuting)
+        {
+            DiscardPlannedTurn(turn);
+            _plannerTurn = false;
+            _plannedEnd = null;
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
+        // A planned turn dropped from outside (the skip changed): planned again.
+        if (_plannedEnd is { Accepted: true } && turn.TurnPath == null && !turn.IsExecuting)
+        {
+            _plannedEnd = null;
+            _plannerTurn = false;
+        }
+
+        // Driven past the end being planned, on the same pass the same way, with no turn found yet: that end is
+        // settled with what was found, so the operator is told (a short stretch can be passed in a fix or two,
+        // before every candidate was asked). A move by hand to another pass settles nothing.
+        if (_plannedEnd is { Settled: false } open && !turn.IsExecuting && turn.TurnPath == null
+            && guidance.HowManyPathsAway == open.From.Pass && open.Way == (guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack)
+            && here is { } past && (past.Kind == PlaceKind.PastLastStretch || (past.Stretch is { } other && other != open.From)))
+        {
+            open.Question?.CallOff();
+            open.Question = null;
+            open.Side?.CallOff();
+            open.Side = null;
+            var why = open.FirstRefusal ?? new TurnRefusal(RefusalReason.TooLateToStart);
+            Settle(open, effects, "No U-turn: " + why.Sentence() + " Take over manually at the end of this pass.");
+        }
+
+        if (!turn.IsExecuting && turn.TurnPath == null && aligned && view.Planner is { } planner
+            && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
+            PlanFromPlanner(in ctx, track, abHeading, headingRadians, guidance, turn, effects, view, planner, on);
+
+        if (turn.TurnPath is { Count: > 2 } path && !turn.IsTriggered && !turn.IsExecuting)
+            TriggerPlanned(track, position, headingRadians, path, here, turn, effects);
+
+        var driving = _plannedEnd is { Accepted: true } ? _plannedEnd : null;
+        int made = _plannerTurnsMade;
+        if (_plannerTurn) CheckPlannedCompletion(in ctx, guidance, turn, effects);
+        else CheckCompletion(in ctx, guidance, turn, effects);
+        // Driven to its end: the stretch left and the one landed on, as far as the turn took them.
+        if (_plannerTurnsMade != made && driving != null) view.TurnDriven(driving.From, driving.Way, driving.Onto);
+        return effects;
+    }
+
+    private void PlanFromPlanner(in TickContext ctx, Models.Track.Track track, double abHeading, double headingRadians,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, IPlannerView view,
+        ITurnPlanner planner, StretchId on)
+    {
+        var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+        if (_plannedEnd is not { } end || !ReferenceEquals(end.Planner, planner) || end.From != on || end.Way != way)
+        {
+            _plannedEnd?.Question?.CallOff();
+            _plannedEnd?.Side?.CallOff();
+            _plannedEnd = end = new PlannedEnd(planner, on, way);
+        }
+        if (end.Settled) return;
+
+        if (end.Question == null)
+        {
+            if (end.Candidates == null)
+            {
+                var mode = PlannerMode(in ctx);
+                // The operator's arrow: the work goes to that side from now on.
+                if (turn.NextUTurnDirectionLeftOverride is { } left)
+                {
+                    turn.NextUTurnDirectionLeftOverride = null;
+                    turn.HeldDirectionLeft = left;
+                    // Left of the way driven is the lower passes driving with the track, the higher against it.
+                    _across = left == (way == Along.WithTrack) ? -1 : 1;
+                    end.Side?.CallOff();
+                    end.Side = null;
+                }
+                // The first turn's side, once a track: measured on the planner's worker (it walks the work area).
+                if (_across == 0)
+                {
+                    end.Side ??= view.AskFirstSide(on, way, mode);
+                    if (!end.Side.IsDone) return;
+                    var side = end.Side;
+                    end.Side = null;
+                    if (side.IsDropped) return; // asked again next fix, of the planner there is then
+                    _across = side.Answer!.Across;
+                    if (_across == 0)
+                    {
+                        Settle(end, effects, "No U-turn: there is no ground to work on either side of this pass - take over manually.");
+                        return;
+                    }
+                }
+                if (_across == 0)
+                {
+                    Settle(end, effects, "No U-turn: there is no ground to work on either side of this pass - take over manually.");
+                    return;
+                }
+                view.IsWorked(on);
+                var worked = new HashSet<StretchId>(view.Worked) { on };
+                var next = planner.Next(on, way, mode, new DriveState(worked, _across, _plannerTurnsMade));
+                if (next.Candidates.Count == 0)
+                {
+                    Settle(end, effects, next.End == OrderEnd.FieldDone
+                        ? "End of field reached"
+                        : "No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass.");
+                    return;
+                }
+                end.Candidates = next.Candidates;
+            }
+            var asked = end.Candidates[end.Index];
+            var pose = new Vec3(ctx.CurrentPosition.Easting, ctx.CurrentPosition.Northing, headingRadians);
+            end.Question = view.Ask(new TurnRequest(pose, on, way, asked.Stretch, asked.Way));
+        }
+
+        var question = end.Question;
+        if (!question.IsDone) return;
+        end.Question = null;
+        if (question.Answer is { Path: { Count: > 2 } path } answer)
+        {
+            var onto = end.Candidates![end.Index];
+            AcceptPlanned(track, abHeading, guidance, turn, effects, end, onto, answer, path);
+            return;
+        }
+        if (question.IsDropped) return; // asked again next fix, of the planner there is then
+        end.FirstRefusal ??= question.Answer?.Refusal;
+        _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates![end.Index].Stretch,
+            question.Answer?.Refusal?.Sentence());
+        if (++end.Index >= end.Candidates.Count)
+            Settle(end, effects, "No U-turn: " + (end.FirstRefusal?.Sentence() ?? "no turn was found.") + " Take over manually at the end of this pass.");
+    }
+
+    /// <summary>No turn at this end: the operator is told why, with the sound, once for each end. An end
+    /// is settled once (a stretch and the way it is driven), so after a move by hand the next end without a
+    /// turn is told too, where the present method's sound waits for a turn to be built.</summary>
+    private void Settle(PlannedEnd end, YouTurnEffects effects, string why)
+    {
+        end.Settled = true;
+        _logger.LogDebug("[YouTurn] Planner: {Why}", why);
+        effects.StatusMessage = why;
+        _creationFailSounded = true;
+        effects.TurnCreationFailedSound = true;
+        effects.TellOperator = true;
+    }
+
+    private void AcceptPlanned(Models.Track.Track track, double abHeading, GuidanceWorkingState guidance, YouTurnWorkingState turn,
+        YouTurnEffects effects, PlannedEnd end, NextStretch onto, TurnAnswer answer, IReadOnlyList<Vec3> path)
+    {
+        end.Settled = end.Accepted = true;
+        end.LeavesAt = answer.LeavesAt;
+        end.Onto = onto;
+        // The side, the next track drawn and the pass the turn completes onto, as every planned turn.
+        AimTurnAt(track, abHeading, guidance, turn, effects, onto.Stretch.Pass, "Planner");
+        turn.TurnPath = WithLeadOut(end.Planner, path, onto, answer.LandsAt);
+        turn.ArcStart = path[0];
+        turn.YouTurnCounter = 0;
+        _plannerTurn = true;
+        _pathProgress = 0;
+        _creationFailSounded = false;
+        _approachAlarmed = false;
+        effects.SyncTurnPathToMap = true;
+        effects.StatusMessage ??= $"YouTurn path created ({path.Count} points)";
+        _logger.LogDebug("[YouTurn] Planner: pass {From} to {To} ({Way}), {Length:F0} m, leaving at {Leaves:F1} m",
+            end.From, onto.Stretch, onto.Way, answer.Length, answer.LeavesAt);
+    }
+
+    /// <summary>How far ahead of the last nearest point the next is looked for, in path points (a planner
+    /// path has a point every half metre or so: some 20 m, where a fix moves the tractor under 2 m).</summary>
+    private const int ProgressWindow = 40;
+
+    /// <summary>
+    /// A planner turn completes when less than the pure-pursuit look-ahead (4 m, as
+    /// <see cref="CheckCompletion"/>) is left of its path, measured from the tractor's progress along it:
+    /// the nearest point is looked for only a little ahead of the last one. A U-turn's lead-out runs back
+    /// beside the pass it left, a pass width from the turn's start; the nearest point of the whole path,
+    /// which the present method's completion takes (its paths may be taken up part-way), would be on the
+    /// lead-out within the turn's first metres, and the turn would complete there.
+    /// </summary>
+    private void CheckPlannedCompletion(in TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects)
+    {
+        if (!turn.IsExecuting || turn.TurnPath is not { Count: > 2 } path) return;
+        var at = ctx.CurrentPosition;
+        int last = Math.Min(path.Count - 1, _pathProgress + ProgressWindow), best = _pathProgress;
+        double bestD = double.MaxValue;
+        for (int i = _pathProgress; i <= last; i++)
+        {
+            double dx = path[i].Easting - at.Easting, dy = path[i].Northing - at.Northing, d = dx * dx + dy * dy;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        _pathProgress = best;
+        double remaining = 0;
+        for (int i = best; i < path.Count - 1; i++)
+        {
+            double dx = path[i + 1].Easting - path[i].Easting, dy = path[i + 1].Northing - path[i].Northing;
+            remaining += Math.Sqrt(dx * dx + dy * dy);
+        }
+        if (remaining < PlannedCompletionArc)
+        {
+            _logger.LogDebug("[YouTurn] Planner turn completed, {Arc:F1}m of its path left", remaining);
+            CompleteTurn(in ctx, guidance, turn, effects);
+        }
+    }
+
+    private const double PlannedCompletionArc = 4.0;
+
+    /// <summary>How far a planner turn's path goes on along the pass it lands on, metres.</summary>
+    internal const double LeadOut = 10.0;
+
+    /// <summary>
+    /// The planner's path with <see cref="LeadOut"/> metres along the pass it lands on, never past the
+    /// stretch's far end. The planner's path ends where it joins the pass; the follower cuts its last
+    /// bend, and the turn completes within a few metres of its end, so without the lead-out the tractor
+    /// could still be turning when the turn completes, and the way it drives its new pass is read from
+    /// its heading on the next fix (<c>GuidanceStep</c>). The present method's paths end with such a leg.
+    /// </summary>
+    private static List<Vec3> WithLeadOut(ITurnPlanner planner, IReadOnlyList<Vec3> path, NextStretch onto, double landsAt)
+    {
+        var all = new List<Vec3>(path.Count + (int)LeadOut + 1);
+        all.AddRange(path);
+        var stretches = planner.Stretches(onto.Stretch.Pass);
+        if (onto.Stretch.Index < 0 || onto.Stretch.Index >= stretches.Count) return all;
+        int sign = (int)onto.Way;
+        double room = Math.Max(0, (stretches[onto.Stretch.Index].Exit(onto.Way) - landsAt) * sign);
+        double length = Math.Min(LeadOut, room);
+        for (double d = 1; d <= length; d += 1)
+            all.Add(planner.PointOn(onto.Stretch.Pass, landsAt + sign * d, onto.Way));
+        return all;
+    }
+
+    private void TriggerPlanned(Models.Track.Track track, Position position, double headingRadians, List<Vec3> path,
+        Place? here, YouTurnWorkingState turn, YouTurnEffects effects)
+    {
+        var start = path[0];
+        double toStart = Math.Sqrt((position.Easting - start.Easting) * (position.Easting - start.Easting)
+            + (position.Northing - start.Northing) * (position.Northing - start.Northing));
+        // Along the pass where the planner can say it, as the operator drives it.
+        turn.DistanceToTrigger = here != null && _plannedEnd is { Accepted: true } end
+            ? Math.Abs(end.LeavesAt - here.S)
+            : toStart;
+        if (toStart <= 20.0 && !_approachAlarmed)
+        {
+            _approachAlarmed = true;
+            effects.ApproachAlarmSound = true;
+        }
+        if (IsOnPath(path, position, headingRadians))
+        {
+            turn.IsTriggered = true;
+            turn.IsExecuting = true;
+            _missedSounded = false;
+            ForgetDirectionChoice(turn);
+            effects.StatusMessage = "YouTurn triggered!";
+            _logger.LogDebug("[YouTurn] Planner turn triggered, {Dist:F1}m from its start", toStart);
+        }
+        else if (IsPastStart(path, position) && IsHeadingAlong(path, headingRadians) && toStart > OnPathLateralMeters)
+        {
+            // Past where the turn leaves the pass without joining it: planned again from here, and the
+            // planner says whether there is still room.
+            _logger.LogDebug("[YouTurn] Planner turn passed without joining it, {Dist:F1}m from its start - planned again", toStart);
+            DiscardPlannedTurn(turn);
+            _plannerTurn = false;
+            _plannedEnd = null;
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
+    }
+}

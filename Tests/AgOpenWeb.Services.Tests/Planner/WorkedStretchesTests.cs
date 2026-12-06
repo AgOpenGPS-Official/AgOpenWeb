@@ -102,6 +102,28 @@ public class WorkedStretchesTests
     }
 
     [Test]
+    public void A_stretch_driven_between_two_planner_turns_is_worked_though_each_turn_leaves_the_pass_inside_it()
+    {
+        var p = Box();
+        var s = p.Stretches(10)[0];
+        var w = new WorkedStretches();
+        w.Use(p);
+        // Landed 25 m in from the start, left 15 m before the end: 40 m not driven straight, more than the 20 m left over.
+        for (double at = s.From + 25; at <= s.To - 15; at += 0.28)
+            w.Drove(p.Locate(new Vec2(PassE(10), 50 + at), 10, Along.WithTrack), working: true);
+        Assert.That(w.LookAt(s.Id, null), Is.False, "the straight driving alone");
+
+        w.TurnDriven(s.Id, Along.WithTrack, landedOn: null);
+        Assert.That(w.LookAt(s.Id, null), Is.False, "left by a turn, but not landed on by one: 25 m of its start not driven");
+        w.Use(null); w.Use(p);
+        for (double at = s.From + 25; at <= s.To - 15; at += 0.28)
+            w.Drove(p.Locate(new Vec2(PassE(10), 50 + at), 10, Along.WithTrack), working: true);
+        w.TurnDriven(p.Stretches(9)[0].Id, Along.AgainstTrack, landedOn: new NextStretch(s.Id, Along.WithTrack));
+        w.TurnDriven(s.Id, Along.WithTrack, landedOn: null);
+        Assert.That(w.LookAt(s.Id, null), Is.True, "landed on by a turn and left by one");
+    }
+
+    [Test]
     public void A_fix_looks_at_no_more_than_its_share_of_the_coverage()
     {
         var p = Box();

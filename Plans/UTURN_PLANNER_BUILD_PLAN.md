@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2 and 2.3a built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2, 2.3a and 2.3b built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -503,6 +503,35 @@ coverage of a few stretches not yet worked (500 lookups at most, every 5 m along
 tool's own line), going round them all; a worked stretch is not looked at again, and a stretch can
 be looked at at once (the one a turn is planned from). A new planner (another field, track,
 nudge, tool or setting) has other stretches: what was driven goes, and the map tells again.
+
+*2.3b, the automatic turns from the planner* (built). With the switch on, the cycle's U-turn step runs
+`YouTurnStateMachine.TickPlanned` (`YouTurnStateMachine.Planned.cs`) in place of the present
+creation; the present code is not changed. At each end (a stretch and the way it is driven) it asks
+the four questions in every mode: where the stretch ends (the link's place), the first turn's side
+(once a track, then the operator's arrow), which stretch next with the stretches worked, and a turn
+onto each candidate in order on the planner's worker. The first found is the turn; with none the
+operator is told the first refusal, once for that end. The state machine keeps the trigger, the
+alarm, the arrow and the completion. The first turn's side is asked of the worker as the turns are
+(`AskFirstSide`): it measures the ground on each side in the work area, 1.4 million polygon edges on
+the budget harness's field, where a fix may use 100,000. What the first walks through the pipeline found (47 cases,
+one in 119 of the corpus) and is now held by tests (`PlannedTurnTests`, in `PlannedTurnRig`):
+- A planner path ends where it joins the next pass, the follower cuts its last bend, and the way
+  the new pass is driven is read from the heading on the next fix: completed early, the tractor drove
+  its new pass the wrong way. The path now goes on 10 m along the pass it lands on (never past the
+  stretch), and a planner turn completes by the tractor's progress along its path (the nearest point
+  looked for a little ahead of the last), since a U-turn's lead-out runs beside its start.
+- A turn's lead-out and landing are the planner's driving too: they count towards the stretches
+  worked (`WorkedStretches.TurnDriven`); without them normal mode turned back onto worked passes.
+- The present method sounds "no U-turn" once until a turn is built; after a move by hand onto
+  another end without a turn the operator heard nothing. Each end is told, and an end driven past
+  before every candidate was asked (a stretch of 1 m) is told with what was found.
+After these the walks match the plain walk: 3,198 turns to 3,206, 526 moves by hand to 503, every
+field done, one turn judged a breach (a landing 17 degrees off the pass on a curve). The present
+walk's judge now excuses a turn between two short stretches with the planner on, as the plain walk's.
+**Open:** 5 of the 526 moves by hand came with nothing said. One is a gap between two stretches of a
+pass at an obstacle, driven into on AutoSteer with a turn planned 224 m on (the planner knows the
+stretch ends there; the operator should be told); two look like an end told once and then reached
+again after a move by hand. Taken up with 2.5.
 
 **2.4 Following a turn.** If turns may cross themselves (1.6) the follower keeps how far along
 the turn the tractor is, and that belongs to the turn (started new with every turn, whoever built
