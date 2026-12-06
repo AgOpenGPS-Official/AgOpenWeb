@@ -131,7 +131,7 @@ public sealed class PassTable
         double shift = Inputs.SteerOffset(pass, way) - Inputs.PassOffset(pass);
         double heading = way == Along.WithTrack ? h : h + Math.PI;
         if (heading >= 2 * Math.PI) heading -= 2 * Math.PI;
-        return new Vec3(e + Math.Cos(h) * shift, n - Math.Sin(h) * shift, heading);
+        return new Vec3(e + PlannerMath.Cos(h) * shift, n - PlannerMath.Sin(h) * shift, heading);
     }
 
     /// <summary>Where a point is on a pass driven <paramref name="way"/>, and where the pass ends
@@ -229,7 +229,7 @@ public sealed class PassTable
         for (int i = 0; i < count; i++)
         {
             var (e, n, h) = line.At(line.S0 + i * step);
-            double re = Math.Cos(h), rn = -Math.Sin(h);   // a metre to the right of the pass
+            double re = PlannerMath.Cos(h), rn = -PlannerMath.Sin(h);   // a metre to the right of the pass
 
             // The tractor going with the track and coming back: on the pass, or with a tool to one side beside it.
             var with = new Vec3(e - re * side, n - rn * side, h);
@@ -352,7 +352,7 @@ public sealed class PassTable
             while (i < _p.Length - 2 && _cum[i + 1] - _cum[i] < 1e-9) i++;
             double span = _cum[i + 1] - _cum[i], t = span < 1e-9 ? 0 : (d - _cum[i]) / span;
             double de = _p[i + 1].Easting - _p[i].Easting, dn = _p[i + 1].Northing - _p[i].Northing;
-            return (_p[i].Easting + t * de, _p[i].Northing + t * dn, Math.Atan2(de, dn));
+            return (_p[i].Easting + t * de, _p[i].Northing + t * dn, PlannerMath.Atan2(de, dn));
         }
 
         /// <summary>How far along the line the place nearest a point is.</summary>
@@ -392,8 +392,8 @@ public sealed class PassTable
                 _curve = CurveProcessing.CalculateHeadings(pts.ToList());
             else
             {
-                double h = Math.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
-                _ae = pts[0].Easting; _an = pts[0].Northing; _fe = Math.Sin(h); _fn = Math.Cos(h);
+                double h = PlannerMath.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
+                _ae = pts[0].Easting; _an = pts[0].Northing; _fe = PlannerMath.Sin(h); _fn = PlannerMath.Cos(h);
                 _sLow = double.MaxValue; _sHigh = double.MinValue;
                 foreach (var p in inputs.Field.Fence)
                 {

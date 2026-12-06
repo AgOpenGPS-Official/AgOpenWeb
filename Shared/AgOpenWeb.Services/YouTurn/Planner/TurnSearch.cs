@@ -145,7 +145,7 @@ public sealed class TurnSearch
     {
         apart = Math.Abs(apart);
         if (apart >= 2 * radius) return Math.PI * radius + (apart - 2 * radius);
-        return radius * (Math.PI + 4 * Math.Acos((2 * radius + apart) / (4 * radius)));
+        return radius * (Math.PI + 4 * PlannerMath.Acos((2 * radius + apart) / (4 * radius)));
     }
 
     /// <summary>
@@ -374,11 +374,11 @@ public sealed class TurnSearch
                     for (int sub = 0; sub < 3 && ok; sub++)
                     {
                         double step = ds / 3;
-                        if (bend == 0) { x -= Math.Cos(th) * step; y -= Math.Sin(th) * step; }
+                        if (bend == 0) { x -= PlannerMath.Cos(th) * step; y -= PlannerMath.Sin(th) * step; }
                         else
                         {
-                            double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
-                            th -= bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                            double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
+                            th -= bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                         }
                         var pose = Pose(x, y, th);
                         ok = _trailed ? _rig.TractorFitsInTurn(pose, Give) : _rig.FitsInTurn(pose, _rig.Start(pose), Give);
@@ -497,11 +497,11 @@ public sealed class TurnSearch
                 for (int sub = 0; sub < 3 && ok; sub++)
                 {
                     double step = ds / 3;
-                    if (bend == 0) { x += Math.Cos(th) * step; y += Math.Sin(th) * step; }
+                    if (bend == 0) { x += PlannerMath.Cos(th) * step; y += PlannerMath.Sin(th) * step; }
                     else
                     {
-                        double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
-                        th += bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                        double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
+                        th += bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                     }
                     rig = _rig.Step(rig, Pose(x, y, th));
                     ok = Fits(x, y, th, rig);
@@ -538,11 +538,11 @@ public sealed class TurnSearch
             for (int sub = 0; sub < 3; sub++)
             {
                 double step = ds / 3;
-                if (bend == 0) { x += Math.Cos(th) * step; y += Math.Sin(th) * step; }
+                if (bend == 0) { x += PlannerMath.Cos(th) * step; y += PlannerMath.Sin(th) * step; }
                 else
                 {
-                    double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
-                    th += bend * step / r; x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                    double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
+                    th += bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                 }
                 path.Add(Pose(x, y, th));
                 length += step;
