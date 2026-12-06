@@ -36,29 +36,29 @@ internal static class DubinsCurve
     public static bool TryMake(Kind kind, double x0, double y0, double th0, double x1, double y1, double th1, double r, out Parts parts)
     {
         parts = default;
-        double dx = x1 - x0, dy = y1 - y0, d = Math.Sqrt(dx * dx + dy * dy) / r, phi = Math.Atan2(dy, dx);
-        double a = Mod(th0 - phi), b = Mod(th1 - phi), sa = Math.Sin(a), sb = Math.Sin(b), ca = Math.Cos(a), cb = Math.Cos(b), cab = Math.Cos(a - b);
+        double dx = x1 - x0, dy = y1 - y0, d = Math.Sqrt(dx * dx + dy * dy) / r, phi = PlannerMath.Atan2(dy, dx);
+        double a = Mod(th0 - phi), b = Mod(th1 - phi), sa = PlannerMath.Sin(a), sb = PlannerMath.Sin(b), ca = PlannerMath.Cos(a), cb = PlannerMath.Cos(b), cab = PlannerMath.Cos(a - b);
         double t, p, q, tmp;
         switch (kind)
         {
             case Kind.Lsl:
                 p = 2 + d * d - 2 * cab + 2 * d * (sa - sb); if (p < 0) return false;
-                tmp = Math.Atan2(cb - ca, d + sa - sb); t = Mod(-a + tmp); p = Math.Sqrt(p); q = Mod(b - tmp); break;
+                tmp = PlannerMath.Atan2(cb - ca, d + sa - sb); t = Mod(-a + tmp); p = Math.Sqrt(p); q = Mod(b - tmp); break;
             case Kind.Rsr:
                 p = 2 + d * d - 2 * cab + 2 * d * (sb - sa); if (p < 0) return false;
-                tmp = Math.Atan2(ca - cb, d - sa + sb); t = Mod(a - tmp); p = Math.Sqrt(p); q = Mod(-b + tmp); break;
+                tmp = PlannerMath.Atan2(ca - cb, d - sa + sb); t = Mod(a - tmp); p = Math.Sqrt(p); q = Mod(-b + tmp); break;
             case Kind.Lsr:
                 p = -2 + d * d + 2 * cab + 2 * d * (sa + sb); if (p < 0) return false;
-                p = Math.Sqrt(p); tmp = Math.Atan2(-ca - cb, d + sa + sb) - Math.Atan2(-2, p); t = Mod(-a + tmp); q = Mod(-Mod(b) + tmp); break;
+                p = Math.Sqrt(p); tmp = PlannerMath.Atan2(-ca - cb, d + sa + sb) - PlannerMath.Atan2(-2, p); t = Mod(-a + tmp); q = Mod(-Mod(b) + tmp); break;
             case Kind.Rsl:
                 p = d * d - 2 + 2 * cab - 2 * d * (sa + sb); if (p < 0) return false;
-                p = Math.Sqrt(p); tmp = Math.Atan2(ca + cb, d - sa - sb) - Math.Atan2(2, p); t = Mod(a - tmp); q = Mod(b - tmp); break;
+                p = Math.Sqrt(p); tmp = PlannerMath.Atan2(ca + cb, d - sa - sb) - PlannerMath.Atan2(2, p); t = Mod(a - tmp); q = Mod(b - tmp); break;
             case Kind.Rlr:
                 tmp = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8; if (Math.Abs(tmp) > 1) return false;
-                p = Mod(2 * Math.PI - Math.Acos(tmp)); t = Mod(a - Math.Atan2(ca - cb, d - sa + sb) + p / 2); q = Mod(a - b - t + p); break;
+                p = Mod(2 * Math.PI - PlannerMath.Acos(tmp)); t = Mod(a - PlannerMath.Atan2(ca - cb, d - sa + sb) + p / 2); q = Mod(a - b - t + p); break;
             default:
                 tmp = (6 - d * d + 2 * cab + 2 * d * (-sa + sb)) / 8; if (Math.Abs(tmp) > 1) return false;
-                p = Mod(2 * Math.PI - Math.Acos(tmp)); t = Mod(-a - Math.Atan2(ca - cb, d + sa - sb) + p / 2); q = Mod(Mod(b) - a - t + p); break;
+                p = Mod(2 * Math.PI - PlannerMath.Acos(tmp)); t = Mod(-a - PlannerMath.Atan2(ca - cb, d + sa - sb) + p / 2); q = Mod(Mod(b) - a - t + p); break;
         }
         parts = new Parts(kind, t, p, q);
         return true;
@@ -104,12 +104,12 @@ internal static class DubinsCurve
             double ds = length / n;
             for (int i = 0; i < n; i++)
             {
-                if (bend == 0) { x += Math.Cos(th) * ds; y += Math.Sin(th) * ds; }
+                if (bend == 0) { x += PlannerMath.Cos(th) * ds; y += PlannerMath.Sin(th) * ds; }
                 else
                 {
-                    double cx = x - bend * r * Math.Sin(th), cy = y + bend * r * Math.Cos(th);
+                    double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
                     th += bend * ds / r;
-                    x = cx + bend * r * Math.Sin(th); y = cy - bend * r * Math.Cos(th);
+                    x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                 }
                 into.Add((x, y, th));
             }

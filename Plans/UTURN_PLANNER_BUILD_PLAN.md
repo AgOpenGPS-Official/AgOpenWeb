@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.8 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.9 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -360,8 +360,40 @@ two more were added on the maintainer's word (2026-12-05), and one is left (Open
   no stretch). The corpus has no tool to one side: this is held by unit tests only, and the
   plain walk does not yet know stretches that lie over each other.
 
-**1.9 What it costs.** Time and allocation per question on the development machine and on the Pi
-4B, on the same sample each time, and a budget set from the figures for the table and for a search.
+**1.9 What it costs.** Measured (`PlannerCostTests.What_the_planner_costs`, Release): one table
+in twelve of the corpus (115 planners made) and eight turns of each (906 searches, 934 times
+"which stretch next"), single questions one after another, on the development machine (Apple
+silicon, 10 cores) and on the Raspberry Pi 4B with the app's service and the Hat daemon running.
+
+| | Development machine | Raspberry Pi 4B |
+|---|---|---|
+| A planner made (area, table, rooms): mean / most | 10 ms / 57 ms | 64 ms / 0.4 s |
+| A search: half / 90 % / 99 % / most | 3.5 / 8 / 52 ms / 0.15 s | 27 / 56 ms / 0.43 s / 1.2 s |
+| A search, mean: open AB / obstacles / open curve | 4.6 / 9.3 / 5.3 ms | 32 / 59 / 35 ms |
+| Which stretch next: mean | 0.01 ms | 0.09 ms |
+| A refusal that needs no search | under 0.5 ms | under 2 ms |
+
+The Pi's slowest search was 0.8 to 2.1 s over three runs (the same question each time, with what
+else the Pi was doing). Memory: a planner made allocates 3 to 16 MB (the most on fields with
+obstacles), a search 0.3 to 2.7 MB (half 0.56 MB), "next" 2 to 4 kB. Half the searches expand
+under 770 poses; 35 of 906 reach the 5,000 cap. The spike's figures on the Pi were per turn of a
+walk, several searches each (0.5 / 1.3 / 0.5 s, slowest search 7 s): not the same measure, but no
+search here is near its slowest.
+
+*The budgets* (`The_planner_keeps_its_budgets`, in the test run): in bytes and poses, which do
+not depend on the machine: a planner made under 32 MB, a search under 5 MB and 5,000 poses, "next"
+under 16 kB, each about twice the most measured. Time is measured and is not a gate.
+
+*The same answer on both machines.* The first comparison differed on one turn in 906: the
+system's sine and cosine differ in the last place between macOS and Linux, and in a search that
+is enough. The planner now has its own (`PlannerMath`: additions, multiplications, divisions
+and square roots only, which every machine rounds alike; its bits are held by a test that passes
+on both). With that, every table and every answer on an AB line is the same on both machines
+(61 tables to the last bit, some 1,400 answers). On curves one turn in 285 still differs: the
+pass lines of a curve come from the app's own curve code (`CurveProcessing`, shared with the
+guidance), which uses the system's functions, and 52 of 54 curve tables differ in their last bits
+before the planner has done anything. Both turns keep every rule. To make curves the same too,
+that shared code would use the same functions: Open, below.
 
 **Phase 1 is done when**
 - over every field, mode, tool width and skip of 1.1, the judge finds no rule broken in any turn;
@@ -473,6 +505,11 @@ again as the planner's rules.
 
 ## Open
 
+- **Curves on two machines** (1.9): a curve's pass lines differ in the last bit between macOS
+  and Linux, because `CurveProcessing` uses the system's sine, cosine and arctangent; one turn in
+  some 300 on curves then differs between the two (both good turns). The cure is for that code to
+  use `PlannerMath`'s functions (moved to the models): a change to code the guidance shares, so
+  the maintainer's to decide. It matters when a turn made on a tractor is asked again at a desk.
 - **A manual turn with no field** (from the present tests, 1.8): the present method makes one;
   the planner is made for a field. Phase 2 decides what answers there.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
