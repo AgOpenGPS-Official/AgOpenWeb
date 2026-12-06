@@ -174,9 +174,13 @@ public class PassTableTests
         Assert.That(table.PointOn(2, 50, Along.WithTrack).Easting, Is.EqualTo(13).Within(1e-9));
         Assert.That(table.PointOn(2, 50, Along.AgainstTrack).Easting, Is.EqualTo(17).Within(1e-9));
         // Pass 1 (9 m): the tractor at 7 m or 11 m, both 6 m inside the fence. With the tool 4 m to the side it is
-        // at 5 m one way: the pass cannot be worked both ways, and has no stretch.
+        // at 5 m one way, within the U-turn distance of the fence: the pass is worked the other way only.
         Assert.That(table.Stretches(1), Has.Count.EqualTo(1));
-        Assert.That(Table(Rectangle, side: 4).Stretches(1), Is.Empty);
+        Assert.That(table.Stretches(1)[0].Only, Is.Null);
+        var edge = Table(Rectangle, side: 4).Stretches(1);
+        Assert.That(edge, Has.Count.EqualTo(1));
+        Assert.That(edge[0].Only, Is.EqualTo(Along.AgainstTrack));
+        Assert.That(edge[0].Allows(Along.WithTrack), Is.False);
     }
 
     // ── Curves, rings and pivots ────────────────────────────────────────────────────────────────

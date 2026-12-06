@@ -48,9 +48,16 @@ public sealed record StretchEnd(EndCause Cause, bool CanLand, TurnRefusal? WhyNo
 /// <param name="To">Where it ends; more than <paramref name="From"/>.</param>
 /// <param name="Low">Its end at <paramref name="From"/>.</param>
 /// <param name="High">Its end at <paramref name="To"/>.</param>
-public sealed record Stretch(StretchId Id, double From, double To, StretchEnd Low, StretchEnd High)
+/// <param name="Only">The one way it may be driven; null when it is the same stretch both ways.</param>
+public sealed record Stretch(StretchId Id, double From, double To, StretchEnd Low, StretchEnd High, Along? Only = null)
 {
     public double Length => To - From;
+
+    /// <summary>Whether the stretch may be driven <paramref name="way"/>. With a tool to one side the
+    /// tractor drives a pass on one side of it going and the other coming back, so beside a fence or
+    /// an obstacle a pass can have stretches for one way only (<see cref="Only"/>); they lie over
+    /// the stretches of the other way, and ground worked on one is worked on the others.</summary>
+    public bool Allows(Along way) => Only == null || Only == way;
 
     /// <summary>The end reached driving <paramref name="way"/>.</summary>
     public StretchEnd EndAhead(Along way) => way == Along.WithTrack ? High : Low;
@@ -60,6 +67,21 @@ public sealed record Stretch(StretchId Id, double From, double To, StretchEnd Lo
 
     /// <summary>Where along the pass it is left when driven <paramref name="way"/>.</summary>
     public double Exit(Along way) => way == Along.WithTrack ? To : From;
+
+    /// <summary>
+    /// Whether a turn may land on this stretch to drive it <paramref name="landWay"/>, coming off
+    /// <paramref name="from"/> driven <paramref name="fromWay"/>: with the landing room at the end
+    /// it is entered at, or, in a corner that widens, with less when that is still more than the
+    /// run the tractor is on has at the end it leaves by (the work goes on into the longer passes;
+    /// where the corner narrows there is no landing).
+    /// </summary>
+    public bool CanBeLandedOn(Along landWay, Stretch? from = null, Along fromWay = Along.WithTrack)
+    {
+        var entry = landWay == Along.WithTrack ? Low : High;
+        if (entry.CanLand) return true;
+        return from?.EndAhead(fromWay) is { CanLand: false, WhyNot: { Reason: RefusalReason.NoRoomToLand } driven }
+            && entry.WhyNot is { Reason: RefusalReason.NoRoomToLand } here && here.Have > driven.Have;
+    }
 }
 
 // ── Question 2: where this stretch ends ─────────────────────────────────────────────────────────
