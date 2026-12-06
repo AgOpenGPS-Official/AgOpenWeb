@@ -148,7 +148,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         IGpsHeadingFusionService headingFusion,
         ILogger<GpsPipelineService> logger,
         ConfigurationStore configStore,
-        IPositionEstimator? positionEstimator = null)
+        IPositionEstimator? positionEstimator = null,
+        TurnPlannerService? turnPlanner = null)
     {
         _gpsService = gpsService;
         _toolPositionService = toolPositionService;
@@ -157,7 +158,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _isPointCovered = coverageMapService.IsPointCovered;
         _autoSteerService = autoSteerService;
         _guidance = new GuidanceStep(configStore, trackGuidanceService, youTurnGuidanceService, autoSteerService, logger);
-        _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger);
+        // The search planner is given only when it is switched on (BackendServices registers it then).
+        _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger,
+            turnPlanner is null ? null : new UTurnPlannerLink(turnPlanner, configStore));
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
@@ -385,6 +388,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // ══════════════════════════════════════════════════════════════════════
 
     public bool IsAutoSteerEngaged { get { lock (_stateLock) return _autoSteerEngaged; } }
+    /// <summary>The search planner's link (UTurnStep); null with the planner switched off.</summary>
+    internal UTurnPlannerLink? PlannerLink => _uTurnStep.Planner;
+
     /// <summary>The U-turn's working state, for tests that set a turn up (UTurnStep).</summary>
     internal YouTurnWorkingState YouTurnWorking => _uTurnStep.Working;
     /// <summary>The guidance step, for tests that read its working state or steering memory.</summary>

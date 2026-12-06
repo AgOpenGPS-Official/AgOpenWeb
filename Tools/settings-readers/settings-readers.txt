@@ -1050,6 +1050,8 @@ tool.defaultSectionWidth
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnPlannerLink.KeyOf  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnPlannerLink.KeyOf  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildToolGeometry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1309,6 +1311,8 @@ tool.numSections
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnPlannerLink.KeyOf  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      UTurnPlannerLink.KeyOf  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildToolGeometry  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
@@ -1435,6 +1439,7 @@ tool.overlap
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      PlannerInputsFromApp.Build
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
+  app      UTurnPlannerLink.KeyOf
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateManualArcPath
   app      YouTurnCreationService.OntoPassLine
@@ -1476,6 +1481,7 @@ tool.overlapSide
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      PlannerInputsFromApp.Build
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
+  app      UTurnPlannerLink.KeyOf
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateManualArcPath
   app      YouTurnCreationService.OntoPassLine
@@ -1553,6 +1559,7 @@ tool.sectionWidth
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      SectionControlService.RecalculateSectionPositions  (via ToolConfig.GetSectionWidth)
   app      TramLineService.DetectTramWheels  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      UTurnPlannerLink.KeyOf  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildCreationInput  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.BuildToolGeometry  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      YouTurnCreationService.CreateManualArcPath  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1762,6 +1769,7 @@ units
 uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
   app      PlannerInputsFromApp.Build
+  app      UTurnPlannerLink.KeyOf
   app      UTurnStep.GetOrComputeSyntheticHeadland
   app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
@@ -1800,6 +1808,7 @@ uturn.radius
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
   app      PlannerInputsFromApp.Build
+  app      UTurnPlannerLink.KeyOf
   app      UTurnStep.OpeningTurnRoom
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.CreateManualArcPath

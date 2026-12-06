@@ -461,7 +461,8 @@ are built but switched off (`FeatureSwitches` in `AgOpenWeb.Models`, `Default` n
 the VT service (no terminal, no gateway browsing) and refuses `vt.*`, `webcard.*`, `agshare.*` and the
 `conn.agShare*` settings; the page starts with them hidden (`fs-no-*` classes on the body, `css/base.css`)
 and the Hello frame's feature byte shows the ones the host runs. Settings made for them are kept.
-`AGOPENWEB_FEATURES=vt,webcards,agshare` (or `all`) turns them on for development. The ISOBUS task
+`AGOPENWEB_FEATURES=vt,webcards,agshare` (or `all`) turns them on for development. `planner` (not in `all`)
+switches the U-turn to the search planner being wired in (`Plans/UTURN_PLANNER_BUILD_PLAN.md`, Phase 2). The ISOBUS task
 controller's section control (#312) is not hidden.
 
 ## VT cards, web cards and the card pane

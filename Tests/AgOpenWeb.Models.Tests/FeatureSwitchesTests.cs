@@ -21,6 +21,8 @@ public class FeatureSwitchesTests
     [TestCase("vt", SwitchedFeature.VirtualTerminal)]
     [TestCase(" WebCards , agshare ", SwitchedFeature.WebCards | SwitchedFeature.AgShare)]
     [TestCase("all", SwitchedFeature.All)]
+    [TestCase("planner", SwitchedFeature.UTurnPlanner)]
+    [TestCase("all,planner", SwitchedFeature.All | SwitchedFeature.UTurnPlanner)]
     [TestCase("vt,nonsense", SwitchedFeature.VirtualTerminal)]
     public void The_environment_list_turns_features_on(string? list, SwitchedFeature expected)
         => Assert.That(FeatureSwitches.Parse(list), Is.EqualTo(expected));
