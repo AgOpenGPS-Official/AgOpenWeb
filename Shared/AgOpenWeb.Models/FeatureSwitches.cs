@@ -18,6 +18,10 @@ public enum SwitchedFeature : byte
     /// <summary>AgShare upload and download.</summary>
     AgShare = 4,
     All = VirtualTerminal | WebCards | AgShare,
+    /// <summary>The search U-turn planner in place of the present method (Plans/UTURN_PLANNER_BUILD_PLAN.md,
+    /// Phase 2). Not in <see cref="All"/>: it is not a hidden feature but a change of method, turned on
+    /// by name until it is the default.</summary>
+    UTurnPlanner = 8,
 }
 
 /// <summary>
@@ -25,7 +29,8 @@ public enum SwitchedFeature : byte
 /// A hidden feature is off: its controls are gone from every browser, the host does not start its
 /// service (no VT stack, no gateway browsing) and refuses its commands. The settings a tester made
 /// for it are kept. <c>AGOPENWEB_FEATURES</c> turns them back on for development: a comma list of
-/// <c>vt</c>, <c>webcards</c>, <c>agshare</c>, or <c>all</c>.
+/// <c>vt</c>, <c>webcards</c>, <c>agshare</c>, or <c>all</c>; and <c>planner</c>, the search U-turn
+/// planner, which <c>all</c> does not turn on.
 /// </summary>
 public static class FeatureSwitches
 {
@@ -46,6 +51,7 @@ public static class FeatureSwitches
     public static bool VirtualTerminal => (Enabled & SwitchedFeature.VirtualTerminal) != 0;
     public static bool WebCards => (Enabled & SwitchedFeature.WebCards) != 0;
     public static bool AgShare => (Enabled & SwitchedFeature.AgShare) != 0;
+    public static bool UTurnPlanner => (Enabled & SwitchedFeature.UTurnPlanner) != 0;
 
     /// <summary>The features a comma list names; unknown names are ignored.</summary>
     public static SwitchedFeature Parse(string? list)
@@ -60,6 +66,7 @@ public static class FeatureSwitches
                 "webcards" => SwitchedFeature.WebCards,
                 "agshare" => SwitchedFeature.AgShare,
                 "all" => SwitchedFeature.All,
+                "planner" => SwitchedFeature.UTurnPlanner,
                 _ => SwitchedFeature.None,
             };
         }

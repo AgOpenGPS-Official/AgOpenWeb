@@ -96,6 +96,29 @@ public class HotPathBudgetTests
         CheckControlTicks(h);
     }
 
+    // The search U-turn planner switched on (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.2): the cycle builds
+    // its inputs when they change and locates the tractor on its stretch each fix. The planner is made,
+    // and its searches run, on its own worker, whose work the counters (per thread) do not count here.
+    [TestCase(PassTrack.ABLine, Skip.Normal, true)]
+    [TestCase(PassTrack.ABLine, Skip.SkipWorked, false)]
+    [TestCase(PassTrack.Curve, Skip.Normal, true)]
+    [TestCase(PassTrack.Curve, Skip.Alternate, false)]
+    public void Cycles_stay_within_budget_with_the_planner_on(PassTrack track, Skip skip, bool headland)
+    {
+        var planner = new AgOpenWeb.Services.YouTurn.TurnPlannerService(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgOpenWeb.Services.YouTurn.TurnPlannerService>.Instance);
+        using var h = new HotPathHarness(track, skip, fieldWorked: false, headland, planner: planner);
+        h.Drive(126, 128);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (planner.Planner == null && clock.Elapsed < TimeSpan.FromSeconds(60)) System.Threading.Thread.Sleep(10);
+        Assert.That(planner.Planner, Is.Not.Null, planner.Failure ?? "no planner in a minute");
+        h.Drive(128, 200);
+        Assert.That(h.Pipeline.PlannerLink!.Here, Is.Not.Null, "the tractor is located on its stretch");
+        h.Drive(200, 240, waitFixes: 50);
+        CheckGpsCycles(h);
+        CheckControlTicks(h);
+    }
+
     private static void CheckGpsCycles(HotPathHarness h)
     {
         var over = h.Fixes.Select((c, i) => (c, i)).Where(x =>

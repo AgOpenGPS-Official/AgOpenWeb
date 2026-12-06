@@ -55,9 +55,17 @@ public sealed class HotPathHarness : IDisposable
     public List<WorkCounters.Snapshot> ControlTicks { get; } = new();
     public GpsCycleResult? Last { get; private set; }
 
+    /// <summary>The pipeline driven, for tests that change its field or track mid-drive.</summary>
+    internal GpsPipelineService Pipeline => _pipeline;
+    public Boundary Boundary { get; }
+    public Models.Track.Track Track { get; }
+    private readonly TurnPlannerService? _planner;
 
-    public HotPathHarness(PassTrack trackKind, Skip skip, bool fieldWorked, bool hasHeadland = true, int obstacles = 0)
+    /// <param name="planner">The search U-turn planner, switched on (null: off, as by default).</param>
+    public HotPathHarness(PassTrack trackKind, Skip skip, bool fieldWorked, bool hasHeadland = true, int obstacles = 0,
+        TurnPlannerService? planner = null)
     {
+        _planner = planner;
         ConfigurationStore.SetInstance(new ConfigurationStore());
         var config = ConfigurationStore.Instance;
         config.Vehicle.Wheelbase = 3;
@@ -97,7 +105,8 @@ public sealed class HotPathHarness : IDisposable
             headingFusion,
             NullLogger<GpsPipelineService>.Instance,
             config,
-            new PositionEstimator());
+            new PositionEstimator(),
+            planner);
 
         _plane = new LocalPlane(new Wgs84(43.7128, -74.006), new SharedFieldProperties());
         _pipeline.SetLocalPlane(_plane);
@@ -136,6 +145,8 @@ public sealed class HotPathHarness : IDisposable
         if (fieldWorked)
             _coverage.MarkRectangleCovered(-FieldWidth / 2, FieldWidth / 2, -FieldLength / 2, FieldLength / 2);
 
+        Boundary = boundary;
+        Track = track;
         _pipeline.SetActiveTrack(track, Pass, 0);
         _pipeline.SetYouTurnConfig(
             uTurnSkipRows: skip == Skip.Normal ? 0 : 1,
@@ -228,5 +239,6 @@ public sealed class HotPathHarness : IDisposable
     {
         _pipeline.Stop();
         _gps.Stop();
+        _planner?.Dispose();
     }
 }

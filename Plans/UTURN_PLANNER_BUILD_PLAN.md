@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 and 2.2 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -463,6 +463,23 @@ Built: `TurnPlannerService` and `PlannerInputsFromApp`; nothing in the app calls
 
 **2.2 The cycle.** `UTurnStep` reads answers and posts questions; nothing is allocated per fix and
 the hot-path budgets hold with the switch on.
+
+Built: the switch and the cycle's link; the turns are still the present method's.
+- *The switch* is `AGOPENWEB_FEATURES=planner` (`SwitchedFeature.UTurnPlanner`; not in `all`, which
+  is for hidden features). With it on, `BackendServices` registers `TurnPlannerService` and the
+  GPS pipeline takes it; with it off the pipeline has no planner and nothing changes.
+- *The link* (`UTurnPlannerLink`, in `UTurnStep`, the cycle's thread): each fix it compares what
+  the inputs are built from (the boundary, its outer ring and points, hard, the obstacles and
+  which are drive-through, the track and its points, the nudge, the headland, the tool's widths,
+  overlap and geometry stamp, the U-turn radius and distance) and gives the service new inputs
+  only when one of them changed; the boundary and track are compared by reference, as the present
+  turn line is. The field or track gone lets the planner go. It locates the tractor on its pass
+  each fix (`Here`: the stretch, where it ends ahead and what ends it), and holds one question at a
+  time (`Ask`, `AskManual`), called off when the inputs change.
+- *What it costs the cycle*, measured on the budget harness's field in Release: about 150 bytes a
+  fix (the place on the stretch), no polygon edges, on an AB line and on a 1,000-point curve
+  (7.0 KB and 34.4 KB a fix without it). The planner is made on its worker; the budgets hold with
+  it on (four scenarios added to `HotPathBudgetTests`).
 
 **2.3 The state machine.** It keeps what is about the person: the trigger and the alarm, the
 arrow, a skip changed mid-turn, backing out, the retry, the hand-back. The creation path per mode
