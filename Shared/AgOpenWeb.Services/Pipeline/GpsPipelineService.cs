@@ -160,7 +160,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _guidance = new GuidanceStep(configStore, trackGuidanceService, youTurnGuidanceService, autoSteerService, logger);
         // The search planner is given only when it is switched on (BackendServices registers it then).
         _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger,
-            turnPlanner is null ? null : new UTurnPlannerLink(turnPlanner, configStore));
+            turnPlanner is null ? null : new UTurnPlannerLink(turnPlanner, configStore, _isPointCovered));
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
