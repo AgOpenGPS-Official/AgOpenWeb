@@ -270,7 +270,7 @@ document.getElementById('br-send').addEventListener('pointerdown', e => {
 });
 document.getElementById('br-docs').addEventListener('pointerdown', e => {
   e.stopPropagation();
-  openExternal('https://docs.agopengps.com/');
+  openExternal('https://docs.agopenweb.org/');
 });
 document.getElementById('br-openissue').addEventListener('pointerdown', e => {
   e.stopPropagation();
