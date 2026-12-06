@@ -1,0 +1,225 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.GPS;
+using AgOpenWeb.Models.Guidance;
+using AgOpenWeb.Models.State;
+using AgOpenWeb.Services.AutoSteer;
+using AgOpenWeb.Services.Coverage;
+using AgOpenWeb.Services.Geometry;
+using AgOpenWeb.Services.Gps;
+using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Section;
+using AgOpenWeb.Services.Tool;
+using AgOpenWeb.Services.Track;
+using AgOpenWeb.Services.YouTurn;
+using AgOpenWeb.Services.YouTurn.Planner;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using TrackModel = AgOpenWeb.Models.Track.Track;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+/// <summary>A planner turn driven to its end: the passes, the path's last heading, and the tractor a few fixes later.</summary>
+public sealed record DrivenTurn(int From, int To, double PathEndHeading)
+{
+    /// <summary>The way the guidance drives the new pass, read a few fixes after the turn completed.</summary>
+    public bool? SameWayAfter { get; set; }
+    /// <summary>The pass's own heading the way the guidance drives it, at the tractor, then.</summary>
+    public double? PassHeadingAfter { get; set; }
+    /// <summary>Whether the operator was told anything in the fix the turn completed.</summary>
+    public string? NoticeAtCompletion { get; init; }
+}
+
+/// <summary>
+/// The app's GPS pipeline with the search planner switched on (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.3b), on a field
+/// of the corpus, the tractor steered by the app at 9 km/h and 10 Hz (a bicycle model, as the spike's walker). The
+/// planner answers on the cycle's own thread, so a run is the same every time. Put the tractor on a stretch as an
+/// operator would (<see cref="PutOn"/>), drive (<see cref="Fix"/>), and read the turns and the notices.
+/// </summary>
+public sealed class PlannedTurnRig : IDisposable
+{
+    private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Headland = 16;
+    private static readonly double Step = SpeedKmh / 3.6 * Dt;
+
+    private readonly GpsService _gps;
+    private readonly GpsPipelineService _pipeline;
+    private readonly PipelineIntents _intents = new();
+    private readonly ToolPositionService _tool;
+    private readonly LocalPlane _plane;
+    private readonly TrackModel _track;
+    private readonly TurnPlannerService _service = new(NullLogger<TurnPlannerService>.Instance, inline: true);
+    private readonly TurnJudge _judge;
+    private double _e, _n, _h;
+    private bool _executing;
+    private IReadOnlyList<Vec3>? _drivenPath;
+    private int _fromPass, _sinceCompleted = -1;
+
+    public CorpusCase Case { get; }
+    /// <summary>The planner the app made for the field, once made (the first fix).</summary>
+    public ITurnPlanner? Planner => _service.Planner;
+    public GpsCycleResult? Last { get; private set; }
+    public List<DrivenTurn> Turns { get; } = new();
+    /// <summary>Every notice the operator was given, with the pass the guidance was on.</summary>
+    public List<(int Pass, string Text)> Notices { get; } = new();
+    internal GpsPipelineService Pipeline => _pipeline;
+
+    public PlannedTurnRig(CorpusCase c)
+    {
+        Case = c;
+        _judge = new TurnJudge(c.Inputs);
+        var rig = c.Rig;
+        var cfg = new ConfigurationStore();
+        cfg.Vehicle.Wheelbase = Wheelbase; cfg.Vehicle.MaxSteerAngle = 40; cfg.Vehicle.TrackWidth = 1.9;
+        cfg.Vehicle.AntennaPivot = 0; cfg.Vehicle.AntennaOffset = 0; cfg.Vehicle.AntennaHeight = 0;
+        cfg.Vehicle.ThreePointHitchLength = cfg.Vehicle.FrontHitchLength = Hitch;
+        cfg.Tool.Width = rig.Width; cfg.NumSections = 1; cfg.Tool.SetSectionWidth(0, (int)(rig.Width * 100));
+        cfg.Tool.Overlap = 0; cfg.Tool.IsToolFrontFixed = false; cfg.Tool.IsToolRearFixed = true;
+        cfg.Tool.IsToolTrailing = false; cfg.Tool.IsToolTBT = false; cfg.Tool.WorkingPointFromHitch = 0;
+        cfg.Guidance.UTurnRadius = rig.Radius; cfg.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
+        cfg.Guidance.UTurnStyle = 0;
+        cfg.Connections.IsDualGps = true; cfg.Connections.AutoDualFix = false;
+
+        var fence = c.Field.Fence.ToList();
+        _plane = new LocalPlane(new Wgs84(39.5, -8.0), new SharedFieldProperties());
+        _gps = new GpsService(); _gps.Start();
+        _tool = new ToolPositionService(cfg);
+        var coverage = new CoverageMapService(cfg);
+        coverage.SetFieldBounds(fence.Min(p => p.Easting) - 20, fence.Max(p => p.Easting) + 20, fence.Min(p => p.Northing) - 20, fence.Max(p => p.Northing) + 20);
+        var sections = new SectionControlService(_tool, coverage, cfg);
+        var autoSteer = new AutoSteerService(new TrackGuidanceService(), Substitute.For<IUdpCommunicationService>(), _gps, cfg);
+        var offset = new PolygonOffsetService();
+        _pipeline = new GpsPipelineService(_gps, _tool, new TrackGuidanceService(), sections, coverage, autoSteer,
+            new YouTurnGuidanceService(),
+            new YouTurnStateMachine(new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, cfg),
+                new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, cfg),
+                NullLogger<YouTurnStateMachine>.Instance, cfg),
+            Substitute.For<IAudioService>(), _intents, new GpsHeadingFusionService(cfg),
+            NullLogger<GpsPipelineService>.Instance, cfg, new PositionEstimator(), _service);
+        _pipeline.SetLocalPlane(_plane);
+        _pipeline.SynchronousMode = true;
+        _pipeline.CycleCompleted += r => Last = r;
+        _pipeline.Start();
+        _pipeline.SetHasActiveField(true);
+        _pipeline.SetSimulatorEnabled(true);
+        _pipeline.SetBoundary(new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(), IsHard = c.Hard },
+            InnerBoundaries = c.Field.Obstacles.Select(o => new BoundaryPolygon { Points = o.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() }).ToList(),
+        });
+        var head = offset.CreateInwardOffset(fence, Headland);
+        _pipeline.SetHeadlandLine(head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null);
+        _pipeline.SetHeadlandOn(true);
+        var m = c.Mode;
+        _pipeline.SetYouTurnConfig(m.Order == TurnOrder.Normal ? m.SkipRows : Math.Max(1, m.SkipRows), m.Order == TurnOrder.Snake, Headland, Headland,
+            isAlternateSkipMode: m.Order == TurnOrder.Alternate);
+        var pts = c.Field.Tracks[c.Track].Points;
+        if (pts.Count == 2)
+        {
+            double h = Math.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
+            _track = TrackModel.FromABLine("AB", new Vec3(pts[0].Easting, pts[0].Northing, h), new Vec3(pts[1].Easting, pts[1].Northing, h));
+        }
+        else _track = TrackModel.FromCurve("Curve", CurveProcessing.CalculateHeadings(pts.ToList()));
+        _pipeline.SetActiveTrack(_track, 0, 0);
+        _pipeline.SetYouTurnEnabled(true);
+        // The app makes its planner from the first fixes with a field and a track (here, on the track's first point).
+        _e = pts[0].Easting; _n = pts[0].Northing;
+        _h = Math.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
+        for (int i = 0; i < 3 && Planner == null; i++) Cycle();
+    }
+
+    /// <summary>The tractor put on a pass at <paramref name="s"/> metres along it (the way the track runs), heading
+    /// <paramref name="way"/>, AutoSteer off for three fixes and then on, as an operator starts a pass. The planner is
+    /// made on the first fix. <paramref name="arrowLeft"/> is the operator's U-turn arrow, if pressed.</summary>
+    public void PutOn(int pass, double s, Along way, bool? arrowLeft = null)
+    {
+        _pipeline.SetAutoSteerEngaged(false);
+        _intents.RequestClearYouTurn();
+        _pipeline.SetActiveTrack(_track, pass, 0);
+        var p = PointOn(pass, s, way);
+        _e = p.Easting; _n = p.Northing; _h = p.Heading;
+        for (int i = 0; i < 3; i++) Cycle();
+        if (arrowLeft is { } left) _pipeline.SetNextUTurnDirectionLeftOverride(left);
+        _pipeline.SetAutoSteerEngaged(true);
+        _executing = false; _drivenPath = null; _sinceCompleted = -1;
+    }
+
+    private Vec3 PointOn(int pass, double s, Along way) =>
+        (Planner ?? throw new InvalidOperationException("the app made no planner for this field")).PointOn(pass, s, way);
+
+    /// <summary>One fix, the tractor steered by the app.</summary>
+    public GpsCycleResult Fix()
+    {
+        var r = Cycle();
+        if (r.YouTurnNotice is { Length: > 0 } note) Notices.Add((r.Guidance?.HowManyPathsAway ?? int.MinValue, note));
+        var yt = r.YouTurn;
+        bool nowExecuting = yt?.IsExecuting == true;
+        if (nowExecuting && !_executing && yt!.TurnPath is { Count: > 2 } path) { _drivenPath = path.ToList(); _fromPass = r.Guidance?.HowManyPathsAway ?? 0; }
+        if (_executing && !nowExecuting && _drivenPath != null && _pipeline.IsAutoSteerEngaged)
+        {
+            var a = _drivenPath[^2]; var b = _drivenPath[^1];
+            Turns.Add(new DrivenTurn(_fromPass, r.Guidance?.HowManyPathsAway ?? _fromPass, Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing))
+                { NoticeAtCompletion = r.YouTurnNotice });
+            _drivenPath = null;
+            _sinceCompleted = 0;
+        }
+        _executing = nowExecuting;
+        // Read the way the new pass is driven a few fixes after the turn completed.
+        if (_sinceCompleted >= 0 && ++_sinceCompleted == 5 && r.Guidance is { } g && Turns.Count > 0)
+        {
+            var line = _judge.Line(g.HowManyPathsAway, Along.WithTrack);
+            if (line.Count >= 2)
+            {
+                double h = line.Project(_e, _n).Heading + (g.IsHeadingSameWay ? 0 : Math.PI);
+                Turns[^1].SameWayAfter = g.IsHeadingSameWay;
+                Turns[^1].PassHeadingAfter = h;
+            }
+            _sinceCompleted = -1;
+        }
+        double steer = _pipeline.SimulatorSteerAngle;
+        _h += Step / Wheelbase * Math.Tan(steer * Math.PI / 180.0);
+        _e += Math.Sin(_h) * Step; _n += Math.Cos(_h) * Step;
+        return r;
+    }
+
+    /// <summary>Fixes until <paramref name="until"/> holds or <paramref name="max"/> fixes have gone; whether it held.</summary>
+    public bool DriveUntil(Func<GpsCycleResult, bool> until, int max)
+    {
+        for (int i = 0; i < max; i++)
+            if (until(Fix())) return true;
+        return false;
+    }
+
+    public bool AutoSteerOn => _pipeline.IsAutoSteerEngaged;
+    public double FenceDistance => _judge.FenceDistance(_e, _n);
+    public Vec2 Position => new(_e, _n);
+
+    private GpsCycleResult Cycle()
+    {
+        _tool.Update(new Vec3(_e, _n, _h), _h);
+        var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(_n, _e));
+        double deg = _h * 180 / Math.PI % 360; if (deg < 0) deg += 360;
+        _gps.UpdateGpsData(new GpsData
+        {
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = _e, Northing = _n, Heading = deg, Speed = SpeedKmh / 3.6 },
+            FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
+            SentenceType = GpsSentenceType.Simulator, IsValid = true,
+        });
+        return Last!;
+    }
+
+    /// <summary>The smallest angle between two headings, radians.</summary>
+    public static double AngleBetween(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, 2 * Math.PI));
+
+    public void Dispose()
+    {
+        _pipeline.Stop();
+        _gps.Stop();
+        _service.Dispose();
+    }
+}

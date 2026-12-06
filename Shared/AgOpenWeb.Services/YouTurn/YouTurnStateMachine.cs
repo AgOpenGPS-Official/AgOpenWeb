@@ -25,7 +25,7 @@ namespace AgOpenWeb.Services.YouTurn;
 /// <see cref="YouTurnEffects"/> describing the side-effects the caller must apply
 /// (map updates, guidance state reset, status message).
 /// </summary>
-public sealed class YouTurnStateMachine
+public sealed partial class YouTurnStateMachine
 {
     // Turn-creation window: only consider creating a turn when the tractor is this far
     // from the headland (raycast distance to the turn line).
@@ -836,6 +836,7 @@ public sealed class YouTurnStateMachine
         turn.AltSign = 0;
         _coveredPasses.Clear();
         _failedEnd = null;
+        ForgetPlanner();
     }
 
     /// <summary>
@@ -1577,6 +1578,7 @@ public sealed class YouTurnStateMachine
     {
         _missedSounded = _creationFailSounded = false;
         _failedEnd = null;
+        _plannedEnd = null; // its refusal is said again when U-turns are switched on
     }
 
     /// <summary>
@@ -1765,7 +1767,15 @@ public sealed class YouTurnStateMachine
                 turn.ReturnPassTargetPath.Value, guidance.HowManyPathsAway);
             guidance.HowManyPathsAway = turn.ReturnPassTargetPath.Value;
             turn.ReturnPassTargetPath = null;
-            if (ctx.IsAlternateSkipMode) AdvanceAlternate(turn);
+            if (_plannerTurn)
+            {
+                // The search planner's turn: onto the pass it landed on. Its order is read from what is
+                // worked, so there is no pattern to move on.
+                _plannerTurn = false;
+                _plannedEnd = null;
+                _plannerTurnsMade++;
+            }
+            else if (ctx.IsAlternateSkipMode) AdvanceAlternate(turn);
             else if (ctx.SelectedTrack != null)
             {
                 // On to the pass the turn landed on. A swapped turn (the U-turn arrow) left the

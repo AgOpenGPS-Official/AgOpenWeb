@@ -62,8 +62,32 @@ internal sealed class WorkedStretches
     public void Drove(Place? here, bool working)
     {
         if (!working || here is not { Kind: PlaceKind.OnStretch, Stretch: { } id }) return;
+        Extend(id, here.S);
+    }
+
+    /// <summary>
+    /// A planner turn driven to its end, from <paramref name="from"/> driven <paramref name="way"/> onto
+    /// <paramref name="landedOn"/>. The turn is the planner's driving too: it leaves the pass inside the
+    /// stretch and lands inside the next, where the planner put it, so the stretch left counts as driven
+    /// to the end it was left by, and the one landed on from the end it is entered by.
+    /// </summary>
+    public void TurnDriven(StretchId from, Along way, NextStretch? landedOn)
+    {
+        if (Find(from) is { } left) Extend(from, left.Exit(way));
+        if (landedOn is { } onto && Find(onto.Stretch) is { } landed) Extend(onto.Stretch, landed.Entry(onto.Way));
+    }
+
+    private Stretch? Find(StretchId id)
+    {
+        if (_planner == null || id.Index < 0) return null;
+        var all = _planner.Stretches(id.Pass);
+        return id.Index < all.Count ? all[id.Index] : null;
+    }
+
+    private void Extend(StretchId id, double at)
+    {
         if (_worked.Contains(id)) return;
-        _driven[id] = _driven.TryGetValue(id, out var d) ? (Math.Min(d.Lo, here.S), Math.Max(d.Hi, here.S)) : (here.S, here.S);
+        _driven[id] = _driven.TryGetValue(id, out var d) ? (Math.Min(d.Lo, at), Math.Max(d.Hi, at)) : (at, at);
     }
 
     /// <summary>This fix: a few stretches not yet worked looked at again, the coverage and the driving.</summary>
@@ -92,9 +116,7 @@ internal sealed class WorkedStretches
     public bool LookAt(StretchId id, Func<double, double, bool>? isCovered)
     {
         if (_worked.Contains(id)) return true;
-        if (_planner == null || id.Index < 0) return false;
-        var all = _planner.Stretches(id.Pass);
-        if (id.Index >= all.Count || !IsWorked(all[id.Index], isCovered, out _)) return false;
+        if (Find(id) is not { } s || !IsWorked(s, isCovered, out _)) return false;
         _worked.Add(id);
         _driven.Remove(id);
         return true;

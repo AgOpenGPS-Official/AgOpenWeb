@@ -213,7 +213,10 @@ internal sealed class UTurnStep
         {
             _youTurn.YouTurnCounter++;
 
-            var autoEffects = _youTurnStateMachine.Tick(in tickCtx, guidance, _youTurn);
+            // With the search planner switched on its turns are made, in place of the present method's.
+            var autoEffects = _planner != null
+                ? _youTurnStateMachine.TickPlanned(in tickCtx, guidance, _youTurn, _planner)
+                : _youTurnStateMachine.Tick(in tickCtx, guidance, _youTurn);
             // If a manual trigger already set effects this cycle, keep those —
             // state-machine branches make the auto tick a no-op mid-turn anyway.
             youTurnTickEffects ??= autoEffects;

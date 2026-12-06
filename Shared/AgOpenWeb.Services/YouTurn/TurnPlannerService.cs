@@ -45,6 +45,12 @@ public sealed class TurnPlannerService : IDisposable
 
     public TurnPlannerService(ILogger<TurnPlannerService> logger) => _logger = logger;
 
+    /// <summary>Tests that walk a field through the pipeline: every piece of work is done on the
+    /// asker's thread as it is posted, so a walk has the same answers at the same fixes every run.</summary>
+    internal TurnPlannerService(ILogger<TurnPlannerService> logger, bool inline) : this(logger) => _inline = inline;
+
+    private readonly bool _inline;
+
     /// <summary>What the planner is made, or being made, for; null when there is nothing to plan in.</summary>
     public PlannerInputs? Inputs => Volatile.Read(ref _current).Inputs;
 
@@ -82,10 +88,19 @@ public sealed class TurnPlannerService : IDisposable
     public PlannerQuestion AskManualTurn(ManualTurnRequest request) =>
         Ask((planner, cancel) => planner.ManualTurn(request, cancel));
 
-    private PlannerQuestion Ask(Func<ITurnPlanner, CancellationToken, TurnAnswer> search)
+    /// <summary>The first turn's side from a stretch, on the worker: it measures the ground on each side in
+    /// the work area, too much for the GPS cycle (some hundreds of thousands of polygon edges).</summary>
+    public PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode) =>
+        Ask((n, c) => new PlannerQuestion<FirstSide>(n, c), (planner, _) => planner.FirstTurnSide(on, way, mode));
+
+    private PlannerQuestion Ask(Func<ITurnPlanner, CancellationToken, TurnAnswer> search) =>
+        Ask((n, c) => new PlannerQuestion(n, c), search);
+
+    private TQuestion Ask<TQuestion, TAnswer>(Func<int, CancellationToken, TQuestion> make, Func<ITurnPlanner, CancellationToken, TAnswer> search)
+        where TQuestion : PlannerQuestion<TAnswer> where TAnswer : class
     {
         var generation = Volatile.Read(ref _current);
-        var question = new PlannerQuestion(generation.Number, generation.Cancel.Token);
+        var question = make(generation.Number, generation.Cancel.Token);
         if (generation.Inputs == null)
         {
             question.Drop();
@@ -136,6 +151,12 @@ public sealed class TurnPlannerService : IDisposable
         lock (_gate)
         {
             if (_disposed) return false;
+            if (_inline)
+            {
+                try { work(); }
+                catch (Exception ex) { _logger.LogError(ex, "[YouTurn] A planner question failed"); }
+                return true;
+            }
             _queue.Writer.TryWrite(work);
             _worker ??= Task.Factory.StartNew(Run, CancellationToken.None,
                 TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -196,11 +217,11 @@ public sealed class TurnPlannerService : IDisposable
 /// <para><b>Thread.</b> The service's worker sets it once; the asker reads it from its own thread
 /// (volatile reads) and may call it off.</para>
 /// </summary>
-public sealed class PlannerQuestion
+public class PlannerQuestion<TAnswer> where TAnswer : class
 {
     private const int Waiting = 0, Answered = 1, Dropped = 2;
     private readonly CancellationTokenSource _callOff;
-    private TurnAnswer? _answer;
+    private TAnswer? _answer;
     private int _state;
 
     internal PlannerQuestion(int generation, CancellationToken generationCancel)
@@ -213,7 +234,7 @@ public sealed class PlannerQuestion
     public int Generation { get; }
 
     /// <summary>The answer, once given; null while waiting, and when dropped.</summary>
-    public TurnAnswer? Answer => Volatile.Read(ref _state) == Answered ? _answer : null;
+    public TAnswer? Answer => Volatile.Read(ref _state) == Answered ? _answer : null;
 
     /// <summary>Answered, or dropped: nothing more will come.</summary>
     public bool IsDone => Volatile.Read(ref _state) != Waiting;
@@ -227,11 +248,17 @@ public sealed class PlannerQuestion
     internal bool IsCalledOff => _callOff.IsCancellationRequested;
     internal CancellationToken Cancel => _callOff.Token;
 
-    internal void Give(TurnAnswer answer)
+    internal void Give(TAnswer answer)
     {
         _answer = answer;
         Volatile.Write(ref _state, Answered);
     }
 
     internal void Drop() => Volatile.Write(ref _state, Dropped);
+}
+
+/// <summary>A turn asked of the planner (<see cref="TurnPlannerService.AskTurn"/>, <see cref="TurnPlannerService.AskManualTurn"/>).</summary>
+public sealed class PlannerQuestion : PlannerQuestion<TurnAnswer>
+{
+    internal PlannerQuestion(int generation, CancellationToken generationCancel) : base(generation, generationCancel) { }
 }
