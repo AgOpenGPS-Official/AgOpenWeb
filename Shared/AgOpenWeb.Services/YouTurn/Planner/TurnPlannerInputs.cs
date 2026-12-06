@@ -102,6 +102,44 @@ public sealed record PlannerInputs(
 {
     public SearchOptions Search { get; init; } = Search ?? new SearchOptions();
 
+    /// <summary>
+    /// What is wrong with these inputs, in words, or null when nothing is: a point that is not a
+    /// number, a fence with no area, a track with fewer than two points, a pass spacing or a radius
+    /// that is not more than nothing. Such input is reported where it comes from, never worked round.
+    /// </summary>
+    public string? Fault()
+    {
+        static bool Finite(double v) => double.IsFinite(v);
+        static bool AllFinite(IEnumerable<Vec2> ring) => ring.All(p => Finite(p.Easting) && Finite(p.Northing));
+        static double Area(IReadOnlyList<Vec2> ring)
+        {
+            double twice = 0;
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+                twice += ring[j].Easting * ring[i].Northing - ring[i].Easting * ring[j].Northing;
+            return Math.Abs(twice) / 2;
+        }
+
+        if (Field.Fence.Count < 3 || !AllFinite(Field.Fence) || !(Area(Field.Fence) > 0))
+            return "The field's boundary has no area, or a point that is not a number.";
+        if (Field.Obstacles.Any(o => o.Count < 3 || !AllFinite(o) || !(Area(o) > 0)))
+            return "An obstacle has no area, or a point that is not a number.";
+        if (Field.WorkArea is { } work && !AllFinite(work))
+            return "The headland has a point that is not a number.";
+        if (Track.Points.Count < 2 || Track.Points.Any(p => !Finite(p.Easting) || !Finite(p.Northing)) || !Finite(Track.Nudge))
+            return "The track has fewer than two points, or a point or nudge that is not a number.";
+        if (!(Rig.PassSpacing > 0))
+            return FormattableString.Invariant($"The tool's width less its overlap is {Rig.PassSpacing:0.##} m: passes need more than nothing between them.");
+        if (!Finite(Rig.Tool.Offset) || !Finite(Rig.Tool.AttachX) || !Finite(Rig.Tool.Width))
+            return "The tool's offset, width or hitch is not a number.";
+        if (!(Settings.Radius > 0) || !Finite(Settings.Radius))
+            return FormattableString.Invariant($"The U-turn radius is {Settings.Radius:0.##} m: it must be more than nothing.");
+        if (!(Settings.DistanceFromBoundary >= 0) || !Finite(Settings.DistanceFromBoundary))
+            return FormattableString.Invariant($"The U-turn distance from the boundary is {Settings.DistanceFromBoundary:0.##} m: it must not be less than nothing.");
+        if (!(Settings.MaxTurnLength > 0))
+            return FormattableString.Invariant($"Max Turn Length is {Settings.MaxTurnLength:0.##} m: it must be more than nothing.");
+        return null;
+    }
+
     /// <summary>Where pass <paramref name="pass"/> lies on the ground: metres from the track, positive
     /// to the right of A to B. The same as <see cref="PassGeometry.Offset"/> gives the app.</summary>
     public double PassOffset(int pass) =>

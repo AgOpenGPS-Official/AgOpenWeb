@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.9 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -435,6 +435,31 @@ and is not changed meanwhile.
 stated. It owns a worker: questions are asked ahead while a pass is driven, a search never runs in
 the GPS cycle, and an answer that comes after the field, track or setting changed is dropped. The
 table is made on the field's open step and let go on its close step.
+
+Built: `TurnPlannerService` and `PlannerInputsFromApp`; nothing in the app calls them yet.
+- *One builder for every rig* (`PlannerInputsFromApp.Build`): the fence and whether it is hard,
+  the obstacles that are not drive-through, the operator's headland as the work area, the track
+  with the guidance's nudge, the tool's geometry (`RigGeometry.Geometry`) and the pass spacing as
+  the guidance has it (the sections' width less the overlap), the U-turn radius and distance.
+  Max Turn Length is the default until it is a setting (2.5). On one case in forty of the corpus,
+  every rig, the app's field, track and config give the same rig, settings, fence and obstacles
+  as the corpus, and the same stretches on every pass; a pass, with an overlap, a nudge and a tool
+  to one side, is where `PassGeometry.Offset` puts it.
+- *The service* (`Use`, `AskTurn`, `AskManualTurn`, `Planner`, `Failure`): each new set of inputs
+  is a generation, its planner made on the worker (with the one before, so the field's distances
+  are kept where its shape has not changed). What was asked of the generation before is called
+  off, and its answer dropped, never given; so is a question the asker calls off. `Use(null)`
+  lets the planner go. A question is answered on the question itself, set once by the worker.
+- *When it is made.* Not on the field's open step: the planner needs the track, which is chosen
+  after the field opens, and the nudge, which moves while driving. The GPS cycle gives it inputs
+  when any of them changes (2.2) and none when the field or the track goes; the close step's
+  part is that the cycle's boundary goes then.
+- *Bad input is reported.* The first test of the service found that a fence of points that are not
+  numbers made a planner with no passes and said nothing. `TurnPlanner.Make` now refuses inputs
+  not fit to plan in (`PlannerInputs.Fault`: a point not a number, a fence or obstacle with no
+  area, a track of one point, no pass spacing, no radius, a distance below nothing, no Max Turn
+  Length) with the reason, and the service keeps it as `Failure` and logs it. No case of the
+  corpus has one.
 
 **2.2 The cycle.** `UTurnStep` reads answers and posts questions; nothing is allocated per fix and
 the hot-path budgets hold with the switch on.
