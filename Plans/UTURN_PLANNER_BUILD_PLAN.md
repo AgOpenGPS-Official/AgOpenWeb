@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.7 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 in progress (steps 1.1 to 1.8 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -322,22 +322,43 @@ pattern to lose (the snake's order thrown away after a turn off it was the spike
   The rule stays; it decides little.
 
 The plain walk now runs on the planner (`PlannerWalkTests`: 47 fields in the test run, one case
-in thirteen by hand). 426 fields, all four modes: every field worked to the end with no stretch
-left, 24,354 turns, none breaking a rule; half under 35 m, 99 % under 120 m, the longest 369 m.
-4,354 moves by hand, 2,180 of them onto a stretch no turn may land on (2,423 such stretches);
-most of the rest are the 20 m landing room at an end. 48 fields needed no hand at all. The farm
-fields carry over half the hand moves on 30 fields (many obstacles, many short pieces). A field
-takes 6.4 s of planning at the mean, 92 s at the most, on a busy machine.
+in thirteen by hand). 426 fields, all four modes, with the order and the landing as 1.8 left
+them: every field worked to the end with no stretch left, 25,553 turns, none breaking a rule; half
+under 35 m, 99 % under 156 m, the longest 380 m. 3,155 moves by hand, 1,975 of them onto a stretch
+no turn may land on (2,423 such stretches); most of the rest are the landing room at an end. 48
+fields needed no hand at all. The farm fields carry 1,879 of the hand moves on 30 fields (many
+obstacles, many short pieces). A field takes 9.1 s of planning at the mean, 145 s at the most, on
+a busy machine. (As 1.7 was merged: 4,354 moves by hand, 99 % under 120 m. With the other side
+offered: 3,354. With the widening corner: 3,155.)
 
 Not built, and not asked of the order: the route over a whole field (issue #19). Not carried
 over, each measured and worse in the spike: the pass next door, looking turns ahead by cost, the
 snake's dead-end guard, a tighter limit on length. For Phase 2 to look at: skip mode ends with
-the passes between left to the operator (as now), so its walk has the most moves by hand.
+the passes between left to the operator (as now), as do the other modes' passes too short to land on.
 
-**1.8 The present tests.** The 836 tests that touch the U-turn are sorted: those that assert what
-the operator gets from a turn become tests of the planner here; those about the trigger, the arrow
-and the buttons wait for Phase 2; those that assert how the present code gets there are listed for
-removal with it.
+**1.8 The present tests.** Sorted: [UTURN_PRESENT_TESTS.md](UTURN_PRESENT_TESTS.md), with the list
+per test beside it. 515 tests (935 cases) touch the U-turn: 148 assert what the operator gets from
+a turn or the order (P), 218 the trigger, the following, the arrow, buttons and notices (W, for
+Phase 2), 58 how the present code gets there (R, listed for removal with it), 91 something else.
+The P outcomes are asked of the planner: most were already tests of 1.2 to 1.7 or rules the judge
+holds on every turn of the corpus; the rest are `PresentOutcomeTests`, on the present tests' own
+fields and figures (a tool to one side, a tip of fence beside the pass, the orders written out,
+the first side, the hourglass, the curves of issue 694).
+
+It found one gap, closed here: with no pass that can be landed on the side the work goes, the
+order now offers the other side (every pass that can be landed on first, the stretches no turn
+may land on last). What else differs from the present method is listed in the sorted document;
+two more were added on the maintainer's word (2026-12-05), and one is left (Open, below).
+- *The widening corner*: a run shorter than the landing room may be landed on from a run shorter
+  still, with half of it ahead of the landing. The judge holds the same rule, with the two runs
+  from the table.
+- *A tool to one side*: each way of a pass is cut on its own. Where the two ways have all but
+  the same stretch it is one, as before; where a tip of fence or an obstacle cuts the pass for
+  one way only, each way has its own stretches (`Stretch.Only`, `Allows`), `Locate` and a turn
+  are asked the way driven, and the order counts ground worked one way as worked the other. A
+  pass at the edge that can be driven one way only is now in the table for that way (1.3 gave it
+  no stretch). The corpus has no tool to one side: this is held by unit tests only, and the
+  plain walk does not yet know stretches that lie over each other.
 
 **1.9 What it costs.** Time and allocation per question on the development machine and on the Pi
 4B, on the same sample each time, and a budget set from the figures for the table and for a search.
@@ -452,5 +473,7 @@ again as the planner's rules.
 
 ## Open
 
+- **A manual turn with no field** (from the present tests, 1.8): the present method makes one;
+  the planner is made for a field. Phase 2 decides what answers there.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
