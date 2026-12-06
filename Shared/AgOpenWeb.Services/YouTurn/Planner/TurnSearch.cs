@@ -160,7 +160,7 @@ public sealed class TurnSearch
         double end = from.Exit(way);
         double start = way == Along.WithTrack ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end - StartBack), from.From)
                                               : Math.Min(Math.Min(tractorAt - AheadOfTractor, end + StartBack), from.To);
-        return Answer(new Question(from.Id.Pass, way, start, end, to, landWay, null), maxPoses, cancel);
+        return Answer(new Question(from.Id.Pass, way, start, end, to, landWay, null, from), maxPoses, cancel);
     }
 
     /// <summary>
@@ -169,12 +169,12 @@ public sealed class TurnSearch
     /// <paramref name="to"/> at or after <paramref name="landNear"/> the way it is then driven.
     /// </summary>
     public TurnAnswer FindFromHere(int pass, Along way, double leaveAt, Stretch to, Along landWay, double landNear, int? maxPoses = null, CancellationToken cancel = default) =>
-        Answer(new Question(pass, way, leaveAt, leaveAt, to, landWay, landNear), maxPoses, cancel);
+        Answer(new Question(pass, way, leaveAt, leaveAt, to, landWay, landNear, null), maxPoses, cancel);
 
     /// <summary>One question: the pass driven from <paramref name="StartAt"/> to <paramref name="EndAt"/>, anywhere
     /// between which the turn may leave it, and where it lands (near <paramref name="LandNear"/>, or with none at the
     /// end the stretch is entered at).</summary>
-    private readonly record struct Question(int Pass, Along Way, double StartAt, double EndAt, Stretch To, Along LandWay, double? LandNear);
+    private readonly record struct Question(int Pass, Along Way, double StartAt, double EndAt, Stretch To, Along LandWay, double? LandNear, Stretch? From);
 
     private TurnAnswer Answer(in Question q, int? maxPoses, CancellationToken cancel)
     {
@@ -219,8 +219,13 @@ public sealed class TurnSearch
 
         // ── Where the turn may land ─────────────────────────────────────────────────────────────
         var entry = landWay == Along.WithTrack ? to.Low : to.High;
-        if (asked.LandNear == null && !entry.CanLand) return (TurnAnswer.Refused(entry.WhyNot ?? new TurnRefusal(RefusalReason.NoRoomToLand), new SearchReport(0, 0, 0, SearchStop.NotSearched)) with { PlainLength = plain }, false);
-        double room = _in.Settings.LandingRoom, enter = to.Entry(landWay);
+        double room = _in.Settings.LandingRoom;
+        // A corner that widens: less than the landing room will do when it is more than the run being driven has.
+        // The turn cannot land at the very end of so short a run (it would swing out past it), so half of the
+        // run ahead of the landing is enough.
+        if (asked.LandNear == null && !entry.CanLand && to.CanBeLandedOn(landWay, asked.From, way)) room = Math.Max(PointSpacing, entry.WhyNot!.Have / 2);
+        else if (asked.LandNear == null && !entry.CanLand) return (TurnAnswer.Refused(entry.WhyNot ?? new TurnRefusal(RefusalReason.NoRoomToLand), new SearchReport(0, 0, 0, SearchStop.NotSearched)) with { PlainLength = plain }, false);
+        double enter = to.Entry(landWay);
         if (asked.LandNear is { } nearTo) enter = landDir > 0 ? Math.Max(nearTo, enter) : Math.Min(nearTo, enter);
         var landings = new List<Landing>();
         double most = 0;
@@ -243,7 +248,7 @@ public sealed class TurnSearch
             if (_trailed ? !_rig.TractorFitsInTurn(Pose(g.X, g.Y, g.Th), Give) : !Fits(g.X, g.Y, g.Th, _rig.Start(Pose(g.X, g.Y, g.Th)))) continue;
             landings.Add(new Landing(s, back, g.X, g.Y, g.Th));
         }
-        if (landings.Count == 0) return No(RefusalReason.NoRoomToLand, SearchStop.NotSearched, have: most, needed: room);
+        if (landings.Count == 0) return No(RefusalReason.NoRoomToLand, SearchStop.NotSearched, have: most, needed: _in.Settings.LandingRoom);
 
         // ── Where it may begin: on the stretch, ahead of the tractor, not far before the end ────
         double sStart = asked.StartAt;

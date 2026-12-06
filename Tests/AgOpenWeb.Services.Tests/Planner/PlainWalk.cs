@@ -125,7 +125,8 @@ public static class PlainWalk
                 break;
             }
 
-            var verdict = judge.Judge(new JudgedTurn(answer.Path!, on.Id.Pass, way, to.Stretch.Pass, to.Way, pose));
+            var runs = Find(planner, to.Stretch) is { } onto ? JudgedTurn.ShortRuns(on, way, onto, to.Way) : null;
+            var verdict = judge.Judge(new JudgedTurn(answer.Path!, on.Id.Pass, way, to.Stretch.Pass, to.Way, pose, runs));
             res.Turns.Add(new WalkedTurn(on.Id, way, to.Stretch, to.Way, answer, verdict));
             var landed = Find(planner, to.Stretch);
 

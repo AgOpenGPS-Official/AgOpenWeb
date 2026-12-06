@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using AgOpenWeb.Models.Base;
 using AgOpenWeb.Services.YouTurn.Planner;
 
 namespace AgOpenWeb.Services.Tests.Planner;
@@ -56,6 +57,22 @@ public class PlannerWalkTests
         var r = PlainWalk.Run(planner, planner.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, byHand: true);
         Console.WriteLine("worked: " + string.Join(" ", r.Worked.Select(w => F($"{w.Stretch.Pass}.{w.Stretch.Index}({w.Metres:F0})"))));
         foreach (var h in r.HandMoves) Console.WriteLine(F($"HAND {h.From} -> {h.To}: {h.Why}"));
+    }
+
+    [Test, Explicit("one case's turns that the judge faults, with the stretches")]
+    public void Faulted()
+    {
+        string id = Environment.GetEnvironmentVariable("WALK_ID") ?? "I05 endbay|Curve bow|12m-r8|soft|snake";
+        var c = PlannerCorpus.Cases().First(x => x.Id == id);
+        var planner = TurnPlanner.Make(c.Inputs);
+        var range = planner.PassRange!.Value;
+        var r = PlainWalk.Run(planner, planner.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, byHand: true);
+        foreach (var t in r.Turns.Where(t => !t.Verdict.Clean))
+        {
+            Stretch S(StretchId i) => planner.Stretches(i.Pass)[i.Index];
+            string D(Stretch st) => F($"{st.Id} {st.From:F1}..{st.To:F1} low {st.Low.Cause} {st.Low.CanLand} {st.Low.WhyNot?.Have:F1} high {st.High.Cause} {st.High.CanLand} {st.High.WhyNot?.Have:F1}");
+            Console.WriteLine(F($"TURN {t.Way} from {D(S(t.From))} | {t.LandWay} to {D(S(t.To))} | leaves {t.Answer.LeavesAt:F1} len {t.Answer.Length:F0} ends ({t.Answer.Path![^1].Easting:F1},{t.Answer.Path[^1].Northing:F1}) s {planner.Locate(new Vec2(t.Answer.Path[^1].Easting, t.Answer.Path[^1].Northing), t.To.Pass, t.LandWay).S:F1} | {t.Verdict}"));
+        }
     }
 
     private static void Report(List<Walked> all, int atLeast)

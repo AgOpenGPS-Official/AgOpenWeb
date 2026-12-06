@@ -19,8 +19,8 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// <item>A stretch that ends at an obstacle with more of its pass beyond is followed by the rest
 /// of that pass, the same way, in every mode: the tractor drives round the obstacle.</item>
 /// <item><see cref="TurnOrder.Normal"/>: the pass the rows skipped plus one over, on the side the
-/// work goes, then the ones after it at the same step. Never a pass the skip leaves out. When
-/// that side has nothing left to work, the other side.</item>
+/// work goes, then the ones after it at the same step, then those on the other side. Never a
+/// pass the skip leaves out.</item>
 /// <item><see cref="TurnOrder.Alternate"/>: out by the step, back by one less to fill in, as
 /// AgOpenGPS (with a step of 2: 0, 2, 1, 3, 5, 4, 6). Read from what is worked: the pass one less
 /// than the step behind is next when it is unworked and lies between worked passes; otherwise
@@ -34,7 +34,8 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// much the nearer, or the only end with the landing room). A stretch further off than it is long
 /// is not offered: the turn would be longer than the ground it opens. A stretch with the landing
 /// room at neither end (a pocket between two obstacles) has no turn onto it: rounding an obstacle
-/// it is passed over for the stretch beyond, and on another pass it comes last, for its reason.</para>
+/// it is passed over for the stretch beyond, and such stretches come last in the answer, after
+/// every pass that can be landed on, for their reason.</para>
 /// <para><b>Thread.</b> Nothing changes once made; the answers are lookups over the table.</para>
 /// </summary>
 internal sealed class PassOrder
@@ -56,10 +57,6 @@ internal sealed class PassOrder
     public static int Step(TurnMode mode) =>
         mode.Order == TurnOrder.Normal ? Math.Max(0, mode.SkipRows) + 1 : Math.Max(2, mode.SkipRows + 1);
 
-    private const double NoLanding = 1e6;
-
-    private static StretchEnd Enters(Stretch st, Along way) => way == Along.WithTrack ? st.Low : st.High;
-
     private Stretch? Find(StretchId id)
     {
         var all = _table.Stretches(id.Pass);
@@ -69,8 +66,32 @@ internal sealed class PassOrder
     private bool Unworked(int pass, IReadOnlySet<StretchId> worked)
     {
         foreach (var st in _table.Stretches(pass))
-            if (st.Low.Cause != EndCause.NoEnd && !worked.Contains(st.Id)) return true;
+            if (st.Low.Cause != EndCause.NoEnd && !IsWorked(st, worked)) return true;
         return false;
+    }
+
+    /// <summary>Whether a stretch is worked: itself, or (with a tool to one side, where a pass has stretches
+    /// for one way only) the stretches of the other way that lie over more than half of it.</summary>
+    private bool IsWorked(Stretch st, IReadOnlySet<StretchId> worked)
+    {
+        if (worked.Contains(st.Id)) return true;
+        double covered = 0;
+        foreach (var other in _table.Stretches(st.Id.Pass))
+            if ((other.Only != null || st.Only != null) && other.Id != st.Id && worked.Contains(other.Id))
+                covered += Math.Max(0, Math.Min(other.To, st.To) - Math.Max(other.From, st.From));
+        return covered > st.Length / 2;
+    }
+
+    /// <summary>The next stretch of the same pass the way it is driven, of those that may be driven that way.</summary>
+    private Stretch? Beyond(Stretch from, Along way)
+    {
+        Stretch? next = null;
+        foreach (var st in _table.Stretches(from.Id.Pass))
+        {
+            if (st.Id == from.Id || !st.Allows(way) || (st.Entry(way) - from.Exit(way)) * (int)way < 0) continue;
+            if (next == null || (st.Entry(way) - next.Entry(way)) * (int)way < 0) next = st;
+        }
+        return next;
     }
 
     // ── Which stretch next ──────────────────────────────────────────────────────────────────────
@@ -85,16 +106,20 @@ internal sealed class PassOrder
         // Round the obstacle: the rest of this pass, the same way.
         // A pocket between two obstacles too short to land on is passed over: the stretch beyond it is next.
         if (from.EndAhead(way).Cause == EndCause.Obstacle)
-            for (int i = fromId.Index + (int)way; Find(new StretchId(fromId.Pass, i)) is { } beyond && list.Count < 2; i += (int)way)
-                if (!drive.Worked.Contains(beyond.Id) && Enters(beyond, way).CanLand)
+            for (var beyond = Beyond(from, way); beyond != null && list.Count < 2; beyond = Beyond(beyond, way))
+                if (!IsWorked(beyond, drive.Worked) && beyond.CanBeLandedOn(way, from, way))
                     list.Add(new NextStretch(beyond.Id, way));
 
+        // The stretches no turn may land on come after all the others: asked for, each is refused at once, and
+        // the reason is the operator's when nothing else has a turn.
+        var noLanding = new List<NextStretch>();
         int passes = 0;
         foreach (int pass in Passes(fromId.Pass, mode, drive, range))
         {
-            if (list.Count >= MostCandidates || passes++ >= MostPasses) break;
-            AddStretches(list, pass, fromId.Pass, way, exit, drive.Worked);
+            if (list.Count >= MostCandidates || passes >= MostPasses) break;
+            if (AddStretches(list, noLanding, pass, from, way, exit, drive.Worked)) passes++;
         }
+        list.AddRange(noLanding);
         if (list.Count > MostCandidates) list.RemoveRange(MostCandidates, list.Count - MostCandidates);
         if (list.Count > 0) return new NextAnswer(list);
 
@@ -118,10 +143,8 @@ internal sealed class PassOrder
         {
             case TurnOrder.Normal:
             {
-                bool any = false;
                 for (int k = p + a * step; In(k); k += a * step)
-                    if (Open(k)) { any = true; yield return k; }
-                if (any) yield break;
+                    if (Open(k)) yield return k;
                 for (int k = p - a * step; In(k); k -= a * step)
                     if (Open(k)) yield return k;
                 yield break;
@@ -162,29 +185,33 @@ internal sealed class PassOrder
     }
 
     /// <summary>The unworked stretches of a pass, nearest first, each the way that begins nearer.</summary>
-    private void AddStretches(List<NextStretch> list, int pass, int fromPass, Along way, Vec3 exit, IReadOnlySet<StretchId> worked)
+    private bool AddStretches(List<NextStretch> list, List<NextStretch> noLanding, int pass, Stretch from, Along way, Vec3 exit, IReadOnlySet<StretchId> worked)
     {
         var back = way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
-        double across = Math.Abs(_in.PassOffset(pass) - _in.PassOffset(fromPass));
-        var found = new List<(double Far, NextStretch Next)>();
+        double across = Math.Abs(_in.PassOffset(pass) - _in.PassOffset(from.Id.Pass));
+        var found = new List<(double Far, bool CanLand, NextStretch Next)>();
         foreach (var st in _table.Stretches(pass))
         {
-            if (st.Low.Cause == EndCause.NoEnd || worked.Contains(st.Id)) continue;
+            if (st.Low.Cause == EndCause.NoEnd || IsWorked(st, worked)) continue;
             double toBack = GeometryMath.Distance(exit, _table.PointOn(pass, st.Entry(back), back));
             double toSame = GeometryMath.Distance(exit, _table.PointOn(pass, st.Entry(way), way));
             // Driven back the other way, unless its far end is nearer by more than a turn is wide, or is the
             // only end with the room to land.
-            bool canBack = Enters(st, back).CanLand, canSame = Enters(st, way).CanLand;
-            bool same = canBack == canSame ? toSame < toBack - 2 * _in.Settings.Radius : canSame;
+            bool canBack = st.Allows(back) && st.CanBeLandedOn(back, from, way), canSame = st.Allows(way) && st.CanBeLandedOn(way, from, way);
+            bool same = st.Only is { } only ? only == way : canBack == canSame ? toSame < toBack - 2 * _in.Settings.Radius : canSame;
             double d = same ? toSame : toBack;
             // Further off than it is long: the turn would be longer than the ground it opens.
             if (d - across > st.Length) continue;
-            // One that cannot be landed on at either end comes after the others: asked for, it is refused at once,
-            // and the reason is the operator's when nothing else has a turn.
-            found.Add((canBack || canSame ? d : d + NoLanding, new NextStretch(st.Id, same ? way : back)));
+            found.Add((d, canBack || canSame, new NextStretch(st.Id, same ? way : back)));
         }
         found.Sort(static (x, y) => x.Far != y.Far ? x.Far.CompareTo(y.Far) : x.Next.Stretch.Index.CompareTo(y.Next.Stretch.Index));
-        foreach (var f in found) list.Add(f.Next);
+        bool any = false;
+        foreach (var f in found)
+        {
+            if (f.CanLand) { list.Add(f.Next); any = true; }
+            else noLanding.Add(f.Next);
+        }
+        return any;
     }
 
     // ── The first turn's side ───────────────────────────────────────────────────────────────────

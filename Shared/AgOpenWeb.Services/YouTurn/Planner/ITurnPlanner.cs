@@ -29,7 +29,9 @@ public interface ITurnPlanner
     /// <summary>The lowest and highest pass with a stretch in the field; null when no pass has one.</summary>
     (int Lowest, int Highest)? PassRange { get; }
 
-    /// <summary>The stretches of a pass, the way the track runs; empty when it has none.</summary>
+    /// <summary>The stretches of a pass, the way the track runs; empty when it has none. With a tool to one
+    /// side a pass can have stretches for one way only, which lie over those of the other way
+    /// (<see cref="Stretch.Allows"/>): ground worked on one is worked on the others.</summary>
     IReadOnlyList<Stretch> Stretches(int pass);
 
     /// <summary>The point <paramref name="s"/> metres along a pass, on the line the tractor steers

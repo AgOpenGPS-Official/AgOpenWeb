@@ -315,7 +315,7 @@ public class TurnSearchTests
                             var sw = System.Diagnostics.Stopwatch.StartNew();
                             var a = search.Find(from, way, at, to, landWay);
                             double ms = sw.Elapsed.TotalMilliseconds;
-                            var v = a.Path == null ? null : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way)));
+                            var v = a.Path == null ? null : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way), JudgedTurn.ShortRuns(from, way, to, landWay)));
                             all.Add(new Swept(F($"{c.field.Name}|{c.field.Tracks[c.track].Name}|{c.rig.Name}|{(c.hard ? "hard" : "soft")}: {from.Id} {way} -> {to.Id}"), a, v, gap, ms));
                         }
         });
@@ -383,7 +383,7 @@ public class TurnSearchTests
                         var sw = System.Diagnostics.Stopwatch.StartNew();
                         var a = search.Find(from, way, at, to, landWay);
                         double ms = sw.Elapsed.TotalMilliseconds;
-                        string verdict = a.Path == null ? a.Refusal!.Reason.ToString() : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way))).ToString();
+                        string verdict = a.Path == null ? a.Refusal!.Reason.ToString() : judge.Judge(new JudgedTurn(a.Path, k, way, k + step, landWay, table.PointOn(k, at, way), JudgedTurn.ShortRuns(from, way, to, landWay))).ToString();
                         Console.WriteLine(F($"{from.Id} {way} -> {to.Id}: {a.Length,6:F1} m plain {a.PlainLength,5:F1} leaves {from.Exit(way) - a.LeavesAt:F1} lands {a.LandsAt - to.Entry(landWay):F1} poses {a.Report.Poses,5} at {a.Report.FoundAt,4} {a.Report.Stop} {ms,6:F1} ms  {verdict}"));
                         if (a.Path != null && Environment.GetEnvironmentVariable("PLANNER_DUMP") is { } dir)
                             File.WriteAllLines(Path.Combine(dir, F($"{field.Replace(' ', '_')}_{k}.{from.Id.Index}_{(int)way}_{step}.csv")), a.Path.Select(p => F($"{p.Easting:F2},{p.Northing:F2}")));

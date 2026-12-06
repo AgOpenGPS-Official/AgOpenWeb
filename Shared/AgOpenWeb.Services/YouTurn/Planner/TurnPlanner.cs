@@ -89,7 +89,7 @@ public sealed class TurnPlanner : ITurnPlanner
     /// </summary>
     public TurnAnswer Turn(TurnRequest request, CancellationToken cancel = default)
     {
-        if (Find(request.From) is not { } from || Find(request.To) is not { } to)
+        if (Find(request.From) is not { } from || Find(request.To) is not { } to || !from.Allows(request.Way) || !to.Allows(request.LandWay))
             return TurnAnswer.Refused(new TurnRefusal(RefusalReason.PassNotInField));
         double tractorAt = _table.Locate(new Vec2(request.Pose.Easting, request.Pose.Northing), from.Id.Pass, request.Way).S;
         return _search.Find(from, request.Way, tractorAt, to, request.LandWay, request.MaxPoses, cancel);
