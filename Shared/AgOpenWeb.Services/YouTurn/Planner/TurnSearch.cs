@@ -55,6 +55,8 @@ public sealed class TurnSearch
     // The direct curve is tried from every pose on the pass and every fourth off it, to the nearest landings.
     private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8;
     private const double MostTurning = 2.5 * Math.PI;
+    // A path is on a pass, driving along it, this near its line and this near its heading (the judge's own measure).
+    private const double OnPassLine = 0.3, AlongPassLine = 3 * Math.PI / 180;
     // The ground in rooms, and the way to the landing priced, on cells of this size.
     private const double Coarse = 2.0;
     // With no turn yet after this many poses: the way is priced; it is asked whether anything can arrive.
@@ -334,6 +336,22 @@ public sealed class TurnSearch
             return Math.Max(0, 0.92 * d - 10);   // over the cells the way is up to 8 % long, and a cell out at each end
         }
 
+        // Back from the landing over the curve while it is on the pass landed on and along it: where it joins the
+        // pass. True when that is before the stretch the turn lands on (by more than a point's spacing).
+        bool JoinsBefore(List<(double X, double Y, double Th)> c, double landS)
+        {
+            double back = 0;
+            for (int i = c.Count - 1; i > 0; i--)
+            {
+                back += Math.Sqrt(Sq(c[i].X - c[i - 1].X) + Sq(c[i].Y - c[i - 1].Y));
+                var q = On2(landS - landDir * back);
+                if (Sq(c[i - 1].X - q.X) + Sq(c[i - 1].Y - q.Y) > OnPassLine * OnPassLine) break;
+                if (Math.Abs(Math.IEEERemainder(c[i - 1].Th - q.Th, 2 * Math.PI)) > AlongPassLine) break;
+                if ((landS - landDir * back - to.Entry(landWay)) * landDir < -PointSpacing) return true;
+            }
+            return false;
+        }
+
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
         var seen = new Dictionary<long, double>();
@@ -469,6 +487,9 @@ public sealed class TurnSearch
                         px = q.X; py = q.Y;
                     }
                     if (!ok) continue;
+                    // The tractor is on the pass from where the curve joins it, not where the curve ends: a curve whose
+                    // last metres run along the pass before the stretch begins lands where the stretch is not.
+                    if (JoinsBefore(curve, sh.To.S)) continue;
                     if (cost < bestCost)
                     {
                         bestCost = cost; bestNode = idx; bestLanding = sh.To; bestAt = poses;

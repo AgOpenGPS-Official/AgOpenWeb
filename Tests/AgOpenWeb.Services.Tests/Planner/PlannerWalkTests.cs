@@ -50,6 +50,23 @@ public class PlannerWalkTests
     [Test, Explicit("every case of the corpus: some seven hours of processor time, for a spot instance; WALK_OUT names a folder for the walks and the moves by hand")]
     public void The_whole_corpus() => Report(Walk(every: 1), atLeast: 2500);
 
+    /// <summary>Found in the whole corpus (5,536 walks): a turn whose last metres ran along the pass it lands on, before
+    /// that pass's stretch begins. The tractor is on the pass from where it joins it, so it landed where the stretch is
+    /// not, without the room ahead; the answer said it landed at the end of the path.</summary>
+    [TestCase("Baetas|1 Principal AB 8 deg|3m-r6|soft|normal")]
+    [TestCase("G18 slant|Curve wave|21m-r8|soft|normal")]
+    [TestCase("G18 slant|Curve wave|21m-r8|soft|skip1")]
+    public void A_turn_does_not_run_along_the_pass_it_lands_on_before_the_stretch(string id)
+    {
+        var c = PlannerCorpus.Cases().First(x => x.Id == id);
+        var planner = TurnPlanner.Make(c.Inputs);
+        var range = planner.PassRange!.Value;
+        var r = PlainWalk.Run(planner, planner.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, byHand: true);
+        Assert.That(r.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{t.From} -> {t.To}: {t.Verdict}")), Is.Empty);
+        Assert.That(r.Faults, Is.Empty);
+        Assert.That(r.Unworked, Is.Empty);
+    }
+
     [Test, Explicit("one walk, told in full")]
     public void Tell()
     {
