@@ -1,0 +1,156 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Tool;
+using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Tests.Performance;
+using AgOpenWeb.Services.YouTurn;
+using AgOpenWeb.Services.YouTurn.Planner;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+/// <summary>Step 2.3 of Plans/UTURN_PLANNER_BUILD_PLAN.md, the drive's state: a stretch is worked when
+/// the coverage map or the driving on AutoSteer covers all of it but the landing room (the
+/// maintainer, 2026-12-06).</summary>
+[TestFixture]
+public class WorkedStretchesTests
+{
+    private static readonly List<Vec2> Square = new() { new(0, 0), new(300, 0), new(300, 300), new(0, 300) };
+
+    /// <summary>A field 300 m square, an AB line north along its west side, a 6 m tool (pass k is 20 + (k + 0.5) x 6 east).</summary>
+    private static TurnPlanner Box(double toolOffset = 0) => TurnPlanner.Make(new PlannerInputs(
+        new PlannerField(Square, false, Array.Empty<IReadOnlyList<Vec2>>()),
+        new PlannerTrack(new List<Vec3> { new(20, 50, 0), new(20, 150, 0) }),
+        new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, toolOffset, -1, 0, 0, 0), 6),
+        new TurnSettings(6, 2, TurnSettings.DefaultMaxTurnLength)));
+
+    private static int StretchCount(ITurnPlanner p)
+    {
+        var (lo, hi) = p.PassRange!.Value;
+        return Enumerable.Range(lo, hi - lo + 1).Sum(k => p.Stretches(k).Count);
+    }
+
+    private static WorkedStretches LookedAt(ITurnPlanner p, Func<double, double, bool>? covered, int fixes = 200)
+    {
+        var w = new WorkedStretches();
+        w.Use(p);
+        for (int i = 0; i < fixes; i++) w.Look(covered);
+        return w;
+    }
+
+    /// <summary>The pass line's easting for pass k.</summary>
+    private static double PassE(int k) => 20 + (k + 0.5) * 6;
+
+    [Test]
+    public void Nothing_covered_nothing_worked_and_everything_covered_everything_worked()
+    {
+        var p = Box();
+        Assert.That(LookedAt(p, (_, _) => false).Worked, Is.Empty);
+        Assert.That(LookedAt(p, null).Worked, Is.Empty, "no coverage map at all");
+        Assert.That(LookedAt(p, (_, _) => true).Worked, Has.Count.EqualTo(StretchCount(p)));
+    }
+
+    [Test]
+    public void All_but_the_landing_room_covered_is_worked_more_left_is_not()
+    {
+        var p = Box();
+        var s = p.Stretches(10)[0];
+        Assert.That(s.Length, Is.GreaterThan(200));
+        double mid = (s.From + s.To) / 2;
+        // Northing is the distance along an AB line north from (20, 50): the pass starts at s = 0 at northing 50.
+        bool Gap(double n, double gap) => Math.Abs(n - 50 - mid) > gap / 2;
+
+        var w = new WorkedStretches();
+        w.Use(p);
+        Assert.That(w.LookAt(s.Id, (e, n) => Gap(n, 15)), Is.True, "15 m left");
+        w.Use(null); w.Use(p);
+        Assert.That(w.LookAt(s.Id, (e, n) => Gap(n, 30)), Is.False, "30 m left: taken over part-way");
+    }
+
+    [Test]
+    public void Driven_on_AutoSteer_counts_with_no_coverage_map_and_part_way_does_not()
+    {
+        var p = Box();
+        var s = p.Stretches(10)[0];
+        var w = new WorkedStretches();
+        w.Use(p);
+
+        void Drive(double from, double to, bool working)
+        {
+            for (double at = from; at <= to; at += 0.28)
+                w.Drove(p.Locate(new Vec2(PassE(10), 50 + at), 10, Along.WithTrack), working);
+        }
+
+        Drive(s.From, s.From + s.Length / 2, working: true);
+        Assert.That(w.LookAt(s.Id, null), Is.False, "half of it");
+        Drive(s.From + s.Length / 2, s.To - 10, working: false);
+        Assert.That(w.LookAt(s.Id, null), Is.False, "the rest driven by hand: not this rule's (the map has it)");
+        Drive(s.From + s.Length / 2, s.To - 10, working: true);
+        Assert.That(w.LookAt(s.Id, null), Is.True, "all but 10 m on AutoSteer");
+    }
+
+    [Test]
+    public void The_coverage_is_looked_at_on_the_tools_line_beside_a_tractor_with_a_tool_to_one_side()
+    {
+        var p = Box(toolOffset: 2);
+        // Covered only within half a metre of each pass's own line: where the tool runs, not the tractor.
+        bool OnPassLine(double e, double n) => Math.Abs((e - 20) / 6 - 0.5 - Math.Round((e - 20) / 6 - 0.5)) * 6 < 0.5;
+        Assert.That(LookedAt(p, OnPassLine).Worked, Has.Count.EqualTo(StretchCount(p)));
+    }
+
+    [Test]
+    public void A_fix_looks_at_no_more_than_its_share_of_the_coverage()
+    {
+        var p = Box();
+        int oneStretch = (int)(300 / WorkedStretches.SampleSpacing) + 1;
+        foreach (bool covered in new[] { true, false })
+        {
+            int lookups = 0;
+            var w = new WorkedStretches();
+            w.Use(p);
+            w.Look((_, _) => { lookups++; return covered; });
+            // A stretch started before the share is reached is looked at to its end.
+            Assert.That(lookups, Is.LessThanOrEqualTo(WorkedStretches.LookupsPerFix + oneStretch), covered ? "all covered" : "none covered");
+        }
+    }
+
+    [Test]
+    public void Another_planner_starts_again()
+    {
+        var p = Box();
+        var w = LookedAt(p, (_, _) => true);
+        Assert.That(w.Worked, Is.Not.Empty);
+        w.Use(Box(toolOffset: 1));
+        Assert.That(w.Worked, Is.Empty);
+    }
+
+    // ── In the cycle ────────────────────────────────────────────────────────────────────────────
+
+    [Test, NonParallelizable] // the harness sets the ConfigurationStore singleton
+    public void In_the_cycle_a_finished_field_is_all_worked_and_a_pass_driven_part_way_is_not()
+    {
+        foreach (bool finished in new[] { true, false })
+        {
+            var planner = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+            using var h = new HotPathHarness(PassTrack.ABLine, Skip.Normal, fieldWorked: finished, planner: planner);
+            h.Drive(-200, -199);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (planner.Planner == null && clock.Elapsed < TimeSpan.FromSeconds(60)) Thread.Sleep(10);
+            h.Drive(-199, 100);
+
+            var link = h.Pipeline.PlannerLink!;
+            var made = planner.Planner!;
+            var on = link.Here!.Stretch!.Value;
+            if (finished)
+                Assert.That(link.Worked, Has.Count.EqualTo(StretchCount(made)));
+            else
+            {
+                Assert.That(link.IsWorked(on), Is.False, "300 of some 450 m driven");
+                Assert.That(link.Worked, Is.Empty);
+            }
+        }
+    }
+}

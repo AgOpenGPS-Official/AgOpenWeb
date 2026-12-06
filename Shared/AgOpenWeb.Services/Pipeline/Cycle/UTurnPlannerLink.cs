@@ -34,15 +34,24 @@ internal sealed class UTurnPlannerLink
 {
     private readonly TurnPlannerService _service;
     private readonly ConfigurationStore _config;
+    private readonly Func<double, double, bool>? _isCovered;
+    private readonly WorkedStretches _worked = new();
     private InputsKey _key;
     private bool _hasKey;
     private PlannerQuestion? _question;
 
-    public UTurnPlannerLink(TurnPlannerService service, ConfigurationStore config)
+    public UTurnPlannerLink(TurnPlannerService service, ConfigurationStore config, Func<double, double, bool>? isCovered = null)
     {
         _service = service;
         _config = config;
+        _isCovered = isCovered;
     }
+
+    /// <summary>The stretches worked, of <see cref="Planner"/>: the drive's state (<see cref="WorkedStretches"/>).</summary>
+    public IReadOnlySet<StretchId> Worked => _worked.Worked;
+
+    /// <summary>Looks at one stretch now: whether it is worked (the one a turn is planned from).</summary>
+    public bool IsWorked(StretchId id) => _worked.LookAt(id, _isCovered);
 
     /// <summary>The planner for this fix's inputs, once made.</summary>
     public ITurnPlanner? Planner => _service.Planner;
@@ -55,11 +64,12 @@ internal sealed class UTurnPlannerLink
     public PlannerQuestion? Question => _question;
 
     /// <summary>
-    /// This fix: the planner's inputs kept those of the field and track, and the tractor located on
-    /// its pass. With no field or no track the planner is let go.
+    /// This fix: the planner's inputs kept those of the field and track, the tractor located on its
+    /// pass, and what is worked kept (<paramref name="working"/>: on AutoSteer, on a pass, not in a
+    /// turn). With no field or no track the planner is let go.
     /// </summary>
     public void Follow(Boundary? boundary, Models.Track.Track? track, IReadOnlyList<Vec3>? workHeadland,
-        GuidanceWorkingState guidance, double easting, double northing, bool locate)
+        GuidanceWorkingState guidance, double easting, double northing, bool locate, bool working = false)
     {
         var key = KeyOf(boundary, track, guidance.NudgeOffset, workHeadland);
         if (!_hasKey || !key.Equals(_key))
@@ -74,6 +84,10 @@ internal sealed class UTurnPlannerLink
             ? planner.Locate(new Vec2(easting, northing), guidance.HowManyPathsAway,
                 guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack)
             : null;
+
+        _worked.Use(_service.Planner);
+        _worked.Drove(Here, working && locate);
+        _worked.Look(_isCovered);
     }
 
     /// <summary>Puts a question to the planner; the one asked before is called off.</summary>

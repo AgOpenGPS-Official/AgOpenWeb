@@ -1,0 +1,134 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Services.YouTurn.Planner;
+
+namespace AgOpenWeb.Services.Pipeline;
+
+/// <summary>
+/// Which stretches of the planner's passes are worked: the drive's state the planner is asked with
+/// (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.3; the maintainer, 2026-12-06). A stretch is worked when the
+/// job's coverage map or this planner's driving on AutoSteer covers all of it but
+/// <see cref="LeftOver"/>: ground worked by hand and in an earlier session counts, and a rig with no
+/// sections still has its driving. A stretch taken over part-way is not worked, and stays in the
+/// order; the planner has it driven whole, from one end.
+/// <para><b>Thread.</b> The GPS cycle's worker only (<see cref="UTurnPlannerLink"/>); its state is its own.</para>
+/// <para><b>Per fix</b> it records the metres driven on the stretch the tractor is on, and looks at
+/// the coverage of a few stretches not yet worked (<see cref="LookupsPerFix"/> coverage lookups at
+/// most), going round them all in turn; a worked stretch is not looked at again. Nothing is
+/// allocated while no stretch changes.</para>
+/// </summary>
+internal sealed class WorkedStretches
+{
+    /// <summary>How far apart along a stretch the coverage is looked at, metres.</summary>
+    public const double SampleSpacing = 5.0;
+
+    /// <summary>The most coverage lookups made in one fix: the steady budget is 2,000.</summary>
+    public const int LookupsPerFix = 500;
+
+    /// <summary>What may be left of a worked stretch, metres: the landing room, and never more than
+    /// half the stretch.</summary>
+    public static double LeftOver(Stretch s) => Math.Min(TurnSettings.DefaultLandingRoom, s.Length / 2);
+
+    private ITurnPlanner? _planner;
+    private readonly HashSet<StretchId> _worked = new();
+    private readonly Dictionary<StretchId, (double Lo, double Hi)> _driven = new();
+    private readonly List<Stretch> _toLook = new();
+    private int _next;
+
+    /// <summary>The stretches worked, of the planner <see cref="Use"/> was given.</summary>
+    public IReadOnlySet<StretchId> Worked => _worked;
+
+    /// <summary>The planner whose stretches are kept. Another planner (a new field, track, nudge,
+    /// tool or setting) has other stretches: what was driven goes, and the coverage tells again.</summary>
+    public void Use(ITurnPlanner? planner)
+    {
+        if (ReferenceEquals(planner, _planner)) return;
+        _planner = planner;
+        _worked.Clear();
+        _driven.Clear();
+        _toLook.Clear();
+        _next = 0;
+        if (planner?.PassRange is not { } range) return;
+        for (int p = range.Lowest; p <= range.Highest; p++)
+            _toLook.AddRange(planner.Stretches(p));
+    }
+
+    /// <summary>This fix: the tractor at <paramref name="here"/>, working on AutoSteer or not.</summary>
+    public void Drove(Place? here, bool working)
+    {
+        if (!working || here is not { Kind: PlaceKind.OnStretch, Stretch: { } id }) return;
+        if (_worked.Contains(id)) return;
+        _driven[id] = _driven.TryGetValue(id, out var d) ? (Math.Min(d.Lo, here.S), Math.Max(d.Hi, here.S)) : (here.S, here.S);
+    }
+
+    /// <summary>This fix: a few stretches not yet worked looked at again, the coverage and the driving.</summary>
+    public void Look(Func<double, double, bool>? isCovered)
+    {
+        if (_planner == null || _toLook.Count == 0) return;
+        int lookups = 0;
+        for (int tried = 0; tried < _toLook.Count && lookups < LookupsPerFix; tried++)
+        {
+            if (_next >= _toLook.Count) _next = 0;
+            var s = _toLook[_next];
+            if (_worked.Contains(s.Id)) { _toLook.RemoveAt(_next); continue; }
+            bool worked = IsWorked(s, isCovered, out int made);
+            lookups += made;
+            if (worked)
+            {
+                _worked.Add(s.Id);
+                _driven.Remove(s.Id);
+                _toLook.RemoveAt(_next);
+            }
+            else _next++;
+        }
+    }
+
+    /// <summary>One stretch looked at now (the one a turn is planned from, at its end), not in its turn.</summary>
+    public bool LookAt(StretchId id, Func<double, double, bool>? isCovered)
+    {
+        if (_worked.Contains(id)) return true;
+        if (_planner == null || id.Index < 0) return false;
+        var all = _planner.Stretches(id.Pass);
+        if (id.Index >= all.Count || !IsWorked(all[id.Index], isCovered, out _)) return false;
+        _worked.Add(id);
+        _driven.Remove(id);
+        return true;
+    }
+
+    // Looks along the stretch until more than what may be left is found not covered.
+    private bool IsWorked(Stretch s, Func<double, double, bool>? isCovered, out int lookups)
+    {
+        lookups = 0;
+        var planner = _planner!;
+        var inputs = planner.Inputs;
+        var way = s.Only ?? Along.WithTrack;
+        // The coverage is the tool's: the pass's own line, which a tool to one side is beside the tractor's.
+        double shift = inputs.PassOffset(s.Id.Pass) - inputs.SteerOffset(s.Id.Pass, way);
+        bool hasDriven = _driven.TryGetValue(s.Id, out var driven);
+        int samples = (int)(s.Length / SampleSpacing) + 1;
+        double step = samples > 1 ? s.Length / (samples - 1) : 0;
+        double allowed = LeftOver(s), left = 0;
+        for (int i = 0; i < samples; i++)
+        {
+            double at = s.From + i * step;
+            if (hasDriven && at >= driven.Lo - SampleSpacing / 2 && at <= driven.Hi + SampleSpacing / 2) continue;
+            bool covered = false;
+            if (isCovered != null)
+            {
+                var p = planner.PointOn(s.Id.Pass, at, way);
+                // Right of A to B: right of the heading driving with the track, left of it against.
+                double side = way == Along.WithTrack ? 1 : -1;
+                double e = p.Easting + side * Math.Cos(p.Heading) * shift, n = p.Northing - side * Math.Sin(p.Heading) * shift;
+                covered = isCovered(e, n);
+                lookups++;
+            }
+            if (!covered && (left += samples > 1 ? step : s.Length) > allowed) return false;
+        }
+        return true;
+    }
+}

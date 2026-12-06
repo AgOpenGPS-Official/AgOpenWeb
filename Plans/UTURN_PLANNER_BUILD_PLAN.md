@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 and 2.2 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2 and 2.3a built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -488,6 +488,21 @@ a failing test first: the first turn's side on Olival from pass -6, a job starte
 of Quinta Torta (J5), and nothing about the end of a pass judged in the tick a turn completes on
 values taken before it (J6). What is worked and what is not becomes the drive's state passed to the
 planner, with the spike's open point settled (a stretch taken over part-way).
+
+Built in three steps, each its own change: (a) the drive's state, (b) the automatic turns from
+the planner, (c) the manual turn.
+
+*2.3a, the drive's state* (built). **What counts as worked** (the maintainer, 2026-12-06): a stretch
+is worked when the job's coverage map or this planner's driving on AutoSteer covers all of it but
+the landing room (20 m, and never more than half the stretch). Ground worked by hand and in an
+earlier session counts, and a rig with no sections still has its driving. A stretch taken over
+part-way is not worked: it stays in the order and is driven whole, from one end (the spike counted
+a stretch entered as worked, and the rest of it was lost). `WorkedStretches`, kept by the cycle's
+link: each fix it records the span driven on the stretch the tractor is on, and looks at the
+coverage of a few stretches not yet worked (500 lookups at most, every 5 m along a stretch, on the
+tool's own line), going round them all; a worked stretch is not looked at again, and a stretch can
+be looked at at once (the one a turn is planned from). A new planner (another field, track,
+nudge, tool or setting) has other stretches: what was driven goes, and the map tells again.
 
 **2.4 Following a turn.** If turns may cross themselves (1.6) the follower keeps how far along
 the turn the tractor is, and that belongs to the turn (started new with every turn, whoever built

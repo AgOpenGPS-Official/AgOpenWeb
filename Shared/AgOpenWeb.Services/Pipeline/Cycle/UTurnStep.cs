@@ -174,7 +174,7 @@ internal sealed class UTurnStep
         // The search planner, switched on: its inputs kept this fix's, and the tractor on its stretch.
         // It plans no turn yet; the turns are still the present method's (2.3).
         _planner?.Follow(boundary, track, workHeadland, guidance, driftedEasting, driftedNorthing,
-            locate: hasTickableTrack && !_youTurn.IsExecuting);
+            locate: hasTickableTrack && !_youTurn.IsExecuting, working: autoSteerEngaged);
 
         var tickPosition = pos with { Easting = driftedEasting, Northing = driftedNorthing };
         // An open curve whose ends face each other turns at the opening between them as at a
