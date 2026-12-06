@@ -27,6 +27,34 @@ public class TurnPlannerTests
 
     private static CorpusRig Rig(string name) => PlannerCorpus.Rigs.First(r => r.Name == name);
 
+    // ── Inputs not fit to plan in ───────────────────────────────────────────────────────────────
+
+    [Test]
+    public void Inputs_not_fit_to_plan_in_are_refused_with_the_reason_never_planned_round()
+    {
+        var good = Box(Rig("6m-r6"));
+        Assert.That(good.Fault(), Is.Null);
+        Assert.That(PlannerCorpus.Cases().Where(c => c.Inputs.Fault() != null).Select(c => c.Id), Is.Empty);
+
+        var bad = new (string What, PlannerInputs Inputs)[]
+        {
+            ("a fence point not a number", good with { Field = good.Field with { Fence = new List<Vec2> { new(0, 0), new(double.NaN, 0), new(0, 300) } } }),
+            ("a fence with no area", good with { Field = good.Field with { Fence = new List<Vec2> { new(0, 0), new(100, 0), new(200, 0) } } }),
+            ("an obstacle of two points", good with { Field = good.Field with { Obstacles = new[] { (IReadOnlyList<Vec2>)new List<Vec2> { new(50, 50), new(60, 60) } } } }),
+            ("a track of one point", good with { Track = new PlannerTrack(new List<Vec3> { new(20, 50, 0) }) }),
+            ("a nudge not a number", good with { Track = good.Track with { Nudge = double.NaN } }),
+            ("no pass spacing", good with { Rig = good.Rig with { PassSpacing = 0 } }),
+            ("no radius", good with { Settings = good.Settings with { Radius = 0 } }),
+            ("a distance from the boundary below nothing", good with { Settings = good.Settings with { DistanceFromBoundary = -1 } }),
+            ("no Max Turn Length", good with { Settings = good.Settings with { MaxTurnLength = 0 } }),
+        };
+        foreach (var (what, inputs) in bad)
+        {
+            Assert.That(inputs.Fault(), Is.Not.Null.And.Not.Empty, what);
+            Assert.That(() => TurnPlanner.Make(inputs), Throws.ArgumentException.With.Message.StartsWith(inputs.Fault()!), what);
+        }
+    }
+
     // ── The automatic turn ──────────────────────────────────────────────────────────────────────
 
     [Test]
