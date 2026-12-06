@@ -120,6 +120,8 @@ public static class BackendServices
         services.AddSingleton<YouTurnGuidanceService>();
         services.AddSingleton<YouTurnPathingService>();
         services.AddSingleton<YouTurnStateMachine>();
+        // The search planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, Phase 2): its worker starts with the first planner asked for.
+        services.AddSingleton<TurnPlannerService>();
 
         // Tool position service (for trailing implements)
         services.AddSingleton<IToolPositionService, ToolPositionService>();

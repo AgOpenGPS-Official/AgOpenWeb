@@ -1,0 +1,237 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using AgOpenWeb.Services.YouTurn.Planner;
+using Microsoft.Extensions.Logging;
+
+namespace AgOpenWeb.Services.YouTurn;
+
+/// <summary>
+/// The U-turn planner in the app (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.1): it makes a planner for
+/// the field, track, rig and settings it is given (<see cref="Use"/>, from
+/// <see cref="PlannerInputsFromApp"/>) and searches for turns on a worker of its own, so that no
+/// search runs in the GPS cycle. It keeps nothing of a drive: what is worked is asked with each
+/// question.
+/// <para><b>Thread.</b> Its worker (one thread, made when the first work is posted) makes the
+/// planners and runs every search, one at a time, in the order asked. <see cref="Use"/>,
+/// <see cref="AskTurn"/>, <see cref="AskManualTurn"/>, <see cref="Planner"/> and
+/// <see cref="Failure"/> may be called from any thread (in the app, the GPS cycle's worker). A
+/// question crosses to the worker as a post to its queue; an answer comes back on the question
+/// itself (<see cref="PlannerQuestion"/>), set once by the worker and read with a volatile read; a
+/// planner made is published the same way. Each <see cref="Use"/> with other inputs begins a new
+/// generation: what was asked of the one before is called off, and an answer that still comes for
+/// it is dropped, never given.</para>
+/// </summary>
+public sealed class TurnPlannerService : IDisposable
+{
+    private readonly ILogger _logger;
+    private readonly Channel<Action> _queue =
+        Channel.CreateUnbounded<Action>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly object _gate = new();
+    private Task? _worker;
+    private Generation _current = new(0, null);
+    private bool _disposed;
+    // Tests hold the worker between two pieces of work, to put questions and inputs in a known order.
+    private readonly ManualResetEventSlim _go = new(true);
+
+    // The worker's: the last planner made, so that a new one keeps what the field's shape alone decides.
+    private TurnPlanner? _lastMade;
+
+    public TurnPlannerService(ILogger<TurnPlannerService> logger) => _logger = logger;
+
+    /// <summary>What the planner is made, or being made, for; null when there is nothing to plan in.</summary>
+    public PlannerInputs? Inputs => Volatile.Read(ref _current).Inputs;
+
+    /// <summary>The planner for <see cref="Inputs"/>, once made; null while it is being made, when it
+    /// could not be (<see cref="Failure"/>), or with no inputs. Its lookups (the passes, where a
+    /// stretch ends, which stretch comes next) are quick and may be asked on any thread.</summary>
+    public ITurnPlanner? Planner => Volatile.Read(ref _current).Planner;
+
+    /// <summary>Why no planner could be made for <see cref="Inputs"/>; null when one was, or is being made.</summary>
+    public string? Failure => Volatile.Read(ref _current).Failure;
+
+    /// <summary>
+    /// The inputs to plan in from now on; null to let the planner go (the field closed, no track).
+    /// The same object again changes nothing. Others call off what was asked before and make a new
+    /// planner on the worker.
+    /// </summary>
+    public void Use(PlannerInputs? inputs)
+    {
+        Generation next;
+        lock (_gate)
+        {
+            if (_disposed || ReferenceEquals(inputs, _current.Inputs)) return;
+            _current.Cancel.Cancel();
+            next = new Generation(_current.Number + 1, inputs);
+            Volatile.Write(ref _current, next);
+        }
+        if (inputs != null) Post(() => Make(next));
+    }
+
+    /// <summary>A turn from one stretch onto another, searched on the worker.</summary>
+    public PlannerQuestion AskTurn(TurnRequest request) =>
+        Ask((planner, cancel) => planner.Turn(request, cancel));
+
+    /// <summary>A manual turn from where the tractor is, searched on the worker.</summary>
+    public PlannerQuestion AskManualTurn(ManualTurnRequest request) =>
+        Ask((planner, cancel) => planner.ManualTurn(request, cancel));
+
+    private PlannerQuestion Ask(Func<ITurnPlanner, CancellationToken, TurnAnswer> search)
+    {
+        var generation = Volatile.Read(ref _current);
+        var question = new PlannerQuestion(generation.Number, generation.Cancel.Token);
+        if (generation.Inputs == null)
+        {
+            question.Drop();
+            return question;
+        }
+        bool posted = Post(() =>
+        {
+            // Made before this question was taken from the queue, or not at all.
+            if (!IsCurrent(generation) || question.IsCalledOff || generation.Planner is not { } planner)
+            {
+                question.Drop();
+                return;
+            }
+            var answer = search(planner, question.Cancel);
+            // Asked of a planner that has since been replaced: the answer is for another field, track or setting.
+            if (IsCurrent(generation) && !question.IsCalledOff) question.Give(answer);
+            else question.Drop();
+        });
+        if (!posted) question.Drop(); // the service is gone
+        return question;
+    }
+
+    private bool IsCurrent(Generation g) => ReferenceEquals(Volatile.Read(ref _current), g);
+
+    private void Make(Generation g)
+    {
+        if (!IsCurrent(g)) return;
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var made = TurnPlanner.Make(g.Inputs!, _lastMade);
+            _lastMade = made;
+            g.Planner = made;
+            _logger.LogInformation("[YouTurn] Planner made in {Ms} ms: passes {Range}, {Obstacles} obstacles, {Fence} fence",
+                clock.ElapsedMilliseconds, made.PassRange is { } r ? $"{r.Lowest} to {r.Highest}" : "none",
+                g.Inputs!.Field.Obstacles.Count, g.Inputs.Field.FenceIsHard ? "hard" : "soft");
+        }
+        catch (Exception ex)
+        {
+            // Bad input is reported, not worked round: no planner, and the reason kept for the operator.
+            g.Failure = ex.Message;
+            _logger.LogError(ex, "[YouTurn] No planner could be made for this field, track and settings");
+        }
+    }
+
+    private bool Post(Action work)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            _queue.Writer.TryWrite(work);
+            _worker ??= Task.Factory.StartNew(Run, CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            return true;
+        }
+    }
+
+    private void Run()
+    {
+        var reader = _queue.Reader;
+        while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+            while (reader.TryRead(out var work))
+            {
+                _go.Wait();
+                try { work(); }
+                catch (Exception ex) { _logger.LogError(ex, "[YouTurn] A planner question failed"); }
+            }
+    }
+
+    /// <summary>Tests: the worker waits before its next piece of work until <see cref="ReleaseWorker"/>.</summary>
+    internal void HoldWorker() => _go.Reset();
+
+    /// <summary>Tests: the worker goes on.</summary>
+    internal void ReleaseWorker() => _go.Set();
+
+    /// <summary>Calls off what is asked and stops the worker.</summary>
+    public void Dispose()
+    {
+        Task? worker;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _current.Cancel.Cancel();
+            _queue.Writer.TryComplete();
+            _go.Set();
+            worker = _worker;
+        }
+        worker?.Wait(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>One set of inputs and what was made for it.</summary>
+    private sealed class Generation(int number, PlannerInputs? inputs)
+    {
+        private TurnPlanner? _planner;
+        private string? _failure;
+
+        public int Number { get; } = number;
+        public PlannerInputs? Inputs { get; } = inputs;
+        public CancellationTokenSource Cancel { get; } = new();
+        public TurnPlanner? Planner { get => Volatile.Read(ref _planner); set => Volatile.Write(ref _planner, value); }
+        public string? Failure { get => Volatile.Read(ref _failure); set => Volatile.Write(ref _failure, value); }
+    }
+}
+
+/// <summary>
+/// A question put to the <see cref="TurnPlannerService"/>: answered, dropped or still waiting.
+/// <para><b>Thread.</b> The service's worker sets it once; the asker reads it from its own thread
+/// (volatile reads) and may call it off.</para>
+/// </summary>
+public sealed class PlannerQuestion
+{
+    private const int Waiting = 0, Answered = 1, Dropped = 2;
+    private readonly CancellationTokenSource _callOff;
+    private TurnAnswer? _answer;
+    private int _state;
+
+    internal PlannerQuestion(int generation, CancellationToken generationCancel)
+    {
+        Generation = generation;
+        _callOff = CancellationTokenSource.CreateLinkedTokenSource(generationCancel);
+    }
+
+    /// <summary>The service's generation it was asked of.</summary>
+    public int Generation { get; }
+
+    /// <summary>The answer, once given; null while waiting, and when dropped.</summary>
+    public TurnAnswer? Answer => Volatile.Read(ref _state) == Answered ? _answer : null;
+
+    /// <summary>Answered, or dropped: nothing more will come.</summary>
+    public bool IsDone => Volatile.Read(ref _state) != Waiting;
+
+    /// <summary>Not answered and never will be: the inputs changed, no planner could be made, or it was called off.</summary>
+    public bool IsDropped => Volatile.Read(ref _state) == Dropped;
+
+    /// <summary>The asker no longer wants it: a search under way stops, and its answer is dropped.</summary>
+    public void CallOff() => _callOff.Cancel();
+
+    internal bool IsCalledOff => _callOff.IsCancellationRequested;
+    internal CancellationToken Cancel => _callOff.Token;
+
+    internal void Give(TurnAnswer answer)
+    {
+        _answer = answer;
+        Volatile.Write(ref _state, Answered);
+    }
+
+    internal void Drop() => Volatile.Write(ref _state, Dropped);
+}
