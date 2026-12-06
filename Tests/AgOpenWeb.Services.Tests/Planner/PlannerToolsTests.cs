@@ -201,6 +201,6 @@ public class PlannerToolsTests
         var lied = PlainWalk.Run(new RectanglePlanner(fault: RectanglePlanner.Fault.WrongLength), First, Along.WithTrack, Normal);
         Assert.That(lied.Breaches, Is.Empty);
         Assert.That(lied.Faults, Has.Count.EqualTo(7));
-        Assert.That(lied.Faults[0], Does.Contain("the answer says 49 m, the path measures 18 m"));
+        Assert.That(lied.Faults[0], Does.Contain("the answer says 49 m, the path measures 19 m"));
     }
 }

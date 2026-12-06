@@ -47,6 +47,26 @@ public class PlannerWalkTests
     [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]
     public void The_corpus_one_case_in_thirteen() => Report(Walk(every: 13, offset: 5), atLeast: 400);
 
+    [Test, Explicit("every case of the corpus: some seven hours of processor time, for a spot instance; WALK_OUT names a folder for the walks and the moves by hand")]
+    public void The_whole_corpus() => Report(Walk(every: 1), atLeast: 2500);
+
+    /// <summary>Found in the whole corpus (5,536 walks): a turn whose last metres ran along the pass it lands on, before
+    /// that pass's stretch begins. The tractor is on the pass from where it joins it, so it landed where the stretch is
+    /// not, without the room ahead; the answer said it landed at the end of the path.</summary>
+    [TestCase("Baetas|1 Principal AB 8 deg|3m-r6|soft|normal")]
+    [TestCase("G18 slant|Curve wave|21m-r8|soft|normal")]
+    [TestCase("G18 slant|Curve wave|21m-r8|soft|skip1")]
+    public void A_turn_does_not_run_along_the_pass_it_lands_on_before_the_stretch(string id)
+    {
+        var c = PlannerCorpus.Cases().First(x => x.Id == id);
+        var planner = TurnPlanner.Make(c.Inputs);
+        var range = planner.PassRange!.Value;
+        var r = PlainWalk.Run(planner, planner.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, byHand: true);
+        Assert.That(r.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{t.From} -> {t.To}: {t.Verdict}")), Is.Empty);
+        Assert.That(r.Faults, Is.Empty);
+        Assert.That(r.Unworked, Is.Empty);
+    }
+
     [Test, Explicit("one walk, told in full")]
     public void Tell()
     {
@@ -75,6 +95,19 @@ public class PlannerWalkTests
         }
     }
 
+    /// <summary>Each walk, each move by hand and each turn, one a line, for the figures and for looking at the
+    /// reasons field by field.</summary>
+    private static void Write(List<Walked> all, string dir)
+    {
+        Directory.CreateDirectory(dir);
+        File.WriteAllLines(Path.Combine(dir, "walks.tsv"), all.Select(w => F($"{w.Id}\t{w.Result.Turns.Count}\t{w.Result.HandMoves.Count}\t{w.ToPockets}\t{w.Pockets}\t{w.Ground:F1}\t{w.Result.Metres:F1}\t{w.Result.MetresBeforeHand:F1}\t{w.Result.Unworked.Count}\t{w.Ms:F0}\t{w.Result.End}"))
+            .Prepend("case\tturns\tby hand\tby hand onto a stretch no turn may land on\tsuch stretches\tground m\tdriven m\tdriven before a hand move m\tstretches left\tms\tend"));
+        File.WriteAllLines(Path.Combine(dir, "hand.tsv"), all.SelectMany(w => w.Result.HandMoves.Select(h => $"{w.Id}\t{h.From}\t{h.To}\t{h.Why}")).Prepend("case\tfrom\tto\twhy"));
+        File.WriteAllLines(Path.Combine(dir, "turns.tsv"), all.SelectMany(w => w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Answer.Length:F1}\t{t.Verdict.Clean}"))).Prepend("case\tfrom\tto\tlength m\tkeeps every rule"));
+        foreach (var w in all.Where(w => w.Result.Faults.Count > 0 || w.Result.Turns.Any(t => !t.Verdict.Clean)))
+            File.AppendAllLines(Path.Combine(dir, "faults.txt"), w.Result.Faults.Select(f => w.Id + ": " + f).Concat(w.Result.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{w.Id}: {t.From} -> {t.To}: {t.Verdict}"))));
+    }
+
     private static void Report(List<Walked> all, int atLeast)
     {
         int turns = all.Sum(w => w.Result.Turns.Count), hand = all.Sum(w => w.Result.HandMoves.Count);
@@ -95,6 +128,7 @@ public class PlannerWalkTests
         Console.WriteLine(F($"  a field takes {all.Average(w => w.Ms) / 1000:F1} s to walk at the mean, {all.Max(w => w.Ms) / 1000:F1} s at the most (all cores busy)"));
         foreach (var g in all.GroupBy(w => System.Text.RegularExpressions.Regex.Replace(w.Result.End, @"-?\d+(\.\d+)?", "#")).OrderByDescending(g => g.Count()))
             Console.WriteLine(F($"  ended {g.Count(),3}: {g.Key}; stretches left {g.Sum(w => w.Result.Unworked.Count)}"));
+        if (Environment.GetEnvironmentVariable("WALK_OUT") is { Length: > 0 } dir) Write(all, dir);
         var faults = all.SelectMany(w => w.Result.Faults.Select(f => w.Id + ": " + f)).ToList();
         var breaches = all.SelectMany(w => w.Result.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{w.Id}: {t.From} -> {t.To}: {t.Verdict}"))).ToList();
         foreach (var f in faults.Take(10)) Console.WriteLine("  FAULT " + f);

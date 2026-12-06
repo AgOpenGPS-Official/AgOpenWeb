@@ -395,6 +395,24 @@ guidance), which uses the system's functions, and 52 of 54 curve tables differ i
 before the planner has done anything. Both turns keep every rule. To make curves the same too,
 that shared code would use the same functions: Open, below.
 
+*The whole corpus* (`PlannerWalkTests.The_whole_corpus`, Explicit: every field, track, rig, fence
+and mode, 5,536 walks; 11 minutes on a 64-thread spot instance; `WALK_OUT` writes each walk, turn
+and move by hand). Every field worked to the end, no stretch left; 329,153 turns, half under 35 m,
+99 % under 145 m, the longest 400 m; 40,151 moves by hand (7.3 a field, as in the sample), 24,501
+of them onto a stretch no turn may land on; 620 fields with none. A field takes 3.7 s at the mean,
+90 s at the most. The reasons for the moves by hand: the next pass without the landing room at
+this end 21,319; no turn fits 8,260; the mode's next pass not in the field 4,917; no turn within
+the search's 5,000 poses 1,881; the tractor too near the end to start 1,828; skip mode's passes
+left at the end 1,384; the next pass out of reach 437; longer than Max Turn Length 125.
+
+The first run found three turns that broke a rule (of 329,153), all one fault: the curve's last
+metres ran along the pass landed on, before its stretch begins (14 m on Baetas, 50 m on G18's
+wavy curve). The tractor is on the pass from where it joins it, so it landed where the stretch is
+not, without the room ahead; the answer said it landed at the curve's end. The search now refuses
+such a curve (`JoinsBefore`) and finds another: 13 turns changed, no move by hand. The walk's
+length check also took a turn that goes straight on along its own pass past the stretch's end
+for a fault; it now counts that part. With both, the whole corpus breaks no rule.
+
 **Phase 1 is done when**
 - over every field, mode, tool width and skip of 1.1, the judge finds no rule broken in any turn;
 - the plain walk, going on by hand where there is no turn, works every stretch of every field;

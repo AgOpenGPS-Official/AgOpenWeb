@@ -47,6 +47,8 @@ public sealed class Verdict
     public double MinRadius = double.MaxValue;
     public double MaxGap;
     public double LandOff, LandAcrossDeg, LandRoom;
+    /// <summary>Where the path's start along the pass driven ends (what lies before it is left out of <see cref="Length"/>).</summary>
+    public Vec2 LeadEnd;
     /// <summary>The path, with the pass ahead of where it lands, goes over its own line (a keyhole turn): measured, not a breach.</summary>
     public bool CrossesItself;
     /// <summary>How many times the plain turn's length the turn is.</summary>
@@ -179,6 +181,7 @@ public sealed class TurnJudge
         }
         if (v.MaxGap > MaxGap) Add("GAP", v.MaxGap, $"{v.MaxGap:F1} m between two points");
         v.Length = cum[join] - cum[lead];
+        v.LeadEnd = new Vec2(p[lead].Easting, p[lead].Northing);
         v.PlainLength = PlainTurnLength(_in.Settings.Radius,
             _in.SteerOffset(turn.ToPass, turn.LandWay) - _in.SteerOffset(turn.FromPass, turn.Way));
 
