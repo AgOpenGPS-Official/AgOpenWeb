@@ -2,7 +2,7 @@
 // Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 
 namespace AgOpenWeb.Services.YouTurn.Planner;
@@ -207,21 +207,24 @@ public enum RefusalReason
 public sealed record TurnRefusal(RefusalReason Reason, double Have = 0, double Needed = 0)
 {
     /// <summary>The reason as a whole sentence for the operator, in English.</summary>
-    public string Sentence() => Reason switch
-    {
-        RefusalReason.NoRoomToLand => Inv($"The next pass has only {Have:F0} m in the field at this end; {Needed:F0} m is needed to turn onto it."),
-        RefusalReason.PassNotInField => "The next pass is not in the field.",
-        RefusalReason.NotReachable => "The next pass cannot be reached from here.",
-        RefusalReason.LongerThanMaxTurnLength => Inv($"The turn would be {Needed:F0} m long; Max Turn Length is {Have:F0} m."),
-        RefusalReason.NoTurnFits => "No turn fits between here and the next pass.",
-        RefusalReason.TooLateToStart => "The tractor is too near the end of the pass to start the turn.",
-        RefusalReason.NoRoomToTurnHere => "There is no room to turn here: the tractor is too near the boundary or an obstacle.",
-        RefusalReason.BudgetSpent => "No turn was found in the time allowed.",
-        RefusalReason.Cancelled => "The turn was no longer needed.",
-        _ => "No turn.",
-    };
+    public string Sentence() => Text().ToString();
 
-    private static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+    /// <summary>The reason as a sentence for the operator, translated by the page (each template a key of en.json).</summary>
+    public OperatorText Text() => Reason switch
+    {
+        RefusalReason.NoRoomToLand => OperatorText.Say("The next pass has only {have} in the field at this end; {needed} is needed to turn onto it.",
+            OperatorText.Metres("have", Have), OperatorText.Metres("needed", Needed)),
+        RefusalReason.PassNotInField => OperatorText.Say("The next pass is not in the field."),
+        RefusalReason.NotReachable => OperatorText.Say("The next pass cannot be reached from here."),
+        RefusalReason.LongerThanMaxTurnLength => OperatorText.Say("The turn would be {needed} long; Max Turn Length is {have}.",
+            OperatorText.Metres("needed", Needed), OperatorText.Metres("have", Have)),
+        RefusalReason.NoTurnFits => OperatorText.Say("No turn fits between here and the next pass."),
+        RefusalReason.TooLateToStart => OperatorText.Say("The tractor is too near the end of the pass to start the turn."),
+        RefusalReason.NoRoomToTurnHere => OperatorText.Say("There is no room to turn here: the tractor is too near the boundary or an obstacle."),
+        RefusalReason.BudgetSpent => OperatorText.Say("No turn was found in the time allowed."),
+        RefusalReason.Cancelled => OperatorText.Say("The turn was no longer needed."),
+        _ => OperatorText.Say("No turn."),
+    };
 }
 
 /// <summary>What ended a search.</summary>

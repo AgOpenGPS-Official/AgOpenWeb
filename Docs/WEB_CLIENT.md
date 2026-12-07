@@ -39,6 +39,7 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 |---|---|
 | `js/core.js` | The map canvas and its area, the model the transport feeds (`scene`, `tick`, `config`, `statusBar`…), units, render and camera state, the transport wiring, the tool width |
 | `js/alerts.js` | Host prompts and failure notices, alert sounds |
+| `js/operator-text.js` | A host message of sentences with values (`OperatorText`): each sentence translated, a length in the operator's units |
 | `js/skia-setup.js` | Map theme, UI scale, the placement of the corner pad, panels and HUD, the Skia paints |
 | `js/map-input.js` | Camera controls (pan, zoom, tilt), map-tap capture, simulator drive keys, configured hotkeys |
 | `js/sim-bar.js` | The simulator bar |

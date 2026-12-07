@@ -9,7 +9,9 @@ The key of every entry is the English text itself (see Docs/TRANSLATIONS.md). St
 come from:
   * index.html — text and title / placeholder / aria-label attributes, outside
     <script>, <style> and translate="no" elements;
-  * js/*.js — tr('…') calls, and text inside HTML that the script builds (">text<").
+  * js/*.js — tr('…') calls, and text inside HTML that the script builds (">text<");
+  * Shared/**/*.cs — what the host tells the operator in words the page translates:
+    the literal templates of OperatorText.Say("…") and .ThenSay("…").
 
 Usage:
   Tools/i18n-extract.py           rewrite en.json
@@ -104,6 +106,21 @@ def js_strings(src):
     return found
 
 
+# OperatorText.Say("…") / .ThenSay("…"): a plain C# string literal as the first argument.
+HOST_TEXT = re.compile(r'(?:OperatorText\.Say|\.ThenSay)\(\s*"((?:[^"\\\n]|\\.)*)"')
+
+
+def host_strings():
+    """The templates of what the host tells the operator (OperatorText)."""
+    found = set()
+    for cs in sorted((ROOT / "Shared").rglob("*.cs")):
+        if "/bin/" in cs.as_posix() or "/obj/" in cs.as_posix():
+            continue
+        for lit in HOST_TEXT.findall(cs.read_text(encoding="utf-8")):
+            found.add(lit.replace('\\"', '"').replace("\\\\", "\\"))
+    return found
+
+
 def client_scripts():
     """The client's own scripts."""
     return sorted((WWW / "js").glob("*.js"))
@@ -115,6 +132,7 @@ def collect():
     strings = set(html.found)
     for script in client_scripts():
         strings |= js_strings(script.read_text(encoding="utf-8"))
+    strings |= host_strings()
     return {s: s for s in sorted(strings, key=lambda s: (s.lower(), s))}
 
 

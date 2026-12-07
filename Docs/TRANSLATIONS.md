@@ -102,11 +102,28 @@ Tools/i18n-limits.py --push     # max-length flags on Weblate (needs a Weblate t
 Tools/i18n-limits.py --check    # the CI check, locally
 ```
 
+## Messages from the host
+
+A message the host tells the operator is translated when it is made with `OperatorText`
+(`AgOpenWeb.Models`): one or more sentences, each a literal template with named values.
+
+```csharp
+OperatorText.Say("No U-turn:")
+    .ThenSay("The turn would be {needed} long; Max Turn Length is {have}.",
+        OperatorText.Metres("needed", 55), OperatorText.Metres("have", 20))
+    .ThenSay("Take over manually at the end of this pass.")
+```
+
+`Tools/i18n-extract.py` puts each template given to `OperatorText.Say` and `.ThenSay` in
+`en.json` (only a string literal: a template built at run time is not found). The toast
+carries `Wire`; the page (`js/operator-text.js`) translates each sentence and fills in the
+values, a length (`Metres`) in the operator's units. `ToString()` is the English, for the log.
+A sentence with no values is the plain template, translated whole as any text.
+
 ## Not translated yet
 
-- Messages composed by the host (C#): status and error text, wizard step titles, fix
-  quality names. They pass through the same lookup, so they will translate once their
-  English text is added to `en.json`.
+- Messages composed by the host (C#) without `OperatorText`: status and error text, wizard
+  step titles, fix quality names. So far the U-turn planner's messages use it.
 - Unit symbols (`cm`, `km/h`, `ha`).
 
 ## Weblate setup (maintainers)

@@ -163,7 +163,7 @@ public sealed partial class YouTurnStateMachine
             open.Side?.CallOff();
             open.Side = null;
             var why = open.Why ?? new TurnRefusal(RefusalReason.TooLateToStart);
-            Settle(open, effects, "No U-turn: " + why.Sentence() + " Take over manually at the end of this pass.");
+            Settle(open, effects, NoTurnAtThisEnd(why));
         }
 
         if (!turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null && aligned && view.Planner is { } planner
@@ -221,13 +221,13 @@ public sealed partial class YouTurnStateMachine
                     _across = side.Answer!.Across;
                     if (_across == 0)
                     {
-                        Settle(end, effects, "No U-turn: there is no ground to work on either side of this pass - take over manually.");
+                        Settle(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
                         return;
                     }
                 }
                 if (_across == 0)
                 {
-                    Settle(end, effects, "No U-turn: there is no ground to work on either side of this pass - take over manually.");
+                    Settle(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
                     return;
                 }
                 view.IsWorked(on);
@@ -236,8 +236,8 @@ public sealed partial class YouTurnStateMachine
                 if (next.Candidates.Count == 0)
                 {
                     Settle(end, effects, next.End == OrderEnd.FieldDone
-                        ? "End of field reached"
-                        : "No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass.");
+                        ? OperatorText.Say("End of field reached")
+                        : OperatorText.Say("No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass."));
                     return;
                 }
                 end.Candidates = next.Candidates;
@@ -264,17 +264,22 @@ public sealed partial class YouTurnStateMachine
         _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates![end.Index].Stretch,
             question.Answer?.Refusal?.Sentence());
         if (++end.Index >= end.Candidates.Count)
-            Settle(end, effects, "No U-turn: " + (end.Why?.Sentence() ?? "no turn was found.") + " Take over manually at the end of this pass.");
+            Settle(end, effects, NoTurnAtThisEnd(end.Why));
     }
 
     /// <summary>No turn at this end: the operator is told why, with the sound, once for each end. An end
     /// is settled once (a stretch and the way it is driven), so after a move by hand the next end without a
     /// turn is told too, where the present method's sound waits for a turn to be built.</summary>
-    private void Settle(PlannedEnd end, YouTurnEffects effects, string why)
+    /// <summary>No turn at the end of this pass, and why.</summary>
+    private static OperatorText NoTurnAtThisEnd(TurnRefusal? why) =>
+        OperatorText.Say("No U-turn:").Then(why?.Text() ?? OperatorText.Say("No turn was found."))
+            .ThenSay("Take over manually at the end of this pass.");
+
+    private void Settle(PlannedEnd end, YouTurnEffects effects, OperatorText why)
     {
         end.Settled = true;
         _logger.LogDebug("[YouTurn] Planner: {Why}", why);
-        effects.StatusMessage = why;
+        effects.StatusMessage = why.Wire;
         _creationFailSounded = true;
         effects.TurnCreationFailedSound = true;
         effects.TellOperator = true;
@@ -431,18 +436,18 @@ public sealed partial class YouTurnStateMachine
         var effects = new YouTurnEffects { TellOperator = true };
         if (!isAutoSteerEngaged || ctx.SelectedTrack == null)
         {
-            effects.StatusMessage = "Enable autosteer first";
+            effects.StatusMessage = OperatorText.Say("Enable autosteer first").Wire;
             return effects;
         }
         if (turn.IsExecuting)
         {
-            effects.StatusMessage = "U-turn already in progress";
+            effects.StatusMessage = OperatorText.Say("U-turn already in progress").Wire;
             return effects;
         }
         var track = ctx.SelectedTrack;
         if (track.Points.Count < 2)
         {
-            effects.StatusMessage = "Invalid track";
+            effects.StatusMessage = OperatorText.Say("Invalid track").Wire;
             return effects;
         }
 
@@ -528,7 +533,7 @@ public sealed partial class YouTurnStateMachine
             if (ahead < 0)
             {
                 if (AskManualAgain(in ctx, view)) return;
-                TellManual(effects, "No U-turn: the tractor passed where the turn would start before it was found - press again.");
+                TellManual(effects, OperatorText.Say("No U-turn: the tractor passed where the turn would start before it was found - press again."));
                 return;
             }
             StartManualPlanned(track, guidance, turn, effects, view, answer, path, new NextStretch(lands, Opposite(_manualWay)));
@@ -538,14 +543,14 @@ public sealed partial class YouTurnStateMachine
         {
             // The field, the track or a setting changed while it was searched: asked of the planner made for them.
             if (view.Failure is { } failure)
-                TellManual(effects, "No U-turn: the turns could not be planned for this field - " + failure);
+                TellManual(effects, OperatorText.Say("No U-turn: the turns could not be planned for this field - {why}", OperatorText.Words("why", failure)));
             else if (!AskManualAgain(in ctx, view))
-                TellManual(effects, "No U-turn: the field or track changed while the turn was searched - press again.");
+                TellManual(effects, OperatorText.Say("No U-turn: the field or track changed while the turn was searched - press again."));
             return;
         }
         var why = question.Answer?.Refusal;
         _logger.LogDebug("[ManualYouTurn] Planner: no turn: {Why}", why?.Sentence());
-        TellManual(effects, "No U-turn: " + (why?.Sentence() ?? "no turn was found."));
+        TellManual(effects, OperatorText.Say("No U-turn:").Then(why?.Text() ?? OperatorText.Say("No turn was found.")));
     }
 
     private bool AskManualAgain(in TickContext ctx, IPlannerView view)
@@ -556,9 +561,9 @@ public sealed partial class YouTurnStateMachine
         return true;
     }
 
-    private static void TellManual(YouTurnEffects effects, string why)
+    private static void TellManual(YouTurnEffects effects, OperatorText why)
     {
-        effects.StatusMessage = why;
+        effects.StatusMessage = why.Wire;
         effects.TellOperator = true;
     }
 
