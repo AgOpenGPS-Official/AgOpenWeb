@@ -56,7 +56,7 @@ public sealed class PlannedTurnRig : IDisposable
     private readonly TurnPlannerService _service;
     private readonly TurnJudge _judge;
     private double _e, _n, _h;
-    private bool _executing;
+    private bool _executing, _reversing;
     private IReadOnlyList<Vec3>? _drivenPath;
     private int _fromPass, _sinceCompleted = -1;
 
@@ -73,7 +73,8 @@ public sealed class PlannedTurnRig : IDisposable
 
     /// <param name="inline">The planner answers on the cycle's thread, as asked (the default: a run is the same every
     /// time); false, on its own worker, as in the app, and its answers come on a later fix.</param>
-    public PlannedTurnRig(CorpusCase c, bool inline = true)
+    /// <param name="stanley">Steer with Stanley in place of pure pursuit.</param>
+    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false)
     {
         Case = c;
         _service = inline
@@ -90,6 +91,7 @@ public sealed class PlannedTurnRig : IDisposable
         cfg.Tool.IsToolTrailing = false; cfg.Tool.IsToolTBT = false; cfg.Tool.WorkingPointFromHitch = 0;
         cfg.Guidance.UTurnRadius = rig.Radius; cfg.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
         cfg.Guidance.UTurnStyle = 0;
+        cfg.Guidance.IsPurePursuit = !stanley;
         cfg.Connections.IsDualGps = true; cfg.Connections.AutoDualFix = false;
 
         var fence = c.Field.Fence.ToList();
@@ -198,6 +200,40 @@ public sealed class PlannedTurnRig : IDisposable
         return r;
     }
 
+    /// <summary>The tractor backed up straight for <paramref name="metres"/>, at the rig's speed, AutoSteer left on:
+    /// the operator reverses (the heading is the dual antenna's, the way the tractor faces).</summary>
+    public void Reverse(double metres)
+    {
+        _reversing = true;
+        try
+        {
+            for (double d = 0; d < metres; d += Step)
+            {
+                var r = Cycle();
+                if (r.YouTurnNotice is { Length: > 0 } note) Notices.Add((r.Guidance?.HowManyPathsAway ?? int.MinValue, note));
+                _e -= Math.Sin(_h) * Step; _n -= Math.Cos(_h) * Step;
+            }
+        }
+        finally { _reversing = false; }
+    }
+
+    /// <summary>The tractor put down on the turn planned ahead, <paramref name="metres"/> along its path, heading along
+    /// it: a turn joined part-way (an offset rig reaches its turn late, J8).</summary>
+    public void JoinPlannedTurn(double metres)
+    {
+        var path = Last?.YouTurn?.TurnPath ?? throw new InvalidOperationException("no turn planned");
+        double along = 0;
+        int i = 1;
+        for (; i < path.Count; i++)
+        {
+            along += Math.Sqrt((path[i].Easting - path[i - 1].Easting) * (path[i].Easting - path[i - 1].Easting)
+                + (path[i].Northing - path[i - 1].Northing) * (path[i].Northing - path[i - 1].Northing));
+            if (along >= metres) break;
+        }
+        var p = path[Math.Min(i, path.Count - 1)];
+        _e = p.Easting; _n = p.Northing; _h = p.Heading;
+    }
+
     /// <summary>Fixes until <paramref name="until"/> holds or <paramref name="max"/> fixes have gone; whether it held.</summary>
     public bool DriveUntil(Func<GpsCycleResult, bool> until, int max)
     {
@@ -219,7 +255,7 @@ public sealed class PlannedTurnRig : IDisposable
         double deg = _h * 180 / Math.PI % 360; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
         {
-            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = _e, Northing = _n, Heading = deg, Speed = SpeedKmh / 3.6 },
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = _e, Northing = _n, Heading = deg, Speed = SpeedKmh / 3.6 * (_reversing ? -1 : 1) },
             FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
             SentenceType = GpsSentenceType.Simulator, IsValid = true,
         });
