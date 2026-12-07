@@ -122,4 +122,26 @@ public class TrackPassWidthTests
         Assert.That(pass, Is.EqualTo(-4));
         Assert.That(nudge, Is.EqualTo(-0.5).Within(1e-9));
     }
+
+    [Test]
+    public void Swap_AB_of_a_track_with_a_width_not_kept_mirrors_it_in_the_implements_width()
+    {
+        // A width the field file does not keep (1.5 km) is no width for the track: mirrored in it, the
+        // swapped track was 1.5 km off and kept no width, and the next read put it on another pass.
+        UseImplement(3);
+        var vm = new MainViewModelBuilder().Build();
+        var selected = AB();
+        var other = AB(nudgeDistance: 3 * 3 + 0.5, passWidth: 1500);   // pass 3 of the drill, 0.5 m right
+        vm.SavedTracks.Add(selected);
+        vm.SavedTracks.Add(other);
+        vm.SelectedTrack = selected;
+
+        vm.SwapTrackABAt(1);
+
+        Assert.That(other.NudgeDistance, Is.EqualTo(-4 * 3 - 0.5).Within(1e-9));
+        Assert.That(other.PassWidth, Is.EqualTo(3).Within(1e-9));
+        var (pass, nudge) = TrackPassPosition.Read(other, 3);
+        Assert.That(pass, Is.EqualTo(-4));
+        Assert.That(nudge, Is.EqualTo(-0.5).Within(1e-9));
+    }
 }

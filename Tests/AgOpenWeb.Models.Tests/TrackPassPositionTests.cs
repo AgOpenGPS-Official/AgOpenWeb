@@ -125,6 +125,7 @@ public class TrackPassPositionTests
 
     [TestCase(0.0)]
     [TestCase(0.05)]   // under MinWidth: no implement set up
+    [TestCase(1500.0)] // a width not kept (MaxKept): a number typed wrong
     public void A_and_B_swapped_with_no_width_mirror_the_distance_and_keep_no_nudge(double width)
     {
         // A track with no width kept, swapped with no implement set up: the number is mirrored as a distance, with no
