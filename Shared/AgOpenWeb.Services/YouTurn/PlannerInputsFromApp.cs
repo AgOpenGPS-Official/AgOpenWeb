@@ -52,7 +52,6 @@ public static class PlannerInputsFromApp
             new PlannerField(fence, outer.IsHard, obstacles, workArea),
             new PlannerTrack(track.Points.ToList(), track.IsClosed, track.NoPassOffset, nudge, track.IsPivot),
             new PlannerRig(RigGeometry.Geometry(config.Vehicle, config.Tool, width), width - config.Tool.Overlap),
-            // Max Turn Length becomes the operator's U-turn setting later in Phase 2; until then the default.
-            new TurnSettings(guidance.UTurnRadius, guidance.UTurnDistanceFromBoundary, TurnSettings.DefaultMaxTurnLength));
+            new TurnSettings(guidance.UTurnRadius, guidance.UTurnDistanceFromBoundary, guidance.MaxTurnLength));
     }
 }

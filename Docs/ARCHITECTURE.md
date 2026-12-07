@@ -303,6 +303,7 @@ public class GuidanceConfig : ReactiveObject
     public double UTurnExtension { get; set; }
     public double UTurnDistanceFromBoundary { get; set; }
     public double UTurnSmoothing { get; set; }
+    public double MaxTurnLength { get; set; }   // the search planner's longest turn (planner switch)
 
     // Tram Lines
     public bool TramLinesEnabled { get; set; }

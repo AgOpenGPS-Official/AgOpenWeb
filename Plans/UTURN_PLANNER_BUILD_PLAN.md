@@ -570,6 +570,23 @@ None failed, so nothing was changed: the tests hold it.
 **2.5 The operator's words.** Every reason through `YouTurnEffects.TellOperator`, in `en.json`.
 The data for the warnings work is offered; the warnings are not built here.
 
+Built in three steps, each its own change: (a) Max Turn Length as the operator's setting, (b) every
+reason in `en.json`, (c) the open points of the walks (the moves by hand with nothing said, the
+landing 17 degrees off).
+
+*2.5a, Max Turn Length* (built). A U-turn setting (`GuidanceConfig.MaxTurnLength`, installed at 400 m,
+`TurnSettings.DefaultMaxTurnLength` the same constant): saved with the tool profile beside the other
+U-turn settings (a file without it reads the default), in the Config frame and on the U-turn page as
+"Max Turn Length", shown only when the host runs the planner (the Hello frame's planner bit, the
+`fs-no-planner` class), refused out of 10 m to 10 km with the reason (`VehicleToolLimits`), in the
+bug report's settings. The planner's inputs take it, and a change makes a new planner. A turn longer
+than the setting is refused naming it and the length needed (`PlannedTurnTests`).
+Its test found that the operator was told the nearest candidate's reason ("no turn fits", a stretch
+with no turn at any length) when every other was refused only for Max Turn Length: the setting was
+never named. When no candidate has a turn and one was refused only for its length, the operator is
+now told that, with the shortest length needed, so the setting is raised or the end driven by hand;
+else the nearest candidate's reason, as before.
+
 **2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
 written again as a test tool, and held against the plain walk of 1.1 field by field. A difference
 between the two is a fault of the wiring or of following, by construction. Big runs on spot.

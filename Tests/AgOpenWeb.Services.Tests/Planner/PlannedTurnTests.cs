@@ -113,4 +113,20 @@ public class PlannedTurnTests
         }
         Assert.That(told, Is.GreaterThanOrEqualTo(2), "at least two ends without a turn, one after the other");
     }
+
+    /// <summary>2.5: Max Turn Length is the operator's setting. A turn longer than it is not made, and the operator is
+    /// told the length the turn needs and the setting, so the setting is raised or the end driven by hand.</summary>
+    [Test]
+    public void A_turn_longer_than_the_operators_Max_Turn_Length_is_refused_naming_the_setting()
+    {
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"), configure: c => c.Guidance.MaxTurnLength = 12);
+        Assert.That(rig.Planner!.Inputs.Settings.MaxTurnLength, Is.EqualTo(12), "the setting is the planner's");
+        var all = rig.Planner.Stretches(-6);
+        var start = all[^1];
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.TurnPath is { Count: > 2 } || r.YouTurnNotice != null, 4000), Is.True);
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("Max Turn Length is 12 m"),
+            () => $"notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]; turn path {rig.Last?.YouTurn?.TurnPath?.Count}, executing {rig.Last?.YouTurn?.IsExecuting}, notice now '{rig.Last?.YouTurnNotice}'");
+        Assert.That(rig.Last!.YouTurn?.TurnPath, Is.Null, "no turn made");
+    }
 }

@@ -74,7 +74,8 @@ public sealed class PlannedTurnRig : IDisposable
     /// <param name="inline">The planner answers on the cycle's thread, as asked (the default: a run is the same every
     /// time); false, on its own worker, as in the app, and its answers come on a later fix.</param>
     /// <param name="stanley">Steer with Stanley in place of pure pursuit.</param>
-    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false)
+    /// <param name="configure">Settings of the operator's, set before the planner is made.</param>
+    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false, Action<ConfigurationStore>? configure = null)
     {
         Case = c;
         _service = inline
@@ -93,6 +94,7 @@ public sealed class PlannedTurnRig : IDisposable
         cfg.Guidance.UTurnStyle = 0;
         cfg.Guidance.IsPurePursuit = !stanley;
         cfg.Connections.IsDualGps = true; cfg.Connections.AutoDualFix = false;
+        configure?.Invoke(cfg);
 
         var fence = c.Field.Fence.ToList();
         _plane = new LocalPlane(new Wgs84(39.5, -8.0), new SharedFieldProperties());

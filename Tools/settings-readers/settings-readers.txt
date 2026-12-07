@@ -1796,6 +1796,17 @@ uturn.extension
   js       extension: used by no script; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
+uturn.maxTurnLength
+  writes   GuidanceConfig.MaxTurnLength
+  app      PlannerInputsFromApp.Build
+  app      TurnSettings (initializer)
+  app      UTurnPlannerLink.KeyOf
+  page     SceneProjector.BuildConfig -> MaxTurnLength
+  page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
+  js       maxTurnLength: used by no script; shown in index.html
+  save     ToolProfileJsonService, ToolProfileService
+
 uturn.radius
   writes   GuidanceConfig.UTurnRadius
   app      ContourStep.ProcessContour

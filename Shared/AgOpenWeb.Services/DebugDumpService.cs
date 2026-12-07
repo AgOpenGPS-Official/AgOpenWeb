@@ -461,7 +461,8 @@ public class DebugDumpService
                 store.Guidance.UTurnDistanceFromBoundary,
                 store.Guidance.UTurnStyle,
                 store.Guidance.UTurnSmoothing,
-                store.Guidance.UTurnCompensation
+                store.Guidance.UTurnCompensation,
+                store.Guidance.MaxTurnLength
             },
             // GPS / dual-antenna / heading settings (#157: a heading bug report had none of
             // these). ConnectionConfig also holds NTRIP and AgShare credentials — listed
