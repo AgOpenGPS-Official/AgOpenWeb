@@ -66,6 +66,10 @@ public static class WalkComparison
             if (piped.Refused.TryGetValue(i, out var refused) && refused.FirstOrDefault(r => r.Onto == to.ToString()) is { Onto: not null } no)
                 return F($"the app asked the plain walk's turn {On(no.At):F1} m on (the plain walk's leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on) and was refused it: {no.Why}");
         }
+        // The app turned onto a stretch that the plain walk, from where it asked, was refused.
+        if (i < piped.Steps.Count && piped.Steps[i] is { ByHand: false, To: { } onto } app && app.From == step.From && app.Way == step.Way
+            && table.Turn(new TurnRequest(table.PointOn(fromId.Pass, start, step.Way), fromId, step.Way, onto, app.LandWay)) is { Path: null } refusedPlain)
+            return F($"the plain walk was refused the app's turn onto {onto} from where it asked: {refusedPlain.Refusal?.Sentence()}");
         return null;
     }
 }

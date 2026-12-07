@@ -268,6 +268,23 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void A_step_parting_where_the_plain_walk_was_refused_the_apps_turn_is_explained()
+    {
+        // The app turned onto a stretch the plain walk, asking from where it was, was refused.
+        var planner = new RectanglePlanner();
+        var plain = PlainWalk.Run(planner, First, Along.WithTrack, Normal);
+        var step = plain.Steps[0];
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(step.From, step.Way, new StretchId(2, 0), Along.AgainstTrack, false));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("the plain walk was refused the app's turn"), d?.ToString());
+        // Not when the plain walk had the app's turn too: that is a difference to look at.
+        var same = new PipelineWalkResult();
+        same.Steps.Add(new WalkStep(step.From, step.Way, step.To, Along.WithTrack, false));
+        Assert.That(WalkComparison.First(planner, plain, same)?.Explained, Is.Null);
+    }
+
+    [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {
         var planner = new RectanglePlanner();   // 100 m wide, passes 12 m apart: passes 0 to 7
