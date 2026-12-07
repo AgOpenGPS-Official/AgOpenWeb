@@ -168,6 +168,22 @@ public class PlannedTurnTests
             () => $"neither a turn nor a word before the fence (fence distance {rig.FenceDistance:F1} m)");
     }
 
+    /// <summary>2.6, from the corpus walk (G33 neck, the one drive-out with nothing said left after the pass's heading):
+    /// AutoSteer engaged on pass -8 (the guidance's pick where the walk put the tractor on pass -7's 3.5 m stretch),
+    /// before pass -8's first stretch, which lies beyond the neck: the pass leaves the field on the way. Taken as driving
+    /// in from the headland, and 20 to 23 degrees off the pass (out of the alignment tolerance), nothing was told. The
+    /// way the tractor goes on AutoSteer is enough: the operator is told the pass leaves the field ahead.</summary>
+    [Test]
+    public void A_pass_leaving_the_field_before_its_first_stretch_is_told()
+    {
+        using var rig = new PlannedTurnRig(Case("G33 neck|Curve wave|3m-r6|soft|snake"));
+        var on = rig.Planner!.Stretches(-7)[0];
+        rig.PutAt(-8, rig.Planner.PointOn(-7, on.Entry(Along.WithTrack) + 1, Along.WithTrack));
+        rig.DriveUntil(r => r.YouTurnNotice != null || rig.FenceDistance < 0, 200);
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("leaves the field ahead"),
+            () => $"fence distance {rig.FenceDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
+    }
+
     /// <summary>The pass's heading is the planner's only where the planner has the pass: on AutoSteer forty passes
     /// out beyond the last pass with ground in the field, where it has no line, the tick goes on (the track's
     /// heading is taken).</summary>
