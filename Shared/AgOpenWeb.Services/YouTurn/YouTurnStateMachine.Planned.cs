@@ -73,6 +73,8 @@ public sealed partial class YouTurnStateMachine
     }
 
     private PlannedEnd? _plannedEnd;
+    // The stretch end the tractor was last found past (in a gap, or past the pass's last stretch), and the way: looked at once.
+    private (StretchId Behind, Along Way)? _pastSeen;
     // How far along the planner turn's path the tractor has come: the index of its nearest point.
     private int _pathProgress;
     // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
@@ -90,9 +92,19 @@ public sealed partial class YouTurnStateMachine
         _plannedEnd?.Question?.CallOff();
         _plannedEnd?.Side?.CallOff();
         _plannedEnd = null;
+        _pastSeen = null;
         _across = 0;
         _plannerTurnsMade = 0;
         _plannerTurn = false;
+    }
+
+    /// <summary>AutoSteer is off: the operator drives. An end told with no turn is asked again when AutoSteer is
+    /// engaged again, and told again if there is still none (the operator who drove round an obstacle and engaged
+    /// it again heard nothing on the way to that end). A turn planned is kept.</summary>
+    internal void AutoSteerOff()
+    {
+        if (_plannedEnd is { Settled: true, Accepted: false }) _plannedEnd = null;
+        _pastSeen = null;
     }
 
     /// <summary>The track's heading where the tractor is: the curve's local heading, or A to B for an AB line.</summary>
@@ -165,6 +177,27 @@ public sealed partial class YouTurnStateMachine
             var why = open.Why ?? new TurnRefusal(RefusalReason.TooLateToStart);
             Settle(open, effects, NoTurnAtThisEnd(why));
         }
+
+        // Past where a stretch of this pass ends, the way it is driven, with no turn from that end and nothing told of
+        // it: AutoSteer was engaged there (after a move by hand), and no end was asked. Past the last stretch, or in a
+        // gap that the fence or an obstacle crosses before the next stretch, the operator is told now, once. A gap
+        // the pass stays in the field through (only nearer the fence or an obstacle than the U-turn distance) is
+        // driven on to the stretch ahead, whose end is planned.
+        if (!turn.IsExecuting && _manualQuestion == null && aligned && view.Planner is { } planned
+            && here is { Kind: PlaceKind.BeforeStretch or PlaceKind.PastLastStretch } gap)
+        {
+            var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+            if (StretchBehind(planned, guidance.HowManyPathsAway, way, gap) is { } behind && _pastSeen != (behind.Id, way))
+            {
+                _pastSeen = (behind.Id, way);
+                bool settled = _plannedEnd is { Settled: true } told && ReferenceEquals(told.Planner, planned)
+                    && told.From == behind.Id && told.Way == way;
+                if (!settled && (gap.Kind == PlaceKind.PastLastStretch
+                        || LeavesFieldBefore(planned, guidance.HowManyPathsAway, way, gap, ctx.Boundary)))
+                    TellNoTurn(effects, PastTheEnd(behind.EndAhead(way).Cause));
+            }
+        }
+        else if (here is { Kind: PlaceKind.OnStretch }) _pastSeen = null;
 
         if (!turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null && aligned && view.Planner is { } planner
             && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
@@ -267,17 +300,71 @@ public sealed partial class YouTurnStateMachine
             Settle(end, effects, NoTurnAtThisEnd(end.Why));
     }
 
-    /// <summary>No turn at this end: the operator is told why, with the sound, once for each end. An end
-    /// is settled once (a stretch and the way it is driven), so after a move by hand the next end without a
-    /// turn is told too, where the present method's sound waits for a turn to be built.</summary>
     /// <summary>No turn at the end of this pass, and why.</summary>
     private static OperatorText NoTurnAtThisEnd(TurnRefusal? why) =>
         OperatorText.Say("No U-turn:").Then(why?.Text() ?? OperatorText.Say("No turn was found."))
             .ThenSay("Take over manually at the end of this pass.");
 
+    /// <summary>The tractor past the end of a stretch, and what ends it.</summary>
+    private static OperatorText PastTheEnd(EndCause cause) => cause switch
+    {
+        EndCause.Obstacle => OperatorText.Say("No U-turn: the tractor is past the end of this pass, at an obstacle - take over manually."),
+        EndCause.LineEnd => OperatorText.Say("No U-turn: the tractor is past the end of this pass, at the end of the track - take over manually."),
+        _ => OperatorText.Say("No U-turn: the tractor is past the end of this pass, at the boundary - take over manually."),
+    };
+
+    /// <summary>The stretch of <paramref name="pass"/> behind the tractor driving <paramref name="way"/> where it is
+    /// in a gap (the one before the stretch ahead) or past the last; none before the first stretch (driving in from
+    /// the headland) or on a pass with none.</summary>
+    private static Stretch? StretchBehind(ITurnPlanner planner, int pass, Along way, Place here)
+    {
+        var all = planner.Stretches(pass);
+        if (all.Count == 0) return null;
+        if (here.Kind == PlaceKind.PastLastStretch) return way == Along.WithTrack ? all[^1] : all[0];
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (all[i].Id != here.Stretch) continue;
+            int j = way == Along.WithTrack ? i - 1 : i + 1;
+            return j >= 0 && j < all.Count ? all[j] : null;
+        }
+        return null;
+    }
+
+    /// <summary>Driving <paramref name="way"/> on <paramref name="pass"/> from where the tractor is in a gap to the
+    /// stretch ahead, the pass leaves the field or crosses an obstacle (not a drive-through one): looked at every
+    /// metre, once for a gap. Not when the tractor is out of the field there: it is driving in (a job started in a
+    /// notch of the fence, J5).</summary>
+    private static bool LeavesFieldBefore(ITurnPlanner planner, int pass, Along way, Place here, Boundary? boundary)
+    {
+        if (boundary?.OuterBoundary is not { } outer) return false;
+        Stretch? ahead = null;
+        foreach (var s in planner.Stretches(pass)) if (s.Id == here.Stretch) ahead = s;
+        if (ahead == null) return false;
+        double from = here.S, to = ahead.Entry(way);
+        int steps = (int)Math.Ceiling(Math.Abs(to - from));
+        for (int i = 0; i <= steps; i++)
+        {
+            var p = planner.PointOn(pass, from + Math.Sign(to - from) * Math.Min(i, Math.Abs(to - from)), way);
+            bool outside = !outer.IsPointInside(p.Easting, p.Northing);
+            foreach (var inner in boundary.InnerBoundaries)
+                outside |= !inner.IsDriveThrough && inner.IsPointInside(p.Easting, p.Northing);
+            if (outside) return i > 0;
+        }
+        return false;
+    }
+
+    /// <summary>No turn at this end: the operator is told why, with the sound, once for each end. An end
+    /// is settled once (a stretch and the way it is driven), so after a move by hand the next end without a
+    /// turn is told too, where the present method's sound waits for a turn to be built.</summary>
     private void Settle(PlannedEnd end, YouTurnEffects effects, OperatorText why)
     {
         end.Settled = true;
+        TellNoTurn(effects, why);
+    }
+
+    /// <summary>The operator told there is no turn, with the sound.</summary>
+    private void TellNoTurn(YouTurnEffects effects, OperatorText why)
+    {
         _logger.LogDebug("[YouTurn] Planner: {Why}", why);
         effects.StatusMessage = why.Wire;
         _creationFailSounded = true;

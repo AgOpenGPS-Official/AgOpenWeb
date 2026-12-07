@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 to 2.4 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 to 2.5 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -528,7 +528,7 @@ one in 119 of the corpus) and is now held by tests (`PlannedTurnTests`, in `Plan
 After these the walks match the plain walk: 3,198 turns to 3,206, 526 moves by hand to 503, every
 field done, one turn judged a breach (a landing 17 degrees off the pass on a curve). The present
 walk's judge now excuses a turn between two short stretches with the planner on, as the plain walk's.
-**Open:** 5 of the 526 moves by hand came with nothing said. One is a gap between two stretches of a
+**Open** (done in 2.5c): 5 of the 526 moves by hand came with nothing said. One is a gap between two stretches of a
 pass at an obstacle, driven into on AutoSteer with a turn planned 224 m on (the planner knows the
 stretch ends there; the operator should be told); two look like an end told once and then reached
 again after a move by hand. Taken up with 2.5.
@@ -596,6 +596,21 @@ planner's automatic and manual turns is in `en.json` (`PlannerWordsTests`: both 
 as before); the page's side runs under node (`OperatorTextPageTests`). The present method's messages
 are not: they go with it (2.7). The data for the warnings work is the planner's place on the stretch
 (`Place`: where the stretch ends ahead and what ends it), already given each fix (2.2).
+
+*2.5c, the open points of the walks* (built). The sample walk through the pipeline (47 cases) was walked
+again with each move by hand marked told or not: 3 came with nothing said (the 2.5a and 2.5b changes took
+two), and the landing 17 degrees off did not come back (no turn breaks a rule). Two faults, each held by a
+test that failed before (`PlannedTurnTests`):
+- AutoSteer engaged past where a stretch ends was never told: no end is asked there. On G13 the tractor was
+  put past pass 70's last half metre, 2 m from the fence; on Tapada in the gap pass 92's first stretch
+  leaves at an obstacle, with the next stretch's turn planned 205 m on (the obstacle driven into on
+  AutoSteer of 2.3b). Past the last stretch, or in a gap that the fence or an obstacle crosses ahead of
+  the tractor, the end behind is now told once, naming what ends it. A gap the pass stays in the field
+  through is not (it is only nearer the fence or an obstacle than the U-turn distance), nor one the tractor
+  is out of the field in, driving in (J5's notch).
+- An end told with no turn stayed told after AutoSteer went off (Quinta Torta: told in the gap before an
+  obstacle, driven round by hand, AutoSteer on again on the same stretch, nothing said at its end). With
+  AutoSteer off an end told is forgotten, so it is asked again and told again if there is still no turn.
 
 **2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
 written again as a test tool, and held against the plain walk of 1.1 field by field. A difference
