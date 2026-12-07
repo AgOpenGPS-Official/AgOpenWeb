@@ -286,8 +286,10 @@ public sealed class TurnJudge
             Add("TIGHTER-THAN-RADIUS", _in.Settings.Radius - v.MinRadius, $"a bend of {v.MinRadius:F1} m radius, {_in.Settings.Radius:F1} m set");
 
         // Where it starts.
+        // Beside the pass carried on past its end: a turn may be taken up just past the end of the pass's line (G27).
         var start = from.Project(p[0].Easting, p[0].Northing);
-        if (start.Off > OnLine) Add("STARTS-OFF-PASS", start.Off, $"the path starts {start.Off:F2} m beside pass {turn.FromPass}");
+        double startOff = from.Beside(p[0].Easting, p[0].Northing);
+        if (startOff > OnLine) Add("STARTS-OFF-PASS", startOff, $"the path starts {startOff:F2} m beside pass {turn.FromPass}");
         if (turn.Tractor is { } t)
         {
             double behind = (from.Project(t.Easting, t.Northing).S - start.S) * (int)turn.Way;
@@ -406,6 +408,22 @@ public sealed class PassLine
             h = Math.Atan2(_pts[i + 1].Easting - _pts[i].Easting, _pts[i + 1].Northing - _pts[i].Northing);
         }
         return (s, Math.Sqrt(best), h);
+    }
+
+    /// <summary>How far beside the line a point lies, the line carried on straight past its ends: a point ahead of
+    /// an end, along the line's way there, is beside it by as much as it is off that way, not by its distance from
+    /// the end.</summary>
+    public double Beside(double e, double n)
+    {
+        var at = Project(e, n);
+        if (_pts.Count < 2) return at.Off;
+        foreach (var (a, b, past) in new[] { (_pts[0], _pts[1], at.S <= 0), (_pts[^1], _pts[^2], at.S >= Length) })
+        {
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, len = Math.Sqrt(de * de + dn * dn);
+            if (!past || len == 0 || (e - a.Easting) * de + (n - a.Northing) * dn >= 0) continue;
+            return Math.Abs((e - a.Easting) * dn - (n - a.Northing) * de) / len;
+        }
+        return at.Off;
     }
 
     /// <summary>The point <paramref name="s"/> metres along, with the line's heading there.</summary>

@@ -185,6 +185,30 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void A_turn_from_the_very_end_of_a_pass_starts_on_it()
+    {
+        // G27 neck: pass 1's stretch runs to the end of its line, and the turn is planned there. The walk judges the
+        // path from its first point ahead of the tractor (as the follower takes it up), half a metre past the line's
+        // end, beside the line's end carried on by some centimetres only.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G27 neck|Curve wave|3m-r6|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(1)[0];
+        var to = planner.Stretches(3)[0];
+        var answer = planner.Turn(new TurnRequest(planner.PointOn(1, from.From + 3, Along.AgainstTrack), from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var pose = planner.PointOn(1, from.From, Along.AgainstTrack);
+        var path = answer.Path!.SkipWhile(q => (q.Easting - pose.Easting) * Math.Sin(pose.Heading) + (q.Northing - pose.Northing) * Math.Cos(pose.Heading) < 0.25).ToList();
+        var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
+        var v = judge.Judge(new JudgedTurn(path, 1, Along.AgainstTrack, 3, Along.WithTrack, pose, runs));
+        Assert.That(judge.Line(1, Along.AgainstTrack).Project(path[0].Easting, path[0].Northing).S, Is.EqualTo(0), "the path starts past the line's end");
+        Assert.That(v.Breaches.Select(b => b.Rule), Does.Not.Contain("STARTS-OFF-PASS"), v.ToString());
+        // The same path a metre to the side starts beside the pass, past its end as well.
+        var aside = path.Select(q => new Vec3(q.Easting + Math.Cos(pose.Heading), q.Northing - Math.Sin(pose.Heading), q.Heading)).ToList();
+        var moved = judge.Judge(new JudgedTurn(aside, 1, Along.AgainstTrack, 3, Along.WithTrack, pose, runs));
+        Assert.That(moved.Breaches.Select(b => b.Rule), Does.Contain("STARTS-OFF-PASS"), moved.ToString());
+    }
+
+    [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
         var planner = new RectanglePlanner();
