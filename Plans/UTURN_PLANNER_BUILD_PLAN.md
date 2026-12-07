@@ -579,7 +579,13 @@ landing 17 degrees off).
 U-turn settings (a file without it reads the default), in the Config frame and on the U-turn page as
 "Max Turn Length", shown only when the host runs the planner (the Hello frame's planner bit, the
 `fs-no-planner` class), refused out of 10 m to 10 km with the reason (`VehicleToolLimits`), in the
-bug report's settings. The planner's inputs take it, and a change makes a new planner.
+bug report's settings. The planner's inputs take it, and a change makes a new planner. A turn longer
+than the setting is refused naming it and the length needed (`PlannedTurnTests`).
+Its test found that the operator was told the nearest candidate's reason ("no turn fits", a stretch
+with no turn at any length) when every other was refused only for Max Turn Length: the setting was
+never named. When no candidate has a turn and one was refused only for its length, the operator is
+now told that, with the shortest length needed, so the setting is raised or the end driven by hand;
+else the nearest candidate's reason, as before.
 
 **2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
 written again as a test tool, and held against the plain walk of 1.1 field by field. A difference

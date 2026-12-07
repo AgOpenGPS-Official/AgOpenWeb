@@ -59,6 +59,12 @@ public sealed partial class YouTurnStateMachine
         public PlannerQuestion? Question;
         public PlannerQuestion<FirstSide>? Side;
         public TurnRefusal? FirstRefusal;
+        /// <summary>The shortest of the turns refused only for Max Turn Length, if any was.</summary>
+        public TurnRefusal? TooLong;
+        /// <summary>What the operator is told when no candidate has a turn: a turn refused only for Max Turn Length
+        /// is said as that, the shortest one, so the operator raises the setting or drives there; else the reason for
+        /// the nearest candidate.</summary>
+        public TurnRefusal? Why => TooLong ?? FirstRefusal;
         /// <summary>A turn was taken, or the operator told there is none: nothing more is asked at this end.</summary>
         public bool Settled;
         public bool Accepted;
@@ -156,7 +162,7 @@ public sealed partial class YouTurnStateMachine
             open.Question = null;
             open.Side?.CallOff();
             open.Side = null;
-            var why = open.FirstRefusal ?? new TurnRefusal(RefusalReason.TooLateToStart);
+            var why = open.Why ?? new TurnRefusal(RefusalReason.TooLateToStart);
             Settle(open, effects, "No U-turn: " + why.Sentence() + " Take over manually at the end of this pass.");
         }
 
@@ -252,10 +258,13 @@ public sealed partial class YouTurnStateMachine
         }
         if (question.IsDropped) return; // asked again next fix, of the planner there is then
         end.FirstRefusal ??= question.Answer?.Refusal;
+        if (question.Answer?.Refusal is { Reason: RefusalReason.LongerThanMaxTurnLength } tooLong
+            && (end.TooLong == null || tooLong.Needed < end.TooLong.Needed))
+            end.TooLong = tooLong;
         _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates![end.Index].Stretch,
             question.Answer?.Refusal?.Sentence());
         if (++end.Index >= end.Candidates.Count)
-            Settle(end, effects, "No U-turn: " + (end.FirstRefusal?.Sentence() ?? "no turn was found.") + " Take over manually at the end of this pass.");
+            Settle(end, effects, "No U-turn: " + (end.Why?.Sentence() ?? "no turn was found.") + " Take over manually at the end of this pass.");
     }
 
     /// <summary>No turn at this end: the operator is told why, with the sound, once for each end. An end
