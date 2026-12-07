@@ -232,7 +232,7 @@ public class GeoJsonFieldServiceTests
 
         Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"nudge\"").Count, Is.Zero);
         Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"passWidth\"").Count, Is.EqualTo(1), "the first track's 8 m");
-        Assert.That(loaded[0].Nudge, Is.Null);
+        Assert.That((loaded[0].PassWidth, loaded[0].Nudge), Is.EqualTo((8.0, (double?)null)), "the 8 m kept, its nudge not");
         Assert.That((loaded[1].PassWidth, loaded[1].Nudge), Is.EqualTo((0.0, (double?)null)));
         Assert.That((loaded[2].PassWidth, loaded[2].Nudge), Is.EqualTo((0.0, (double?)null)));
         Assert.That(loaded.Select(t => t.NudgeDistance), Is.EqualTo(new[] { 1016.0, 3000.0, 0.2 }));
