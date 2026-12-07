@@ -140,7 +140,7 @@ internal sealed class UTurnPlannerLink : IPlannerView
             track, track?.Points, track?.Points.Count ?? 0, track?.IsClosed ?? false, track?.NoPassOffset ?? false, nudge,
             workHeadland, workHeadland?.Count ?? 0,
             c.ActualToolWidth, c.Tool.Overlap, RigGeometry.Stamp(c.Vehicle, c.Tool), c.Tool.Width,
-            g.UTurnRadius, g.UTurnDistanceFromBoundary);
+            g.UTurnRadius, g.UTurnDistanceFromBoundary, g.MaxTurnLength);
     }
 
     // Everything the inputs are built from, compared by reference where the object is replaced when it changes.
@@ -150,5 +150,5 @@ internal sealed class UTurnPlannerLink : IPlannerView
         object? Track, object? TrackPoints, int TrackCount, bool TrackClosed, bool NoPassOffset, double Nudge,
         object? WorkHeadland, int WorkHeadlandCount,
         double ToolWidth, double Overlap, int RigStamp, double StoredToolWidth,
-        double Radius, double FromBoundary);
+        double Radius, double FromBoundary, double MaxTurnLength);
 }

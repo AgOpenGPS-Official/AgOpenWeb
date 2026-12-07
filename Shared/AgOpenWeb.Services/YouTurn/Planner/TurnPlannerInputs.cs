@@ -70,8 +70,9 @@ public sealed record TurnSettings(
     public const double DefaultLandingRoom = 20.0;
 
     /// <summary>Max Turn Length as installed: longer than any turn of the spike's 181,000 (the
-    /// longest was 368 m; 99 % were under 136 m). The operator lowers it.</summary>
-    public const double DefaultMaxTurnLength = 400.0;
+    /// longest was 368 m; 99 % were under 136 m). The operator lowers it: the U-turn setting
+    /// (<see cref="Models.Configuration.GuidanceConfig.MaxTurnLength"/>) is installed with this value.</summary>
+    public const double DefaultMaxTurnLength = Models.Configuration.GuidanceConfig.DefaultMaxTurnLength;
 }
 
 /// <summary>

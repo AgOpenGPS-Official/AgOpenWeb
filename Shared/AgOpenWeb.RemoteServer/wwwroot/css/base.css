@@ -92,4 +92,5 @@ html.home-app { min-height: calc(100% + env(safe-area-inset-top, 0px)); }
 .fs-no-vt #ln-vt, .fs-no-vt .vt-card,
 .fs-no-webcards #ln-web, .fs-no-webcards .web-card,
 .fs-no-vt.fs-no-webcards .fs-cardpane,
-.fs-no-agshare .fs-agshare { display: none !important; }
+.fs-no-agshare .fs-agshare,
+.fs-no-planner .fs-planner { display: none !important; }

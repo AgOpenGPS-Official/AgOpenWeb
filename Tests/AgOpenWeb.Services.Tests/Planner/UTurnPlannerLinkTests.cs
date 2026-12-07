@@ -102,6 +102,22 @@ public class UTurnPlannerLinkTests
     }
 
     [Test]
+    public void Max_Turn_Length_is_the_operators_setting_and_a_change_makes_a_new_planner()
+    {
+        var (h, planner) = Harness();
+        using var _ = h;
+        var config = Models.Configuration.ConfigurationStore.Instance;
+        h.Drive(126, 127);
+        Assert.That(planner.Inputs!.Settings.MaxTurnLength, Is.EqualTo(config.Guidance.MaxTurnLength));
+
+        var first = planner.Inputs!;
+        config.Guidance.MaxTurnLength = 180;
+        h.Drive(127, 128);
+        Assert.That(planner.Inputs, Is.Not.SameAs(first));
+        Assert.That(planner.Inputs!.Settings.MaxTurnLength, Is.EqualTo(180));
+    }
+
+    [Test]
     public void The_field_gone_lets_the_planner_go()
     {
         var (h, planner) = Harness();

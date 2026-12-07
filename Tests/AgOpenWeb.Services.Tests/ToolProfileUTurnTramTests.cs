@@ -43,6 +43,7 @@ public class ToolProfileUTurnTramTests
         s.Guidance.UTurnDistanceFromBoundary = 6.5;
         s.Guidance.UTurnStyle = (int)YouTurnType.KStyle;
         s.Guidance.UTurnSmoothing = 22;
+        s.Guidance.MaxTurnLength = 250;
         s.Tram.TramWidth = 21.0;
         s.Guidance.TramPasses = 7;
         s.Guidance.TramDisplay = false;
@@ -58,6 +59,7 @@ public class ToolProfileUTurnTramTests
         Assert.That(d.Guidance.UTurnDistanceFromBoundary, Is.EqualTo(6.5));
         Assert.That(d.Guidance.UTurnStyle, Is.EqualTo((int)YouTurnType.KStyle));
         Assert.That(d.Guidance.UTurnSmoothing, Is.EqualTo(22));
+        Assert.That(d.Guidance.MaxTurnLength, Is.EqualTo(250));
         Assert.That(d.Tram.TramWidth, Is.EqualTo(21.0));
         Assert.That(d.Tram.IsOuterInverted, Is.True);
         Assert.That(d.Guidance.TramPasses, Is.EqualTo(7));
@@ -127,6 +129,7 @@ public class ToolProfileUTurnTramTests
             Assert.That(dst.Guidance.UTurnDistanceFromBoundary, Is.EqualTo(def.UTurnDistanceFromBoundary));
             Assert.That(dst.Guidance.UTurnStyle, Is.EqualTo(def.UTurnStyle));
             Assert.That(dst.Guidance.UTurnSmoothing, Is.EqualTo(def.UTurnSmoothing));
+            Assert.That(dst.Guidance.MaxTurnLength, Is.EqualTo(GuidanceConfig.DefaultMaxTurnLength));
             Assert.That(dst.Tram.TramWidth, Is.EqualTo(new TramConfig().TramWidth));
             Assert.That(dst.Guidance.TramPasses, Is.EqualTo(def.TramPasses));
             Assert.That(dst.Guidance.TramDisplay, Is.EqualTo(def.TramDisplay));
