@@ -87,6 +87,17 @@ public class VehicleToolHubPageTests
     }
 
     [Test]
+    public void A_name_typed_is_kept_even_when_it_is_the_name_picked()
+    {
+        // The box is the operator's once typed in, whatever it holds: here the same name the list
+        // showed, typed for New, and the list then moving back to the profile in use.
+        Assert.That(Run("""
+            open(); pick('tool', 'Boom'); type('tool', 'Boom'); close();
+            open(); out(`toolName=${HUB.toolName.value}`);
+            """), Is.EqualTo("toolName=Boom"));
+    }
+
+    [Test]
     public void A_profiles_frame_with_the_picker_closed_leaves_it_for_the_next_open()
     {
         Assert.That(Run("""
@@ -155,7 +166,7 @@ public class VehicleToolHubPageTests
             const close = () => { hub.classList.open = false; };
             const frame = p => { handlers.onProfiles(profilesFrame(p || {})); settingsFrame(); };   // as the page takes one
             const pick = (kind, name) => { const l = kind === 'veh' ? HUB.vehList : HUB.toolList; l.value = name; l.fire('change'); };
-            const type = (kind, name) => { (kind === 'veh' ? HUB.vehName : HUB.toolName).value = name; };
+            const type = (kind, name) => { const box = kind === 'veh' ? HUB.vehName : HUB.toolName; box.value = name; box.fire('input'); };
             const show = () => out(`veh=${HUB.vehList.value} tool=${HUB.toolList.value}`);
             const configure = kind => { document.getElementById(kind === 'vehicle' ? 'vth-vehconfig' : 'vth-toolconfig').fire('pointerdown'); out(' sent=' + sent.join(',')); };
             """);
