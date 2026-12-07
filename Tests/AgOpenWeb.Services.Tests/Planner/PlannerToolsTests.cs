@@ -209,6 +209,22 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void In_a_gap_the_walk_is_on_no_stretch()
+    {
+        // Tapada da Casa: pass 92's first stretch is 0.7 m, an obstacle crosses the pass after it, and the next stretch
+        // begins 86 m on. The walk's operator, told there is no turn, takes over at once off every stretch; in the gap
+        // it waited for the end of the stretch ahead, and drove onto the obstacle. Nor is the gap that stretch's ground.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1");
+        var table = TurnPlanner.Make(c.Inputs);
+        var next = table.Stretches(92)[1];
+        var gap = table.PointOn(92, next.Entry(Along.WithTrack) - 40, Along.WithTrack);
+        var inside = table.PointOn(92, next.Entry(Along.WithTrack) + 40, Along.WithTrack);
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, gap.Easting, gap.Northing, onIt: true), Is.Null);
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, gap.Easting, gap.Northing, onIt: false)?.Id, Is.EqualTo(next.Id));
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, inside.Easting, inside.Northing, onIt: true)?.Id, Is.EqualTo(next.Id));
+    }
+
+    [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
         var planner = new RectanglePlanner();

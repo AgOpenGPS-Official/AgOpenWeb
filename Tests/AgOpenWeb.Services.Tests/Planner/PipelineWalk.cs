@@ -202,11 +202,17 @@ public sealed class PipelineWalk
         return Math.Cos(line.Project(e, n).Heading - h) >= 0 ? Along.WithTrack : Along.AgainstTrack;
     }
 
-    private Stretch? StretchAt(int pass, Along way, double e, double n)
+    private Stretch? StretchAt(int pass, Along way, double e, double n, bool onIt = false) => StretchAt(_table, pass, way, e, n, onIt);
+
+    /// <summary>The stretch of <paramref name="pass"/> at (<paramref name="e"/>, <paramref name="n"/>): with
+    /// <paramref name="onIt"/>, only the one the tractor is on; else also the one ahead of it in a gap (a turn's landing
+    /// may be a little short of its stretch).</summary>
+    internal static Stretch? StretchAt(ITurnPlanner table, int pass, Along way, double e, double n, bool onIt)
     {
-        if (_table.PassRange is not { } r || pass < r.Lowest || pass > r.Highest) return null;
-        var place = _table.Locate(new Vec2(e, n), pass, way);
-        return place.Stretch is { } id ? _table.Stretches(id.Pass).FirstOrDefault(q => q.Id == id) : null;
+        if (table.PassRange is not { } r || pass < r.Lowest || pass > r.Highest) return null;
+        var place = table.Locate(new Vec2(e, n), pass, way);
+        if (onIt && place.Kind != PlaceKind.OnStretch) return null;
+        return place.Stretch is { } id ? table.Stretches(id.Pass).FirstOrDefault(q => q.Id == id) : null;
     }
 
     private PipelineWalkResult Walk(StretchId startId, Along startWay, int across, bool byHand)
@@ -367,14 +373,14 @@ public sealed class PipelineWalk
             // on, or at once on none, as the plain walk goes on by hand from the end of a stretch with no turn. Leaving
             // the stretch told of is looked at first: the app may tell of the next stretch's end on that same fix.
             if (executing) toldOn = null;
-            if (toldOn is { } left && StretchAt(pass, way, e, n)?.Id != left)
+            if (toldOn is { } left && StretchAt(pass, way, e, n, onIt: true)?.Id != left)
             {
                 if (GoByHand("told: " + toldNote, left, toldWay)) continue;
                 break;
             }
             if (_planner != null && r.YouTurnNotice is { Length: > 0 } && !executing)
             {
-                toldOn = StretchAt(pass, way, e, n)?.Id; toldWay = way; toldNote = lastNote;
+                toldOn = StretchAt(pass, way, e, n, onIt: true)?.Id; toldWay = way; toldNote = lastNote;
                 res.Events.Add(FormattableString.Invariant($"{c} TOLD taken for {(toldOn?.ToString() ?? "no stretch")} {toldWay}"));
                 if (toldOn == null) { if (GoByHand("told: " + toldNote)) continue; break; }
             }
@@ -384,7 +390,7 @@ public sealed class PipelineWalk
             if (work)
             {
                 _track.MarkPathWorked(pass);
-                if (StretchAt(pass, way, e, n) is { } st)
+                if (StretchAt(pass, way, e, n, onIt: true) is { } st)
                 {
                     on = st.Id;
                     double had = metres.GetValueOrDefault(st.Id), got = metres[st.Id] = Math.Min(st.Length, had + Step);
