@@ -117,6 +117,31 @@ public class PlannerToolsTests
         Assert.That(With(18, 180).Breaches.Select(b => b.Rule), Does.Contain("LANDS-WITHOUT-ROOM"));
     }
 
+    /// <summary>2.6, from the corpus walk (G06 slant, one turn in six modes): the app drives the planner's path with a
+    /// lead-out of up to 10 m along the pass landed on. Where that pass's line has a corner (11 degrees, near its end),
+    /// the metre of the lead-out across it runs between the two headings, more than the leg's 3 degrees off either, and
+    /// the judge took the landing to be at the corner: 4 m of room where the planner's path has 9.5. A lead-out along
+    /// the pass is the leg.</summary>
+    [Test]
+    public void A_lead_out_over_a_corner_of_the_pass_is_the_leg_landed_on()
+    {
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G06 slant|Curve wave|3m-r6|hard|normal");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(-51)[0];
+        var to = planner.Stretches(-50)[0];
+        var pose = planner.PointOn(-51, 489.7, Along.AgainstTrack);
+        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
+        var bare = judge.Judge(new JudgedTurn(answer.Path!, -51, Along.AgainstTrack, -50, Along.WithTrack, pose, runs));
+        var path = answer.Path!.ToList();
+        for (double d = 1; d <= Math.Min(10, to.To - answer.LandsAt); d += 1)
+            path.Add(planner.PointOn(-50, answer.LandsAt + d, Along.WithTrack));
+        var led = judge.Judge(new JudgedTurn(path, -51, Along.AgainstTrack, -50, Along.WithTrack, pose, runs));
+        Assert.That(bare.Breaches, Is.Empty, bare.ToString());
+        Assert.That(led.LandRoom, Is.EqualTo(bare.LandRoom).Within(0.5), led.ToString());
+    }
+
     [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
