@@ -65,8 +65,10 @@ public sealed class PlannedTurnRig : IDisposable
     public ITurnPlanner? Planner => _service.Planner;
     public GpsCycleResult? Last { get; private set; }
     public List<DrivenTurn> Turns { get; } = new();
-    /// <summary>Every notice the operator was given, with the pass the guidance was on.</summary>
+    /// <summary>Every notice the operator was given, in English, with the pass the guidance was on.</summary>
     public List<(int Pass, string Text)> Notices { get; } = new();
+    /// <summary>Every notice as the toast carries it to the page (<see cref="OperatorText.Wire"/>).</summary>
+    public List<string> RawNotices { get; } = new();
     internal GpsPipelineService Pipeline => _pipeline;
     /// <summary>The planner's service: on its own worker when the rig was made with <c>inline: false</c>.</summary>
     internal TurnPlannerService Service => _service;
@@ -171,7 +173,7 @@ public sealed class PlannedTurnRig : IDisposable
     public GpsCycleResult Fix()
     {
         var r = Cycle();
-        if (r.YouTurnNotice is { Length: > 0 } note) Notices.Add((r.Guidance?.HowManyPathsAway ?? int.MinValue, note));
+        Note(r);
         var yt = r.YouTurn;
         bool nowExecuting = yt?.IsExecuting == true;
         if (nowExecuting && !_executing && yt!.TurnPath is { Count: > 2 } path) { _drivenPath = path.ToList(); _fromPass = r.Guidance?.HowManyPathsAway ?? 0; }
@@ -212,7 +214,7 @@ public sealed class PlannedTurnRig : IDisposable
             for (double d = 0; d < metres; d += Step)
             {
                 var r = Cycle();
-                if (r.YouTurnNotice is { Length: > 0 } note) Notices.Add((r.Guidance?.HowManyPathsAway ?? int.MinValue, note));
+                Note(r);
                 _e -= Math.Sin(_h) * Step; _n -= Math.Cos(_h) * Step;
             }
         }
@@ -234,6 +236,13 @@ public sealed class PlannedTurnRig : IDisposable
         }
         var p = path[Math.Min(i, path.Count - 1)];
         _e = p.Easting; _n = p.Northing; _h = p.Heading;
+    }
+
+    private void Note(GpsCycleResult r)
+    {
+        if (r.YouTurnNotice is not { Length: > 0 } note) return;
+        RawNotices.Add(note);
+        Notices.Add((r.Guidance?.HowManyPathsAway ?? int.MinValue, OperatorText.English(note)));
     }
 
     /// <summary>Fixes until <paramref name="until"/> holds or <paramref name="max"/> fixes have gone; whether it held.</summary>

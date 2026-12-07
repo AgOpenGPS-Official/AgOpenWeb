@@ -587,6 +587,16 @@ never named. When no candidate has a turn and one was refused only for its lengt
 now told that, with the shortest length needed, so the setting is raised or the end driven by hand;
 else the nearest candidate's reason, as before.
 
+*2.5b, the operator's words* (built). What the planner tells the operator is made with `OperatorText`
+(`AgOpenWeb.Models`): sentences, each a literal template with named values (a length in metres).
+`Tools/i18n-extract.py` collects the templates from the C# code into `en.json`; the toast carries
+the sentences and values, and the page translates each sentence and shows a length in the operator's
+units (`js/operator-text.js`). Every refusal reason (`TurnRefusal.Text()`) and every message of the
+planner's automatic and manual turns is in `en.json` (`PlannerWordsTests`: both fail with `en.json`
+as before); the page's side runs under node (`OperatorTextPageTests`). The present method's messages
+are not: they go with it (2.7). The data for the warnings work is the planner's place on the stretch
+(`Place`: where the stretch ends ahead and what ends it), already given each fix (2.2).
+
 **2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
 written again as a test tool, and held against the plain walk of 1.1 field by field. A difference
 between the two is a fault of the wiring or of following, by construction. Big runs on spot.
