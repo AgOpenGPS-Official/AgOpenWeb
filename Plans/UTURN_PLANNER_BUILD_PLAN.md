@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2 and 2.3 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 to 2.4 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -555,6 +555,18 @@ it), from where the tractor joins the path, and it takes backing up. Tests, fail
 manual turns in a row; a turn joined 17 m along its path; 7 m backed up mid-turn (T8). If turns
 may not cross themselves, the follower is not changed.
 
+*Built: the tests; the follower is not changed.* The three findings were the spike's follower, which
+kept how far along a turn the tractor was and looked only ahead of it. The app's follower
+(`YouTurnGuidanceService`) keeps nothing: each fix it takes the nearest point of the whole path, and
+where two legs of the path come near each other, the one whose heading matches the tractor's (pure
+pursuit); a planner turn completes by the tractor's progress along it, looked for a little ahead of
+the last, which catches up within a fix or two (2.3b). In the app's pipeline on corpus fields
+(`PlannedTurnFollowingTests`, `PlannedManualTurnTests`), with pure pursuit and with Stanley: two
+manual turns in a row are each driven to their end; a turn joined 17 m along its path is driven to
+its end, not complete at once; a turn over its own line (Tapada, a 3 m rig skipping one pass), backed
+up 7 m at a quarter, half and three quarters of its length, is not dropped and lands on its pass.
+None failed, so nothing was changed: the tests hold it.
+
 **2.5 The operator's words.** Every reason through `YouTurnEffects.TellOperator`, in `en.json`.
 The data for the warnings work is offered; the warnings are not built here.
 
@@ -633,5 +645,9 @@ again as the planner's rules.
 - **A manual turn with no field** (from the present tests, 1.8): the present method makes one;
   the planner is made for a field. Until 2.7 the present manual turn answers there (2.3c); what answers
   once the present builder is removed is still to be decided.
+- **A manual turn's answer has under a second** (2.3c): the turn leaves the pass 2 m ahead of where it
+  was asked, so at 9 km/h the planner's worker has some 0.8 s to answer before the tractor is past it
+  (then it is asked again, three times at most). The Pi check of "Phase 2 is done when" measures the
+  manual turn's answer too; if it is late there, the turn is asked from where the tractor will be.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.
