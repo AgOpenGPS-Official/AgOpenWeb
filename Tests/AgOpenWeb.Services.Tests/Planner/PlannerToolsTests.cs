@@ -143,6 +143,27 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void A_lead_out_ending_past_a_corner_of_the_pass_lands_along_it()
+    {
+        // G08: the lead-out on pass -15 ends a metre past a corner of 14 degrees in the pass's line. Its last step
+        // runs between the line's headings either side of the corner, as the pass does.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G08 endbay|Curve wave|6m-r6|hard|alt1");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(-17)[0];
+        var to = planner.Stretches(-15)[0];
+        var pose = planner.PointOn(-17, 445.6, Along.WithTrack);
+        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.WithTrack, to.Id, Along.AgainstTrack));
+        var runs = JudgedTurn.ShortRuns(from, Along.WithTrack, to, Along.AgainstTrack);
+        var path = answer.Path!.ToList();
+        for (double d = 1; d <= Math.Min(10, answer.LandsAt - to.From); d += 1)
+            path.Add(planner.PointOn(-15, answer.LandsAt - d, Along.AgainstTrack));
+        var led = judge.Judge(new JudgedTurn(path, -17, Along.WithTrack, -15, Along.AgainstTrack, pose, runs));
+        Assert.That(led.LandOff, Is.LessThan(0.01), led.ToString());
+        Assert.That(led.Breaches, Is.Empty, led.ToString());
+    }
+
+    [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
         var planner = new RectanglePlanner();

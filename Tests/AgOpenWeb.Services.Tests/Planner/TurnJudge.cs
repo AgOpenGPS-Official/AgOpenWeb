@@ -299,8 +299,13 @@ public sealed class TurnJudge
         int back = p.Count - 2;
         while (back > 0 && Dist(p[back], p[^1]) < 1) back--;
         double endH = Math.Atan2(p[^1].Easting - p[back].Easting, p[^1].Northing - p[back].Northing);
-        double wantH = end.Heading + (turn.LandWay == Along.WithTrack ? 0 : Math.PI);
-        v.LandAcrossDeg = Math.Abs(Math.IEEERemainder(endH - wantH, 2 * Math.PI)) * 180 / Math.PI;
+        // The pass's way at both ends of that last step: a step over a corner of the pass's line runs between the two,
+        // as the pass itself does, and is across only by as much as it is outside them.
+        double landTurn = turn.LandWay == Along.WithTrack ? 0 : Math.PI;
+        double want0 = to.Project(p[back].Easting, p[back].Northing).Heading + landTurn, want1 = end.Heading + landTurn;
+        static double Apart(double x, double y) => Math.Abs(Math.IEEERemainder(x - y, 2 * Math.PI));
+        double across = Apart(endH, want0) + Apart(endH, want1) <= Apart(want0, want1) + 1e-9 ? 0 : Math.Min(Apart(endH, want0), Apart(endH, want1));
+        v.LandAcrossDeg = across * 180 / Math.PI;
         if (v.LandAcrossDeg > 10) Add("LANDS-ACROSS", v.LandAcrossDeg, $"the path ends {v.LandAcrossDeg:F0} degrees off the way pass {turn.ToPass} is driven");
         double s0 = to.Project(p[join].Easting, p[join].Northing).S, room = 0;
         for (; room < 10 * _in.Settings.LandingRoom; room += 0.5)
