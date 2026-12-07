@@ -184,6 +184,24 @@ public class PlannedTurnTests
             () => $"fence distance {rig.FenceDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
     }
 
+    /// <summary>2.6, from the corpus walk (Tapada da Casa and 32 more fields: the tractor drove onto an obstacle or out of
+    /// the field on AutoSteer): put a metre into a short stretch, the tractor was past its end before every turn from it
+    /// was asked. The end was settled there with "take over manually at the end of this pass", which was behind the
+    /// tractor, and an obstacle a few metres ahead. Past the end, in a gap the obstacle crosses, the operator is told
+    /// that the tractor is past the end, at the obstacle.</summary>
+    [Test]
+    public void An_end_settled_once_past_it_in_front_of_an_obstacle_says_so()
+    {
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1"));
+        var on = rig.Planner!.Stretches(92)[0];
+        Assume.That(on.EndAhead(Along.WithTrack).Cause, Is.EqualTo(EndCause.Obstacle));
+        rig.PutAt(92, rig.Planner.PointOn(92, on.Entry(Along.WithTrack) + 0.1, Along.WithTrack));
+        rig.DriveUntil(r => r.YouTurnNotice != null || rig.ObstacleDistance < 0, 200);
+        Assert.That(rig.ObstacleDistance, Is.GreaterThan(0), "told before the obstacle");
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("past the end of this pass, at an obstacle"),
+            () => $"stretch {on.From:F1} to {on.To:F1}, obstacle distance {rig.ObstacleDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
+    }
+
     /// <summary>2.6, from the corpus walk (Quinta Torta, six drive-outs with nothing said): put on pass 60's 12 m
     /// stretch at the bend, the guidance took pass 61, which has no stretch (it is only in the headland). Nothing was
     /// asked or told, and the tractor drove out of the field on AutoSteer. A pass with no stretch is told, once.</summary>

@@ -284,6 +284,7 @@ public sealed class PlannedTurnRig : IDisposable
 
     public bool AutoSteerOn => _pipeline.IsAutoSteerEngaged;
     public double FenceDistance => _judge.FenceDistance(_e, _n);
+    public double ObstacleDistance => _judge.ObstacleDistance(_e, _n);
     public Vec2 Position => new(_e, _n);
     /// <summary>The tractor's heading, radians clockwise from north.</summary>
     public double Heading => _h;
