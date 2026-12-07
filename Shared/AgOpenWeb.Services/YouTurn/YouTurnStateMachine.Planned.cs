@@ -134,8 +134,9 @@ public sealed partial class YouTurnStateMachine
         var here = view.Here;
         // Aligned with the pass the tractor is on, as the planner has it: on a curve a pass far from the reference
         // runs another way than the curve's nearest point (G25's tip: 26 degrees on a pass 164 m out), and taken as
-        // not aligned the tractor drove out of the field on AutoSteer with nothing asked or told.
-        double passHeading = here != null && view.Planner is { } located
+        // not aligned the tractor drove out of the field on AutoSteer with nothing asked or told. On a pass with no
+        // stretch the track's heading: the planner has no line for a pass far outside the field.
+        double passHeading = here is { Kind: not PlaceKind.NoStretch } && view.Planner is { } located
             ? located.PointOn(guidance.HowManyPathsAway, here.S, Along.WithTrack).Heading
             : abHeading;
         double headingDiff = headingRadians - passHeading;

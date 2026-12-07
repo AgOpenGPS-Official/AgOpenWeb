@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using AgOpenWeb.Models.Base;
 using AgOpenWeb.Services.YouTurn.Planner;
 
 namespace AgOpenWeb.Services.Tests.Planner;
@@ -165,6 +166,24 @@ public class PlannedTurnTests
         rig.DriveUntil(r => r.YouTurn?.TurnPath is { Count: > 2 } || r.YouTurnNotice != null || rig.FenceDistance < 0, 400);
         Assert.That(rig.Last!.YouTurn?.TurnPath is { Count: > 2 } || rig.Notices.Count > 0, Is.True,
             () => $"neither a turn nor a word before the fence (fence distance {rig.FenceDistance:F1} m)");
+    }
+
+    /// <summary>The pass's heading is the planner's only where the planner has the pass: on AutoSteer forty passes
+    /// out beyond the last pass with ground in the field, where it has no line, the tick goes on (the track's
+    /// heading is taken).</summary>
+    [Test]
+    public void AutoSteer_on_a_pass_the_planner_has_no_line_for_goes_on()
+    {
+        using var rig = new PlannedTurnRig(Case("Baetas|1 Principal AB 8 deg|3m-r6|soft|normal"));
+        int last = rig.Planner!.PassRange!.Value.Highest;
+        var s = rig.Planner.Stretches(last)[0];
+        double mid = (s.From + s.To) / 2;
+        var a = rig.Planner.PointOn(last, mid, Along.WithTrack);
+        var b = rig.Planner.PointOn(last - 1, mid, Along.WithTrack);
+        var far = new Vec3(a.Easting + 40 * (a.Easting - b.Easting), a.Northing + 40 * (a.Northing - b.Northing), a.Heading);
+        rig.PutAt(last + 40, far);
+        rig.DriveUntil(_ => false, 20);
+        Assert.That(rig.CycleErrors, Is.Empty, () => string.Join("\n", rig.CycleErrors.Select(e => e.Message)));
     }
 
     /// <summary>2.5c: an end told with no turn, then AutoSteer off (the operator takes over: round an obstacle on

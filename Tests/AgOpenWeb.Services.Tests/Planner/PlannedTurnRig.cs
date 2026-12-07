@@ -19,6 +19,7 @@ using AgOpenWeb.Services.Tool;
 using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
 using AgOpenWeb.Services.YouTurn.Planner;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using TrackModel = AgOpenWeb.Models.Track.Track;
@@ -69,6 +70,21 @@ public sealed class PlannedTurnRig : IDisposable
     public List<(int Pass, string Text)> Notices { get; } = new();
     /// <summary>Every notice as the toast carries it to the page (<see cref="OperatorText.Wire"/>).</summary>
     public List<string> RawNotices { get; } = new();
+
+    /// <summary>Every cycle that failed (the pipeline logs the exception and goes on).</summary>
+    public IReadOnlyList<Exception> CycleErrors => _errors.Errors;
+    private readonly ErrorLog _errors = new();
+
+    private sealed class ErrorLog : ILogger<GpsPipelineService>
+    {
+        public readonly List<Exception> Errors = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error && exception != null) Errors.Add(exception);
+        }
+    }
     internal GpsPipelineService Pipeline => _pipeline;
     /// <summary>The planner's service: on its own worker when the rig was made with <c>inline: false</c>.</summary>
     internal TurnPlannerService Service => _service;
@@ -113,7 +129,7 @@ public sealed class PlannedTurnRig : IDisposable
                 new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, cfg),
                 NullLogger<YouTurnStateMachine>.Instance, cfg),
             Substitute.For<IAudioService>(), _intents, new GpsHeadingFusionService(cfg),
-            NullLogger<GpsPipelineService>.Instance, cfg, new PositionEstimator(), _service);
+            _errors, cfg, new PositionEstimator(), _service);
         _pipeline.SetLocalPlane(_plane);
         _pipeline.SynchronousMode = true;
         _pipeline.CycleCompleted += r => Last = r;
@@ -162,6 +178,19 @@ public sealed class PlannedTurnRig : IDisposable
         _e = p.Easting; _n = p.Northing; _h = p.Heading;
         for (int i = 0; i < 3; i++) Cycle();
         if (arrowLeft is { } left) _pipeline.SetNextUTurnDirectionLeftOverride(left);
+        _pipeline.SetAutoSteerEngaged(true);
+        _executing = false; _drivenPath = null; _sinceCompleted = -1;
+    }
+
+    /// <summary>The tractor put at <paramref name="pose"/> with the guidance on <paramref name="pass"/>, AutoSteer off
+    /// for three fixes and then on: a pass the planner need not have (the operator's lateral move takes the line there).</summary>
+    public void PutAt(int pass, Vec3 pose)
+    {
+        _pipeline.SetAutoSteerEngaged(false);
+        _intents.RequestClearYouTurn();
+        _pipeline.SetActiveTrack(_track, pass, 0);
+        _e = pose.Easting; _n = pose.Northing; _h = pose.Heading;
+        for (int i = 0; i < 3; i++) Cycle();
         _pipeline.SetAutoSteerEngaged(true);
         _executing = false; _drivenPath = null; _sinceCompleted = -1;
     }
