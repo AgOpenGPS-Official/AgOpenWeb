@@ -44,17 +44,28 @@ public static class WalkComparison
     /// <summary>Why the plain walk's step <paramref name="i"/> is one the app was not to take, or null.</summary>
     private static string? Explain(ITurnPlanner table, WalkResult plain, PipelineWalkResult piped, int i)
     {
-        if (i >= plain.Steps.Count || plain.Steps[i].ByHand || !piped.AskedFrom.TryGetValue(i, out var asked)) return null;
+        if (i >= plain.Steps.Count || plain.Steps[i].From is not { } fromId) return null;
         var step = plain.Steps[i];
-        var turn = plain.Turns[plain.Steps.Take(i).Count(s => !s.ByHand)];
-        var from = table.Stretches(step.From!.Value.Pass).First(s => s.Id == step.From);
-        var again = table.Turn(new TurnRequest(asked, from.Id, step.Way, step.To!.Value, step.LandWay));
-        if (again.Path != null) return null;
-        // How far along the stretch the app asked, from where the plain walk asked.
+        var from = table.Stretches(fromId.Pass).FirstOrDefault(s => s.Id == fromId);
+        if (from == null) return null;
+        // Where the plain walk asked: where its last turn landed, or the stretch's entry.
         double start = i > 0 && !plain.Steps[i - 1].ByHand
             ? plain.Turns[plain.Steps.Take(i - 1).Count(s => !s.ByHand)].Answer.LandsAt
             : from.Entry(step.Way);
-        double at = table.Locate(new Vec2(asked.Easting, asked.Northing), from.Id.Pass, step.Way).S;
-        return F($"asked {Math.Abs(at - start):F1} m on (the plain walk's turn leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on): {again.Refusal?.Sentence()}");
+        double On(Vec3 at) => Math.Abs(table.Locate(new Vec2(at.Easting, at.Northing), fromId.Pass, step.Way).S - start);
+
+        if (!step.ByHand && step.To is { } to)
+        {
+            var turn = plain.Turns[plain.Steps.Take(i).Count(s => !s.ByHand)];
+            // The plain walk's turn, asked again from where the app first asked, is refused.
+            if (piped.AskedFrom.TryGetValue(i, out var asked)
+                && table.Turn(new TurnRequest(asked, from.Id, step.Way, to, step.LandWay)) is { Path: null } again)
+                return F($"asked {On(asked):F1} m on (the plain walk's turn leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on): {again.Refusal?.Sentence()}");
+            // The app asks one stretch a fix, the later ones from further on: it asked the plain walk's turn itself and
+            // was refused it.
+            if (piped.Refused.TryGetValue(i, out var refused) && refused.FirstOrDefault(r => r.Onto == to.ToString()) is { Onto: not null } no)
+                return F($"the app asked the plain walk's turn {On(no.At):F1} m on (the plain walk's leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on) and was refused it: {no.Why}");
+        }
+        return null;
     }
 }

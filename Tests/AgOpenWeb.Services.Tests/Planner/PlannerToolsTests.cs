@@ -249,6 +249,24 @@ public class PlannerToolsTests
 
     // ── The plain walk ──────────────────────────────────────────────────────────────────────────
 
+    // ── The comparison of the two walks ─────────────────────────────────────────────────────────
+
+    [Test]
+    public void A_step_parting_where_the_app_was_refused_the_plain_walks_turn_is_explained()
+    {
+        // The app asks one stretch a fix: the plain walk's turn was asked from further on than the plain walk asked it,
+        // and refused. The app's own refusal says so.
+        var planner = new RectanglePlanner();
+        var plain = PlainWalk.Run(planner, First, Along.WithTrack, Normal);
+        var step = plain.Steps[0];
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(step.From, step.Way, new StretchId(1, 0), Along.WithTrack, true, "told"));
+        var at = planner.PointOn(0, 190, Along.WithTrack);
+        piped.Refused[0] = new() { (step.To!.Value.ToString(), at, "The tractor is too near the end of the pass to start the turn.") };
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("the app asked the plain walk's turn"), d?.ToString());
+    }
+
     [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {

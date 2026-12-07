@@ -57,6 +57,10 @@ public sealed class PipelineWalkResult
     /// <summary>Where the app first asked its planner for a turn before each step (keyed by the step's index), as the
     /// tractor was then: where a step parted from the plain walk's, the plain walk's turn is asked again from here.</summary>
     public Dictionary<int, Vec3> AskedFrom { get; } = new();
+    /// <summary>The turns the app's planner refused before each step (keyed by the step's index): the stretch asked for
+    /// (as the app names it), where the tractor was, and why. The app asks one stretch a fix, the later ones from
+    /// further on.</summary>
+    public Dictionary<int, List<(string Onto, Vec3 At, string Why)>> Refused { get; } = new();
     /// <summary>How the app's own notices read, with how often each came.</summary>
     public Dictionary<string, int> Notices { get; } = new();
     /// <summary>Turns abandoned by hand while driven (left the field by 30 m, or not done in a kilometre).</summary>
@@ -202,6 +206,10 @@ public sealed class PipelineWalk
         return Math.Cos(line.Project(e, n).Heading - h) >= 0 ? Along.WithTrack : Along.AgainstTrack;
     }
 
+    /// <summary>The app's log line for a turn its planner refused: the stretch asked for, and why.</summary>
+    private static readonly System.Text.RegularExpressions.Regex RefusedLine =
+        new(@"^\[YouTurn\] Planner: no turn from .+? onto (pass -?\d+(?: stretch \d+)?): (.*)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     private Stretch? StretchAt(int pass, Along way, double e, double n, bool onIt = false) => StretchAt(_table, pass, way, e, n, onIt);
 
     /// <summary>The stretch of <paramref name="pass"/> at (<paramref name="e"/>, <paramref name="n"/>): with
@@ -313,7 +321,15 @@ public sealed class PipelineWalk
             var r = Cycle(e, n, h);
             cycleMs.Add((float)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
             sinceEvent++;
-            foreach (var said in _said.Lines) res.Events.Add(FormattableString.Invariant($"{c} APP at {e:F1},{n:F1}: {said}"));
+            foreach (var said in _said.Lines)
+            {
+                res.Events.Add(FormattableString.Invariant($"{c} APP at {e:F1},{n:F1}: {said}"));
+                if (RefusedLine.Match(said) is { Success: true } no)
+                {
+                    if (!res.Refused.TryGetValue(res.Steps.Count, out var list)) res.Refused[res.Steps.Count] = list = new();
+                    list.Add((no.Groups[1].Value, new Vec3(e, n, h), no.Groups[2].Value));
+                }
+            }
             if (_said.Lines.Count > 0) res.AskedFrom.TryAdd(res.Steps.Count, new Vec3(e, n, h));
             _said.Lines.Clear();
             if (r.YouTurnNotice is { Length: > 0 } note)
