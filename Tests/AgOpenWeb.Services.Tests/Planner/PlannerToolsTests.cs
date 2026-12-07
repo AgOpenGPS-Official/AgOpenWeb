@@ -285,6 +285,24 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void Both_walks_going_by_hand_to_the_same_stretch_another_way_is_explained()
+    {
+        // The plain walk takes over at the stretch's end, the app's operator where it was told or AutoSteer went off:
+        // from another place the nearer end of the stretch gone to may be the other one.
+        var planner = new RectanglePlanner();
+        var plain = new WalkResult();
+        plain.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack, true, "no turn"));
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.WithTrack, true, "told"));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("both by hand to"), d?.ToString());
+        // To another stretch it is a difference to look at.
+        var other = new PipelineWalkResult();
+        other.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(2, 0), Along.WithTrack, true, "told"));
+        Assert.That(WalkComparison.First(planner, plain, other)?.Explained, Is.Null);
+    }
+
+    [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {
         var planner = new RectanglePlanner();   // 100 m wide, passes 12 m apart: passes 0 to 7

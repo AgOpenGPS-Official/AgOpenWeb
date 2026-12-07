@@ -46,6 +46,11 @@ public static class WalkComparison
     {
         if (i >= plain.Steps.Count || plain.Steps[i].From is not { } fromId) return null;
         var step = plain.Steps[i];
+        // Both by hand from the stretch to the same one, the other way: the plain walk takes over at the stretch's end,
+        // the app's operator where told or where AutoSteer went off, and from there the other end is the nearer.
+        if (step.ByHand && i < piped.Steps.Count && piped.Steps[i] is { ByHand: true } byHand && byHand.From == step.From
+            && byHand.Way == step.Way && byHand.To == step.To)
+            return F($"both by hand to {step.To}, taken over at another place: the app's operator went on {byHand.LandWay}");
         var from = table.Stretches(fromId.Pass).FirstOrDefault(s => s.Id == fromId);
         if (from == null) return null;
         // Where the plain walk asked: where its last turn landed, or the stretch's entry.
