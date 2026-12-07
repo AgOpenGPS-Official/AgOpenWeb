@@ -300,6 +300,21 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void After_a_move_by_hand_the_walk_works_to_the_side_with_ground_left()
+    {
+        // G05 blob, skip 1: at the top of the field (pass 41) the walk goes on by hand to pass 40, with nothing left
+        // above it. The operator (as the pipeline walk's) points the U-turn arrow down from there; the plain walk kept
+        // working up, and from pass 34 went back up to pass 36's second stretch where the app went on down to 32.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G05 blob|AB 69 deg|3m-r6|soft|skip1");
+        var table = TurnPlanner.Make(c.Inputs);
+        var plain = PlainWalk.Run(table, table.Stretches(table.PassRange!.Value.Lowest)[0].Id, Along.WithTrack, c.Mode, across: +1, byHand: true);
+        int at = plain.Steps.FindIndex(st => st.ByHand && st.From == new StretchId(41, 0));
+        Assume.That(at, Is.GreaterThan(0), "the move by hand from pass 41");
+        var from34 = plain.Steps.Skip(at).First(st => !st.ByHand && st.From == new StretchId(34, 0));
+        Assert.That(from34.To, Is.EqualTo(new StretchId(32, 0)), from34.ToString());
+    }
+
+    [Test]
     public void The_same_walk_twice_is_the_same_walk()
     {
         var a = PlainWalk.Run(new RectanglePlanner(), First, Along.WithTrack, Normal);
