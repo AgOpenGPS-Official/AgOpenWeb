@@ -16,7 +16,9 @@ namespace AgOpenWeb.RemoteServer.Tests;
 /// and <c>fillHubList</c> kept whatever was picked last: a name picked on an earlier visit and not
 /// loaded, or after New the profile in use before it. The operator then configured, and put in use,
 /// another profile than the one the picker shows as Current. The picker's code (<c>js/wizards.js</c>)
-/// is run in node, on lists that keep their options and the value picked as a browser's select does.
+/// is run in node, on lists that keep their options and the value picked as a browser's select does,
+/// and a profiles frame reaches it as in the page: <c>onProfiles</c> (<c>js/core.js</c>) marks the
+/// profiles changed and the next settings frame (<c>renderSettings</c>) refreshes the picker if open.
 /// </summary>
 [TestFixture]
 public class VehicleToolHubPageTests
@@ -74,12 +76,31 @@ public class VehicleToolHubPageTests
     }
 
     [Test]
+    public void A_name_box_showing_the_name_picked_follows_the_list_and_a_name_typed_is_kept()
+    {
+        // New and Rename read the name box; a pick puts its name there. A list moved back to the
+        // profile in use took the box with it only when the box still showed the name picked.
+        Assert.That(Run("""
+            open(); pick('veh', 'Maxxum'); pick('tool', 'Boom'); type('tool', 'Boom 2'); close();
+            open(); out(`vehName=${HUB.vehName.value} toolName=${HUB.toolName.value}`);
+            """), Is.EqualTo("vehName=Puma toolName=Boom 2"));
+    }
+
+    [Test]
+    public void A_profiles_frame_with_the_picker_closed_leaves_it_for_the_next_open()
+    {
+        Assert.That(Run("""
+            open(); pick('tool', 'Boom'); close();
+            frame({ activeTool: 'Seeder', tools: ['Drill', 'Boom', 'Seeder'] }); show(); out(' | ');
+            open(); show();
+            """), Is.EqualTo("veh=Puma tool=Boom | veh=Puma tool=Seeder"));
+    }
+
+    [Test]
     public void A_profiles_frame_and_every_way_the_picker_opens_call_it_as_the_tests_do()
     {
-        // The tests open the picker as lnOpen does (refreshHub(), no argument) and give it a profiles
-        // frame as renderSettings does (refreshHub(true)).
-        Assert.That(Js("wizards.js"),
-            Does.Contain("if (document.getElementById('vehtoolhub').classList.contains('open')) refreshHub(true); }"));
+        // The tests open the picker as lnOpen does (refreshHub(), no argument); a profiles frame runs
+        // the page's own lines (FrameCode).
         foreach (var file in new[] { "left-nav.js", "field-builder.js" })
             Assert.That(Js(file), Does.Contain("lnOpen('vehtoolhub', 'ln-vehicle', refreshHub)"), file);
         Assert.That(Js("left-nav.js"), Does.Contain("if (onOpen) onOpen();"));
@@ -96,6 +117,7 @@ public class VehicleToolHubPageTests
             function element(id) {
               const el = {
                 id, textContent: '', disabled: false, options: [], _value: '', listeners: {},
+                classList: { open: false, contains(c) { return c === 'open' && this.open; } },
                 set innerHTML(v) { this.options = []; this._value = ''; },
                 appendChild(o) { this.options.push(o); if (this.options.length === 1) this._value = o.value; },
                 get value() { return this._value; },
@@ -117,20 +139,23 @@ public class VehicleToolHubPageTests
             globalThis.lnCloseAll = () => {};
             globalThis.showConfirm = () => {};
             const named = names => names.map(n => ({ name: n, preview: n }));
-            let profiles = null;
+            let profiles = null, profilesDirty = false;
             const start = { activeVehicle: 'Puma', activeTool: 'Drill', vehicles: ['Puma', 'Maxxum'], tools: ['Drill', 'Boom'] };
 
             """);
         script.AppendLine(HubCode());
+        script.AppendLine(FrameCode());
         script.AppendLine("""
             const out = v => process.stdout.write(String(v));
             let last = { ...start };
-            const setProfiles = p => { last = { ...last, ...p }; profiles = { ...last, vehicles: named(last.vehicles), tools: named(last.tools) }; };
-            setProfiles({});
-            const open = () => refreshHub();          // lnOpen calls onOpen() with no argument
-            const close = () => {};
-            const frame = p => { setProfiles(p || {}); refreshHub(true); };   // a profiles frame, the picker open
+            const hub = document.getElementById('vehtoolhub');
+            const profilesFrame = p => { last = { ...last, ...p }; return { ...last, vehicles: named(last.vehicles), tools: named(last.tools) }; };
+            profiles = profilesFrame({});
+            const open = () => { hub.classList.open = true; refreshHub(); };   // lnOpen calls onOpen() with no argument
+            const close = () => { hub.classList.open = false; };
+            const frame = p => { handlers.onProfiles(profilesFrame(p || {})); settingsFrame(); };   // as the page takes one
             const pick = (kind, name) => { const l = kind === 'veh' ? HUB.vehList : HUB.toolList; l.value = name; l.fire('change'); };
+            const type = (kind, name) => { (kind === 'veh' ? HUB.vehName : HUB.toolName).value = name; };
             const show = () => out(`veh=${HUB.vehList.value} tool=${HUB.toolList.value}`);
             const configure = kind => { document.getElementById(kind === 'vehicle' ? 'vth-vehconfig' : 'vth-toolconfig').fire('pointerdown'); out(' sent=' + sent.join(',')); };
             """);
@@ -139,7 +164,8 @@ public class VehicleToolHubPageTests
         File.WriteAllText(path, script.ToString());
         try
         {
-            var start = new ProcessStartInfo("node", path) { RedirectStandardOutput = true, RedirectStandardError = true };
+            var start = new ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add(path);   // one argument, whatever the temporary folder's name holds
             Process p;
             try { p = Process.Start(start)!; }
             catch (System.ComponentModel.Win32Exception) { Assert.Ignore("node is not installed"); throw; }
@@ -159,6 +185,19 @@ public class VehicleToolHubPageTests
             @"\n// ---- Vehicle & Tool picker hub ----\n.*?populateToolCfg\(true\)\);\n\}\);", RegexOptions.Singleline);
         Assert.That(m.Success, Is.True, "the picker's code is in js/wizards.js");
         return m.Value;
+    }
+
+    /// <summary>
+    /// The page's own lines a profiles frame goes through: <c>onProfiles</c> in <c>js/core.js</c>'s
+    /// frame handlers, and <c>renderSettings</c>' refresh of the picker in <c>js/wizards.js</c>.
+    /// </summary>
+    private static string FrameCode()
+    {
+        var onProfiles = Regex.Match(Js("core.js"), @"^\s*onProfiles\(p\) \{[^\n]*\},\r?$", RegexOptions.Multiline);
+        Assert.That(onProfiles.Success, Is.True, "onProfiles is in js/core.js's frame handlers");
+        var refresh = Regex.Match(Js("wizards.js"), @"^\s*if \(profilesDirty\) \{[^\n]*\}\r?$", RegexOptions.Multiline);
+        Assert.That(refresh.Success, Is.True, "renderSettings refreshes the picker on a profiles frame");
+        return "const handlers = {\n" + onProfiles.Value + "\n};\nfunction settingsFrame() {\n" + refresh.Value + "\n}";
     }
 
     private static string Js(string file) => File.ReadAllText(Path.Combine(WwwRoot(), "js", file));

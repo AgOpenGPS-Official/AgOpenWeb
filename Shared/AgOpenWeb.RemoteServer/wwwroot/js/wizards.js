@@ -347,10 +347,16 @@ function refreshHub(keepPick) {
   hubShownVeh = profiles.activeVehicle; hubShownTool = profiles.activeTool;
   HUB.curVeh.textContent = 'Current: ' + profiles.activeVehicle;
   HUB.curTool.textContent = 'Current: ' + profiles.activeTool;
+  const pickedVeh = HUB.vehList.value, pickedTool = HUB.toolList.value;
   fillHubList(HUB.vehList, profiles.vehicles, profiles.activeVehicle, keepVeh);
   fillHubList(HUB.toolList, profiles.tools, profiles.activeTool, keepTool);
+  hubNameFollows(HUB.vehName, pickedVeh, HUB.vehList.value);
+  hubNameFollows(HUB.toolName, pickedTool, HUB.toolList.value);
   hubUpdatePreviews();
 }
+// A name box showing the name picked (a pick puts it there) follows the list when the list moves,
+// as New and Rename read it; a name the operator typed is left as it is.
+function hubNameFollows(box, picked, now) { if (box.value && box.value === picked) box.value = now; }
 HUB.vehList.addEventListener('change', () => { HUB.vehName.value = HUB.vehList.value; hubUpdatePreviews(); });
 HUB.toolList.addEventListener('change', () => { HUB.toolName.value = HUB.toolList.value; hubUpdatePreviews(); });
 for (const b of document.querySelectorAll('#vehtoolhub .hub-cbtn'))
