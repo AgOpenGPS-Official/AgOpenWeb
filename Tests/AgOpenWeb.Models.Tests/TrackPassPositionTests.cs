@@ -125,17 +125,31 @@ public class TrackPassPositionTests
 
     [TestCase(0.0)]
     [TestCase(0.05)]   // under MinWidth: no implement set up
-    public void A_and_B_swapped_with_no_width_mirror_the_number_as_one_and_keep_no_nudge(double width)
+    public void A_and_B_swapped_with_no_width_mirror_the_distance_and_keep_no_nudge(double width)
     {
-        // A track with no width kept, swapped with no implement set up: the number is mirrored as before the nudge was
-        // kept beside it, never split by a width that is none, and no nudge is kept with it.
+        // A track with no width kept, swapped with no implement set up: the number is mirrored as a distance, with no
+        // pass to step over (a width under MinWidth is none, as Read counts it), never split by a width that is none,
+        // and no nudge or width is kept with it.
         var line = Line(5.0, 0);
         line.Nudge = 5.0;
-        var kept = TrackPassPosition.Mirror(line, -1, width);
-        Assert.That(kept.NudgeDistance, Is.EqualTo(-5.0 - width).Within(1e-9));
-        Assert.That(kept.PassWidth, Is.EqualTo(width));
-        Assert.That(kept.Nudge, Is.Null, "no passes to tell a nudge from");
-        Assert.That(TrackPassPosition.Keep(3, 0.2, width).Nudge, Is.Null, "nor kept by a save with no width");
+        Assert.That(TrackPassPosition.Mirror(line, -1, width), Is.EqualTo(new TrackPassPosition.Kept(-5.0, 0, null)));
+        Assert.That(TrackPassPosition.Keep(3, 0.2, width), Is.EqualTo(new TrackPassPosition.Kept(3 * width + 0.2, 0, null)),
+            "nor kept by a save with no width");
+    }
+
+    [Test]
+    public void What_is_kept_is_what_the_field_file_keeps()
+    {
+        // The width and the nudge kept beside the number follow the field file's rule (written and read the same), so a
+        // track reads the same before a save and once its field is opened again.
+        Assert.That(TrackPassPosition.Keep(1, 1000, 8), Is.EqualTo(new TrackPassPosition.Kept(1008, 8, null)), "a nudge of a kilometre");
+        Assert.That(TrackPassPosition.Keep(1, 0.3, 1500), Is.EqualTo(new TrackPassPosition.Kept(1500.3, 0, null)), "a width of 1.5 km");
+        var narrow = Line(0.2, 0.05);
+        narrow.Nudge = 0.2;
+        Assert.That(TrackPassPosition.Reset(narrow), Is.EqualTo(new TrackPassPosition.Kept(0, 0, null)), "a width under MinWidth");
+        Assert.That(new[] { 0.1, 0.11, 999.9, 1000 }.Select(TrackPassPosition.IsKeptWidth), Is.EqualTo(new[] { false, true, true, false }));
+        Assert.That(new[] { -999.9, 1000, double.NaN, double.PositiveInfinity }.Select(TrackPassPosition.IsKeptNudge),
+            Is.EqualTo(new[] { true, false, false, false }));
     }
 
     [Test]
