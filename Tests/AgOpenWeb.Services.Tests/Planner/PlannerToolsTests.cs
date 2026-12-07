@@ -164,6 +164,27 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void A_pass_bending_tighter_than_the_radius_past_the_landing_is_not_the_turns_bend()
+    {
+        // G12 slant: the turn lands on pass -33 along it, with the set radius, where the pass itself then bends by
+        // 37 degrees in 3 m (an inner offset of the wave). The lead-out follows the pass round it; the turn's own bend
+        // is what lies between the two passes.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G12 slant|Curve wave|6m-r6|hard|alt1");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(-35)[0];
+        var to = planner.Stretches(-33)[0];
+        var pose = planner.PointOn(-35, 285.2, Along.AgainstTrack);
+        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
+        var path = answer.Path!.ToList();
+        for (double d = 1; d <= Math.Min(10, to.To - answer.LandsAt); d += 1)
+            path.Add(planner.PointOn(-33, answer.LandsAt + d, Along.WithTrack));
+        var led = judge.Judge(new JudgedTurn(path, -35, Along.AgainstTrack, -33, Along.WithTrack, pose, runs));
+        Assert.That(led.Breaches, Is.Empty, led.ToString());
+    }
+
+    [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
         var planner = new RectanglePlanner();

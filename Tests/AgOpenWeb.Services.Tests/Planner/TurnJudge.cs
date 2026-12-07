@@ -265,16 +265,18 @@ public sealed class TurnJudge
         else if (v.MinImplementObstacle < d - Tolerance) Add("IMPLEMENT-NEAR-OBSTACLE", d - v.MinImplementObstacle, $"the implement comes {v.MinImplementObstacle:F1} m from an obstacle in the turn, {d:F1} m set");
 
         // The tightest bend: the heading's change over 4 m of path, a heading being a chord of 1 m or more, so
-        // that the points' own scatter and the small kink where two arcs join do not count.
+        // that the points' own scatter and the small kink where two arcs join do not count. The turn's own, from
+        // the leg on the pass left to the leg on the pass landed on: the legs follow the passes, whose shape is not
+        // the turn's (G12 slant: a lead-out round a bend of the pass tighter than the radius).
         double HeadAt(int i)
         {
-            int j = i; while (j + 1 < p.Count && cum[j] - cum[i] < 1) j++;
-            return j == i ? double.NaN : Math.Atan2(p[j].Easting - p[i].Easting, p[j].Northing - p[i].Northing);
+            int j = i; while (j + 1 <= join && cum[j] - cum[i] < 1) j++;
+            return j == i || cum[j] - cum[i] < 1 ? double.NaN : Math.Atan2(p[j].Easting - p[i].Easting, p[j].Northing - p[i].Northing);
         }
-        for (int i = 0, j = 0; i < p.Count; i++)
+        for (int i = lead, j = lead; i <= join; i++)
         {
-            while (j < p.Count && cum[j] - cum[i] < 4) j++;
-            if (j >= p.Count) break;
+            while (j <= join && cum[j] - cum[i] < 4) j++;
+            if (j > join) break;
             double h1 = HeadAt(i), h2 = HeadAt(j);
             if (double.IsNaN(h1) || double.IsNaN(h2)) break;
             double dh = Math.Abs(Math.IEEERemainder(h2 - h1, 2 * Math.PI));
