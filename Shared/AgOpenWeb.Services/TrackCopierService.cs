@@ -89,6 +89,8 @@ public sealed class TrackCopierService : ITrackCopierService
             Name = source.Name,
             Type = source.Type,
             IsClosed = source.IsClosed,
+            // driven on the line itself in the copy too: left out, its passes moved half a pass
+            NoPassOffset = source.NoPassOffset,
             NudgeDistance = source.NudgeDistance,
             IsVisible = true, // Copied tracks should be visible by default
             Points = convertedPoints,
