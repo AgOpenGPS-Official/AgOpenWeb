@@ -129,4 +129,42 @@ public class PlannedTurnTests
             () => $"notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]; turn path {rig.Last?.YouTurn?.TurnPath?.Count}, executing {rig.Last?.YouTurn?.IsExecuting}, notice now '{rig.Last?.YouTurnNotice}'");
         Assert.That(rig.Last!.YouTurn?.TurnPath, Is.Null, "no turn made");
     }
+
+    /// <summary>2.5c: AutoSteer engaged past where a stretch of the pass ends, the fence or an obstacle ahead (a move by
+    /// hand in the walks: on G13 past pass 70's last half metre, 2 m from the fence; on Tapada in the gap pass 92's
+    /// first stretch leaves at an obstacle, with the next stretch's turn planned 205 m on). No end was asked, so the
+    /// operator heard nothing and drove on. The end behind the tractor is told, once.</summary>
+    [TestCase("G13 tip|Curve wave|3m-r6|soft|alt1", 70, Along.AgainstTrack, false, "boundary")]
+    [TestCase("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1", 92, Along.WithTrack, true, "obstacle")]
+    public void AutoSteer_engaged_past_the_end_of_a_stretch_is_told(string id, int pass, Along way, bool arrowLeft, string ahead)
+    {
+        using var rig = new PlannedTurnRig(Case(id));
+        var all = rig.Planner!.Stretches(pass);
+        var first = way == Along.WithTrack ? all[0] : all[^1];
+        rig.PutOn(pass, first.Entry(way) + (int)way * 1, way, arrowLeft);
+        Assert.That(rig.Planner.Locate(rig.Position, pass, way).Kind, Is.Not.EqualTo(PlaceKind.OnStretch), "the tractor starts past the stretch");
+        rig.DriveUntil(r => r.YouTurnNotice != null || rig.FenceDistance < 0, 40);
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("past the end").And.Some.Contains(ahead),
+            () => $"notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
+        int told = rig.Notices.Count;
+        rig.DriveUntil(_ => false, 20);
+        Assert.That(rig.Notices, Has.Count.EqualTo(told), "told once");
+    }
+
+    /// <summary>2.5c: an end told with no turn, then AutoSteer off (the operator takes over: round an obstacle on
+    /// Quinta Torta in the walks) and on again: the end is asked again, and told again if there is still no turn.
+    /// Before, the end stayed told and the operator heard nothing on the way to it.</summary>
+    [Test]
+    public void An_end_told_is_told_again_after_AutoSteer_is_engaged_again()
+    {
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"), configure: c => c.Guidance.MaxTurnLength = 12);
+        var start = rig.Planner!.Stretches(-6)[^1];
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+        Assert.That(rig.DriveUntil(r => r.YouTurnNotice != null, 4000), Is.True, "told: no turn within Max Turn Length");
+        int told = rig.Notices.Count;
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+        Assert.That(rig.DriveUntil(r => r.YouTurnNotice != null, 400), Is.True, "told again");
+        Assert.That(rig.Notices, Has.Count.EqualTo(told + 1));
+        Assert.That(rig.Last!.YouTurn?.TurnPath, Is.Null, "still no turn");
+    }
 }
