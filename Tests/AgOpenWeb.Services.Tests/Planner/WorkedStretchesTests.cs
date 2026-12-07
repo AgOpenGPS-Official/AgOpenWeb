@@ -124,6 +124,24 @@ public class WorkedStretchesTests
     }
 
     [Test]
+    public void A_stretch_left_by_a_turn_driven_whole_is_worked_at_once()
+    {
+        // The next turn is planned the fix after this one ends: the stretch just finished is in the worked set then, not
+        // when the round of looks next comes to it (Couto Ribeira: from pass 23 the app turned straight back onto pass 21
+        // stretch 2, just driven, and drove it again).
+        var p = Box();
+        var s = p.Stretches(10)[0];
+        var w = new WorkedStretches();
+        w.Use(p);
+        w.TurnDriven(p.Stretches(9)[0].Id, Along.AgainstTrack, landedOn: new NextStretch(s.Id, Along.WithTrack));
+        for (double at = s.From + 25; at <= s.To - 15; at += 0.28)
+            w.Drove(p.Locate(new Vec2(PassE(10), 50 + at), 10, Along.WithTrack), working: true);
+        w.TurnDriven(s.Id, Along.WithTrack, landedOn: new NextStretch(p.Stretches(11)[0].Id, Along.AgainstTrack));
+        Assert.That(w.Worked, Does.Contain(s.Id));
+        Assert.That(w.Worked, Does.Not.Contain(p.Stretches(11)[0].Id), "only landed on");
+    }
+
+    [Test]
     public void A_fix_looks_at_no_more_than_its_share_of_the_coverage()
     {
         var p = Box();

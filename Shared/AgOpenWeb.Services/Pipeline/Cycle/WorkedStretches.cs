@@ -73,7 +73,17 @@ internal sealed class WorkedStretches
     /// </summary>
     public void TurnDriven(StretchId from, Along way, NextStretch? landedOn)
     {
-        if (Find(from) is { } left) Extend(from, left.Exit(way));
+        if (Find(from) is { } left)
+        {
+            Extend(from, left.Exit(way));
+            // The next turn is planned at the next fix: a stretch its driving has now worked is worked then, not when the
+            // round of looks comes to it (Couto Ribeira: the app turned straight back onto the stretch just driven).
+            if (!_worked.Contains(from) && IsWorked(left, null, out _))
+            {
+                _worked.Add(from);
+                _driven.Remove(from);
+            }
+        }
         if (landedOn is { } onto && Find(onto.Stretch) is { } landed) Extend(onto.Stretch, landed.Entry(onto.Way));
     }
 
