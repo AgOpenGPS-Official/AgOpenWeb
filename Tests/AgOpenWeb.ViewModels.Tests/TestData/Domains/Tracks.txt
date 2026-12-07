@@ -169,6 +169,7 @@
   vm.State.Field.Tracks[0].IsVisible = True
   vm.State.Field.Tracks[0].Name = AB 1
   vm.State.Field.Tracks[0].NoPassOffset = False
+  vm.State.Field.Tracks[0].Nudge = null
   vm.State.Field.Tracks[0].NudgeDistance = 0
   vm.State.Field.Tracks[0].PassWidth = 0
   vm.State.Field.Tracks[0].PointA = (-60.000, -100.000, 6.283)
@@ -190,6 +191,7 @@
   vm.State.Field.Tracks[1].IsVisible = True
   vm.State.Field.Tracks[1].Name = Curve 1
   vm.State.Field.Tracks[1].NoPassOffset = False
+  vm.State.Field.Tracks[1].Nudge = null
   vm.State.Field.Tracks[1].NudgeDistance = 0
   vm.State.Field.Tracks[1].PassWidth = 0
   vm.State.Field.Tracks[1].PointA = (-20.000, -100.000, 0.133)
@@ -211,6 +213,7 @@
   vm.State.Field.Tracks[2].IsVisible = True
   vm.State.Field.Tracks[2].Name = AB 2
   vm.State.Field.Tracks[2].NoPassOffset = False
+  vm.State.Field.Tracks[2].Nudge = null
   vm.State.Field.Tracks[2].NudgeDistance = 0
   vm.State.Field.Tracks[2].PassWidth = 0
   vm.State.Field.Tracks[2].PointA = (-100.000, 0.000, 1.422)
@@ -250,13 +253,14 @@
 == swap A and B of the third
   vm.State.Field.Tracks[2].Heading = -1.72
   vm.State.Field.Tracks[2].HeadingDegrees = -98.531
+  vm.State.Field.Tracks[2].Nudge = 0
   vm.State.Field.Tracks[2].NudgeDistance = -1
   vm.State.Field.Tracks[2].PassWidth = 1
   vm.State.Field.Tracks[2].PointA = (100.000, 30.000, 4.563)
   vm.State.Field.Tracks[2].PointB = (-100.000, 0.000, 4.563)
   vm.State.Field.Tracks[2].Points = count 2 #cd525529
   vm.StatusMessage = Swapped A/B points for AB 2
-  files: field.geojson#f36f82de
+  files: field.geojson#08f11a5d
 == nudge right
   vm.StatusMessage = No track selected
 == activate the first
@@ -269,7 +273,7 @@
   vm.State.Field.Tracks[0].IsActive = True
   vm.State.Operation.IsAutoSteerAvailable = True
   vm.StatusMessage = Activated track: North-south
-  files: ActiveTrack.txt#b5af3234 field.geojson#f36f82de
+  files: ActiveTrack.txt#b5af3234 field.geojson#08f11a5d
 == close the field
   vm.ActiveField = null
   vm.ActiveFieldName = null
@@ -435,6 +439,7 @@
   vm.State.Field.Tracks[0].IsVisible = (gone)
   vm.State.Field.Tracks[0].Name = (gone)
   vm.State.Field.Tracks[0].NoPassOffset = (gone)
+  vm.State.Field.Tracks[0].Nudge = (gone)
   vm.State.Field.Tracks[0].NudgeDistance = (gone)
   vm.State.Field.Tracks[0].PassWidth = (gone)
   vm.State.Field.Tracks[0].PointA = (gone)
@@ -456,6 +461,7 @@
   vm.State.Field.Tracks[1].IsVisible = (gone)
   vm.State.Field.Tracks[1].Name = (gone)
   vm.State.Field.Tracks[1].NoPassOffset = (gone)
+  vm.State.Field.Tracks[1].Nudge = (gone)
   vm.State.Field.Tracks[1].NudgeDistance = (gone)
   vm.State.Field.Tracks[1].PassWidth = (gone)
   vm.State.Field.Tracks[1].PointA = (gone)
@@ -477,6 +483,7 @@
   vm.State.Field.Tracks[2].IsVisible = (gone)
   vm.State.Field.Tracks[2].Name = (gone)
   vm.State.Field.Tracks[2].NoPassOffset = (gone)
+  vm.State.Field.Tracks[2].Nudge = (gone)
   vm.State.Field.Tracks[2].NudgeDistance = (gone)
   vm.State.Field.Tracks[2].PassWidth = (gone)
   vm.State.Field.Tracks[2].PointA = (gone)
@@ -488,7 +495,7 @@
   vm.State.Operation.IsAutoSteerAvailable = False
   vm.State.UI.BusyMessage = Saving field...
   vm.StatusStripRotatingLine = No field
-  files: ActiveTrack.txt#b5af3234 TramConfig.json#cc8c5326 field.geojson#9700ddf2
+  files: ActiveTrack.txt#b5af3234 TramConfig.json#cc8c5326 field.geojson#953a2371
 == open it again
   vm.ActiveField = same as vm.State.Field.ActiveField
   vm.ActiveFieldName = <field>
@@ -654,6 +661,7 @@
   vm.State.Field.Tracks[0].IsVisible = True
   vm.State.Field.Tracks[0].Name = North-south
   vm.State.Field.Tracks[0].NoPassOffset = False
+  vm.State.Field.Tracks[0].Nudge = null
   vm.State.Field.Tracks[0].NudgeDistance = 0
   vm.State.Field.Tracks[0].PassWidth = 0
   vm.State.Field.Tracks[0].PointA = (-60.000, -100.000, 6.283)
@@ -675,6 +683,7 @@
   vm.State.Field.Tracks[1].IsVisible = True
   vm.State.Field.Tracks[1].Name = Curve 1
   vm.State.Field.Tracks[1].NoPassOffset = False
+  vm.State.Field.Tracks[1].Nudge = null
   vm.State.Field.Tracks[1].NudgeDistance = 0
   vm.State.Field.Tracks[1].PassWidth = 0
   vm.State.Field.Tracks[1].PointA = (-20.000, -100.000, 0.133)
@@ -696,6 +705,7 @@
   vm.State.Field.Tracks[2].IsVisible = True
   vm.State.Field.Tracks[2].Name = AB 2
   vm.State.Field.Tracks[2].NoPassOffset = False
+  vm.State.Field.Tracks[2].Nudge = 0
   vm.State.Field.Tracks[2].NudgeDistance = -1
   vm.State.Field.Tracks[2].PassWidth = 1
   vm.State.Field.Tracks[2].PointA = (100.000, 30.000, 4.563)
@@ -725,6 +735,7 @@
   vm.State.Field.Tracks[2].IsVisible = (gone)
   vm.State.Field.Tracks[2].Name = (gone)
   vm.State.Field.Tracks[2].NoPassOffset = (gone)
+  vm.State.Field.Tracks[2].Nudge = (gone)
   vm.State.Field.Tracks[2].NudgeDistance = (gone)
   vm.State.Field.Tracks[2].PassWidth = (gone)
   vm.State.Field.Tracks[2].PointA = (gone)
@@ -899,6 +910,7 @@
   vm.State.Field.Tracks[0].IsVisible = (gone)
   vm.State.Field.Tracks[0].Name = (gone)
   vm.State.Field.Tracks[0].NoPassOffset = (gone)
+  vm.State.Field.Tracks[0].Nudge = (gone)
   vm.State.Field.Tracks[0].NudgeDistance = (gone)
   vm.State.Field.Tracks[0].PassWidth = (gone)
   vm.State.Field.Tracks[0].PointA = (gone)
@@ -920,6 +932,7 @@
   vm.State.Field.Tracks[1].IsVisible = (gone)
   vm.State.Field.Tracks[1].Name = (gone)
   vm.State.Field.Tracks[1].NoPassOffset = (gone)
+  vm.State.Field.Tracks[1].Nudge = (gone)
   vm.State.Field.Tracks[1].NudgeDistance = (gone)
   vm.State.Field.Tracks[1].PassWidth = (gone)
   vm.State.Field.Tracks[1].PointA = (gone)
@@ -1095,6 +1108,7 @@
   vm.State.Field.Tracks[0].IsVisible = True
   vm.State.Field.Tracks[0].Name = North-south
   vm.State.Field.Tracks[0].NoPassOffset = False
+  vm.State.Field.Tracks[0].Nudge = null
   vm.State.Field.Tracks[0].NudgeDistance = 0
   vm.State.Field.Tracks[0].PassWidth = 0
   vm.State.Field.Tracks[0].PointA = (-60.000, -100.000, 6.283)
@@ -1116,6 +1130,7 @@
   vm.State.Field.Tracks[1].IsVisible = True
   vm.State.Field.Tracks[1].Name = Curve 1
   vm.State.Field.Tracks[1].NoPassOffset = False
+  vm.State.Field.Tracks[1].Nudge = null
   vm.State.Field.Tracks[1].NudgeDistance = 0
   vm.State.Field.Tracks[1].PassWidth = 0
   vm.State.Field.Tracks[1].PointA = (-20.000, -100.000, 0.133)
@@ -1152,6 +1167,7 @@
   vm.State.Field.Tracks[0].IsVisible = (gone)
   vm.State.Field.Tracks[0].Name = (gone)
   vm.State.Field.Tracks[0].NoPassOffset = (gone)
+  vm.State.Field.Tracks[0].Nudge = (gone)
   vm.State.Field.Tracks[0].NudgeDistance = (gone)
   vm.State.Field.Tracks[0].PassWidth = (gone)
   vm.State.Field.Tracks[0].PointA = (gone)
@@ -1173,6 +1189,7 @@
   vm.State.Field.Tracks[1].IsVisible = (gone)
   vm.State.Field.Tracks[1].Name = (gone)
   vm.State.Field.Tracks[1].NoPassOffset = (gone)
+  vm.State.Field.Tracks[1].Nudge = (gone)
   vm.State.Field.Tracks[1].NudgeDistance = (gone)
   vm.State.Field.Tracks[1].PassWidth = (gone)
   vm.State.Field.Tracks[1].PointA = (gone)

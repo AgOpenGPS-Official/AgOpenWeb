@@ -186,6 +186,31 @@ public class GeoJsonFieldServiceTests
     }
 
     [Test]
+    public void SaveAndLoad_TheNudgeKeptBesideTheNumber_IsKept_AndLeftOutWithoutAWidth()
+    {
+        // a nudge of half a pass or more cannot be told from nudgeDistance alone (TrackPassPosition)
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Half a pass", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = 12, PassWidth = 8, Nudge = 4 },
+            new() { Name = "No width", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 0.4, Nudge = 0.4 },
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(loaded[0].Nudge, Is.EqualTo(4).Within(1e-9));
+        Assert.That(loaded[0].UnknownProperties, Is.Null.Or.Empty, "a key the app reads is never kept as unknown");
+        Assert.That(AgOpenWeb.Models.Track.TrackPassPosition.Read(loaded[0], 3).Nudge, Is.EqualTo(4).Within(1e-9));
+        Assert.That(loaded[1].Nudge, Is.Null);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"nudge\"").Count, Is.EqualTo(1),
+            "written only with the width it was counted in");
+    }
+
+    [Test]
     public void SaveAndLoad_TrackHeadings_AreSegmentHeadings()
     {
         // A track's headings are worked out again on load: each point takes the heading of the

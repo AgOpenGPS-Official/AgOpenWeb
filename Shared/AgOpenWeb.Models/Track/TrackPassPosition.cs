@@ -12,8 +12,9 @@ namespace AgOpenWeb.Models.Track;
 /// pass of the day ran 1 m right of the line (a tester's field, 3 Dec 2026). So the width is kept beside it
 /// (<see cref="Track.PassWidth"/>) and the number is read in that width: with another implement the nudge stays what it
 /// was, and the pass is the one of the new width nearest where the old one ran (guidance then takes the pass nearest
-/// the tractor, as before). A track with no width kept (a file from before it, an AgOpenGPS or ISOXML import) is read
-/// in the width in use, as before. AgOpenGPS keeps only the nudge on a track (<c>CTrk.nudgeDistance</c>, added to by
+/// the tractor, as before). The nudge is kept beside the number too (<see cref="Track.Nudge"/>): one number cannot hold a
+/// nudge of half a pass or more (<see cref="Split"/>). A track with no width kept (a file from before it, an AgOpenGPS
+/// or ISOXML import) is read in the width in use, as before. AgOpenGPS keeps only the nudge on a track (<c>CTrk.nudgeDistance</c>, added to by
 /// <c>CTrack.NudgeTrack</c>) and finds the pass from where the tractor is (<c>CABLine.BuildCurrentABLineList</c>), so its
 /// nudge never depends on the width; keeping the pass worked in the same number is AgOpenWeb's.
 /// </summary>
@@ -28,10 +29,58 @@ public static class TrackPassPosition
     {
         if (widthMinusOverlap <= MinWidth) return (0, 0);
         double counted = track.PassWidth > MinWidth ? track.PassWidth : widthMinusOverlap;
-        int pass = (int)Math.Round(track.NudgeDistance / counted);
-        double nudge = track.NudgeDistance - pass * counted;
+        var (pass, nudge) = Split(track, counted);
         if (Math.Abs(counted - widthMinusOverlap) < 1e-6) return (pass, nudge);
         double ran = PassGeometry.Offset(track, pass, counted);
         return (PassGeometry.Nearest(track, ran, widthMinusOverlap), nudge);
+    }
+
+    /// <summary>How near a whole number of passes the number must be, less the nudge kept, to be read with it (m).</summary>
+    public const double WholePassesWithin = 0.001;
+
+    /// <summary>
+    /// The pass and the nudge the track's number holds, in passes of <paramref name="counted"/>. With the nudge kept
+    /// beside it (<see cref="Track.Nudge"/>), that nudge: one number cannot tell a nudge of half a pass or more from
+    /// the nudge the other way on the next pass (pass 1 and +4 m with an 8 m boom is 12 m, as is pass 2 and -4 m), the
+    /// same lines with that implement and lines 1 m apart with a 3 m drill. The nudge window's half a tool and snap to
+    /// pivot, and a few snap-distance nudges, make such nudges. Only while the number is a whole number of passes from
+    /// it: a number written without it (a program that does not know the key) is read as before.
+    /// </summary>
+    private static (int Pass, double Nudge) Split(Track track, double counted)
+    {
+        if (track.PassWidth > MinWidth && track.Nudge is double kept && double.IsFinite(kept))
+        {
+            int whole = (int)Math.Round((track.NudgeDistance - kept) / counted);
+            if (Math.Abs(track.NudgeDistance - kept - whole * counted) < WholePassesWithin) return (whole, kept);
+        }
+        int pass = (int)Math.Round(track.NudgeDistance / counted);
+        return (pass, track.NudgeDistance - pass * counted);
+    }
+
+    /// <summary>The track left on <paramref name="pass"/> with <paramref name="nudge"/>, in passes of
+    /// <paramref name="widthMinusOverlap"/>: its number, the width and the nudge, as a save keeps them.</summary>
+    public static void Keep(Track track, int pass, double nudge, double widthMinusOverlap)
+    {
+        track.NudgeDistance = pass * widthMinusOverlap + nudge;
+        track.PassWidth = widthMinusOverlap;
+        track.Nudge = nudge;
+    }
+
+    /// <summary>The nudge reset: pass 0 and no nudge, the width the track was counted in kept.</summary>
+    public static void Reset(Track track)
+    {
+        track.NudgeDistance = 0;
+        track.Nudge = track.PassWidth > MinWidth ? 0 : null;
+    }
+
+    /// <summary>
+    /// A and B swapped: "right of the line" flips with the direction, so pass n is pass <paramref name="mirror"/> - n
+    /// (-n - 1, as pass n is n + ½ widths out; -n on a boundary-follow track) and the nudge is the other way, in passes
+    /// of <paramref name="widthMinusOverlap"/> (the width the track was counted in, else the one in use).
+    /// </summary>
+    public static void Mirror(Track track, int mirror, double widthMinusOverlap)
+    {
+        var (pass, nudge) = Split(track, widthMinusOverlap);
+        Keep(track, mirror - pass, 0.0 - nudge, widthMinusOverlap); // 0 - x: no "-0" in the file
     }
 }

@@ -51,7 +51,7 @@ public partial class GeoJsonFieldService
     {
         FieldPropertyKeys.Role, FieldPropertyKeys.Name, FieldPropertyKeys.TrackType, FieldPropertyKeys.IsClosed,
         FieldPropertyKeys.NoPassOffset, FieldPropertyKeys.NudgeDistance, FieldPropertyKeys.IsVisible,
-        FieldPropertyKeys.PassWidth,
+        FieldPropertyKeys.PassWidth, FieldPropertyKeys.Nudge,
     };
     private static readonly HashSet<string> FlagKeys = new()
     {
@@ -477,6 +477,8 @@ public partial class GeoJsonFieldService
         };
         // the width nudgeDistance was counted in, when known (TrackPassPosition); left out when not, so such a file reads as before
         if (track.PassWidth > 0) props[FieldPropertyKeys.PassWidth] = track.PassWidth;
+        // and the nudge in it (TrackPassPosition: one number cannot hold a nudge of half a pass or more)
+        if (track.PassWidth > 0 && track.Nudge is double nudge && double.IsFinite(nudge)) props[FieldPropertyKeys.Nudge] = nudge;
         return new GeoJsonFeature
         {
             Geometry = new GeoJsonGeometry
@@ -643,6 +645,8 @@ public partial class GeoJsonFieldService
             NoPassOffset = GetBoolProp(feature, FieldPropertyKeys.NoPassOffset),
             NudgeDistance = GetDoubleProp(feature, FieldPropertyKeys.NudgeDistance),
             PassWidth = GetDoubleProp(feature, FieldPropertyKeys.PassWidth) is double pw and > 0 and < 1000 ? pw : 0,
+            Nudge = HasProp(feature, FieldPropertyKeys.Nudge) && GetDoubleProp(feature, FieldPropertyKeys.Nudge) is double nd
+                && double.IsFinite(nd) && Math.Abs(nd) < 1000 ? nd : null,
             IsVisible = GetBoolPropDefault(feature, FieldPropertyKeys.IsVisible, true),
             UnknownProperties = Unknown(feature, TrackKeys),
         };

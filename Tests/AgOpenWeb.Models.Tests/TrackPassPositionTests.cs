@@ -79,6 +79,50 @@ public class TrackPassPositionTests
         Reads(TrackPassPosition.Read(Line(-128, 8), TrackPassPosition.MinWidth), 0, 0.0);
     }
 
+    // A nudge of half a pass or more (the nudge window's half a tool, snap to pivot): one number cannot tell it from
+    // the nudge the other way on the next pass, so the nudge is kept beside it.
+    [TestCase(1, 4.0)]   // half a pass: 12 m, which Math.Round read as pass 2 and -4 m
+    [TestCase(2, 5.0)]   // more than half: 21 m, pass 3 and -3 m
+    [TestCase(-3, -6.5)]
+    public void A_nudge_of_half_a_pass_or_more_is_kept_with_another_implement(int pass, double nudge)
+    {
+        var line = Line(0, 0);
+        TrackPassPosition.Keep(line, pass, nudge, 8);
+
+        Assert.That(line.NudgeDistance, Is.EqualTo(pass * 8 + nudge).Within(1e-9), "the number other programs read");
+        Reads(TrackPassPosition.Read(line, 8), pass, nudge);
+        Assert.That(TrackPassPosition.Read(line, 3).Nudge, Is.EqualTo(nudge).Within(1e-9),
+            "with a 3 m drill the nudge made, not the one of the next pass (lines 1 to 2 m apart)");
+    }
+
+    [Test]
+    public void A_number_written_without_its_nudge_is_read_as_before()
+    {
+        var line = Line(0, 0);
+        TrackPassPosition.Keep(line, 2, 0.3, 8);
+        line.NudgeDistance = 3 * 8 - 0.2; // another program moved the line and left the nudge as it was
+        Reads(TrackPassPosition.Read(line, 8), 3, -0.2);
+
+        TrackPassPosition.Reset(line);
+        Reads(TrackPassPosition.Read(line, 8), 0, 0.0);
+        Reads(TrackPassPosition.Read(line, 3), 1, 0.0); // pass 0 of 8 m ran 4 m out: the 3 m pass nearest it
+    }
+
+    [Test]
+    public void A_and_B_swapped_mirror_the_pass_and_the_nudge_kept()
+    {
+        var line = Line(0, 0);
+        TrackPassPosition.Keep(line, 2, 5.0, 8);
+        TrackPassPosition.Mirror(line, -1, 8);
+        Reads(TrackPassPosition.Read(line, 8), -3, -5.0);
+        Assert.That(line.NudgeDistance, Is.EqualTo(-21 - 8).Within(1e-9), "as before: -nudgeDistance - one pass");
+
+        var boundary = Line(0, 0, followBoundary: true);
+        TrackPassPosition.Keep(boundary, 2, 4.0, 8);
+        TrackPassPosition.Mirror(boundary, 0, 8);
+        Reads(TrackPassPosition.Read(boundary, 8), -2, -4.0);
+    }
+
     private static void Reads((int Pass, double Nudge) read, int pass, double nudge)
     {
         Assert.That(read.Pass, Is.EqualTo(pass));

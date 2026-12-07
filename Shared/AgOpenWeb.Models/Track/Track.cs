@@ -124,6 +124,13 @@ public class Track : INotifyPropertyChanged
     public double PassWidth { get; set; }
 
     /// <summary>
+    /// The nudge (m, + right of A→B) <see cref="NudgeDistance"/> holds, kept beside it with <see cref="PassWidth"/>: a
+    /// nudge of half a pass or more cannot be told from the number alone (<see cref="TrackPassPosition"/>). Null when not
+    /// known (a file from before it, an import).
+    /// </summary>
+    public double? Nudge { get; set; }
+
+    /// <summary>
     /// Set of path numbers that have been worked (driven with sections on).
     /// Used by skip-and-fill mode to find the next unworked path.
     /// </summary>
