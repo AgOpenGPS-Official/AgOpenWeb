@@ -151,6 +151,22 @@ public class PlannedTurnTests
         Assert.That(rig.Notices, Has.Count.EqualTo(told), "told once");
     }
 
+    /// <summary>2.6, from the corpus walk (G25's tip, 56 moves by hand with nothing said): on a curve a pass far
+    /// from the reference curve runs another way than the curve's nearest point (pass -28 at 187 degrees, the curve
+    /// 164 m away at 161). The tractor was taken as not aligned with the track, so on AutoSteer no end was asked
+    /// and nothing told: it drove out of the field. Each end is asked, or told, on such a pass too.</summary>
+    [TestCase("G25 tip|Curve wave|6m-r6|hard|normal", -28)]
+    [TestCase("G25 tip|Curve wave|6m-r6|hard|normal", -29)]
+    public void A_pass_running_another_way_than_the_reference_curve_is_planned(string id, int pass)
+    {
+        using var rig = new PlannedTurnRig(Case(id));
+        var first = rig.Planner!.Stretches(pass)[0];
+        rig.PutOn(pass, first.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        rig.DriveUntil(r => r.YouTurn?.TurnPath is { Count: > 2 } || r.YouTurnNotice != null || rig.FenceDistance < 0, 400);
+        Assert.That(rig.Last!.YouTurn?.TurnPath is { Count: > 2 } || rig.Notices.Count > 0, Is.True,
+            () => $"neither a turn nor a word before the fence (fence distance {rig.FenceDistance:F1} m)");
+    }
+
     /// <summary>2.5c: an end told with no turn, then AutoSteer off (the operator takes over: round an obstacle on
     /// Quinta Torta in the walks) and on again: the end is asked again, and told again if there is still no turn.
     /// Before, the end stayed told and the operator heard nothing on the way to it.</summary>

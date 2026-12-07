@@ -131,13 +131,19 @@ public sealed partial class YouTurnStateMachine
         var position = ctx.CurrentPosition;
         double headingRadians = position.Heading * Math.PI / 180.0;
         double abHeading = TrackHeadingAt(track, position);
-        double headingDiff = headingRadians - abHeading;
+        var here = view.Here;
+        // Aligned with the pass the tractor is on, as the planner has it: on a curve a pass far from the reference
+        // runs another way than the curve's nearest point (G25's tip: 26 degrees on a pass 164 m out), and taken as
+        // not aligned the tractor drove out of the field on AutoSteer with nothing asked or told.
+        double passHeading = here != null && view.Planner is { } located
+            ? located.PointOn(guidance.HowManyPathsAway, here.S, Along.WithTrack).Heading
+            : abHeading;
+        double headingDiff = headingRadians - passHeading;
         while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
         while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
         if (!turn.IsExecuting) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
         bool aligned = Math.Abs(headingDiff) < AlignmentTolerance || Math.Abs(headingDiff) > Math.PI - AlignmentTolerance;
 
-        var here = view.Here;
         turn.DistanceToHeadland = aligned && here is { Stretch: not null, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch }
             ? here.ToEnd : double.MaxValue;
         if (ctx.HeadlandLine != null)
