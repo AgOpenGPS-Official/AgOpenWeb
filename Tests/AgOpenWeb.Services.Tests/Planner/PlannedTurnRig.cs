@@ -53,7 +53,7 @@ public sealed class PlannedTurnRig : IDisposable
     private readonly ToolPositionService _tool;
     private readonly LocalPlane _plane;
     private readonly TrackModel _track;
-    private readonly TurnPlannerService _service = new(NullLogger<TurnPlannerService>.Instance, inline: true);
+    private readonly TurnPlannerService _service;
     private readonly TurnJudge _judge;
     private double _e, _n, _h;
     private bool _executing;
@@ -68,10 +68,17 @@ public sealed class PlannedTurnRig : IDisposable
     /// <summary>Every notice the operator was given, with the pass the guidance was on.</summary>
     public List<(int Pass, string Text)> Notices { get; } = new();
     internal GpsPipelineService Pipeline => _pipeline;
+    /// <summary>The planner's service: on its own worker when the rig was made with <c>inline: false</c>.</summary>
+    internal TurnPlannerService Service => _service;
 
-    public PlannedTurnRig(CorpusCase c)
+    /// <param name="inline">The planner answers on the cycle's thread, as asked (the default: a run is the same every
+    /// time); false, on its own worker, as in the app, and its answers come on a later fix.</param>
+    public PlannedTurnRig(CorpusCase c, bool inline = true)
     {
         Case = c;
+        _service = inline
+            ? new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true)
+            : new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
         _judge = new TurnJudge(c.Inputs);
         var rig = c.Rig;
         var cfg = new ConfigurationStore();
@@ -131,7 +138,11 @@ public sealed class PlannedTurnRig : IDisposable
         _e = pts[0].Easting; _n = pts[0].Northing;
         _h = Math.Atan2(pts[1].Easting - pts[0].Easting, pts[1].Northing - pts[0].Northing);
         for (int i = 0; i < 3 && Planner == null; i++) Cycle();
+        for (int i = 0; i < 1000 && Planner == null; i++) { Thread.Sleep(10); Cycle(); }
     }
+
+    /// <summary>The operator presses the manual U-turn button, left or right; it is taken on the next fix.</summary>
+    public void Manual(bool left) => _intents.RequestManualYouTurn(left);
 
     /// <summary>The tractor put on a pass at <paramref name="s"/> metres along it (the way the track runs), heading
     /// <paramref name="way"/>, AutoSteer off for three fixes and then on, as an operator starts a pass. The planner is
@@ -198,6 +209,8 @@ public sealed class PlannedTurnRig : IDisposable
     public bool AutoSteerOn => _pipeline.IsAutoSteerEngaged;
     public double FenceDistance => _judge.FenceDistance(_e, _n);
     public Vec2 Position => new(_e, _n);
+    /// <summary>The tractor's heading, radians clockwise from north.</summary>
+    public double Heading => _h;
 
     private GpsCycleResult Cycle()
     {

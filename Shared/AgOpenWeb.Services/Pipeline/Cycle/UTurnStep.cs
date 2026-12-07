@@ -203,10 +203,13 @@ internal sealed class UTurnStep
             // IsHeadingSameWay is computed fresh by the state machine each tick;
             // HowManyPathsAway and NudgeOffset are already authoritative on
             // _guidanceWorking (D3 — SetActiveTrack writes directly).
-            youTurnTickEffects = _youTurnStateMachine.TriggerManual(
-                manualYouTurn.Value, autoSteerEngaged,
-                in tickCtx, guidance, _youTurn);
+            // With the search planner switched on the turn is asked of it (2.3c).
+            youTurnTickEffects = _planner != null
+                ? _youTurnStateMachine.TriggerManualPlanned(manualYouTurn.Value, autoSteerEngaged, in tickCtx, guidance, _youTurn, _planner)
+                : _youTurnStateMachine.TriggerManual(manualYouTurn.Value, autoSteerEngaged, in tickCtx, guidance, _youTurn);
         }
+        // A manual turn asked of the planner and not answered is no longer wanted without AutoSteer or a track.
+        if (!autoSteerEngaged || !hasTickableTrack) _youTurnStateMachine.CallOffManual();
 
         if (autoSteerEngaged && hasTickableTrack
             && youTurnEnabled && hasValidHeadlandLine)
@@ -221,13 +224,15 @@ internal sealed class UTurnStep
             // state-machine branches make the auto tick a no-op mid-turn anyway.
             youTurnTickEffects ??= autoEffects;
         }
-        else if (autoSteerEngaged && hasTickableTrack && _youTurn.IsExecuting)
+        else if (autoSteerEngaged && hasTickableTrack && (_youTurn.IsExecuting || _youTurnStateMachine.ManualAsked))
         {
             // A manual turn is executing but the auto tick is gated off (no headland —
             // manual turns don't need one — or the YouTurn toggle off). Still run the
             // completion checks, or the turn never completes and the tractor is left
-            // without steering (#163).
-            youTurnTickEffects ??= _youTurnStateMachine.TickExecutingTurn(in tickCtx, guidance, _youTurn);
+            // without steering (#163). With the planner, a manual turn's answer is taken here too.
+            youTurnTickEffects ??= _planner != null
+                ? _youTurnStateMachine.TickManualPlanned(in tickCtx, guidance, _youTurn, _planner)
+                : _youTurnStateMachine.TickExecutingTurn(in tickCtx, guidance, _youTurn);
         }
 
         // U-turn sounds (#110); the audio service gates them on the U-turn sound setting.
