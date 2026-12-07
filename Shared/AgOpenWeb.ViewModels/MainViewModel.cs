@@ -4171,7 +4171,7 @@ public partial class MainViewModel : ObservableObject
         {
             double widthMinusOverlap = ConfigStore.ActualToolWidth - Tool.Overlap;
             // the pass, the width it was counted in and the nudge (TrackPassPosition)
-            TrackPassPosition.Keep(SelectedTrack, State.Guidance.HowManyPathsAway, State.Guidance.NudgeOffset, widthMinusOverlap);
+            (SelectedTrack.NudgeDistance, SelectedTrack.PassWidth, SelectedTrack.Nudge) = TrackPassPosition.Keep(State.Guidance.HowManyPathsAway, State.Guidance.NudgeOffset, widthMinusOverlap);
             _logger.LogDebug($"[NUDGE] SaveTracksToFile: SelectedTrack '{SelectedTrack.Name}' NudgeDistance = {State.Guidance.HowManyPathsAway} * {widthMinusOverlap:F2} + {State.Guidance.NudgeOffset:F3} = {SelectedTrack.NudgeDistance:F2}m");
         }
 

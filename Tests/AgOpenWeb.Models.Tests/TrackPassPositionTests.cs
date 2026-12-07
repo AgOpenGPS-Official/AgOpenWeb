@@ -87,7 +87,7 @@ public class TrackPassPositionTests
     public void A_nudge_of_half_a_pass_or_more_is_kept_with_another_implement(int pass, double nudge)
     {
         var line = Line(0, 0);
-        TrackPassPosition.Keep(line, pass, nudge, 8);
+        Put(line, TrackPassPosition.Keep(pass, nudge, 8));
 
         Assert.That(line.NudgeDistance, Is.EqualTo(pass * 8 + nudge).Within(1e-9), "the number other programs read");
         Reads(TrackPassPosition.Read(line, 8), pass, nudge);
@@ -99,11 +99,11 @@ public class TrackPassPositionTests
     public void A_number_written_without_its_nudge_is_read_as_before()
     {
         var line = Line(0, 0);
-        TrackPassPosition.Keep(line, 2, 0.3, 8);
+        Put(line, TrackPassPosition.Keep(2, 0.3, 8));
         line.NudgeDistance = 3 * 8 - 0.2; // another program moved the line and left the nudge as it was
         Reads(TrackPassPosition.Read(line, 8), 3, -0.2);
 
-        TrackPassPosition.Reset(line);
+        Put(line, TrackPassPosition.Reset(line));
         Reads(TrackPassPosition.Read(line, 8), 0, 0.0);
         Reads(TrackPassPosition.Read(line, 3), 1, 0.0); // pass 0 of 8 m ran 4 m out: the 3 m pass nearest it
     }
@@ -112,16 +112,46 @@ public class TrackPassPositionTests
     public void A_and_B_swapped_mirror_the_pass_and_the_nudge_kept()
     {
         var line = Line(0, 0);
-        TrackPassPosition.Keep(line, 2, 5.0, 8);
-        TrackPassPosition.Mirror(line, -1, 8);
+        Put(line, TrackPassPosition.Keep(2, 5.0, 8));
+        Put(line, TrackPassPosition.Mirror(line, -1, 8));
         Reads(TrackPassPosition.Read(line, 8), -3, -5.0);
         Assert.That(line.NudgeDistance, Is.EqualTo(-21 - 8).Within(1e-9), "as before: -nudgeDistance - one pass");
 
         var boundary = Line(0, 0, followBoundary: true);
-        TrackPassPosition.Keep(boundary, 2, 4.0, 8);
-        TrackPassPosition.Mirror(boundary, 0, 8);
+        Put(boundary, TrackPassPosition.Keep(2, 4.0, 8));
+        Put(boundary, TrackPassPosition.Mirror(boundary, 0, 8));
         Reads(TrackPassPosition.Read(boundary, 8), -2, -4.0);
     }
+
+    [TestCase(0.0)]
+    [TestCase(0.05)]   // under MinWidth: no implement set up
+    public void A_and_B_swapped_with_no_width_mirror_the_number_as_one_and_keep_no_nudge(double width)
+    {
+        // A track with no width kept, swapped with no implement set up: the number is mirrored as before the nudge was
+        // kept beside it, never split by a width that is none, and no nudge is kept with it.
+        var line = Line(5.0, 0);
+        line.Nudge = 5.0;
+        var kept = TrackPassPosition.Mirror(line, -1, width);
+        Assert.That(kept.NudgeDistance, Is.EqualTo(-5.0 - width).Within(1e-9));
+        Assert.That(kept.PassWidth, Is.EqualTo(width));
+        Assert.That(kept.Nudge, Is.Null, "no passes to tell a nudge from");
+        Assert.That(TrackPassPosition.Keep(3, 0.2, width).Nudge, Is.Null, "nor kept by a save with no width");
+    }
+
+    [Test]
+    public void The_helpers_work_out_what_to_keep_and_leave_the_track_as_it_was()
+    {
+        var line = Line(12, 8);
+        line.Nudge = 4.0;
+        Assert.That(TrackPassPosition.Mirror(line, -1, 8), Is.EqualTo(new TrackPassPosition.Kept(-20, 8, -4.0)));
+        Assert.That(TrackPassPosition.Reset(line), Is.EqualTo(new TrackPassPosition.Kept(0, 8, 0)));
+        Assert.That((line.NudgeDistance, line.PassWidth, line.Nudge), Is.EqualTo((12.0, 8.0, (double?)4.0)),
+            "the caller sets the three together on the track");
+    }
+
+    /// <summary>What a helper worked out, set on the track as the view model sets it.</summary>
+    private static void Put(Track.Track track, TrackPassPosition.Kept kept) =>
+        (track.NudgeDistance, track.PassWidth, track.Nudge) = kept;
 
     private static void Reads((int Pass, double Nudge) read, int pass, double nudge)
     {

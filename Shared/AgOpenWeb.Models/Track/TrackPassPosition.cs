@@ -57,30 +57,33 @@ public static class TrackPassPosition
         return (pass, track.NudgeDistance - pass * counted);
     }
 
-    /// <summary>The track left on <paramref name="pass"/> with <paramref name="nudge"/>, in passes of
-    /// <paramref name="widthMinusOverlap"/>: its number, the width and the nudge, as a save keeps them.</summary>
-    public static void Keep(Track track, int pass, double nudge, double widthMinusOverlap)
-    {
-        track.NudgeDistance = pass * widthMinusOverlap + nudge;
-        track.PassWidth = widthMinusOverlap;
-        track.Nudge = nudge;
-    }
+    /// <summary>What a track keeps of where it was left: its number (<see cref="Track.NudgeDistance"/>), the width
+    /// it was counted in (<see cref="Track.PassWidth"/>) and the nudge (<see cref="Track.Nudge"/>), to be set on it
+    /// together. The functions below only work them out: a model holds no behaviour but pure helpers.</summary>
+    public readonly record struct Kept(double NudgeDistance, double PassWidth, double? Nudge);
+
+    /// <summary>A track left on <paramref name="pass"/> with <paramref name="nudge"/>, in passes of
+    /// <paramref name="widthMinusOverlap"/>, as a save keeps it. With no width (no implement set up) no nudge is kept
+    /// beside the number: there are no passes to tell it from.</summary>
+    public static Kept Keep(int pass, double nudge, double widthMinusOverlap) =>
+        new(pass * widthMinusOverlap + nudge, widthMinusOverlap, widthMinusOverlap > MinWidth ? nudge : null);
 
     /// <summary>The nudge reset: pass 0 and no nudge, the width the track was counted in kept.</summary>
-    public static void Reset(Track track)
-    {
-        track.NudgeDistance = 0;
-        track.Nudge = track.PassWidth > MinWidth ? 0 : null;
-    }
+    public static Kept Reset(Track track) =>
+        new(0, track.PassWidth, track.PassWidth > MinWidth ? 0 : null);
 
     /// <summary>
     /// A and B swapped: "right of the line" flips with the direction, so pass n is pass <paramref name="mirror"/> - n
     /// (-n - 1, as pass n is n + ½ widths out; -n on a boundary-follow track) and the nudge is the other way, in passes
-    /// of <paramref name="widthMinusOverlap"/> (the width the track was counted in, else the one in use).
+    /// of <paramref name="widthMinusOverlap"/> (the width the track was counted in, else the one in use). With no
+    /// width (no implement set up, none kept) the number is mirrored as one, as before the nudge was kept beside it,
+    /// and no nudge is kept: it is not split by a width that is none.
     /// </summary>
-    public static void Mirror(Track track, int mirror, double widthMinusOverlap)
+    public static Kept Mirror(Track track, int mirror, double widthMinusOverlap)
     {
+        if (!(widthMinusOverlap > MinWidth))
+            return new(0.0 - track.NudgeDistance + mirror * widthMinusOverlap, widthMinusOverlap, null);
         var (pass, nudge) = Split(track, widthMinusOverlap);
-        Keep(track, mirror - pass, 0.0 - nudge, widthMinusOverlap); // 0 - x: no "-0" in the file
+        return Keep(mirror - pass, 0.0 - nudge, widthMinusOverlap); // 0 - x: no "-0" in the file
     }
 }

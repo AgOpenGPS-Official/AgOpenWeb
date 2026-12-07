@@ -211,6 +211,31 @@ public class GeoJsonFieldServiceTests
     }
 
     [Test]
+    public void SaveAndLoad_APassWidthOrANudgeOfAKilometreOrMore_IsNeitherWrittenNorRead()
+    {
+        // what is written is what is read: a number typed wrong is left out both ways, and the track is read from
+        // nudgeDistance alone, as a file without the keys
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Nudge", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = 1016, PassWidth = 8, Nudge = 1000 },
+            new() { Name = "Width", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 3000, PassWidth = 1500, Nudge = 0 },
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"nudge\"").Count, Is.Zero);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"passWidth\"").Count, Is.EqualTo(1), "the first track's 8 m");
+        Assert.That(loaded[0].Nudge, Is.Null);
+        Assert.That((loaded[1].PassWidth, loaded[1].Nudge), Is.EqualTo((0.0, (double?)null)));
+        Assert.That(loaded.Select(t => t.NudgeDistance), Is.EqualTo(new[] { 1016.0, 3000.0 }));
+    }
+
+    [Test]
     public void SaveAndLoad_TrackHeadings_AreSegmentHeadings()
     {
         // A track's headings are worked out again on load: each point takes the heading of the

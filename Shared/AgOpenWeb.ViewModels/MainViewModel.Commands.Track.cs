@@ -690,7 +690,7 @@ public partial class MainViewModel
         ResetNudgeCommand = new RelayCommand(() =>
         {
             if (SelectedTrack == null) return;
-            TrackPassPosition.Reset(SelectedTrack);
+            (SelectedTrack.NudgeDistance, SelectedTrack.PassWidth, SelectedTrack.Nudge) = TrackPassPosition.Reset(SelectedTrack);
             _intents.RequestGuidanceResetNudge();
             StatusMessage = "Nudge reset to zero";
         });
@@ -1746,7 +1746,7 @@ public partial class MainViewModel
         }
         // the same pair as stored on the track (pass, nudge), in the width it was counted in; the nudge kept beside
         // the number is mirrored with it (TrackPassPosition.Mirror)
-        TrackPassPosition.Mirror(track, mirror, width);
+        (track.NudgeDistance, track.PassWidth, track.Nudge) = TrackPassPosition.Mirror(track, mirror, width);
 
         // The mirror still holds the pre-swap pair until that snapshot lands, so the save
         // keeps the NudgeDistance just set rather than recomputing it from the mirror.
