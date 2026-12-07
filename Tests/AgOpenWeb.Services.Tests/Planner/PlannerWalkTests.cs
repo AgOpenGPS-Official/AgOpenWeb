@@ -103,7 +103,7 @@ public class PlannerWalkTests
         File.WriteAllLines(Path.Combine(dir, "walks.tsv"), all.Select(w => F($"{w.Id}\t{w.Result.Turns.Count}\t{w.Result.HandMoves.Count}\t{w.ToPockets}\t{w.Pockets}\t{w.Ground:F1}\t{w.Result.Metres:F1}\t{w.Result.MetresBeforeHand:F1}\t{w.Result.Unworked.Count}\t{w.Ms:F0}\t{w.Result.End}"))
             .Prepend("case\tturns\tby hand\tby hand onto a stretch no turn may land on\tsuch stretches\tground m\tdriven m\tdriven before a hand move m\tstretches left\tms\tend"));
         File.WriteAllLines(Path.Combine(dir, "hand.tsv"), all.SelectMany(w => w.Result.HandMoves.Select(h => $"{w.Id}\t{h.From}\t{h.To}\t{h.Why}")).Prepend("case\tfrom\tto\twhy"));
-        File.WriteAllLines(Path.Combine(dir, "turns.tsv"), all.SelectMany(w => w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Answer.Length:F1}\t{t.Verdict.Clean}"))).Prepend("case\tfrom\tto\tlength m\tkeeps every rule"));
+        File.WriteAllLines(Path.Combine(dir, "turns.tsv"), all.SelectMany(w => w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Answer.Length:F1}\t{t.Verdict.Clean}\t{t.Verdict.Length:F1}\t{t.Verdict.TimesPlain:F2}"))).Prepend("case\tfrom\tto\tlength m\tkeeps every rule\tjudged length m\ttimes the plain turn"));
         foreach (var w in all.Where(w => w.Result.Faults.Count > 0 || w.Result.Turns.Any(t => !t.Verdict.Clean)))
             File.AppendAllLines(Path.Combine(dir, "faults.txt"), w.Result.Faults.Select(f => w.Id + ": " + f).Concat(w.Result.Turns.Where(t => !t.Verdict.Clean).Select(t => F($"{w.Id}: {t.From} -> {t.To}: {t.Verdict}"))));
     }

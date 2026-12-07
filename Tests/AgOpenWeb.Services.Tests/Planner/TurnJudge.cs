@@ -157,15 +157,19 @@ public sealed class TurnJudge
 
         // Where the turn itself is: after the leg on the pass driven, before the leg on the pass landed on. A point
         // is on a leg when it is on the line and the path runs along it there: the first metres of an arc out of a
-        // pass are still within reach of the line, and are the turn.
+        // pass are still within reach of the line, and are the turn. A step across a corner of the line runs between
+        // the line's headings either side of it (G06 slant: a lead-out of 1 m steps over a corner of 11 degrees).
         bool OnLeg(int i, PassLine line, Along way)
         {
             var at = line.Project(p[i].Easting, p[i].Northing);
             if (at.Off > OnLine) return false;
             int a = Math.Min(i, p.Count - 2);
             double h = Math.Atan2(p[a + 1].Easting - p[a].Easting, p[a + 1].Northing - p[a].Northing);
-            double want = at.Heading + (way == Along.WithTrack ? 0 : Math.PI);
-            return Math.Abs(Math.IEEERemainder(h - want, 2 * Math.PI)) < LegAngle;
+            double turn = way == Along.WithTrack ? 0 : Math.PI;
+            double w0 = line.Project(p[a].Easting, p[a].Northing).Heading + turn;
+            double w1 = line.Project(p[a + 1].Easting, p[a + 1].Northing).Heading + turn;
+            static double Off(double x, double y) => Math.Abs(Math.IEEERemainder(x - y, 2 * Math.PI));
+            return Off(h, w0) + Off(h, w1) < Off(w0, w1) + 2 * LegAngle;
         }
         int lead = 0;
         while (lead + 1 < p.Count && OnLeg(lead, from, turn.Way)) lead++;

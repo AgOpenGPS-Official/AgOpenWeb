@@ -75,6 +75,8 @@ public sealed partial class YouTurnStateMachine
     private PlannedEnd? _plannedEnd;
     // The stretch end the tractor was last found past (in a gap, or past the pass's last stretch), and the way: looked at once.
     private (StretchId Behind, Along Way)? _pastSeen;
+    // The pass with no stretch the tractor was last found on, and the way: told once.
+    private (int Pass, Along Way)? _noStretchSeen;
     // How far along the planner turn's path the tractor has come: the index of its nearest point.
     private int _pathProgress;
     // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
@@ -93,6 +95,7 @@ public sealed partial class YouTurnStateMachine
         _plannedEnd?.Side?.CallOff();
         _plannedEnd = null;
         _pastSeen = null;
+        _noStretchSeen = null;
         _across = 0;
         _plannerTurnsMade = 0;
         _plannerTurn = false;
@@ -105,6 +108,7 @@ public sealed partial class YouTurnStateMachine
     {
         if (_plannedEnd is { Settled: true, Accepted: false }) _plannedEnd = null;
         _pastSeen = null;
+        _noStretchSeen = null;
     }
 
     /// <summary>The track's heading where the tractor is: the curve's local heading, or A to B for an AB line.</summary>
@@ -131,13 +135,20 @@ public sealed partial class YouTurnStateMachine
         var position = ctx.CurrentPosition;
         double headingRadians = position.Heading * Math.PI / 180.0;
         double abHeading = TrackHeadingAt(track, position);
-        double headingDiff = headingRadians - abHeading;
+        var here = view.Here;
+        // Aligned with the pass the tractor is on, as the planner has it: on a curve a pass far from the reference
+        // runs another way than the curve's nearest point (G25's tip: 26 degrees on a pass 164 m out), and taken as
+        // not aligned the tractor drove out of the field on AutoSteer with nothing asked or told. On a pass with no
+        // stretch the track's heading: the planner has no line for a pass far outside the field.
+        double passHeading = here is { Kind: not PlaceKind.NoStretch } && view.Planner is { } located
+            ? located.PointOn(guidance.HowManyPathsAway, here.S, Along.WithTrack).Heading
+            : abHeading;
+        double headingDiff = headingRadians - passHeading;
         while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
         while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
         if (!turn.IsExecuting) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
         bool aligned = Math.Abs(headingDiff) < AlignmentTolerance || Math.Abs(headingDiff) > Math.PI - AlignmentTolerance;
 
-        var here = view.Here;
         turn.DistanceToHeadland = aligned && here is { Stretch: not null, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch }
             ? here.ToEnd : double.MaxValue;
         if (ctx.HeadlandLine != null)
@@ -182,22 +193,49 @@ public sealed partial class YouTurnStateMachine
         // it: AutoSteer was engaged there (after a move by hand), and no end was asked. Past the last stretch, or in a
         // gap that the fence or an obstacle crosses before the next stretch, the operator is told now, once. A gap
         // the pass stays in the field through (only nearer the fence or an obstacle than the U-turn distance) is
-        // driven on to the stretch ahead, whose end is planned.
-        if (!turn.IsExecuting && _manualQuestion == null && aligned && view.Planner is { } planned
+        // driven on to the stretch ahead, whose end is planned. The way AutoSteer takes the tractor is enough, aligned
+        // or not: engaged coming onto the pass at an angle (G33's neck, 20 to 23 degrees off), it was out of the field
+        // before it was aligned. Before the pass's first stretch the tractor is driving in from the headland, and is
+        // told only if the pass leaves the field before that stretch (G33's neck: engaged on a pass whose first stretch
+        // is beyond the neck).
+        if (!turn.IsExecuting && _manualQuestion == null && view.Planner is { } planned
             && here is { Kind: PlaceKind.BeforeStretch or PlaceKind.PastLastStretch } gap)
         {
             var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
-            if (StretchBehind(planned, guidance.HowManyPathsAway, way, gap) is { } behind && _pastSeen != (behind.Id, way))
+            if (StretchBehind(planned, guidance.HowManyPathsAway, way, gap) is { } behind)
             {
-                _pastSeen = (behind.Id, way);
-                bool settled = _plannedEnd is { Settled: true } told && ReferenceEquals(told.Planner, planned)
-                    && told.From == behind.Id && told.Way == way;
-                if (!settled && (gap.Kind == PlaceKind.PastLastStretch
-                        || LeavesFieldBefore(planned, guidance.HowManyPathsAway, way, gap, ctx.Boundary)))
-                    TellNoTurn(effects, PastTheEnd(behind.EndAhead(way).Cause));
+                if (_pastSeen != (behind.Id, way))
+                {
+                    _pastSeen = (behind.Id, way);
+                    bool settled = _plannedEnd is { Settled: true } told && ReferenceEquals(told.Planner, planned)
+                        && told.From == behind.Id && told.Way == way;
+                    if (!settled && (gap.Kind == PlaceKind.PastLastStretch
+                            || LeavesFieldBefore(planned, guidance.HowManyPathsAway, way, gap, ctx.Boundary)))
+                        TellNoTurn(effects, PastTheEnd(behind.EndAhead(way).Cause));
+                }
+            }
+            else if (gap is { Kind: PlaceKind.BeforeStretch, Stretch: { } first } && _pastSeen != (first, way))
+            {
+                _pastSeen = (first, way);
+                if (LeavesFieldBefore(planned, guidance.HowManyPathsAway, way, gap, ctx.Boundary))
+                    TellNoTurn(effects, LeavesAhead(FirstStretchOf(planned, first).EndAhead(way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack).Cause));
             }
         }
         else if (here is { Kind: PlaceKind.OnStretch }) _pastSeen = null;
+
+        // On AutoSteer on a pass with no stretch at all (only in the headland, or outside the field): there is no end
+        // to turn at. Quinta Torta: engaged at the bend, the guidance took such a pass and drove out of the field with
+        // nothing said. Told once for the pass and the way.
+        if (!turn.IsExecuting && _manualQuestion == null && view.Planner != null && here is { Kind: PlaceKind.NoStretch })
+        {
+            var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+            if (_noStretchSeen != (guidance.HowManyPathsAway, way))
+            {
+                _noStretchSeen = (guidance.HowManyPathsAway, way);
+                TellNoTurn(effects, OperatorText.Say("No U-turn: this pass is not in the field - take over manually."));
+            }
+        }
+        else if (here is { Kind: not PlaceKind.NoStretch }) _noStretchSeen = null;
 
         if (!turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null && aligned && view.Planner is { } planner
             && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
@@ -312,6 +350,13 @@ public sealed partial class YouTurnStateMachine
         EndCause.LineEnd => OperatorText.Say("No U-turn: the tractor is past the end of this pass, at the end of the track - take over manually."),
         _ => OperatorText.Say("No U-turn: the tractor is past the end of this pass, at the boundary - take over manually."),
     };
+
+    /// <summary>The tractor before a pass's first stretch, the pass leaving the field (or crossing an obstacle) before it.</summary>
+    private static OperatorText LeavesAhead(EndCause cause) => cause == EndCause.Obstacle
+        ? OperatorText.Say("No U-turn: this pass crosses an obstacle ahead of the tractor - take over manually.")
+        : OperatorText.Say("No U-turn: this pass leaves the field ahead of the tractor - take over manually.");
+
+    private static Stretch FirstStretchOf(ITurnPlanner planner, StretchId id) => planner.Stretches(id.Pass).First(s => s.Id == id);
 
     /// <summary>The stretch of <paramref name="pass"/> behind the tractor driving <paramref name="way"/> where it is
     /// in a gap (the one before the stretch ahead) or past the last; none before the first stretch (driving in from

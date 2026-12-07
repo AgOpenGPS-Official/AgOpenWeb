@@ -1,0 +1,60 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Services.YouTurn.Planner;
+
+namespace AgOpenWeb.Services.Tests.Planner;
+
+/// <summary>Where the pipeline walk of a field first went another way than the plain walk: the steps the two took
+/// alike before it, each walk's step there, and why, when it is a difference the walks are built to have.</summary>
+public sealed record WalkDivergence(int Same, WalkStep? Plain, WalkStep? Piped, string? Explained)
+{
+    public override string ToString() => $"same for the first {Same} steps; plain: {Plain?.ToString() ?? "(none)"}; pipeline: {Piped?.ToString() ?? "(none)"}"
+        + (Explained != null ? $" [explained: {Explained}]" : " [OPEN]");
+}
+
+/// <summary>
+/// The pipeline walk held against the plain walk, field by field (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.6). The two walk
+/// the same field from the same start with the same operator (<see cref="PipelineWalk"/>), so they take the same steps
+/// until the app does something else than its planner would. Only the first step where they part is looked at: after
+/// it the two are on other passes, and the rest follows from it.
+/// <para>A difference is a fault of the wiring or of the following, or the one difference the walks are built to have:
+/// where the turn is asked from. The plain walk asks from exactly where it landed or was put; the app asks from where
+/// the tractor is when it asks, at the end of a turn's lead-out or a metre into a stretch it was put on. A step is
+/// explained when the plain walk's turn, asked again from where the app asked, is refused: the app was given another
+/// answer from there. Everything else is open.</para>
+/// </summary>
+public static class WalkComparison
+{
+    private static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The first step where the two walks part, or null when they took the same steps.</summary>
+    public static WalkDivergence? First(ITurnPlanner table, WalkResult plain, PipelineWalkResult piped)
+    {
+        int i = 0;
+        while (i < plain.Steps.Count && i < piped.Steps.Count && plain.Steps[i].SameAs(piped.Steps[i])) i++;
+        if (i == plain.Steps.Count && i == piped.Steps.Count) return null;
+        return new WalkDivergence(i, i < plain.Steps.Count ? plain.Steps[i] : null, i < piped.Steps.Count ? piped.Steps[i] : null,
+            Explain(table, plain, piped, i));
+    }
+
+    /// <summary>Why the plain walk's step <paramref name="i"/> is one the app was not to take, or null.</summary>
+    private static string? Explain(ITurnPlanner table, WalkResult plain, PipelineWalkResult piped, int i)
+    {
+        if (i >= plain.Steps.Count || plain.Steps[i].ByHand || !piped.AskedFrom.TryGetValue(i, out var asked)) return null;
+        var step = plain.Steps[i];
+        var turn = plain.Turns[plain.Steps.Take(i).Count(s => !s.ByHand)];
+        var from = table.Stretches(step.From!.Value.Pass).First(s => s.Id == step.From);
+        var again = table.Turn(new TurnRequest(asked, from.Id, step.Way, step.To!.Value, step.LandWay));
+        if (again.Path != null) return null;
+        // How far along the stretch the app asked, from where the plain walk asked.
+        double start = i > 0 && !plain.Steps[i - 1].ByHand
+            ? plain.Turns[plain.Steps.Take(i - 1).Count(s => !s.ByHand)].Answer.LandsAt
+            : from.Entry(step.Way);
+        double at = table.Locate(new Vec2(asked.Easting, asked.Northing), from.Id.Pass, step.Way).S;
+        return F($"asked {Math.Abs(at - start):F1} m on (the plain walk's turn leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on): {again.Refusal?.Sentence()}");
+    }
+}
