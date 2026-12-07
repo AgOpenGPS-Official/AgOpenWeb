@@ -303,6 +303,17 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void The_walks_start_on_a_stretch_with_room_to_drive()
+    {
+        // G25 tip: the lowest pass's first stretch is 0.3 m at the field's tip. Put there, the tractor is off it at once,
+        // and the app's guidance, looking ahead, takes pass -57: the two walks parted at their first step over the start.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G25 tip|Curve wave|3m-r6|soft|normal");
+        var table = TurnPlanner.Make(c.Inputs);
+        var start = PipelineWalkTests.WalkStart(table);
+        Assert.That(start?.Length, Is.GreaterThanOrEqualTo(table.Inputs.Settings.LandingRoom), start?.Id.ToString());
+    }
+
+    [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {
         var planner = new RectanglePlanner();   // 100 m wide, passes 12 m apart: passes 0 to 7
