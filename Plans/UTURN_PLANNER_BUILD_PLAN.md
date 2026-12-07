@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 to 2.5 built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1 to 2.5 built, 2.6 the walk built and its findings open). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -526,8 +526,8 @@ one in 119 of the corpus) and is now held by tests (`PlannedTurnTests`, in `Plan
   another end without a turn the operator heard nothing. Each end is told, and an end driven past
   before every candidate was asked (a stretch of 1 m) is told with what was found.
 After these the walks match the plain walk: 3,198 turns to 3,206, 526 moves by hand to 503, every
-field done, one turn judged a breach (a landing 17 degrees off the pass on a curve). The present
-walk's judge now excuses a turn between two short stretches with the planner on, as the plain walk's.
+field done, one turn judged a breach (a landing 17 degrees off the pass on a curve). The pipeline
+walk's judge (2.6) now excuses a turn between two short stretches with the planner on, as the plain walk's.
 **Open** (done in 2.5c): 5 of the 526 moves by hand came with nothing said. One is a gap between two stretches of a
 pass at an obstacle, driven into on AutoSteer with a turn planned 224 m on (the planner knows the
 stretch ends there; the operator should be told); two look like an end told once and then reached
@@ -615,6 +615,50 @@ test that failed before (`PlannedTurnTests`):
 **2.6 The pipeline walk.** The spike's walker (the real `GpsPipelineService`, a bicycle model)
 written again as a test tool, and held against the plain walk of 1.1 field by field. A difference
 between the two is a fault of the wiring or of following, by construction. Big runs on spot.
+
+*Built.* `PipelineWalk` (the walk of 2.3b's figures, which walked the present method for Phase 1's
+comparison) walks a field of the corpus through the app's pipeline with the planner switched on;
+`WalkComparison` finds the first step where it parts from the plain walk (`PlainWalk`, each walk now a
+list of steps: a turn or a move by hand, from which stretch onto which). The two have one operator: told
+there is no turn, they take over as the tractor leaves the stretch it was told of (at once when it is on
+none), and the nearest stretch not worked is measured from that stretch's end; the stretches a turn leaves
+and lands on are worked. On the sample, making the walks agree found only faults of the walk tool (an operator who took
+over on the wrong stretch, a stretch turned off within 5 m left unworked), none in the app.
+- *The one difference the walks are built to have*: where a turn is asked from. The plain walk asks from
+  exactly where it landed or was put; the app asks from where the tractor is when it asks, at the end of a
+  turn's lead-out (10 m along the pass it lands on) or a metre into a stretch it was put on. The plain
+  walk's turn, asked again from where the app asked, is refused there: on the sample 7 times "No turn fits"
+  (the plain walk's turn left 2 to 6.5 m after its landing or entry, before the app could be there) and
+  once "No turn was found in the time allowed" (Tapada, a turn round an obstacle found from 0, 5 and 10 m
+  along and not from 1 or 6: the search's budget is on the edge there).
+- *The sample* (47 cases, one in 119): 39 fields take the same steps, 8 are explained, none is open; 3,205
+  turns to the plain walk's 3,206, 506 moves by hand to 503, none with nothing said, no turn breaks a rule.
+- *Once, under load*: G08 parted once in two runs of the sample (the walks side by side on all of runner's
+  cores) and never in seven walks alone. No shared state or wall-clock rule that could change a walk was
+  found. An open difference is now walked again, alone, and one that does not come back is reported apart.
+- *The whole corpus* (5,536 cases, 47 minutes on a 64-thread spot instance, 2026-12-07): every field done;
+  328,791 turns to the plain walk's 329,153, 40,448 moves by hand to 40,151. 4,500 fields take the same steps
+  as the plain walk; 621 part where the app asked from (495 "No turn fits", 121 "No turn was found in the
+  time allowed", 5 "too near the end"); **415 are open**. Each open field was to be walked again alone: the
+  first 28 parted the same way again (the walks are repeatable; the rest were not walked again, hours on one
+  thread: now only the first 20 open fields are, `WALK_AGAIN` for another number). 104 turns break a rule (none on the sample), and 186 moves by hand came with nothing said.
+- *Open, from the corpus* (where each open field first parted from the plain walk; to be taken up one by one,
+  each fault a failing test first):
+  - *Faults, it seems* (about 85): the tractor on AutoSteer drove onto an obstacle (33) or out of the field
+    (44, 24 of them with nothing said), or AutoSteer went off "past end of curve" (9).
+  - *Another way over the field, it seems* (about 270): a turn from the same stretch onto another pass (146),
+    a turn where the plain walk had none and went by hand (101), another stretch of the same pass (5). The
+    guess, not yet looked at: the app and the plain walk count other stretches worked (the app from the
+    coverage map and its driving, the plain walk from its own list), so the planner's candidates come in
+    another order. To be judged by what the field comes to (moves by hand, ground left, turns that break a
+    rule), not by the step.
+  - *Not yet sorted* (about 60): the plain walk turns and the app tells "no turn" (30), or both go by hand
+    from other stretches after the app was refused a turn (43, some counted above).
+  - *The 186 moves with nothing said*: AutoSteer off for "the dual antenna heading is off the direction of
+    travel" (118: the app's rule or the walk's bicycle model, to be found), out of the field on AutoSteer
+    (56), "past end of curve" (7), a turn not done in a kilometre (1).
+  - *The 104 turns that break a rule*: not yet looked at.
+  Phase 2's "the pipeline walk and the plain walk agree, or each difference is explained" is not met.
 
 **2.7 The switch-over.** In its own changes, after the proof below: the switch on by default; then
 the present builder removed (`YouTurnCreationService`, `PassEnds`, `PassSeatWall`, `TurnLanding`,

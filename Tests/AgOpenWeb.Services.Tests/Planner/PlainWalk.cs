@@ -13,6 +13,15 @@ public sealed record WalkedTurn(StretchId From, Along Way, StretchId To, Along L
 /// <summary>A turn the planner refused during a walk.</summary>
 public sealed record WalkedRefusal(StretchId From, StretchId To, TurnRefusal Why);
 
+/// <summary>One step of a walk from a stretch: a turn, or a move by hand (<paramref name="Why"/> says why). A walk's
+/// steps in order are what is compared between two walks of a field (the plain walk and the pipeline walk, 2.6).</summary>
+public sealed record WalkStep(StretchId? From, Along Way, StretchId? To, Along LandWay, bool ByHand, string Why = "")
+{
+    /// <summary>The same step as <paramref name="other"/>: from the same stretch the same way, to the same one, turned or by hand.</summary>
+    public bool SameAs(WalkStep other) => From == other.From && Way == other.Way && To == other.To && LandWay == other.LandWay && ByHand == other.ByHand;
+    public override string ToString() => $"{(ByHand ? "by hand" : "turn")} {From} {Way} -> {To} {LandWay}{(ByHand ? ": " + Why : "")}";
+}
+
 /// <summary>What a plain walk found.</summary>
 public sealed class WalkResult
 {
@@ -26,6 +35,8 @@ public sealed class WalkResult
     /// <summary>Where the walk went on by hand, as an operator does when there is no turn: from which stretch to
     /// which, and what the planner had said.</summary>
     public List<(StretchId From, StretchId To, string Why)> HandMoves { get; } = new();
+    /// <summary>The turns and the moves by hand, in the order they came.</summary>
+    public List<WalkStep> Steps { get; } = new();
     /// <summary>Metres of pass driven before the first move by hand, and in all.</summary>
     public double MetresBeforeHand, Metres;
     /// <summary>What the walk itself found wrong with an answer, apart from the judge's rules.</summary>
@@ -84,6 +95,7 @@ public static class PlainWalk
             if (best == null) { res.End = "the field is done"; return false; }
             if (res.HandMoves.Count == 0) res.MetresBeforeHand = res.Worked.Sum(x => x.Metres);
             res.HandMoves.Add((on.Id, best.Id, why));
+            res.Steps.Add(new WalkStep(on.Id, way, best.Id, bestWay, true, why));
             on = best; way = bestWay; s = on.Entry(way);
             return true;
         }
@@ -128,6 +140,7 @@ public static class PlainWalk
             var runs = Find(planner, to.Stretch) is { } onto ? JudgedTurn.ShortRuns(on, way, onto, to.Way) : null;
             var verdict = judge.Judge(new JudgedTurn(answer.Path!, on.Id.Pass, way, to.Stretch.Pass, to.Way, pose, runs));
             res.Turns.Add(new WalkedTurn(on.Id, way, to.Stretch, to.Way, answer, verdict));
+            res.Steps.Add(new WalkStep(on.Id, way, to.Stretch, to.Way, false));
             var landed = Find(planner, to.Stretch);
 
             // What the judge cannot see: the answer against the planner's own table.
