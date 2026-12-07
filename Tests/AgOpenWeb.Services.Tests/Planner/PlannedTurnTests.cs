@@ -184,6 +184,24 @@ public class PlannedTurnTests
             () => $"fence distance {rig.FenceDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
     }
 
+    /// <summary>2.6, from the corpus walk (Quinta Torta, six drive-outs with nothing said): put on pass 60's 12 m
+    /// stretch at the bend, the guidance took pass 61, which has no stretch (it is only in the headland). Nothing was
+    /// asked or told, and the tractor drove out of the field on AutoSteer. A pass with no stretch is told, once.</summary>
+    [Test]
+    public void AutoSteer_on_a_pass_with_no_stretch_is_told()
+    {
+        using var rig = new PlannedTurnRig(Case("Quinta Torta|Curve|3m-r6|hard|normal"));
+        var on = rig.Planner!.Stretches(60)[0];
+        Assume.That(rig.Planner.Stretches(61), Is.Empty);
+        rig.PutAt(61, rig.Planner.PointOn(60, on.Entry(Along.AgainstTrack) - 1, Along.AgainstTrack));
+        rig.DriveUntil(r => r.YouTurnNotice != null || rig.FenceDistance < 0, 200);
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("not in the field"),
+            () => $"fence distance {rig.FenceDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");
+        int told = rig.Notices.Count;
+        rig.DriveUntil(_ => false, 20);
+        Assert.That(rig.Notices, Has.Count.EqualTo(told), "told once");
+    }
+
     /// <summary>The pass's heading is the planner's only where the planner has the pass: on AutoSteer forty passes
     /// out beyond the last pass with ground in the field, where it has no line, the tick goes on (the track's
     /// heading is taken).</summary>

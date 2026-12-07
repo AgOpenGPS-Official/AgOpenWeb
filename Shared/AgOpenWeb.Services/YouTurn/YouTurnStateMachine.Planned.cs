@@ -75,6 +75,8 @@ public sealed partial class YouTurnStateMachine
     private PlannedEnd? _plannedEnd;
     // The stretch end the tractor was last found past (in a gap, or past the pass's last stretch), and the way: looked at once.
     private (StretchId Behind, Along Way)? _pastSeen;
+    // The pass with no stretch the tractor was last found on, and the way: told once.
+    private (int Pass, Along Way)? _noStretchSeen;
     // How far along the planner turn's path the tractor has come: the index of its nearest point.
     private int _pathProgress;
     // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
@@ -93,6 +95,7 @@ public sealed partial class YouTurnStateMachine
         _plannedEnd?.Side?.CallOff();
         _plannedEnd = null;
         _pastSeen = null;
+        _noStretchSeen = null;
         _across = 0;
         _plannerTurnsMade = 0;
         _plannerTurn = false;
@@ -105,6 +108,7 @@ public sealed partial class YouTurnStateMachine
     {
         if (_plannedEnd is { Settled: true, Accepted: false }) _plannedEnd = null;
         _pastSeen = null;
+        _noStretchSeen = null;
     }
 
     /// <summary>The track's heading where the tractor is: the curve's local heading, or A to B for an AB line.</summary>
@@ -218,6 +222,20 @@ public sealed partial class YouTurnStateMachine
             }
         }
         else if (here is { Kind: PlaceKind.OnStretch }) _pastSeen = null;
+
+        // On AutoSteer on a pass with no stretch at all (only in the headland, or outside the field): there is no end
+        // to turn at. Quinta Torta: engaged at the bend, the guidance took such a pass and drove out of the field with
+        // nothing said. Told once for the pass and the way.
+        if (!turn.IsExecuting && _manualQuestion == null && view.Planner != null && here is { Kind: PlaceKind.NoStretch })
+        {
+            var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+            if (_noStretchSeen != (guidance.HowManyPathsAway, way))
+            {
+                _noStretchSeen = (guidance.HowManyPathsAway, way);
+                TellNoTurn(effects, OperatorText.Say("No U-turn: this pass is not in the field - take over manually."));
+            }
+        }
+        else if (here is { Kind: not PlaceKind.NoStretch }) _noStretchSeen = null;
 
         if (!turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null && aligned && view.Planner is { } planner
             && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
