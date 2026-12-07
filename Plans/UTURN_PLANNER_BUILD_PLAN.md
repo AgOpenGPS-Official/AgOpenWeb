@@ -645,5 +645,9 @@ again as the planner's rules.
 - **A manual turn with no field** (from the present tests, 1.8): the present method makes one;
   the planner is made for a field. Until 2.7 the present manual turn answers there (2.3c); what answers
   once the present builder is removed is still to be decided.
+- **A manual turn's answer has under a second** (2.3c): the turn leaves the pass 2 m ahead of where it
+  was asked, so at 9 km/h the planner's worker has some 0.8 s to answer before the tractor is past it
+  (then it is asked again, three times at most). The Pi check of "Phase 2 is done when" measures the
+  manual turn's answer too; if it is late there, the turn is asked from where the tractor will be.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.

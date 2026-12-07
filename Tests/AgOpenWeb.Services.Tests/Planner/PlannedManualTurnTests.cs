@@ -141,7 +141,9 @@ public class PlannedManualTurnTests
 
     /// <summary>
     /// The planner answers on its own worker. An answer that comes after the tractor has passed where the turn
-    /// would leave the pass is not driven from behind: it is asked again from where the tractor is then.
+    /// would leave the pass is not driven from behind: it is asked again from where the tractor is then. The answer
+    /// is held back 6 m; the one asked again is waited for before the next fix (the rig's fixes are faster than real
+    /// time, so on a slow machine every answer would be late and the test would measure the machine).
     /// </summary>
     [Test]
     public void A_manual_turn_answered_after_the_tractor_passed_its_start_is_asked_again_from_there()
@@ -163,9 +165,9 @@ public class PlannedManualTurnTests
         {
             at = rig.Position;
             heading = rig.Heading;
+            rig.Service.WaitIdle();
             var r = rig.Fix();
             started = r.YouTurn?.IsExecuting == true;
-            if (!started) Thread.Sleep(5);
         }
         Assert.That(started, Is.True, "the turn is driven");
         var path = rig.Last!.YouTurn!.TurnPath!;

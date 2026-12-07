@@ -39,6 +39,8 @@ public sealed class TurnPlannerService : IDisposable
     private bool _disposed;
     // Tests hold the worker between two pieces of work, to put questions and inputs in a known order.
     private readonly ManualResetEventSlim _go = new(true);
+    // Tests: the pieces of work posted and not yet done.
+    private int _pending;
 
     // The worker's: the last planner made, so that a new one keeps what the field's shape alone decides.
     private TurnPlanner? _lastMade;
@@ -157,6 +159,7 @@ public sealed class TurnPlannerService : IDisposable
                 catch (Exception ex) { _logger.LogError(ex, "[YouTurn] A planner question failed"); }
                 return true;
             }
+            Interlocked.Increment(ref _pending);
             _queue.Writer.TryWrite(work);
             _worker ??= Task.Factory.StartNew(Run, CancellationToken.None,
                 TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -173,6 +176,7 @@ public sealed class TurnPlannerService : IDisposable
                 _go.Wait();
                 try { work(); }
                 catch (Exception ex) { _logger.LogError(ex, "[YouTurn] A planner question failed"); }
+                finally { Interlocked.Decrement(ref _pending); }
             }
     }
 
@@ -181,6 +185,17 @@ public sealed class TurnPlannerService : IDisposable
 
     /// <summary>Tests: the worker goes on.</summary>
     internal void ReleaseWorker() => _go.Set();
+
+    /// <summary>Tests: waits until every piece of work posted is done (the worker held stays held: not for then).</summary>
+    internal void WaitIdle()
+    {
+        var limit = Stopwatch.StartNew();
+        while (Volatile.Read(ref _pending) > 0)
+        {
+            if (limit.Elapsed > TimeSpan.FromSeconds(30)) throw new TimeoutException("the planner's worker is still busy");
+            Thread.Sleep(1);
+        }
+    }
 
     /// <summary>Calls off what is asked and stops the worker.</summary>
     public void Dispose()
