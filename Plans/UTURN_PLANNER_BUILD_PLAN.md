@@ -1,6 +1,6 @@
 # The U-turn planner: built for production, then wired into the app
 
-**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2, 2.3a and 2.3b built). It follows the spike of
+**Status:** agreed 2026-12-04; Phase 1 built (steps 1.1 to 1.9); Phase 2 in progress (2.1, 2.2 and 2.3 built). It follows the spike of
 [UTURN_PLANNER_PLAN.md](UTURN_PLANNER_PLAN.md), whose report is the evidence for it.
 
 ## Decided
@@ -490,7 +490,7 @@ values taken before it (J6). What is worked and what is not becomes the drive's 
 planner, with the spike's open point settled (a stretch taken over part-way).
 
 Built in three steps, each its own change: (a) the drive's state, (b) the automatic turns from
-the planner, (c) the manual turn.
+the planner, (c) the manual turn. All three built.
 
 *2.3a, the drive's state* (built). **What counts as worked** (the maintainer, 2026-12-06): a stretch
 is worked when the job's coverage map or this planner's driving on AutoSteer covers all of it but
@@ -532,6 +532,22 @@ walk's judge now excuses a turn between two short stretches with the planner on,
 pass at an obstacle, driven into on AutoSteer with a turn planned 224 m on (the planner knows the
 stretch ends there; the operator should be told); two look like an end told once and then reached
 again after a move by hand. Taken up with 2.5.
+
+*2.3c, the manual turn* (built). With the switch on, the manual U-turn button asks the planner
+(`YouTurnStateMachine.TriggerManualPlanned`): a turn from where the tractor is, to the side pressed, onto the
+pass the skip says (`ITurnPlanner.ManualTurn`), searched on the planner's worker. Nothing else is planned while it
+is asked; an automatic turn planned and not yet driven gives way to it, as today. The answer is taken on a
+later fix, in the automatic tick or, with the U-turn switched off or no turn line, in `TickManualPlanned`: a turn
+is driven at once, with the lead-out and the completion of every planner turn, and the work goes on to the side
+the operator turned; a refusal is told with its reason (no room to land on the pass beside, no room to turn
+here, ...), with no sound, as the present method's refusals of the button. An answer that comes after the
+tractor passed where the turn leaves the pass (2 m ahead of where it was asked) is asked again from where the
+tractor is then, and so is one dropped because the field, track or a setting changed: three times at most, then
+the operator is told to press again. AutoSteer off or the track gone calls the question off. Held by
+`PlannedManualTurnTests`: the planner's turn and its landing, two in a row, a refusal told, the U-turn switched
+off, a late answer, and no field.
+**A manual turn with no field** (the open point of 1.8) is the present method's for now: there is nothing to
+plan in, and the present manual turn needs no fence. To be decided before 2.7 removes the present builder.
 
 **2.4 Following a turn.** If turns may cross themselves (1.6) the follower keeps how far along
 the turn the tractor is, and that belongs to the turn (started new with every turn, whoever built
@@ -615,6 +631,7 @@ again as the planner's rules.
   use `PlannerMath`'s functions (moved to the models): a change to code the guidance shares, so
   the maintainer's to decide. It matters when a turn made on a tractor is asked again at a desk.
 - **A manual turn with no field** (from the present tests, 1.8): the present method makes one;
-  the planner is made for a field. Phase 2 decides what answers there.
+  the planner is made for a field. Until 2.7 the present manual turn answers there (2.3c); what answers
+  once the present builder is removed is still to be decided.
 - **The harness's "back on the pass"** means the pass landed on, not any pass line; and a turn far
   longer than the plain turn is a finding of its own. Harness changes, made with Phase 2.

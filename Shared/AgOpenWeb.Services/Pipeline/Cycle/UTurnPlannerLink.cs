@@ -59,6 +59,12 @@ internal sealed class UTurnPlannerLink : IPlannerView
     /// <summary>The planner for this fix's inputs, once made.</summary>
     public ITurnPlanner? Planner => _service.Planner;
 
+    /// <summary>There is a field and a track to plan in (<see cref="TurnPlannerService.Inputs"/>).</summary>
+    public bool HasInputs => _service.Inputs != null;
+
+    /// <summary>Why no planner could be made for this fix's inputs (<see cref="TurnPlannerService.Failure"/>).</summary>
+    public string? Failure => _service.Failure;
+
     /// <summary>Where the tractor is on its pass this fix, and where its stretch ends ahead; null
     /// with no planner yet, no track to steer on, or during a turn.</summary>
     public Place? Here { get; private set; }

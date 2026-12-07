@@ -22,11 +22,16 @@ namespace AgOpenWeb.Services.YouTurn;
 internal interface IPlannerView
 {
     ITurnPlanner? Planner { get; }
+    /// <summary>There is a field and a track to plan in: a planner is made, being made, or could not be.</summary>
+    bool HasInputs { get; }
+    /// <summary>Why no planner could be made for the inputs; null when one was, or is being made.</summary>
+    string? Failure { get; }
     Place? Here { get; }
     IReadOnlySet<StretchId> Worked { get; }
     bool IsWorked(StretchId id);
     void TurnDriven(StretchId from, Along way, NextStretch landedOn);
     PlannerQuestion Ask(TurnRequest request);
+    PlannerQuestion AskManual(ManualTurnRequest request);
     PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode);
     void CallOff();
 }
@@ -75,6 +80,7 @@ public sealed partial class YouTurnStateMachine
 
     private void ForgetPlanner()
     {
+        CallOffManual();
         _plannedEnd?.Question?.CallOff();
         _plannedEnd?.Side?.CallOff();
         _plannedEnd = null;
@@ -82,6 +88,11 @@ public sealed partial class YouTurnStateMachine
         _plannerTurnsMade = 0;
         _plannerTurn = false;
     }
+
+    /// <summary>The track's heading where the tractor is: the curve's local heading, or A to B for an AB line.</summary>
+    private static double TrackHeadingAt(Models.Track.Track track, Position position) => track.Points.Count > 2
+        ? LocalCurveHeading(track, position)
+        : Math.Atan2(track.Points[1].Easting - track.Points[0].Easting, track.Points[1].Northing - track.Points[0].Northing);
 
     /// <summary>The mode the operator drives in, as the planner reads it. The skip means the same to both:
     /// the step is the rows skipped plus one, and at least 2 outside the normal mode.</summary>
@@ -101,9 +112,7 @@ public sealed partial class YouTurnStateMachine
 
         var position = ctx.CurrentPosition;
         double headingRadians = position.Heading * Math.PI / 180.0;
-        double abHeading = track.Points.Count > 2
-            ? LocalCurveHeading(track, position)
-            : Math.Atan2(track.Points[1].Easting - track.Points[0].Easting, track.Points[1].Northing - track.Points[0].Northing);
+        double abHeading = TrackHeadingAt(track, position);
         double headingDiff = headingRadians - abHeading;
         while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
         while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
@@ -116,6 +125,9 @@ public sealed partial class YouTurnStateMachine
         if (ctx.HeadlandLine != null)
             turn.CurrentZone = DetermineZone(position.Easting, position.Northing, ctx.Boundary, ctx.HeadlandLine);
         turn.DistanceToTrigger = 0;
+
+        // A manual turn asked for: nothing else is planned until it is answered.
+        PollManual(in ctx, track, guidance, turn, effects, view);
 
         // The operator's arrow with a turn planned and not yet driven: planned again to that side.
         if (turn.NextUTurnDirectionLeftOverride.HasValue && turn.TurnPath != null && !turn.IsExecuting)
@@ -136,7 +148,7 @@ public sealed partial class YouTurnStateMachine
         // Driven past the end being planned, on the same pass the same way, with no turn found yet: that end is
         // settled with what was found, so the operator is told (a short stretch can be passed in a fix or two,
         // before every candidate was asked). A move by hand to another pass settles nothing.
-        if (_plannedEnd is { Settled: false } open && !turn.IsExecuting && turn.TurnPath == null
+        if (_plannedEnd is { Settled: false } open && !turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null
             && guidance.HowManyPathsAway == open.From.Pass && open.Way == (guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack)
             && here is { } past && (past.Kind == PlaceKind.PastLastStretch || (past.Stretch is { } other && other != open.From)))
         {
@@ -148,7 +160,7 @@ public sealed partial class YouTurnStateMachine
             Settle(open, effects, "No U-turn: " + why.Sentence() + " Take over manually at the end of this pass.");
         }
 
-        if (!turn.IsExecuting && turn.TurnPath == null && aligned && view.Planner is { } planner
+        if (!turn.IsExecuting && turn.TurnPath == null && _manualQuestion == null && aligned && view.Planner is { } planner
             && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
             PlanFromPlanner(in ctx, track, abHeading, headingRadians, guidance, turn, effects, view, planner, on);
 
@@ -378,5 +390,196 @@ public sealed partial class YouTurnStateMachine
             effects.SyncTurnPathToMap = true;
             effects.SyncNextTrackToMap = true;
         }
+    }
+
+    // ── The manual turn (2.3c) ────────────────────────────────────────────────────────────────────
+
+    // A manual turn asked of the planner and not yet answered: the button pressed, the pass and the way it was
+    // asked from, the side it goes, and how many times it has been asked.
+    private PlannerQuestion? _manualQuestion;
+    private bool _manualLeft;
+    private int _manualPass, _manualAcross, _manualAsks;
+    private Along _manualWay;
+
+    /// <summary>A manual turn has been asked of the planner and its answer has not come.</summary>
+    internal bool ManualAsked => _manualQuestion != null;
+
+    /// <summary>How many times a manual turn is asked again when its answer comes too late to drive, or is dropped.</summary>
+    private const int ManualAsksMost = 3;
+
+    /// <summary>
+    /// The manual U-turn button with the search planner switched on (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.3c): a turn
+    /// from where the tractor is, to the side pressed, onto the pass the skip says, asked of the planner on its worker
+    /// (<see cref="ITurnPlanner.ManualTurn"/>), and driven as soon as it is answered. Every way out but a turn asked
+    /// or started tells the operator why, as <see cref="TriggerManual"/> does. With no field or no track to plan in,
+    /// the present manual turn, which needs neither.
+    /// </summary>
+    internal YouTurnEffects TriggerManualPlanned(bool turnLeft, bool isAutoSteerEngaged, in TickContext ctx,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, IPlannerView view)
+    {
+        if (!view.HasInputs) return TriggerManual(turnLeft, isAutoSteerEngaged, in ctx, guidance, turn);
+
+        var effects = new YouTurnEffects { TellOperator = true };
+        if (!isAutoSteerEngaged || ctx.SelectedTrack == null)
+        {
+            effects.StatusMessage = "Enable autosteer first";
+            return effects;
+        }
+        if (turn.IsExecuting)
+        {
+            effects.StatusMessage = "U-turn already in progress";
+            return effects;
+        }
+        var track = ctx.SelectedTrack;
+        if (track.Points.Count < 2)
+        {
+            effects.StatusMessage = "Invalid track";
+            return effects;
+        }
+
+        // An automatic turn planned and not yet driven gives way to the button, as in the present method.
+        if (turn.TurnPath != null || turn.NextTrack != null)
+        {
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
+        DiscardPlannedTurn(turn);
+        _plannedEnd?.Question?.CallOff();
+        _plannedEnd?.Side?.CallOff();
+        _plannedEnd = null;
+        _plannerTurn = false;
+        CallOffManual();
+
+        var position = ctx.CurrentPosition;
+        double headingDiff = position.Heading * Math.PI / 180.0 - TrackHeadingAt(track, position);
+        while (headingDiff > Math.PI) headingDiff -= 2 * Math.PI;
+        while (headingDiff < -Math.PI) headingDiff += 2 * Math.PI;
+        guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
+
+        _manualLeft = turnLeft;
+        _manualPass = guidance.HowManyPathsAway;
+        _manualWay = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+        // Left of the way driven is the lower passes driving with the track, the higher against it.
+        _manualAcross = turnLeft == (_manualWay == Along.WithTrack) ? -1 : 1;
+        _manualAsks = 0;
+        _logger.LogDebug("[ManualYouTurn] Asked of the planner: {Dir} from pass {Pass} ({Way})",
+            turnLeft ? "left" : "right", _manualPass, _manualWay);
+        AskManual(in ctx, view);
+        effects.TellOperator = false;
+        // The planner may have answered already (it answers on the asker's thread in the tests).
+        PollManual(in ctx, track, guidance, turn, effects, view);
+        return effects;
+    }
+
+    private void AskManual(in TickContext ctx, IPlannerView view)
+    {
+        _manualAsks++;
+        var p = ctx.CurrentPosition;
+        var pose = new Vec3(p.Easting, p.Northing, p.Heading * Math.PI / 180.0);
+        _manualQuestion = view.AskManual(new ManualTurnRequest(pose, _manualPass, _manualWay, _manualAcross, Math.Max(0, ctx.UTurnSkipRows) + 1));
+    }
+
+    /// <summary>The manual turn asked for is no longer wanted: AutoSteer off, the track gone or changed.</summary>
+    internal void CallOffManual()
+    {
+        _manualQuestion?.CallOff();
+        _manualQuestion = null;
+    }
+
+    /// <summary>
+    /// Run when the automatic tick is not (the U-turn switched off, no turn line): a manual turn's answer taken, and
+    /// the checks of a turn being driven.
+    /// </summary>
+    internal YouTurnEffects TickManualPlanned(in TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn, IPlannerView view)
+    {
+        var effects = new YouTurnEffects();
+        var track = ctx.SelectedTrack;
+        if (track == null || track.Points.Count < 2) return effects;
+        PollManual(in ctx, track, guidance, turn, effects, view);
+        if (_plannerTurn) CheckPlannedCompletion(in ctx, guidance, turn, effects);
+        else CheckCompletion(in ctx, guidance, turn, effects);
+        return effects;
+    }
+
+    /// <summary>The manual turn's answer, once it has come: the turn driven, asked again, or the operator told why not.</summary>
+    private void PollManual(in TickContext ctx, Models.Track.Track track, GuidanceWorkingState guidance, YouTurnWorkingState turn,
+        YouTurnEffects effects, IPlannerView view)
+    {
+        if (_manualQuestion is not { IsDone: true } question) return;
+        _manualQuestion = null;
+
+        if (question.Answer is { Path: { Count: > 2 } path, Lands: { } lands } answer)
+        {
+            // The turn leaves the pass a little ahead of where the tractor was asked from. Answered after the tractor
+            // passed that point it would be driven from behind: asked again from here.
+            var position = ctx.CurrentPosition;
+            var start = path[0];
+            double ahead = (start.Easting - position.Easting) * Math.Sin(start.Heading)
+                + (start.Northing - position.Northing) * Math.Cos(start.Heading);
+            if (ahead < 0)
+            {
+                if (AskManualAgain(in ctx, view)) return;
+                TellManual(effects, "No U-turn: the tractor passed where the turn would start before it was found - press again.");
+                return;
+            }
+            StartManualPlanned(track, guidance, turn, effects, view, answer, path, new NextStretch(lands, Opposite(_manualWay)));
+            return;
+        }
+        if (question.IsDropped)
+        {
+            // The field, the track or a setting changed while it was searched: asked of the planner made for them.
+            if (view.Failure is { } failure)
+                TellManual(effects, "No U-turn: the turns could not be planned for this field - " + failure);
+            else if (!AskManualAgain(in ctx, view))
+                TellManual(effects, "No U-turn: the field or track changed while the turn was searched - press again.");
+            return;
+        }
+        var why = question.Answer?.Refusal;
+        _logger.LogDebug("[ManualYouTurn] Planner: no turn: {Why}", why?.Sentence());
+        TellManual(effects, "No U-turn: " + (why?.Sentence() ?? "no turn was found."));
+    }
+
+    private bool AskManualAgain(in TickContext ctx, IPlannerView view)
+    {
+        if (_manualAsks >= ManualAsksMost || !view.HasInputs) return false;
+        _logger.LogDebug("[ManualYouTurn] Asked of the planner again, from where the tractor is now");
+        AskManual(in ctx, view);
+        return true;
+    }
+
+    private static void TellManual(YouTurnEffects effects, string why)
+    {
+        effects.StatusMessage = why;
+        effects.TellOperator = true;
+    }
+
+    private static Along Opposite(Along way) => way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
+
+    /// <summary>The planner's manual turn driven from now: aimed at the pass it lands on, as every planner turn, and
+    /// started at once, as every manual turn. The work goes on to the side the operator turned.</summary>
+    private void StartManualPlanned(Models.Track.Track track, GuidanceWorkingState guidance, YouTurnWorkingState turn,
+        YouTurnEffects effects, IPlannerView view, TurnAnswer answer, IReadOnlyList<Vec3> path, NextStretch onto)
+    {
+        AimTurnAt(track, TrackHeadingAt(track, new Position { Easting = path[0].Easting, Northing = path[0].Northing }),
+            guidance, turn, effects, onto.Stretch.Pass, "Manual");
+        turn.TurnPath = view.Planner is { } planner ? WithLeadOut(planner, path, onto, answer.LandsAt) : path.ToList();
+        turn.ArcStart = path[0];
+        turn.YouTurnCounter = 0;
+        turn.IsTriggered = true;
+        turn.IsExecuting = true;
+        _plannerTurn = true;
+        _pathProgress = 0;
+        _across = _manualAcross;
+        _missedSounded = false;
+        _creationFailSounded = false;
+        _approachAlarmed = false;
+        ForgetDirectionChoice(turn);
+        effects.SyncTurnPathToMap = true;
+        effects.SyncNextTrackToMap = true;
+        effects.IsInYouTurnMapFlag = true;
+        effects.StatusMessage = $"Manual {(_manualLeft ? "left" : "right")} U-turn started";
+        effects.TellOperator = false;
+        _logger.LogDebug("[ManualYouTurn] Planner: pass {From} to {To}, {Length:F0} m, leaving at {Leaves:F1} m",
+            _manualPass, onto.Stretch, answer.Length, answer.LeavesAt);
     }
 }
