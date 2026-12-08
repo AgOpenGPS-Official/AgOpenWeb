@@ -386,6 +386,32 @@ public class SmartWasCalibrationServiceTests
         Assert.That(snap.SampleCount, Is.LessThan(600).And.GreaterThan(600 - 2 * (int)(StraightHalf / Step) - 2));
     }
 
+    // Backing up 0.8 m on its own line and driving on: every point of the path is on the line and the chord of the 20 m
+    // around it is still over 18 m, but the tractor reversed, which is not driving straight. The readings taken then,
+    // and the ones whose 20 m hold it, are left out.
+    [Test]
+    public void A_short_reverse_on_the_line_is_left_out()
+    {
+        FeedSamples(250, _ => 0.1);
+        Assert.That(_service.GetSnapshot().SampleCount, Is.EqualTo(250));
+
+        void Go(double metres)
+        {
+            _north += metres;
+            _clock.AdvanceSeconds(0.1);
+            _service.AddPosition(0, _north, true);
+            _service.AddSample(2.0, _speedMps, _xteMeters);
+        }
+        for (int i = 0; i < 4; i++) Go(Step);
+        for (int i = 0; i < 4; i++) Go(-Step);
+        for (int i = 0; i < 4; i++) Go(Step);
+        Drive(2 * StraightHalf + 1);
+
+        var snap = _service.GetSnapshot();
+        Assert.That(snap.SampleCount, Is.EqualTo(250), "no reading around the reverse is kept");
+        Assert.That(snap.Median, Is.EqualTo(0.1).Within(1e-9));
+    }
+
     // A gentle bend that still counts as straight: 5 cm off the chord of 20 m is a radius of 1 km.
     [Test]
     public void A_bend_of_two_kilometres_counts_as_straight()
@@ -853,6 +879,58 @@ public class SmartWasCalibrationServiceTests
         Assert.That(told.Any(s => s.SampleCount == MIN_SAMPLES), Is.True);
         Assert.That(log.Warnings, Has.Count.EqualTo(told.Count), "each one it did not take is in the log");
         Assert.That(log.Warnings[0], Does.Contain("dispatcher closed"));
+    }
+
+    // A subscriber taken off is told no more; one added twice is told twice until it is taken off once, as an event's
+    // own add and remove do.
+    [Test]
+    public void Subscribers_added_and_taken_off_are_told_as_an_event_tells_them()
+    {
+        int a = 0, b = 0;
+        EventHandler<SmartWasSnapshot> first = (_, _) => a++;
+        EventHandler<SmartWasSnapshot> second = (_, _) => b++;
+        _service.SnapshotChanged += first;
+        _service.SnapshotChanged += second;
+        _service.SnapshotChanged += first;
+        _service.Reset();
+        Assert.That((a, b), Is.EqualTo((2, 1)));
+
+        _service.SnapshotChanged -= first;
+        _service.Reset();
+        Assert.That((a, b), Is.EqualTo((3, 2)));
+
+        _service.SnapshotChanged -= second;
+        _service.SnapshotChanged -= first;
+        _service.SnapshotChanged -= first; // no longer there: nothing happens
+        _service.Reset();
+        Assert.That((a, b), Is.EqualTo((3, 2)));
+    }
+
+    // The readings kept on a fix are told on the GPS cycle's thread with nothing allocated: the cycle takes no garbage
+    // while a calibration runs.
+    [Test]
+    public void Readings_kept_on_a_fix_are_told_with_nothing_allocated()
+    {
+        int told = 0;
+        _service.SnapshotChanged += (_, _) => told++;
+        // Every path run once before it is measured.
+        FeedSamples(20, _ => 0.1);
+        for (int i = 0; i < 50; i++)
+        {
+            _north += Step;
+            _clock.AdvanceSeconds(0.1);
+            _service.AddPosition(0, _north, true);
+            _service.AddSample(0.1, _speedMps, _xteMeters);
+        }
+        int before = told;
+
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        Drive(StraightHalf + 1);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+
+        Assert.That(told, Is.GreaterThan(before), "the readings were told");
+        Assert.That(_service.GetSnapshot().SampleCount, Is.EqualTo(70));
+        Assert.That(bytes, Is.EqualTo(0));
     }
 
     private sealed class ListLogger : ILogger<SmartWasCalibrationService>

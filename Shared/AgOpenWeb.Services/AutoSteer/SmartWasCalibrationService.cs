@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
+using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Models.Timing;
@@ -24,8 +25,9 @@ namespace AgOpenWeb.Services.AutoSteer;
 /// <para><b>Only where the tractor drives straight</b> (ours, not AgOpenGPS's): the wheels are at their true straight
 /// where the tractor's own path is straight, whatever the guidance asks, and nowhere else. A reading counts only when
 /// the pivot's path from <see cref="StraightHalfM"/> before it to as far after it stays within
-/// <see cref="StraightToleranceM"/> of the chord between the two ends (a bend of a radius over 1 km): curves, U-turns,
-/// the way back onto a line after a nudge and the way onto the line when AutoSteer is engaged are left out. A reading
+/// <see cref="StraightToleranceM"/> of the chord between the two ends (a bend of a radius over 1 km) and only goes on
+/// along it: curves, U-turns, reversing, the way back onto a line after a nudge and the way onto the line when AutoSteer
+/// is engaged are left out. A reading
 /// is judged once the tractor is that far past it (the wheels at its moment make the path after it), so it waits about
 /// 10 m before it counts, and one with no path known before it (just after Start or Apply, a gap in the fixes) is left
 /// out. AgOpenGPS takes every reading on a line within 0.5 m (<c>CSmartWAS.AddSample</c>, CSmartWAS.cs:120-126): applied
@@ -56,7 +58,8 @@ namespace AgOpenWeb.Services.AutoSteer;
 /// configuration store on the two receive threads and the host loop (single fields, written by the host loop). A
 /// snapshot carries a version that only grows (<see cref="SmartWasSnapshot.Version"/>): one published after a newer one
 /// (each is published outside the lock) is older, and the view model leaves it. Each subscriber is told on its own, and
-/// one that throws is written to the log and never reaches the thread that published (<see cref="Publish"/>).</para>
+/// one that throws is written to the log and never reaches the thread that published (<see cref="Publish"/>). The list
+/// of subscribers is changed on any thread under a lock of its own, as a new array, and read without it.</para>
 /// </summary>
 public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
 {
@@ -77,6 +80,7 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
     public const double StraightToleranceM = 0.05;
 
     // The chord of the 20 m must be at least this share of them: a path that turned back (reversing) is not straight.
+    // One that backed up less than that on its own line is seen by its points going back along the chord.
     private const double MinChordShare = 0.9;
 
     // A point of the path every 0.25 m at least (a tractor at its tightest turn leaves the chord of 0.25 m by 2 mm).
@@ -212,13 +216,12 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
     /// told.</summary>
     private void Publish(SmartWasSnapshot snap)
     {
-        var handlers = SnapshotChanged;
-        if (handlers == null) return;
-        foreach (var d in handlers.GetInvocationList())
+        // The list as it is now: one added or taken off meanwhile makes a new list, and this one is not changed.
+        foreach (var handler in Volatile.Read(ref _subscribers))
         {
             try
             {
-                ((EventHandler<SmartWasSnapshot>)d)(this, snap);
+                handler(this, snap);
             }
             catch (Exception ex)
             {
@@ -240,7 +243,31 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
 
     public bool IsCollecting => _isCollecting;
 
-    public event EventHandler<SmartWasSnapshot>? SnapshotChanged;
+    // The subscribers, a new array at each one added or taken off (the screens, a few times a run), so a publish on the
+    // GPS cycle's thread allocates nothing: GetInvocationList would copy the list at each one.
+    private EventHandler<SmartWasSnapshot>[] _subscribers = [];
+    private readonly object _subscribersLock = new();
+
+    public event EventHandler<SmartWasSnapshot>? SnapshotChanged
+    {
+        add
+        {
+            if (value == null) return;
+            lock (_subscribersLock)
+                Volatile.Write(ref _subscribers, [.. _subscribers, value]);
+        }
+        remove
+        {
+            if (value == null) return;
+            lock (_subscribersLock)
+            {
+                // The last one added goes first, as an event's own remove does.
+                int i = Array.LastIndexOf(_subscribers, value);
+                if (i < 0) return;
+                Volatile.Write(ref _subscribers, [.. _subscribers[..i], .. _subscribers[(i + 1)..]]);
+            }
+        }
+    }
 
     public void Start()
     {
@@ -303,7 +330,7 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
             if (!_isCollecting) return;
             // Another steering set-up in use: the readings kept are of the one before.
             bool startedAgain = SetupChangedLocked();
-            if (_hasLast && (Math.Sqrt(Sq(easting - _lastE) + Sq(northing - _lastN)) > PathGapM
+            if (_hasLast && (GeometryMath.Distance(easting, northing, _lastE, _lastN) > PathGapM
                              || Time.ElapsedSeconds(_lastAt, at) > PathGapS))
             {
                 // Fixes lost, another plane, the simulator put elsewhere: the path between is not seen.
@@ -319,7 +346,7 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
             else
             {
                 int newest = Index(_pathCount - 1);
-                double step = Math.Sqrt(Sq(easting - _pathE[newest]) + Sq(northing - _pathN[newest]));
+                double step = GeometryMath.Distance(easting, northing, _pathE[newest], _pathN[newest]);
                 if (step >= PathStepM)
                 {
                     PushPointLocked(easting, northing, _pathD[newest] + step);
@@ -367,7 +394,7 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
             {
                 // Waits for the path after it: the distance driven at its moment.
                 int newest = Index(_pathCount - 1);
-                double d = _pathD[newest] + Math.Sqrt(Sq(_lastE - _pathE[newest]) + Sq(_lastN - _pathN[newest]));
+                double d = _pathD[newest] + GeometryMath.Distance(_lastE, _lastN, _pathE[newest], _pathN[newest]);
                 // A full queue (no path coming on: the fixes stopped) lets the oldest go, never judged.
                 if (_pending.Count >= PendingCapacity)
                     _pending.Dequeue();
@@ -458,8 +485,6 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
         return true;
     }
 
-    private static double Sq(double v) => v * v;
-
     private int Index(int logical) => (_pathStart + logical) % PathCapacity;
 
     private void PushPointLocked(double e, double n, double d)
@@ -509,15 +534,25 @@ public sealed class SmartWasCalibrationService : ISmartWasCalibrationService
             return false;
         int a = Index(lo), b = Index(hi);
         double ax = _pathE[b] - _pathE[a], ay = _pathN[b] - _pathN[a];
-        double chord = Math.Sqrt(ax * ax + ay * ay);
+        double chord = GeometryMath.Distance(_pathE[b], _pathN[b], _pathE[a], _pathN[a]);
         if (chord < 2 * StraightHalfM * MinChordShare)
             return false;
+        // The furthest the path has gone along the chord so far: a point back behind it by more than the tolerance is
+        // the tractor reversing, which a short way back on its own line hides from the chord and from the distance
+        // off it.
+        double furthest = 0;
         for (int k = lo + 1; k < hi; k++)
         {
             int i = Index(k);
-            double off = Math.Abs((_pathE[i] - _pathE[a]) * ay - (_pathN[i] - _pathN[a]) * ax) / chord;
+            double de = _pathE[i] - _pathE[a], dn = _pathN[i] - _pathN[a];
+            double off = Math.Abs(de * ay - dn * ax) / chord;
             if (off > StraightToleranceM)
                 return false;
+            double along = (de * ax + dn * ay) / chord;
+            if (along < furthest - StraightToleranceM)
+                return false;
+            if (along > furthest)
+                furthest = along;
         }
         return true;
     }

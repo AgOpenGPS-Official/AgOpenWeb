@@ -1083,9 +1083,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     }
 
-    // The Offset Fix the last cycle placed the pivot with (Smart WAS; the cycle's thread): a change moves every place by
-    // its step, which is not the tractor driving.
+    // The Offset Fix and the plane the last cycle placed the pivot with (Smart WAS; the cycle's thread): a change of the
+    // Offset Fix moves every place by its step, and another plane (a field opened or closed, the origin moved) puts it
+    // in another frame, neither of which is the tractor driving. No plane seen yet before the first fix.
     private double _pathDriftE, _pathDriftN;
+    private LocalPlane? _pathPlane;
+    private bool _pathPlaneSeen;
 
     /// <summary>Step 13, the fix's PGNs: AutoSteer's (254), the GPS data (214), the corrected position (100) and the loopback copies.</summary>
     private void SendPgns(GpsData data, Position pos, LocalPlane? headingPlane,
@@ -1095,12 +1098,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // ── (9) AutoSteer pipeline (PGN/latency) ────────────────────────
         // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down (quality, HDOP, its
         // corrections' age; the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged
-        // straight on it; nor is the first fix after the Offset Fix changed, which moved the place by its step, under the
-        // 1 m a gap is otherwise taken from.
+        // straight on it; nor is the first fix after the Offset Fix changed, which moved the place by its step, or after
+        // the plane changed, which put it in another frame: either can be under the 1 m a gap is otherwise taken from.
+        // The plane is the one the place is in (PoseStep's, which starts the heading again on a change the same way).
         bool driftSame = driftE == _pathDriftE && driftN == _pathDriftN;
         _pathDriftE = driftE;
         _pathDriftN = driftN;
-        bool measuredBy = data.IsValid && driftSame;
+        bool planeSame = !_pathPlaneSeen || ReferenceEquals(headingPlane, _pathPlane);
+        _pathPlane = headingPlane;
+        _pathPlaneSeen = true;
+        bool measuredBy = data.IsValid && driftSame && planeSame;
         _autoSteerService.ProcessSimulatedPosition(
             pos.Latitude, pos.Longitude, pos.Altitude,
             pos.Heading, pos.Speed, data.FixQuality,

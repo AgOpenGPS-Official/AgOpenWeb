@@ -123,11 +123,9 @@ public class SmartWasApplyTests
         _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
     }
 
-    // The set-up handed over with a scale that is no number, infinite, or so large the new zero is past what PGN 252
-    // carries (a signed 16-bit number): the WAS zero is left as it was.
+    // The set-up handed over with a scale that is no number or infinite: the WAS zero is left as it was.
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
-    [TestCase(1e6)]
     public void Apply_of_a_set_up_whose_scale_gives_no_usable_zero_changes_nothing(double cpd)
     {
         Offer(new SmartWasSnapshot
@@ -138,6 +136,43 @@ public class SmartWasApplyTests
         _vm.ApplyCommand.Execute(null);
 
         Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(3));
+        _udp.DidNotReceive().SendToModules(Arg.Any<byte[]>());
+        _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    // The module measured the angles with the counts per degree PGN 252 carries, a whole number from 1 to 255, so the
+    // correction is turned into counts by that one: a setting of 110.6 goes out as 111, one of 300 as 255.
+    [TestCase(110.6, 111)]
+    [TestCase(300.0, 255)]
+    [TestCase(0.4, 1)]
+    public void Apply_turns_the_offset_into_counts_by_the_scale_pgn_252_carries(double cpd, int sent)
+    {
+        _store.AutoSteer.CountsPerDegree = cpd;
+        Offer(new SmartWasSnapshot
+        {
+            IsCollecting = true, SampleCount = 600, Median = -2.0, RecommendedOffset = 2.0, Confidence = 80,
+            HasValidCalibration = true, CountsPerDegree = cpd,
+        });
+        _vm.ApplyCommand.Execute(null);
+
+        Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(3 + 2 * sent));
+    }
+
+    // A set-up handed over whose scale takes the new zero past what PGN 252 carries (a signed 16-bit number), though
+    // the one in use did not: a guard, as the take hands over only the set-up in use. The WAS zero is left as it was.
+    [Test]
+    public void Apply_of_a_set_up_whose_scale_takes_the_zero_past_what_pgn_252_carries_changes_nothing()
+    {
+        _store.AutoSteer.CountsPerDegree = 1;
+        _store.AutoSteer.WasOffset = 32750;
+        Offer(new SmartWasSnapshot
+        {
+            IsCollecting = true, SampleCount = 600, Median = -1.45, RecommendedOffset = 1.45, Confidence = 80,
+            HasValidCalibration = true, CountsPerDegree = 255,
+        });
+        _vm.ApplyCommand.Execute(null);
+
+        Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(32750));
         _udp.DidNotReceive().SendToModules(Arg.Any<byte[]>());
         _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
     }

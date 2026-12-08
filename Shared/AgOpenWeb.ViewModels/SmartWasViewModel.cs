@@ -224,15 +224,17 @@ public partial class SmartWasViewModel : ObservableObject
         // The new zero must be one PGN 252 can carry (a signed 16-bit number). Checked before the calibration is taken
         // with the largest correction a valid one gives, either way, so one refused is still there; the take refuses a
         // set-up whose zero or scale changed since these were read.
-        double reach = SmartWasCalibrationService.LargestOffsetDeg * cpdInUse;
+        double reach = SmartWasCalibrationService.LargestOffsetDeg * PgnBuilder.SentCountsPerDegree(cpdInUse);
         if (!FitsPgn(before - reach) || !FitsPgn(before + reach)) return;
         // Taken and let go in one step: a second press finds nothing, and one of another set-up is not applied.
         if (!_smartWas.TakeForApply(out var snap)) return;
         // Turned into counts by the set-up the samples were taken in, which the take checked is the one in use, not by
-        // a value read before it. Checked again as a guard: the checks above hold for it.
+        // a value read before it. Checked again as a guard: the checks above hold for it. The module measured the
+        // angles with the counts per degree PGN 252 carries (a whole number, 1 to 255), not the setting as it is, so
+        // they are turned back into counts by that one.
         double cpd = snap.CountsPerDegree;
         if (!UsableScale(cpd)) return;
-        double after = before + Math.Round(snap.RecommendedOffset * cpd);
+        double after = before + Math.Round(snap.RecommendedOffset * PgnBuilder.SentCountsPerDegree(cpd));
         if (!FitsPgn(after)) return;
 
         autoSteer.WasOffset = (int)after;
