@@ -46,11 +46,13 @@ public static class WalkComparison
     {
         if (i >= plain.Steps.Count || plain.Steps[i].From is not { } fromId) return null;
         var step = plain.Steps[i];
-        // Both by hand from the stretch to the same one, the other way: the plain walk takes over at the stretch's end,
-        // the app's operator where told or where AutoSteer went off, and from there the other end is the nearer.
+        // Both by hand from the stretch: the app gave no turn in either. The plain walk takes over at the stretch's end,
+        // the app's operator where told or where AutoSteer went off, and from there another stretch, or the other end of
+        // the same one, may be the nearest to go on from (G27 neck: told past the end, the app's operator went to pass
+        // 19, the plain walk to 18). Where the operator goes is the walk's, not the app's.
         if (step.ByHand && i < piped.Steps.Count && piped.Steps[i] is { ByHand: true } byHand && byHand.From == step.From
-            && byHand.Way == step.Way && byHand.To == step.To)
-            return F($"both by hand to {step.To}, taken over at another place: the app's operator went on {byHand.LandWay}");
+            && byHand.Way == step.Way)
+            return F($"both by hand from {step.From}, taken over at another place: the app's operator went to {byHand.To} {byHand.LandWay}");
         // The app on another pass. Where the tractor was put (the start, or a move by hand), the app's guidance picks the
         // pass from the tractor's distance to the nearest part of the reference line, the plain walk has none: far from a
         // wavy curve another part of it may be the nearer (G26: put on pass -69, 205.5 m out, 204 m from the curve). After

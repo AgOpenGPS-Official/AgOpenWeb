@@ -295,11 +295,16 @@ public class PlannerToolsTests
         var piped = new PipelineWalkResult();
         piped.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.WithTrack, true, "told"));
         var d = WalkComparison.First(planner, plain, piped);
-        Assert.That(d?.Explained, Does.StartWith("both by hand to"), d?.ToString());
-        // To another stretch it is a difference to look at.
+        Assert.That(d?.Explained, Does.StartWith("both by hand from pass 0"), d?.ToString());
+        // To another stretch too: the nearest stretch to go on from is another from another place (G27 neck: told past the
+        // end, the app's operator took over beyond the stretch's exit and went to pass 19, the plain walk to 18).
         var other = new PipelineWalkResult();
         other.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(2, 0), Along.WithTrack, true, "told"));
-        Assert.That(WalkComparison.First(planner, plain, other)?.Explained, Is.Null);
+        Assert.That(WalkComparison.First(planner, plain, other)?.Explained, Does.StartWith("both by hand from pass 0"));
+        // Not when the app turned: that is the app's.
+        var turned = new PipelineWalkResult();
+        turned.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(2, 0), Along.WithTrack, false));
+        Assert.That(WalkComparison.First(planner, plain, turned)?.Explained, Is.Not.StartWith("both by hand"));
     }
 
     [Test]
