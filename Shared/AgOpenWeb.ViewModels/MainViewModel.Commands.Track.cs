@@ -1507,8 +1507,7 @@ public partial class MainViewModel
         }
         if (IsYouTurnEnabled) IsYouTurnEnabled = false;
 
-        SelectedTrack = next;
-        SyncGuidanceStateToPipeline();
+        SelectedTrack = next; // the setter pushes it with its own pass and nudge; a second push sent the last line's
         StatusMessage = $"Active track: {next.Name}";
     }
 

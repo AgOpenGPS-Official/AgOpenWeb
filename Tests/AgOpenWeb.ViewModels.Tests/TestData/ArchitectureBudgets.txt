@@ -3,7 +3,7 @@
 # A count may only go down. The lines under "static", "built by the view model" and "no thread stated"
 # are the places that were there when the checks came in; a new one fails.
 421 MainViewModel fields
-15510 MainViewModel lines
+15509 MainViewModel lines
 2 built by the view model DubinsPathService in Shared/AgOpenWeb.ViewModels/MainViewModel.RecordedPath.cs
 1 built by the view model PolygonOffsetService in Shared/AgOpenWeb.ViewModels/MainViewModel.Headland.Remote.cs
 1 no thread stated AgShareDownloaderService in Shared/AgOpenWeb.Services/AgShare/AgShareDownloaderService.cs
