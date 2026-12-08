@@ -521,6 +521,8 @@ one in 119 of the corpus) and is now held by tests (`PlannedTurnTests`, in `Plan
   its new pass the wrong way. The path now goes on 10 m along the pass it lands on (never past the
   stretch), and a planner turn completes by the tractor's progress along its path (the nearest point
   looked for a little ahead of the last), since a U-turn's lead-out runs beside its start.
+  (Since step 4 of `Plans/UTURN_PLANNER_WIRING_PLAN.md` the lead-out is gone: the turn completes where it
+  lands, and the way and the stretch are the turn's until the tractor is aligned on its new pass.)
 - A turn's lead-out and landing are the planner's driving too: they count towards the stretches
   worked (`WorkedStretches.TurnDriven`); without them normal mode turned back onto worked passes.
 - The present method sounds "no U-turn" once until a turn is built; after a move by hand onto

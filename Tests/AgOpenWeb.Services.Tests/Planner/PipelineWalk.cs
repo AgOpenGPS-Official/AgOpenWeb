@@ -360,6 +360,10 @@ public sealed class PipelineWalk
             }
             var yt = r.YouTurn;
             bool nowExecuting = yt?.IsExecuting == true;
+            // Just landed (the planner's drive): the turn says the stretch and the way until the tractor is on its new
+            // pass and aligned with it. The turn completes where it lands, the tractor still coming round, so neither
+            // is read from its position and heading.
+            var landed = _pipeline.PlannerDrive?.Landed;
             double fd = _judge.FenceDistance(e, n), od = _judge.ObstacleDistance(e, n);
 
             if (!nowExecuting && yt?.TurnPath is { Count: > 2 }) plannedAt ??= new Vec3(e, n, h);
@@ -379,8 +383,10 @@ public sealed class PipelineWalk
             if (executing && !nowExecuting && turnPath != null && _pipeline.IsAutoSteerEngaged)
             {
                 int to = r.Guidance?.HowManyPathsAway ?? pass;
-                var landWay = WayOn(to, e, n, h);
-                var onto = StretchAt(to, landWay, e, n);
+                var landWay = landed is { } l1 && l1.Stretch.Pass == to ? l1.Way : WayOn(to, e, n, h);
+                var onto = landed is { } l2 && l2.Stretch.Pass == to
+                    ? _table.Stretches(to).FirstOrDefault(s => s.Id == l2.Stretch)
+                    : StretchAt(to, landWay, e, n);
                 // The planner turns between two short stretches on purpose (each too short to land with room): the
                 // plain walk's judge excuses those, and so does this one with the planner on.
                 var fromStretch = StretchAt(turnFrom, turnWay, turnPose.Easting, turnPose.Northing);
@@ -395,27 +401,30 @@ public sealed class PipelineWalk
                     { Path = _keepPaths ? turnPath : null, PlannedAt = turnPose });
                 // As the view model does when a turn completes: the pass it landed on is the track's pass.
                 _pipeline.SetActiveTrack(_track, to, 0);
-                turnPath = null; told = false; sinceEvent = 0;
+                // What is told on this fix is of the end the turn leads to.
+                turnPath = null; told = r.YouTurnNotice is { Length: > 0 }; sinceEvent = 0;
                 res.Events.Add(FormattableString.Invariant($"{c} TURN done onto pass {to} {landWay} at {e:F1},{n:F1}"));
             }
             executing = nowExecuting;
             if (!executing && r.Guidance is { } g)
             {
-                pass = g.HowManyPathsAway; way = WayOn(pass, e, n, h);
+                pass = g.HowManyPathsAway; way = landed is { } l3 && l3.Stretch.Pass == pass ? l3.Way : WayOn(pass, e, n, h);
             }
+            // The stretch the tractor is on: the one just landed on, or where it is.
+            StretchId? onNow = landed is { } l4 && l4.Stretch.Pass == pass ? l4.Stretch : StretchAt(pass, way, e, n, onIt: true)?.Id;
 
             // Told there is no turn (with the planner): the operator takes over at the end of the stretch the tractor is
             // on, or at once on none, as the plain walk goes on by hand from the end of a stretch with no turn. Leaving
             // the stretch told of is looked at first: the app may tell of the next stretch's end on that same fix.
             if (executing) toldOn = null;
-            if (toldOn is { } left && StretchAt(pass, way, e, n, onIt: true)?.Id != left)
+            if (toldOn is { } left && onNow != left)
             {
                 if (GoByHand("told: " + toldNote, left, toldWay)) continue;
                 break;
             }
             if (_planner != null && r.YouTurnNotice is { Length: > 0 } && !executing)
             {
-                toldOn = StretchAt(pass, way, e, n, onIt: true)?.Id; toldWay = way; toldNote = lastNote;
+                toldOn = onNow; toldWay = way; toldNote = lastNote;
                 res.Events.Add(FormattableString.Invariant($"{c} TOLD taken for {(toldOn?.ToString() ?? "no stretch")} {toldWay}"));
                 if (toldOn == null) { if (GoByHand("told: " + toldNote)) continue; break; }
             }

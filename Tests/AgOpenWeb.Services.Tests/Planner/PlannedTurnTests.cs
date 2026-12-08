@@ -188,15 +188,21 @@ public class PlannedTurnTests
     /// the field on AutoSteer): put a metre into a short stretch, the tractor was past its end before every turn from it
     /// was asked. The end was settled there with "take over manually at the end of this pass", which was behind the
     /// tractor, and an obstacle a few metres ahead. Past the end, in a gap the obstacle crosses, the operator is told
-    /// that the tractor is past the end, at the obstacle.</summary>
+    /// that the tractor is past the end, at the obstacle. (The planner's worker is held here: with every turn asked at
+    /// once and answered on the fix, the end is settled while the tractor is still on the stretch.)</summary>
     [Test]
     public void An_end_settled_once_past_it_in_front_of_an_obstacle_says_so()
     {
-        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1"));
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1"), inline: false);
         var on = rig.Planner!.Stretches(92)[0];
         Assume.That(on.EndAhead(Along.WithTrack).Cause, Is.EqualTo(EndCause.Obstacle));
-        rig.PutAt(92, rig.Planner.PointOn(92, on.Entry(Along.WithTrack) + 0.1, Along.WithTrack));
-        rig.DriveUntil(r => r.YouTurnNotice != null || rig.ObstacleDistance < 0, 200);
+        rig.Service.HoldWorker();
+        try
+        {
+            rig.PutAt(92, rig.Planner.PointOn(92, on.Entry(Along.WithTrack) + 0.1, Along.WithTrack));
+            rig.DriveUntil(r => r.YouTurnNotice != null || rig.ObstacleDistance < 0, 200);
+        }
+        finally { rig.Service.ReleaseWorker(); }
         Assert.That(rig.ObstacleDistance, Is.GreaterThan(0), "told before the obstacle");
         Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("past the end of this pass, at an obstacle"),
             () => $"stretch {on.From:F1} to {on.To:F1}, obstacle distance {rig.ObstacleDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");

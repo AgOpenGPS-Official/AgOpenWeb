@@ -81,12 +81,13 @@ internal enum EndOutcome
 /// and the manual one, in place of <see cref="YouTurnStateMachine"/> when the planner is switched on. The
 /// turn comes from the planner, in every mode by the same questions: where this stretch ends (the link's
 /// place), which stretch comes next (<see cref="ITurnPlanner.Next"/>, with the stretches worked and the side
-/// the work goes), and a turn onto each candidate in order, searched on the planner's worker; the first found
-/// is the turn. With none, the operator is told why, once.
+/// the work goes), and a turn onto each candidate, all put to the planner's worker at once; the first in order
+/// with a turn is the turn. With none, the operator is told why, once.
 /// <para><b>Each fix</b> (<see cref="Tick"/>) the drive is in one <see cref="PlannedDriveState"/>, worked out
 /// from the fix's inputs (AutoSteer, the switches, the planner, the place on the pass, the way) and from what
-/// it keeps: the end ahead (<see cref="EndAhead"/>), the turn planned or driven (<see cref="PlannedTurn"/>), a
-/// manual turn asked, the side the work goes, and what was last told of the place.</para>
+/// it keeps: the end ahead (<see cref="EndAhead"/>), the turn planned or driven (<see cref="PlannedTurn"/>), the
+/// stretch the last turn landed on while the tractor is still coming onto it (<see cref="Landed"/>), a manual
+/// turn asked, the side the work goes, and what was last told of the place.</para>
 /// <para><b>Told once.</b> An end is told when its outcome is set: once for the end kept, and the end is
 /// dropped (so told again) when AutoSteer goes off. A place (past an end, driving in where the pass leaves the
 /// field, on a pass with no stretch) is told when it is another than the place before, and forgotten on a
@@ -107,7 +108,7 @@ internal sealed class PlannedDrive
     private static readonly double AlignmentTolerance = Math.PI / 9;
 
     /// <summary>The end kept, the one ahead of the tractor: the stretch and the way it is driven, the planner asked,
-    /// the candidates and the one being asked about.</summary>
+    /// its candidates and the question put for each.</summary>
     private sealed class EndAhead(ITurnPlanner planner, StretchId from, Along way)
     {
         public ITurnPlanner Planner { get; } = planner;
@@ -115,8 +116,10 @@ internal sealed class PlannedDrive
         public Along Way { get; } = way;
         public EndOutcome Outcome = EndOutcome.Asking;
         public IReadOnlyList<NextStretch>? Candidates;
+        /// <summary>The question put for each candidate; null for one not asked (yet, or again).</summary>
+        public PlannerQuestion?[]? Questions;
+        /// <summary>The first candidate not yet refused.</summary>
         public int Index;
-        public PlannerQuestion? Question;
         public PlannerQuestion<FirstSide>? Side;
         public TurnRefusal? FirstRefusal;
         /// <summary>The shortest of the turns refused only for Max Turn Length, if any was.</summary>
@@ -128,20 +131,32 @@ internal sealed class PlannedDrive
 
         public void CallOff()
         {
-            Question?.CallOff();
-            Question = null;
+            CallOffFrom(0);
             Side?.CallOff();
             Side = null;
+        }
+
+        /// <summary>The candidates from this one on are no longer asked about.</summary>
+        public void CallOffFrom(int index)
+        {
+            if (Questions == null) return;
+            for (int i = index; i < Questions.Length; i++)
+            {
+                Questions[i]?.CallOff();
+                Questions[i] = null;
+            }
         }
     }
 
     /// <summary>The turn planned or driven: its path, where it comes from and lands, and what the working state
     /// shows of it.</summary>
-    private sealed class PlannedTurn(List<Vec3> path, NextStretch onto, double leavesAt)
+    private sealed class PlannedTurn(List<Vec3> path, NextStretch onto, double leavesAt, double landsAt)
     {
         public List<Vec3> Path { get; } = path;
         public NextStretch Onto { get; } = onto;
         public double LeavesAt { get; } = leavesAt;
+        /// <summary>Where its path ends on the pass it lands on, metres along that pass.</summary>
+        public double LandsAt { get; } = landsAt;
         /// <summary>The stretch it leaves and the way; null for a manual turn, which leaves from where the tractor was.</summary>
         public (StretchId Stretch, Along Way)? From;
         /// <summary>Triggered: the tractor is on it.</summary>
@@ -185,6 +200,12 @@ internal sealed class PlannedDrive
     // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
     private int _across;
     private int _turnsMade;
+    // The stretch the turn just driven landed on, the way it is driven and where: the turn says them until the
+    // tractor is on that stretch and aligned with it (the follower cuts the turn's last bend, and the tractor is
+    // still coming round when the turn completes).
+    private (NextStretch Onto, double At)? _landed;
+    // A turn driven to its end and not yet told to the stretches worked (the guidance completed it).
+    private (StretchId From, Along Way, NextStretch Onto)? _drove;
 
     public PlannedDrive(ConfigurationStore config, ILogger logger)
     {
@@ -201,6 +222,10 @@ internal sealed class PlannedDrive
     /// <summary>A turn of the drive's is being driven.</summary>
     public bool Turning => _turn is { Driven: true };
 
+    /// <summary>The stretch the turn just driven landed on, while the turn still says where the tractor is and the
+    /// way it drives; null once the tractor is on that stretch and aligned with it.</summary>
+    public NextStretch? Landed => _landed?.Onto;
+
     /// <summary>A manual turn has been asked of the planner and its answer has not come.</summary>
     public bool ManualAsked => _manual != null;
 
@@ -216,6 +241,8 @@ internal sealed class PlannedDrive
         _end?.CallOff();
         _end = null;
         _turn = null;
+        _landed = null;
+        _drove = null;
         _place = default;
         _across = 0;
         _turnsMade = 0;
@@ -279,6 +306,7 @@ internal sealed class PlannedDrive
         GuidanceWorkingState guidance, YouTurnWorkingState turn, IPlannerView view)
     {
         YouTurnEffects? effects = null;
+        TellDriven(view);
         if (manualPress is { } left && tickable)
             PressManual(left, engaged, in ctx, guidance, turn, view, effects = new YouTurnEffects());
         // A manual turn asked and not answered is no longer wanted without AutoSteer or a track.
@@ -291,6 +319,8 @@ internal sealed class PlannedDrive
             if (_end is { Outcome: EndOutcome.NoTurn or EndOutcome.FieldDone }) _end = null;
             _place = default;
         }
+        // The operator drives, or there is no track: where the tractor is is read again.
+        if (!engaged || !tickable) _landed = null;
 
         if (!tickable) State = PlannedDriveState.Off;
         else if (!engaged) State = PlannedDriveState.ByHand;
@@ -305,6 +335,8 @@ internal sealed class PlannedDrive
             effects ??= new YouTurnEffects();
             PollManual(in ctx, ctx.SelectedTrack!, guidance, turn, effects, view);
             DriveTurn(in ctx, guidance, turn, effects, view);
+            // With no automatic turns the way is read by the guidance, as on any pass.
+            _landed = null;
             State = Turning ? PlannedDriveState.Turning : _manual != null ? PlannedDriveState.ManualAsked : PlannedDriveState.Off;
         }
         else State = PlannedDriveState.Off;
@@ -361,19 +393,42 @@ internal sealed class PlannedDrive
     {
         var track = ctx.SelectedTrack!;
         var position = ctx.CurrentPosition;
+        // The turn being driven first: completed this fix, the end it leads to is asked this fix.
+        bool drove = Turning;
+        if (drove) DriveTurn(in ctx, guidance, turn, effects, view);
         double headingRadians = position.Heading * Math.PI / 180.0;
         double abHeading = TrackHeadingAt(track, position);
-        var here = view.Here;
+        // The place the link found was for the pass and the way before the turn completed.
+        var here = drove && !Turning ? null : view.Here;
+        int pass = guidance.HowManyPathsAway;
+        // Moved to another pass since the turn landed (a lateral move): the turn says nothing of that one.
+        if (_landed is { } moved && moved.Onto.Stretch.Pass != pass) _landed = null;
         // Aligned with the pass the tractor is on, as the planner has it: on a curve a pass far from the reference
         // runs another way than the curve's nearest point (G25's tip: 26 degrees on a pass 164 m out), and taken as
         // not aligned the tractor drove out of the field on AutoSteer with nothing asked or told. On a pass with no
         // stretch the track's heading: the planner has no line for a pass far outside the field.
         double passHeading = here is { Kind: not PlaceKind.NoStretch } && view.Planner is { } located
-            ? located.PointOn(guidance.HowManyPathsAway, here.S, Along.WithTrack).Heading
+            ? located.PointOn(pass, here.S, Along.WithTrack).Heading
             : abHeading;
         double headingDiff = Wrap(headingRadians - passHeading);
-        if (!Turning) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
         bool aligned = Math.Abs(headingDiff) < AlignmentTolerance || Math.Abs(headingDiff) > Math.PI - AlignmentTolerance;
+        // Just landed: the way the new pass is driven is the turn's, not the heading's (the tractor is still coming
+        // round, and read from its heading it drove its new pass the wrong way), and the stretch is the one the turn
+        // landed on (located from its position the tractor was put on the next stretch of the pass, and that one's
+        // end planned). Until it is on that stretch and aligned with it, or has driven past its end.
+        var landed = _landed;
+        if (landed is { } on)
+        {
+            bool with = on.Onto.Way == Along.WithTrack;
+            guidance.IsHeadingSameWay = with;
+            bool along = with ? Math.Abs(headingDiff) < AlignmentTolerance : Math.Abs(headingDiff) > Math.PI - AlignmentTolerance;
+            bool onIt = here is { Kind: PlaceKind.OnStretch, Stretch: { } at } && at == on.Onto.Stretch;
+            bool beyond = here != null && view.Planner is { } table && StretchIn(table, on.Onto.Stretch) is { } stretch
+                && (here.S - stretch.Exit(on.Onto.Way)) * (int)on.Onto.Way > 0;
+            if ((along && onIt) || beyond || view.Planner == null) _landed = null;
+            if (beyond || view.Planner == null) landed = null;
+        }
+        else if (!Turning) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
 
         turn.DistanceToHeadland = aligned && here is { Stretch: not null, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch }
             ? here.ToEnd : double.MaxValue;
@@ -393,10 +448,9 @@ internal sealed class PlannedDrive
         }
 
         var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
-        int pass = guidance.HowManyPathsAway;
         var state = Turning ? PlannedDriveState.Turning
             : _manual != null ? PlannedDriveState.ManualAsked
-            : view.Planner == null || here == null ? PlannedDriveState.NoPlanner
+            : view.Planner == null || (here == null && landed == null) ? PlannedDriveState.NoPlanner
             : PlannedDriveState.OnStretch;
 
         if (!Turning && _manual == null)
@@ -404,7 +458,7 @@ internal sealed class PlannedDrive
             // Driven past the end being asked, on the same pass the same way, with no turn found yet: that end has
             // what was found, so the operator is told (a short stretch can be passed in a fix or two, before every
             // candidate was asked). A move by hand to another pass settles nothing.
-            if (_turn == null && _end is { Outcome: EndOutcome.Asking } open && pass == open.From.Pass && open.Way == way
+            if (_turn == null && landed == null && _end is { Outcome: EndOutcome.Asking } open && pass == open.From.Pass && open.Way == way
                 && here is { } past && (past.Kind == PlaceKind.PastLastStretch || (past.Stretch is { } other && other != open.From)))
             {
                 open.CallOff();
@@ -418,17 +472,28 @@ internal sealed class PlannedDrive
                 NoTurn(open, effects, pastIntoTrouble ? PastTheEnd(StretchOf(open.Planner, open.From).EndAhead(open.Way).Cause) : NoTurnAtThisEnd(why));
             }
 
-            if (view.Planner is { } planner && here != null)
+            if (landed != null) _place = default; // on the stretch the turn landed on
+            else if (view.Planner is { } planner && here != null)
                 state = LookAtPlace(planner, here, pass, way, ctx.Boundary, effects);
 
-            if (_turn == null && aligned && view.Planner is { } asked
-                && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
-                AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, on, way, here.S);
+            if (_turn == null && view.Planner is { } asked)
+            {
+                if (landed is { } to)
+                {
+                    // Asked as the turn completes, from the landing: no turn leaves the pass before it.
+                    int dir = (int)to.Onto.Way;
+                    double from = to.At - dir * TurnSearch.AheadOfTractor;
+                    AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, to.Onto.Stretch, to.Onto.Way,
+                        here != null && (here.S - from) * dir > 0 ? here.S : from);
+                }
+                else if (aligned && here is { Stretch: { } ahead, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
+                    AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, ahead, way, here.S);
+            }
         }
 
         if (_turn is { Driven: false } planned)
             Trigger(position, headingRadians, planned, here, turn, effects);
-        DriveTurn(in ctx, guidance, turn, effects, view);
+        if (!drove) DriveTurn(in ctx, guidance, turn, effects, view);
         return Turning ? PlannedDriveState.Turning : state;
     }
 
@@ -494,8 +559,8 @@ internal sealed class PlannedDrive
         }
     }
 
-    /// <summary>The end of the stretch the tractor is on, or the one ahead of it: its candidates asked one a fix,
-    /// the tractor <paramref name="at"/> metres along the pass, and the first with a turn taken.</summary>
+    /// <summary>The end of the stretch the tractor is on, or the one ahead of it: its candidates asked all at once,
+    /// the tractor <paramref name="at"/> metres along the pass, and the first in order with a turn taken.</summary>
     private void AskEnd(in YouTurnStateMachine.TickContext ctx, Models.Track.Track track, double abHeading,
         GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, IPlannerView view,
         ITurnPlanner planner, StretchId on, Along way, double at)
@@ -507,73 +572,86 @@ internal sealed class PlannedDrive
         }
         if (end.Outcome != EndOutcome.Asking) return;
 
-        if (end.Question == null)
+        if (end.Candidates == null)
         {
-            if (end.Candidates == null)
+            var mode = PlannerMode(in ctx);
+            // The operator's arrow: the work goes to that side from now on.
+            if (turn.NextUTurnDirectionLeftOverride is { } left)
             {
-                var mode = PlannerMode(in ctx);
-                // The operator's arrow: the work goes to that side from now on.
-                if (turn.NextUTurnDirectionLeftOverride is { } left)
-                {
-                    turn.NextUTurnDirectionLeftOverride = null;
-                    turn.HeldDirectionLeft = left;
-                    // Left of the way driven is the lower passes driving with the track, the higher against it.
-                    _across = left == (way == Along.WithTrack) ? -1 : 1;
-                    end.Side?.CallOff();
-                    end.Side = null;
-                }
-                // The first turn's side, once a track: measured on the planner's worker (it walks the work area).
+                turn.NextUTurnDirectionLeftOverride = null;
+                turn.HeldDirectionLeft = left;
+                // Left of the way driven is the lower passes driving with the track, the higher against it.
+                _across = left == (way == Along.WithTrack) ? -1 : 1;
+                end.Side?.CallOff();
+                end.Side = null;
+            }
+            // The first turn's side, once a track: measured on the planner's worker (it walks the work area).
+            if (_across == 0)
+            {
+                end.Side ??= view.AskFirstSide(on, way, mode);
+                if (!end.Side.IsDone) return;
+                var side = end.Side;
+                end.Side = null;
+                if (side.IsDropped) return; // asked again next fix, of the planner there is then
+                _across = side.Answer!.Across;
                 if (_across == 0)
                 {
-                    end.Side ??= view.AskFirstSide(on, way, mode);
-                    if (!end.Side.IsDone) return;
-                    var side = end.Side;
-                    end.Side = null;
-                    if (side.IsDropped) return; // asked again next fix, of the planner there is then
-                    _across = side.Answer!.Across;
-                    if (_across == 0)
-                    {
-                        NoTurn(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
-                        return;
-                    }
-                }
-                view.IsWorked(on);
-                var worked = new HashSet<StretchId>(view.Worked) { on };
-                var next = planner.Next(on, way, mode, new DriveState(worked, _across, _turnsMade));
-                if (next.Candidates.Count == 0)
-                {
-                    if (next.End == OrderEnd.FieldDone)
-                    {
-                        end.Outcome = EndOutcome.FieldDone;
-                        Tell(effects, OperatorText.Say("End of field reached"));
-                    }
-                    else NoTurn(end, effects, OperatorText.Say("No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass."));
+                    NoTurn(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
                     return;
                 }
-                end.Candidates = next.Candidates;
             }
-            var candidate = end.Candidates[end.Index];
-            // The turn leaves the pass ahead of the tractor (before the stretch, anywhere on it).
-            end.Question = view.Ask(new TurnRequest(on, way, candidate.Stretch, candidate.Way, at + (int)way * TurnSearch.AheadOfTractor));
+            view.IsWorked(on);
+            var worked = new HashSet<StretchId>(view.Worked) { on };
+            var next = planner.Next(on, way, mode, new DriveState(worked, _across, _turnsMade));
+            if (next.Candidates.Count == 0)
+            {
+                if (next.End == OrderEnd.FieldDone)
+                {
+                    end.Outcome = EndOutcome.FieldDone;
+                    Tell(effects, OperatorText.Say("End of field reached"));
+                }
+                else NoTurn(end, effects, OperatorText.Say("No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass."));
+                return;
+            }
+            end.Candidates = next.Candidates;
+            end.Questions = new PlannerQuestion?[next.Candidates.Count];
         }
 
-        var question = end.Question;
-        if (!question.IsDone) return;
-        end.Question = null;
-        if (question.Answer is { Path: { Count: > 2 } path } answer)
+        // Every candidate is put to the worker at once, in order, so none waits a fix for the one before; none after
+        // one that already has a turn. The turn leaves the pass ahead of the tractor (before the stretch, anywhere on it).
+        var questions = end.Questions!;
+        double notBefore = at + (int)way * TurnSearch.AheadOfTractor;
+        for (int i = end.Index; i < questions.Length; i++)
         {
-            Accept(track, abHeading, guidance, turn, effects, end, end.Candidates![end.Index], answer, path);
-            return;
+            var asked = questions[i] ??= view.Ask(new TurnRequest(on, way, end.Candidates[i].Stretch, end.Candidates[i].Way, notBefore));
+            if (asked.Answer is { Path.Count: > 2 }) break;
         }
-        if (question.IsDropped) return; // asked again next fix, of the planner there is then
-        end.FirstRefusal ??= question.Answer?.Refusal;
-        if (question.Answer?.Refusal is { Reason: RefusalReason.LongerThanMaxTurnLength } tooLong
-            && (end.TooLong == null || tooLong.Needed < end.TooLong.Needed))
-            end.TooLong = tooLong;
-        _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates![end.Index].Stretch,
-            question.Answer?.Refusal?.Sentence());
-        if (++end.Index >= end.Candidates.Count)
-            NoTurn(end, effects, NoTurnAtThisEnd(end.Why));
+
+        // The first in order with a turn, once every one before it is refused.
+        while (end.Index < questions.Length)
+        {
+            var question = questions[end.Index]!;
+            if (!question.IsDone) return;
+            if (question.Answer is { Path: { Count: > 2 } path } answer)
+            {
+                end.CallOffFrom(end.Index + 1);
+                Accept(track, abHeading, guidance, turn, effects, end, end.Candidates[end.Index], answer, path);
+                return;
+            }
+            if (question.IsDropped)
+            {
+                questions[end.Index] = null; // asked again next fix, of the planner there is then
+                return;
+            }
+            end.FirstRefusal ??= question.Answer?.Refusal;
+            if (question.Answer?.Refusal is { Reason: RefusalReason.LongerThanMaxTurnLength } tooLong
+                && (end.TooLong == null || tooLong.Needed < end.TooLong.Needed))
+                end.TooLong = tooLong;
+            _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates[end.Index].Stretch,
+                question.Answer?.Refusal?.Sentence());
+            end.Index++;
+        }
+        NoTurn(end, effects, NoTurnAtThisEnd(end.Why));
     }
 
     /// <summary>No turn at the end of this pass, and why.</summary>
@@ -595,6 +673,12 @@ internal sealed class PlannedDrive
         : OperatorText.Say("No U-turn: this pass leaves the field ahead of the tractor - take over manually.");
 
     private static Stretch StretchOf(ITurnPlanner planner, StretchId id) => planner.Stretches(id.Pass).First(s => s.Id == id);
+
+    private static Stretch? StretchIn(ITurnPlanner planner, StretchId id)
+    {
+        foreach (var s in planner.Stretches(id.Pass)) if (s.Id == id) return s;
+        return null;
+    }
 
     /// <summary>The stretch of <paramref name="pass"/> behind the tractor driving <paramref name="way"/> where it is
     /// in a gap (the one before the stretch ahead) or past the last; none before the first stretch (driving in from
@@ -663,7 +747,7 @@ internal sealed class PlannedDrive
         YouTurnEffects effects, EndAhead end, NextStretch onto, TurnAnswer answer, IReadOnlyList<Vec3> path)
     {
         end.Outcome = EndOutcome.Turn;
-        _turn = new PlannedTurn(WithLeadOut(end.Planner, path, onto, answer.LandsAt), onto, answer.LeavesAt) { From = (end.From, end.Way) };
+        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way) };
         Aim(_turn, track, abHeading, guidance, effects, "Planner");
         turn.YouTurnCounter = 0;
         effects.SyncTurnPathToMap = true;
@@ -712,30 +796,6 @@ internal sealed class PlannedDrive
             mode, guidance.HowManyPathsAway, nextPath, pathDiff, nextDistAway, t.IsTurnLeft);
         effects.SyncNextTrackToMap = true;
         effects.IsInYouTurnMapFlag = true;
-    }
-
-    /// <summary>How far a planner turn's path goes on along the pass it lands on, metres.</summary>
-    internal const double LeadOut = 10.0;
-
-    /// <summary>
-    /// The planner's path with <see cref="LeadOut"/> metres along the pass it lands on, never past the
-    /// stretch's far end. The planner's path ends where it joins the pass; the follower cuts its last
-    /// bend, and the turn completes within a few metres of its end, so without the lead-out the tractor
-    /// could still be turning when the turn completes, and the way it drives its new pass is read from
-    /// its heading on the next fix. (It goes in step 4 of the wiring plan: the turn completes where it lands.)
-    /// </summary>
-    private static List<Vec3> WithLeadOut(ITurnPlanner planner, IReadOnlyList<Vec3> path, NextStretch onto, double landsAt)
-    {
-        var all = new List<Vec3>(path.Count + (int)LeadOut + 1);
-        all.AddRange(path);
-        var stretches = planner.Stretches(onto.Stretch.Pass);
-        if (onto.Stretch.Index < 0 || onto.Stretch.Index >= stretches.Count) return all;
-        int sign = (int)onto.Way;
-        double room = Math.Max(0, (stretches[onto.Stretch.Index].Exit(onto.Way) - landsAt) * sign);
-        double length = Math.Min(LeadOut, room);
-        for (double d = 1; d <= length; d += 1)
-            all.Add(planner.PointOn(onto.Stretch.Pass, landsAt + sign * d, onto.Way));
-        return all;
     }
 
     /// <summary>The turn planned and not yet driven: how far to it, the alarm before it, and the tractor on it or past it.</summary>
@@ -792,11 +852,12 @@ internal sealed class PlannedDrive
     private const double CompletionArc = 4.0;
 
     /// <summary>
-    /// The turn being driven completes when less than <see cref="CompletionArc"/> is left of its path, measured
-    /// from the tractor's progress along it: the nearest point is looked for only a little ahead of the last one.
-    /// A U-turn's lead-out runs back beside the pass it left, a pass width from the turn's start; the nearest
-    /// point of the whole path would be on the lead-out within the turn's first metres, and the turn would
-    /// complete there. Driven to its end, the stretch left and the one landed on are the planner's driving too.
+    /// The turn being driven completes where it lands: when less than <see cref="CompletionArc"/> is left of its
+    /// path (the path ends where it joins the pass landed on, and the follower's look-ahead is on that pass by
+    /// then). Measured from the tractor's progress along the path: the nearest point is looked for only a little
+    /// ahead of the last one, since a turn's end runs back beside the pass it left, a pass width from its start,
+    /// and the nearest point of the whole path would be there within the turn's first metres. From then the pass
+    /// is followed, the way and the stretch the turn's (<see cref="Landed"/>).
     /// </summary>
     private void DriveTurn(in YouTurnStateMachine.TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn,
         YouTurnEffects effects, IPlannerView view)
@@ -821,7 +882,15 @@ internal sealed class PlannedDrive
         if (remaining >= CompletionArc) return;
         _logger.LogDebug("[YouTurn] Planner turn completed, {Arc:F1}m of its path left", remaining);
         Complete(driven, guidance, turn, effects);
-        if (driven.From is { } from) view.TurnDriven(from.Stretch, from.Way, driven.Onto);
+        TellDriven(view);
+    }
+
+    /// <summary>A turn driven to its end: the stretch left and the one landed on are the planner's driving too.</summary>
+    private void TellDriven(IPlannerView view)
+    {
+        if (_drove is not { } d) return;
+        _drove = null;
+        view.TurnDriven(d.From, d.Way, d.Onto);
     }
 
     /// <summary>The turn is driven: the guidance is on the pass it landed on. The planner's order is read from
@@ -831,6 +900,10 @@ internal sealed class PlannedDrive
         int target = driven.Onto.Stretch.Pass;
         _logger.LogDebug("[YouTurn] Turn complete! Jumping to path {Target} (was {Cur})", target, guidance.HowManyPathsAway);
         guidance.HowManyPathsAway = target;
+        // The way the new pass is driven is the turn's.
+        guidance.IsHeadingSameWay = driven.Onto.Way == Along.WithTrack;
+        _landed = (driven.Onto, driven.LandsAt);
+        if (driven.From is { } from) _drove = (from.Stretch, from.Way, driven.Onto);
         _turn = null;
         _end = null;
         _turnsMade++;
@@ -901,7 +974,8 @@ internal sealed class PlannedDrive
 
         var position = ctx.CurrentPosition;
         double headingDiff = Wrap(position.Heading * Math.PI / 180.0 - TrackHeadingAt(track, position));
-        guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
+        // Just landed, the way is the turn's (the tractor may still be coming round).
+        if (_landed == null) guidance.IsHeadingSameWay = Math.Abs(headingDiff) < Math.PI / 2;
 
         var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
         // Left of the way driven is the lower passes driving with the track, the higher against it.
@@ -988,7 +1062,7 @@ internal sealed class PlannedDrive
     private void StartManual(ManualAsk manual, Models.Track.Track track, GuidanceWorkingState guidance, YouTurnWorkingState turn,
         YouTurnEffects effects, IPlannerView view, TurnAnswer answer, IReadOnlyList<Vec3> path, NextStretch onto)
     {
-        _turn = new PlannedTurn(view.Planner is { } planner ? WithLeadOut(planner, path, onto, answer.LandsAt) : path.ToList(), onto, answer.LeavesAt)
+        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt)
         {
             Driven = true,
         };

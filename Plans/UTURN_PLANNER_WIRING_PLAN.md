@@ -258,6 +258,58 @@ does not (up to eight fixes each): the same end with no turn is told "past the e
 found in the time allowed". This is the time of the asking, steps 4 and 5: all the stretches asked at the
 landing, and the time an answer may take.
 
+## Step 4 as built (2026-12-08)
+
+**A turn completes where it lands.** The path is the planner's, with no lead-out. It completes with under
+4 m of it left (the follower's look-ahead is on the new pass by then), or when the guidance runs off its
+end. From then the drive keeps the landing (`PlannedDrive.Landed`: the stretch, the way, where): the way
+the pass is driven and the stretch the tractor is on are the turn's, not read from the heading and the
+position, until the tractor is on that stretch and aligned with it, or past its end, or AutoSteer goes
+off, or the pass changes. A turn the guidance completes is told to the stretches worked too (found in
+step 2, and now the usual way at speed).
+
+**The end is asked as the turn completes**, on that fix, for the stretch landed on, with no turn leaving
+before the landing. Every candidate is put to the worker at once, in order (`UTurnPlannerLink` holds
+several questions); the first in order with a turn is taken once those before it are refused, and the
+later ones are called off.
+
+**The walk.** Its model of the worker (`TurnPlannerService.FixesToAnswer`) is one worker: questions
+answered in the order asked, each search begun when the one before is done, one called off before its
+turn costing nothing. The walk takes the landing's stretch and way from the drive, as the app has them
+(it read them from the heading, mid-bend now), and what is told on the fix a turn completes is told of
+the end ahead.
+
+Failing first: `The_end_a_turn_leads_to_is_asked_as_the_turn_completes` (Olival; Couto Ribeira 2 Norte,
+12 m, normal) and `Every_candidate_of_an_end_is_asked_at_once`. The pass of Couto Ribeira that the figures
+of section "The order of the work" came from (asked at 7.2 m, to leave by 8 m) was not found again; the
+test is of the rule, on that field.
+
+The sample against step 3 (1,384 cases, the Pi's search time):
+
+| | 9 km/h step 3 | step 4 | 18 km/h step 3 | step 4 |
+|---|---|---|---|---|
+| Turns | 67,112 | 67,271 | 67,019 | 67,227 |
+| Moves by hand | 9,650 | 9,490 | 9,753 | 9,541 |
+| told "past the end of this pass" | 493 | 304 | 1,303 | 711 |
+| told "too near the end of the pass" | 248 | 285 | 234 | 272 |
+| told "not found in the time allowed" | 928 | 826 | 741 | 759 |
+| Moves with nothing said | 7 | 7 | 11 | 16 |
+| Stretches never driven | 1,261 | 721 | 990 | 570 |
+| Ground worked, m | 10,391,519 | 11,031,629 | 10,398,365 | 11,035,525 |
+| Turns onto worked ground | 6 | 5 | 8 | 12 |
+| Redriven, m | 40 | 105 | 90 | 170 |
+
+Answers that came too late ("past the end" and "too near the end" together): 741 to 589 at 9 km/h,
+1,537 to 983 at 18 km/h. One end is not yet enough at 18 km/h; the remedy of section 2 (the
+search of the end a turn leads to begun when that turn is taken) stays open, with step 5's answer time.
+
+Open, at 18 km/h only: six more cases drove out of the field on AutoSteer just after a turn, all at a
+hard fence with a 3 m or 6 m rig (I03 slant twice, G20 endbay, Baetas twice, G19 tip). Traced on G19: the
+guidance ran off the end of the path with the tractor still heading out, 100 fixes (the path's length)
+after the turn began: at 18 km/h the walk's tractor does not hold a 6 m radius and runs wide of the path.
+Supposed, not shown: it ran as wide before, and was not counted while the turn was "being driven" to the
+end of the lead-out, 10 m further on. To be settled with the speed a turn is driven at.
+
 ## How it is judged
 
 By what the field comes to, on the same sample at 9 and 18 km/h with the Pi's search time, against

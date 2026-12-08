@@ -35,12 +35,64 @@ public class PlannedDriveStateTests
         Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.Turning));
         Assert.That(Drive(rig).Turning, Is.True);
 
+        var landsOn = rig.Last!.YouTurn!.ReturnPassTargetPath;
         Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
         Assert.That(Drive(rig).Turning, Is.False);
-        Assert.That(Drive(rig).End, Is.Null, "the end left is no longer kept");
-        rig.Fix();
+        // The turn completes where it lands, and says the stretch and the way until the tractor is on it and aligned.
+        Assert.That(Drive(rig).Landed?.Stretch.Pass, Is.EqualTo(landsOn));
+        Assert.That(Drive(rig).Landed?.Way, Is.EqualTo(Along.AgainstTrack));
         Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.OnStretch), "on the stretch the turn landed on");
+        Assert.That(rig.DriveUntil(_ => Drive(rig).Landed == null, 100), Is.True, "on its new pass and aligned with it");
+        Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.OnStretch));
         Assert.That(rig.Notices, Is.Empty);
+    }
+
+    /// <summary>
+    /// The end a turn leads to is asked as the turn completes, from the landing (wiring plan, section 2). The path went
+    /// on 10 m along the new pass and the turn completed 4 m before that ended, so the end was asked 6 to 7 m past
+    /// the landing: on a stretch little longer than the landing room, after the tractor had passed where the turn
+    /// from it leaves. The planner answers on the fix here, so the end has its outcome on the fix the turn completes.
+    /// </summary>
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [TestCase("Couto Ribeira|2 Norte AB 90 deg|12m-r8|soft|normal")]
+    public void The_end_a_turn_leads_to_is_asked_as_the_turn_completes(string id)
+    {
+        using var rig = new PlannedTurnRig(Case(id));
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true, 20000), Is.True, "a turn is driven");
+        var path = rig.Last!.YouTurn!.TurnPath!;
+        var landing = path[^1];
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
+
+        Assert.That(Drive(rig).End, Is.Not.Null, "the end ahead is asked on the fix the turn completes");
+        // Not past the landing: ahead of the tractor along the way the path ends.
+        var at = rig.Position;
+        double ahead = (landing.Easting - at.Easting) * Math.Sin(landing.Heading) + (landing.Northing - at.Northing) * Math.Cos(landing.Heading);
+        Assert.That(ahead, Is.GreaterThan(-0.5), "asked no later than the landing");
+        Assert.That(rig.Notices, Is.Empty);
+    }
+
+    /// <summary>
+    /// Every candidate of an end is put to the worker at once (wiring plan, section 2): one a fix, each waiting for
+    /// the one before, the fourth was asked 4.5 m after the landing at 18 km/h. With answers that take long to come,
+    /// the end a turn leads to has all its questions waiting on the fix the turn completes.
+    /// </summary>
+    [Test]
+    public void Every_candidate_of_an_end_is_asked_at_once()
+    {
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1"));
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true, 20000), Is.True, "a turn is driven");
+        rig.Service.FixesToAnswer = _ => 100_000;
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
+        Assert.That(Drive(rig).End, Is.EqualTo(EndOutcome.Asking));
+        Assert.That(rig.Pipeline.PlannerLink!.Waiting, Is.GreaterThan(1), "every candidate is waiting, not the first alone");
     }
 
     [Test]

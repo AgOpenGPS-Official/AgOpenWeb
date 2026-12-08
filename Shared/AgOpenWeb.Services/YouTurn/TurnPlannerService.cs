@@ -55,23 +55,46 @@ public sealed class TurnPlannerService : IDisposable
     private readonly bool _inline;
 
     /// <summary>Tests that walk a field inline: how many fixes an answer takes to come, as on the hardware it would
-    /// be searched on (from its pose count). Null: on the fix it was asked, as before.</summary>
+    /// be searched on (from its pose count). Null: on the fix it was asked, as before.
+    /// <para>The questions are then answered as the one worker answers them: in the order asked, each search begun
+    /// when the one before is done, and one called off before its turn costs nothing.</para></summary>
     internal Func<object, int>? FixesToAnswer { get; set; }
 
-    // Inline with FixesToAnswer: the answers made and not yet given, with the fix each is given at (the asker's thread).
-    private readonly List<(Action Give, Func<bool> CalledOff, Action Drop, long At)> _held = new();
-    private long _fix;
+    // Inline with FixesToAnswer: the questions asked and not yet answered, in order (the asker's thread).
+    private sealed class Held(long asked, Func<int?> search, Action give, Func<bool> calledOff, Action drop)
+    {
+        public long Asked { get; } = asked;
+        /// <summary>Searches; the fixes the answer takes, or null when the question was dropped.</summary>
+        public Func<int?> Search { get; } = search;
+        public Action Give { get; } = give;
+        public Func<bool> CalledOff { get; } = calledOff;
+        public Action Drop { get; } = drop;
+        /// <summary>The fix the answer is given at; -1 before the search has begun.</summary>
+        public long At = -1;
+    }
+    private readonly List<Held> _held = new();
+    private long _fix, _free;
 
     /// <summary>Tests that walk a field inline: a fix has come; the answers due are given.</summary>
     internal void NextFix()
     {
         _fix++;
-        for (int i = 0; i < _held.Count; i++)
+        while (_held.Count > 0)
         {
-            if (_held[i].At > _fix) continue;
-            var h = _held[i];
-            _held.RemoveAt(i--);
-            if (h.CalledOff()) h.Drop(); else h.Give();
+            var h = _held[0];
+            if (h.At < 0)
+            {
+                // Its turn: called off while it waited, it is not searched.
+                if (h.CalledOff()) { h.Drop(); _held.RemoveAt(0); continue; }
+                if (h.Search() is not { } fixes) { _held.RemoveAt(0); continue; }
+                h.At = Math.Max(_free, h.Asked) + Math.Max(1, fixes);
+            }
+            // Called off while it was searched: the worker is free from now.
+            if (h.CalledOff()) { h.Drop(); _free = Math.Max(_free, _fix); _held.RemoveAt(0); continue; }
+            if (h.At > _fix) break;
+            h.Give();
+            _free = h.At;
+            _held.RemoveAt(0);
         }
     }
 
@@ -132,6 +155,21 @@ public sealed class TurnPlannerService : IDisposable
         }
         bool posted = Post(() =>
         {
+            if (_inline && FixesToAnswer is { } fixes)
+            {
+                // The walk's worker: searched when its turn comes (NextFix), the answer given the fixes it takes.
+                TAnswer? found = null;
+                _held.Add(new Held(_fix,
+                    () =>
+                    {
+                        if (!IsCurrent(generation) || generation.Planner is not { } made) { question.Drop(); return null; }
+                        found = search(made, question.Cancel);
+                        return fixes(found);
+                    },
+                    () => { if (IsCurrent(generation) && found != null) question.Give(found); else question.Drop(); },
+                    () => question.IsCalledOff, question.Drop));
+                return;
+            }
             // Made before this question was taken from the queue, or not at all.
             if (!IsCurrent(generation) || question.IsCalledOff || generation.Planner is not { } planner)
             {
@@ -141,9 +179,6 @@ public sealed class TurnPlannerService : IDisposable
             var answer = search(planner, question.Cancel);
             // Asked of a planner that has since been replaced: the answer is for another field, track or setting.
             if (!IsCurrent(generation) || question.IsCalledOff) question.Drop();
-            else if (_inline && FixesToAnswer is { } fixes)
-                _held.Add((() => { if (IsCurrent(generation)) question.Give(answer); else question.Drop(); },
-                    () => question.IsCalledOff, question.Drop, _fix + Math.Max(1, fixes(answer))));
             else question.Give(answer);
         });
         if (!posted) question.Drop(); // the service is gone
