@@ -153,9 +153,9 @@ public sealed class PipelineWalk
             new YouTurnGuidanceService(),
             new YouTurnStateMachine(new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, cfg),
                 new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, cfg),
-                _said, cfg),
+                NullLogger<YouTurnStateMachine>.Instance, cfg),
             Substitute.For<IAudioService>(), _intents, new GpsHeadingFusionService(cfg),
-            NullLogger<GpsPipelineService>.Instance, cfg, new PositionEstimator(), _planner);
+            _said, cfg, new PositionEstimator(), _planner);
         _pipeline.SetLocalPlane(_plane);
         _pipeline.SynchronousMode = true;
         _pipeline.CycleCompleted += r => _last = r;
@@ -477,15 +477,18 @@ public sealed class PipelineWalk
     }
 }
 
-/// <summary>What the state machine logs about the planner's turns (each candidate asked and its answer), kept for the
-/// walk's events: where a turn was asked from is where the two walks may part.</summary>
-internal sealed class StateMachineLog : Microsoft.Extensions.Logging.ILogger<YouTurnStateMachine>
+/// <summary>What the planner's drive logs about its turns (each candidate asked and its answer; the cycle's log), kept
+/// for the walk's events: where a turn was asked from is where the two walks may part.</summary>
+internal sealed class StateMachineLog : Microsoft.Extensions.Logging.ILogger<GpsPipelineService>
 {
     public List<string> Lines { get; } = new();
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
     public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
     public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? ex, Func<TState, Exception?, string> format)
     {
+        // The cycle logs much else: only the drive's lines are put into words.
+        if (state is IReadOnlyList<KeyValuePair<string, object?>> { Count: > 0 } values
+            && values[^1].Value is string template && !template.StartsWith("[YouTurn] ", StringComparison.Ordinal)) return;
         string line = format(state, ex);
         if (line.StartsWith("[YouTurn] Planner", StringComparison.Ordinal)) Lines.Add(line);
     }

@@ -505,7 +505,8 @@ be looked at at once (the one a turn is planned from). A new planner (another fi
 nudge, tool or setting) has other stretches: what was driven goes, and the map tells again.
 
 *2.3b, the automatic turns from the planner* (built). With the switch on, the cycle's U-turn step runs
-`YouTurnStateMachine.TickPlanned` (`YouTurnStateMachine.Planned.cs`) in place of the present
+`YouTurnStateMachine.TickPlanned` (`YouTurnStateMachine.Planned.cs`; since 2026-12-08 a class of its
+own, `PlannedDrive`, see [UTURN_PLANNER_WIRING_PLAN.md](UTURN_PLANNER_WIRING_PLAN.md)) in place of the present
 creation; the present code is not changed. At each end (a stretch and the way it is driven) it asks
 the four questions in every mode: where the stretch ends (the link's place), the first turn's side
 (once a track, then the operator's arrow), which stretch next with the stretches worked, and a turn

@@ -390,6 +390,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     public bool IsAutoSteerEngaged { get { lock (_stateLock) return _autoSteerEngaged; } }
     /// <summary>The search planner's link (UTurnStep); null with the planner switched off.</summary>
     internal UTurnPlannerLink? PlannerLink => _uTurnStep.Planner;
+    /// <summary>The drive with the search planner (UTurnStep), for tests that read its state; null with the planner off.</summary>
+    internal YouTurn.PlannedDrive? PlannerDrive => _uTurnStep.Drive;
 
     /// <summary>The U-turn's working state, for tests that set a turn up (UTurnStep).</summary>
     internal YouTurnWorkingState YouTurnWorking => _uTurnStep.Working;
