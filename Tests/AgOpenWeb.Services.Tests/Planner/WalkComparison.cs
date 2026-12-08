@@ -51,6 +51,14 @@ public static class WalkComparison
         if (step.ByHand && i < piped.Steps.Count && piped.Steps[i] is { ByHand: true } byHand && byHand.From == step.From
             && byHand.Way == step.Way && byHand.To == step.To)
             return F($"both by hand to {step.To}, taken over at another place: the app's operator went on {byHand.LandWay}");
+        // The app on another pass. Where the tractor was put (the start, or a move by hand), the app's guidance picks the
+        // pass from the tractor's distance to the nearest part of the reference line, the plain walk has none: far from a
+        // wavy curve another part of it may be the nearer (G26: put on pass -69, 205.5 m out, 204 m from the curve). After
+        // a turn the app is where it landed, and another pass is a difference to look at.
+        if (i < piped.Steps.Count && piped.Steps[i].From is { } appFrom && appFrom.Pass != fromId.Pass)
+            return i == 0 || plain.Steps[i - 1].ByHand
+                ? F($"put on {fromId.ToString().Split(" stretch")[0]}, the app's guidance took {appFrom.ToString().Split(" stretch")[0]}")
+                : null;
         var from = table.Stretches(fromId.Pass).FirstOrDefault(s => s.Id == fromId);
         if (from == null) return null;
         // Where the plain walk asked: where its last turn landed, or the stretch's entry.

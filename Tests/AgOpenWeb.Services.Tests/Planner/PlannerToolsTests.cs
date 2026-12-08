@@ -314,6 +314,24 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void The_apps_guidance_taking_another_pass_where_the_tractor_was_put_is_explained()
+    {
+        // G26 endbay: put on pass -69, 205.5 m from a wavy reference curve, the tractor is 204 m from its nearest part,
+        // and the app's guidance, picking the pass from that, takes -68. The plain walk has no guidance.
+        var planner = new RectanglePlanner();
+        var plain = new WalkResult();
+        plain.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack, false));
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(new StretchId(1, 0), Along.WithTrack, new StretchId(2, 0), Along.AgainstTrack, false));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("put on pass 0, the app's guidance took pass 1"), d?.ToString());
+        // After a turn the app is where it landed: another pass there is a difference to look at.
+        plain.Steps.Insert(0, new WalkStep(new StretchId(3, 0), Along.AgainstTrack, First, Along.WithTrack, false));
+        piped.Steps.Insert(0, plain.Steps[0]);
+        Assert.That(WalkComparison.First(planner, plain, piped)?.Explained, Is.Null);
+    }
+
+    [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {
         var planner = new RectanglePlanner();   // 100 m wide, passes 12 m apart: passes 0 to 7
