@@ -558,7 +558,9 @@ it), from where the tractor joins the path, and it takes backing up. Tests, fail
 manual turns in a row; a turn joined 17 m along its path; 7 m backed up mid-turn (T8). If turns
 may not cross themselves, the follower is not changed.
 
-*Built: the tests; the follower is not changed.* The three findings were the spike's follower, which
+*Built: the tests; the follower is not changed.* (Changed since, 2026-12-08: it follows by the tractor's
+progress along the path; a turn of the planner's that crossed itself was driven off at 18 km/h. See the
+wiring plan, step 5.) The three findings were the spike's follower, which
 kept how far along a turn the tractor was and looked only ahead of it. The app's follower
 (`YouTurnGuidanceService`) keeps nothing: each fix it takes the nearest point of the whole path, and
 where two legs of the path come near each other, the one whose heading matches the tractor's (pure

@@ -55,6 +55,9 @@ namespace AgOpenWeb.Models.YouTurn
         /// <summary>
         /// Closest point indices (for path tracking).
         /// </summary>
+        /// <summary>How far along the path the tractor is: the index of the point nearest it, for the next fix's
+        /// <c>YouTurnGuidanceInput.Progress</c>.</summary>
+        public int Progress { get; set; }
         public int PointA { get; set; }
         public int PointB { get; set; }
 
