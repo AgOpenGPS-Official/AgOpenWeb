@@ -74,6 +74,7 @@ public static class PlainWalk
         if (side == 0) { res.End = "no ground on either side for the first turn"; worked.Add(start); res.Worked.Add((start, on.Length)); return Finish(planner, res, worked, refused); }
 
         double s = on.Entry(way);
+        int preferred = side;
 
         // With no turn from here: to the nearest end of the nearest stretch not yet worked, as an operator would.
         bool GoByHand(string why)
@@ -97,6 +98,15 @@ public static class PlainWalk
             res.HandMoves.Add((on.Id, best.Id, why));
             res.Steps.Add(new WalkStep(on.Id, way, best.Id, bestWay, true, why));
             on = best; way = bestWay; s = on.Entry(way);
+            // As the pipeline walk's operator: the work goes on to the walk's side while it has a stretch left on that
+            // side of the pass put on, else to the other (G05: past the top of the field, the work goes down).
+            bool Open(int a)
+            {
+                for (int k = on.Id.Pass + a; k >= range.Lowest && k <= range.Highest; k += a)
+                    if (planner.Stretches(k).Any(q => !worked.Contains(q.Id))) return true;
+                return false;
+            }
+            side = !Open(preferred) && Open(-preferred) ? -preferred : preferred;
             return true;
         }
 

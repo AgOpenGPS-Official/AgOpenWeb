@@ -143,6 +143,88 @@ public class PlannerToolsTests
     }
 
     [Test]
+    public void A_lead_out_ending_past_a_corner_of_the_pass_lands_along_it()
+    {
+        // G08: the lead-out on pass -15 ends a metre past a corner of 14 degrees in the pass's line. Its last step
+        // runs between the line's headings either side of the corner, as the pass does.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G08 endbay|Curve wave|6m-r6|hard|alt1");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(-17)[0];
+        var to = planner.Stretches(-15)[0];
+        var pose = planner.PointOn(-17, 445.6, Along.WithTrack);
+        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.WithTrack, to.Id, Along.AgainstTrack));
+        var runs = JudgedTurn.ShortRuns(from, Along.WithTrack, to, Along.AgainstTrack);
+        var path = answer.Path!.ToList();
+        for (double d = 1; d <= Math.Min(10, answer.LandsAt - to.From); d += 1)
+            path.Add(planner.PointOn(-15, answer.LandsAt - d, Along.AgainstTrack));
+        var led = judge.Judge(new JudgedTurn(path, -17, Along.WithTrack, -15, Along.AgainstTrack, pose, runs));
+        Assert.That(led.LandOff, Is.LessThan(0.01), led.ToString());
+        Assert.That(led.Breaches, Is.Empty, led.ToString());
+    }
+
+    [Test]
+    public void A_pass_bending_tighter_than_the_radius_past_the_landing_is_not_the_turns_bend()
+    {
+        // G12 slant: the turn lands on pass -33 along it, with the set radius, where the pass itself then bends by
+        // 37 degrees in 3 m (an inner offset of the wave). The lead-out follows the pass round it; the turn's own bend
+        // is what lies between the two passes.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G12 slant|Curve wave|6m-r6|hard|alt1");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(-35)[0];
+        var to = planner.Stretches(-33)[0];
+        var pose = planner.PointOn(-35, 285.2, Along.AgainstTrack);
+        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
+        var path = answer.Path!.ToList();
+        for (double d = 1; d <= Math.Min(10, to.To - answer.LandsAt); d += 1)
+            path.Add(planner.PointOn(-33, answer.LandsAt + d, Along.WithTrack));
+        var led = judge.Judge(new JudgedTurn(path, -35, Along.AgainstTrack, -33, Along.WithTrack, pose, runs));
+        Assert.That(led.Breaches, Is.Empty, led.ToString());
+    }
+
+    [Test]
+    public void A_turn_from_the_very_end_of_a_pass_starts_on_it()
+    {
+        // G27 neck: pass 1's stretch runs to the end of its line, and the turn is planned there. The walk judges the
+        // path from its first point ahead of the tractor (as the follower takes it up), half a metre past the line's
+        // end, beside the line's end carried on by some centimetres only.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G27 neck|Curve wave|3m-r6|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var from = planner.Stretches(1)[0];
+        var to = planner.Stretches(3)[0];
+        var answer = planner.Turn(new TurnRequest(planner.PointOn(1, from.From + 3, Along.AgainstTrack), from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var pose = planner.PointOn(1, from.From, Along.AgainstTrack);
+        var path = answer.Path!.SkipWhile(q => (q.Easting - pose.Easting) * Math.Sin(pose.Heading) + (q.Northing - pose.Northing) * Math.Cos(pose.Heading) < 0.25).ToList();
+        var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
+        var v = judge.Judge(new JudgedTurn(path, 1, Along.AgainstTrack, 3, Along.WithTrack, pose, runs));
+        Assert.That(judge.Line(1, Along.AgainstTrack).Project(path[0].Easting, path[0].Northing).S, Is.EqualTo(0), "the path starts past the line's end");
+        Assert.That(v.Breaches.Select(b => b.Rule), Does.Not.Contain("STARTS-OFF-PASS"), v.ToString());
+        // The same path a metre to the side starts beside the pass, past its end as well.
+        var aside = path.Select(q => new Vec3(q.Easting + Math.Cos(pose.Heading), q.Northing - Math.Sin(pose.Heading), q.Heading)).ToList();
+        var moved = judge.Judge(new JudgedTurn(aside, 1, Along.AgainstTrack, 3, Along.WithTrack, pose, runs));
+        Assert.That(moved.Breaches.Select(b => b.Rule), Does.Contain("STARTS-OFF-PASS"), moved.ToString());
+    }
+
+    [Test]
+    public void In_a_gap_the_walk_is_on_no_stretch()
+    {
+        // Tapada da Casa: pass 92's first stretch is 0.7 m, an obstacle crosses the pass after it, and the next stretch
+        // begins 86 m on. The walk's operator, told there is no turn, takes over at once off every stretch; in the gap
+        // it waited for the end of the stretch ahead, and drove onto the obstacle. Nor is the gap that stretch's ground.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1");
+        var table = TurnPlanner.Make(c.Inputs);
+        var next = table.Stretches(92)[1];
+        var gap = table.PointOn(92, next.Entry(Along.WithTrack) - 40, Along.WithTrack);
+        var inside = table.PointOn(92, next.Entry(Along.WithTrack) + 40, Along.WithTrack);
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, gap.Easting, gap.Northing, onIt: true), Is.Null);
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, gap.Easting, gap.Northing, onIt: false)?.Id, Is.EqualTo(next.Id));
+        Assert.That(PipelineWalk.StretchAt(table, 92, Along.WithTrack, inside.Easting, inside.Northing, onIt: true)?.Id, Is.EqualTo(next.Id));
+    }
+
+    [Test]
     public void A_path_that_turns_back_or_starts_behind_the_tractor_is_seen()
     {
         var planner = new RectanglePlanner();
@@ -167,6 +249,93 @@ public class PlannerToolsTests
 
     // ── The plain walk ──────────────────────────────────────────────────────────────────────────
 
+    // ── The comparison of the two walks ─────────────────────────────────────────────────────────
+
+    [Test]
+    public void A_step_parting_where_the_app_was_refused_the_plain_walks_turn_is_explained()
+    {
+        // The app asks one stretch a fix: the plain walk's turn was asked from further on than the plain walk asked it,
+        // and refused. The app's own refusal says so.
+        var planner = new RectanglePlanner();
+        var plain = PlainWalk.Run(planner, First, Along.WithTrack, Normal);
+        var step = plain.Steps[0];
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(step.From, step.Way, new StretchId(1, 0), Along.WithTrack, true, "told"));
+        var at = planner.PointOn(0, 190, Along.WithTrack);
+        piped.Refused[0] = new() { (step.To!.Value.ToString(), at, "The tractor is too near the end of the pass to start the turn.") };
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("the app asked the plain walk's turn"), d?.ToString());
+    }
+
+    [Test]
+    public void A_step_parting_where_the_plain_walk_was_refused_the_apps_turn_is_explained()
+    {
+        // The app turned onto a stretch the plain walk, asking from where it was, was refused.
+        var planner = new RectanglePlanner();
+        var plain = PlainWalk.Run(planner, First, Along.WithTrack, Normal);
+        var step = plain.Steps[0];
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(step.From, step.Way, new StretchId(2, 0), Along.AgainstTrack, false));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("the plain walk was refused the app's turn"), d?.ToString());
+        // Not when the plain walk had the app's turn too: that is a difference to look at.
+        var same = new PipelineWalkResult();
+        same.Steps.Add(new WalkStep(step.From, step.Way, step.To, Along.WithTrack, false));
+        Assert.That(WalkComparison.First(planner, plain, same)?.Explained, Is.Null);
+    }
+
+    [Test]
+    public void Both_walks_going_by_hand_to_the_same_stretch_another_way_is_explained()
+    {
+        // The plain walk takes over at the stretch's end, the app's operator where it was told or AutoSteer went off:
+        // from another place the nearer end of the stretch gone to may be the other one.
+        var planner = new RectanglePlanner();
+        var plain = new WalkResult();
+        plain.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack, true, "no turn"));
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.WithTrack, true, "told"));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("both by hand from pass 0"), d?.ToString());
+        // To another stretch too: the nearest stretch to go on from is another from another place (G27 neck: told past the
+        // end, the app's operator took over beyond the stretch's exit and went to pass 19, the plain walk to 18).
+        var other = new PipelineWalkResult();
+        other.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(2, 0), Along.WithTrack, true, "told"));
+        Assert.That(WalkComparison.First(planner, plain, other)?.Explained, Does.StartWith("both by hand from pass 0"));
+        // Not when the app turned: that is the app's.
+        var turned = new PipelineWalkResult();
+        turned.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(2, 0), Along.WithTrack, false));
+        Assert.That(WalkComparison.First(planner, plain, turned)?.Explained, Is.Not.StartWith("both by hand"));
+    }
+
+    [Test]
+    public void The_walks_start_on_a_stretch_with_room_to_drive()
+    {
+        // G25 tip: the lowest pass's first stretch is 0.3 m at the field's tip. Put there, the tractor is off it at once,
+        // and the app's guidance, looking ahead, takes pass -57: the two walks parted at their first step over the start.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G25 tip|Curve wave|3m-r6|soft|normal");
+        var table = TurnPlanner.Make(c.Inputs);
+        var start = PipelineWalkTests.WalkStart(table);
+        Assert.That(start?.Length, Is.GreaterThanOrEqualTo(table.Inputs.Settings.LandingRoom), start?.Id.ToString());
+    }
+
+    [Test]
+    public void The_apps_guidance_taking_another_pass_where_the_tractor_was_put_is_explained()
+    {
+        // G26 endbay: put on pass -69, 205.5 m from a wavy reference curve, the tractor is 204 m from its nearest part,
+        // and the app's guidance, picking the pass from that, takes -68. The plain walk has no guidance.
+        var planner = new RectanglePlanner();
+        var plain = new WalkResult();
+        plain.Steps.Add(new WalkStep(First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack, false));
+        var piped = new PipelineWalkResult();
+        piped.Steps.Add(new WalkStep(new StretchId(1, 0), Along.WithTrack, new StretchId(2, 0), Along.AgainstTrack, false));
+        var d = WalkComparison.First(planner, plain, piped);
+        Assert.That(d?.Explained, Does.StartWith("put on pass 0, the app's guidance took pass 1"), d?.ToString());
+        // After a turn the app is where it landed: another pass there is a difference to look at.
+        plain.Steps.Insert(0, new WalkStep(new StretchId(3, 0), Along.AgainstTrack, First, Along.WithTrack, false));
+        piped.Steps.Insert(0, plain.Steps[0]);
+        Assert.That(WalkComparison.First(planner, plain, piped)?.Explained, Is.Null);
+    }
+
     [Test]
     public void The_walk_works_a_rectangle_pass_by_pass_and_says_how_it_ended()
     {
@@ -180,6 +349,21 @@ public class PlannerToolsTests
         Assert.That(res.End, Is.EqualTo("the field is done"));
         // Each pass is driven from where the turn lands to where the next leaves: its length less a radius at each end.
         Assert.That(res.Worked[3].Metres, Is.EqualTo(196 - 12).Within(0.01));
+    }
+
+    [Test]
+    public void After_a_move_by_hand_the_walk_works_to_the_side_with_ground_left()
+    {
+        // G05 blob, skip 1: at the top of the field (pass 41) the walk goes on by hand to pass 40, with nothing left
+        // above it. The operator (as the pipeline walk's) points the U-turn arrow down from there; the plain walk kept
+        // working up, and from pass 34 went back up to pass 36's second stretch where the app went on down to 32.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "G05 blob|AB 69 deg|3m-r6|soft|skip1");
+        var table = TurnPlanner.Make(c.Inputs);
+        var plain = PlainWalk.Run(table, table.Stretches(table.PassRange!.Value.Lowest)[0].Id, Along.WithTrack, c.Mode, across: +1, byHand: true);
+        int at = plain.Steps.FindIndex(st => st.ByHand && st.From == new StretchId(41, 0));
+        Assume.That(at, Is.GreaterThan(0), "the move by hand from pass 41");
+        var from34 = plain.Steps.Skip(at).First(st => !st.ByHand && st.From == new StretchId(34, 0));
+        Assert.That(from34.To, Is.EqualTo(new StretchId(32, 0)), from34.ToString());
     }
 
     [Test]

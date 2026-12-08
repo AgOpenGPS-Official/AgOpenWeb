@@ -186,7 +186,12 @@ public sealed partial class YouTurnStateMachine
             open.Side?.CallOff();
             open.Side = null;
             var why = open.Why ?? new TurnRefusal(RefusalReason.TooLateToStart);
-            Settle(open, effects, NoTurnAtThisEnd(why));
+            // Already past that end, where the pass leaves the field or crosses an obstacle before the next stretch, or
+            // past the last: "at the end of this pass" is behind the tractor, and what is ahead is told, as the gap rule
+            // below tells it (Tapada da Casa: put on a stretch of 0.7 m, told 3 m before an obstacle, and driven onto it).
+            bool pastIntoTrouble = past.Kind == PlaceKind.PastLastStretch
+                || (past.Kind == PlaceKind.BeforeStretch && LeavesFieldBefore(open.Planner, open.From.Pass, open.Way, past, ctx.Boundary));
+            Settle(open, effects, pastIntoTrouble ? PastTheEnd(FirstStretchOf(open.Planner, open.From).EndAhead(open.Way).Cause) : NoTurnAtThisEnd(why));
         }
 
         // Past where a stretch of this pass ends, the way it is driven, with no turn from that end and nothing told of

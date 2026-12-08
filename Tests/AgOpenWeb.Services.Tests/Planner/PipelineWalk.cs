@@ -57,6 +57,10 @@ public sealed class PipelineWalkResult
     /// <summary>Where the app first asked its planner for a turn before each step (keyed by the step's index), as the
     /// tractor was then: where a step parted from the plain walk's, the plain walk's turn is asked again from here.</summary>
     public Dictionary<int, Vec3> AskedFrom { get; } = new();
+    /// <summary>The turns the app's planner refused before each step (keyed by the step's index): the stretch asked for
+    /// (as the app names it), where the tractor was, and why. The app asks one stretch a fix, the later ones from
+    /// further on.</summary>
+    public Dictionary<int, List<(string Onto, Vec3 At, string Why)>> Refused { get; } = new();
     /// <summary>How the app's own notices read, with how often each came.</summary>
     public Dictionary<string, int> Notices { get; } = new();
     /// <summary>Turns abandoned by hand while driven (left the field by 30 m, or not done in a kilometre).</summary>
@@ -180,14 +184,15 @@ public sealed class PipelineWalk
         finally { walk._pipeline.Stop(); walk._gps.Stop(); walk._planner?.Dispose(); }
     }
 
-    private GpsCycleResult Cycle(double e, double n, double h)
+    /// <param name="standing">The tractor standing (speed 0): put on a pass, it is lined up and AutoSteer engaged.</param>
+    private GpsCycleResult Cycle(double e, double n, double h, bool standing = false)
     {
         _tool.Update(new Vec3(e, n, h), h);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
         double deg = h * 180 / Math.PI; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
         {
-            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = SpeedKmh / 3.6 },
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : SpeedKmh / 3.6 },
             FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
             SentenceType = GpsSentenceType.Simulator, IsValid = true,
         });
@@ -202,11 +207,21 @@ public sealed class PipelineWalk
         return Math.Cos(line.Project(e, n).Heading - h) >= 0 ? Along.WithTrack : Along.AgainstTrack;
     }
 
-    private Stretch? StretchAt(int pass, Along way, double e, double n)
+    /// <summary>The app's log line for a turn its planner refused: the stretch asked for, and why.</summary>
+    private static readonly System.Text.RegularExpressions.Regex RefusedLine =
+        new(@"^\[YouTurn\] Planner: no turn from .+? onto (pass -?\d+(?: stretch \d+)?): (.*)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private Stretch? StretchAt(int pass, Along way, double e, double n, bool onIt = false) => StretchAt(_table, pass, way, e, n, onIt);
+
+    /// <summary>The stretch of <paramref name="pass"/> at (<paramref name="e"/>, <paramref name="n"/>): with
+    /// <paramref name="onIt"/>, only the one the tractor is on; else also the one ahead of it in a gap (a turn's landing
+    /// may be a little short of its stretch).</summary>
+    internal static Stretch? StretchAt(ITurnPlanner table, int pass, Along way, double e, double n, bool onIt)
     {
-        if (_table.PassRange is not { } r || pass < r.Lowest || pass > r.Highest) return null;
-        var place = _table.Locate(new Vec2(e, n), pass, way);
-        return place.Stretch is { } id ? _table.Stretches(id.Pass).FirstOrDefault(q => q.Id == id) : null;
+        if (table.PassRange is not { } r || pass < r.Lowest || pass > r.Highest) return null;
+        var place = table.Locate(new Vec2(e, n), pass, way);
+        if (onIt && place.Kind != PlaceKind.OnStretch) return null;
+        return place.Stretch is { } id ? table.Stretches(id.Pass).FirstOrDefault(q => q.Id == id) : null;
     }
 
     private PipelineWalkResult Walk(StretchId startId, Along startWay, int across, bool byHand)
@@ -233,7 +248,10 @@ public sealed class PipelineWalk
             e = p.Easting; n = p.Northing; h = p.Heading; steer = 0;
             pass = s.Id.Pass; way = w; on = s.Id;
             _pipeline.SetActiveTrack(_track, s.Id.Pass, 0);
-            for (int i = 0; i < 3; i++) Cycle(e, n, h);
+            // Standing: a tractor does not move sideways onto the next pass in a fix. Moved there at speed, the app's dual
+            // heading check read the jump (under 10 m) as travel across the antenna's heading, and on Baetas, put on pass
+            // after pass 6 m apart, AutoSteer went off.
+            for (int i = 0; i < 3; i++) Cycle(e, n, h, standing: true);
             // Work to the side with a stretch still to do, the walk's side first.
             int side = across;
             bool Open(int a)
@@ -307,7 +325,15 @@ public sealed class PipelineWalk
             var r = Cycle(e, n, h);
             cycleMs.Add((float)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
             sinceEvent++;
-            foreach (var said in _said.Lines) res.Events.Add(FormattableString.Invariant($"{c} APP at {e:F1},{n:F1}: {said}"));
+            foreach (var said in _said.Lines)
+            {
+                res.Events.Add(FormattableString.Invariant($"{c} APP at {e:F1},{n:F1}: {said}"));
+                if (RefusedLine.Match(said) is { Success: true } no)
+                {
+                    if (!res.Refused.TryGetValue(res.Steps.Count, out var list)) res.Refused[res.Steps.Count] = list = new();
+                    list.Add((no.Groups[1].Value, new Vec3(e, n, h), no.Groups[2].Value));
+                }
+            }
             if (_said.Lines.Count > 0) res.AskedFrom.TryAdd(res.Steps.Count, new Vec3(e, n, h));
             _said.Lines.Clear();
             if (r.YouTurnNotice is { Length: > 0 } note)
@@ -367,14 +393,14 @@ public sealed class PipelineWalk
             // on, or at once on none, as the plain walk goes on by hand from the end of a stretch with no turn. Leaving
             // the stretch told of is looked at first: the app may tell of the next stretch's end on that same fix.
             if (executing) toldOn = null;
-            if (toldOn is { } left && StretchAt(pass, way, e, n)?.Id != left)
+            if (toldOn is { } left && StretchAt(pass, way, e, n, onIt: true)?.Id != left)
             {
                 if (GoByHand("told: " + toldNote, left, toldWay)) continue;
                 break;
             }
             if (_planner != null && r.YouTurnNotice is { Length: > 0 } && !executing)
             {
-                toldOn = StretchAt(pass, way, e, n)?.Id; toldWay = way; toldNote = lastNote;
+                toldOn = StretchAt(pass, way, e, n, onIt: true)?.Id; toldWay = way; toldNote = lastNote;
                 res.Events.Add(FormattableString.Invariant($"{c} TOLD taken for {(toldOn?.ToString() ?? "no stretch")} {toldWay}"));
                 if (toldOn == null) { if (GoByHand("told: " + toldNote)) continue; break; }
             }
@@ -384,7 +410,7 @@ public sealed class PipelineWalk
             if (work)
             {
                 _track.MarkPathWorked(pass);
-                if (StretchAt(pass, way, e, n) is { } st)
+                if (StretchAt(pass, way, e, n, onIt: true) is { } st)
                 {
                     on = st.Id;
                     double had = metres.GetValueOrDefault(st.Id), got = metres[st.Id] = Math.Min(st.Length, had + Step);

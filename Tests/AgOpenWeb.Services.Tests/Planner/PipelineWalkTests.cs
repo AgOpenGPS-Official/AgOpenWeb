@@ -64,9 +64,7 @@ public class PipelineWalkTests
             if (table.PassRange is not { } range) return;
             double ground = 0;
             for (int k = range.Lowest; k <= range.Highest; k++) ground += table.Stretches(k).Where(s => s.Low.Cause != EndCause.NoEnd).Sum(s => s.Length);
-            // The plain walk's start: the first stretch of the lowest pass, the way the track runs, the work going up.
-            var start = table.Stretches(range.Lowest)[0];
-            if (start.Low.Cause == EndCause.NoEnd) return;
+            if (WalkStart(table) is not { } start) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             PipelineWalkResult r;
             try { r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: planner); }
@@ -90,12 +88,24 @@ public class PipelineWalkTests
         {
             var c = PlannerCorpus.Cases().First(x => x.Id == w.Id);
             var table = TurnPlanner.Make(c.Inputs);
-            var start = table.Stretches(table.PassRange!.Value.Lowest)[0];
+            var start = WalkStart(table)!;
             var second = WalkComparison.First(table, w.Plain!, PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: true));
             w.Repeats = second is { } a && a.Same == w.Divergence!.Same && a.Piped == w.Divergence.Piped;
             if (dir != null) File.AppendAllLines(Path.Combine(dir, "again.tsv"), new[] { $"{w.Id}\t{w.Repeats}\t{second?.ToString() ?? "the same steps"}" });
         }
         return all.OrderBy(w => w.Id, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Where the walks of a case start: the first stretch, from the lowest pass up, with the landing room to drive
+    /// on, the way the track runs, the work going up. Put on a sliver at a field's tip (G25: 0.3 m), the tractor is off it
+    /// at once and the app's guidance, looking ahead, takes another pass: the walks parted over their start.</summary>
+    internal static Stretch? WalkStart(ITurnPlanner table)
+    {
+        if (table.PassRange is not { } range) return null;
+        for (int k = range.Lowest; k <= range.Highest; k++)
+            foreach (var st in table.Stretches(k))
+                if (st.Low.Cause != EndCause.NoEnd && st.Allows(Along.WithTrack) && st.Length >= table.Inputs.Settings.LandingRoom) return st;
+        return null;
     }
 
     [Test, Explicit("the present method over one case in 119 of the corpus: some minutes")]
@@ -127,9 +137,10 @@ public class PipelineWalkTests
         var table = TurnPlanner.Make(c.Inputs);
         var range = table.PassRange!.Value;
         bool planner = Environment.GetEnvironmentVariable("WALK_PLANNER") == "1";
-        var r = PipelineWalk.Run(c, table, table.Stretches(range.Lowest)[0].Id, Along.WithTrack, +1, keepPaths: true, planner: planner);
+        var start = WalkStart(table)!;
+        var r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, +1, keepPaths: true, planner: planner);
         if (planner)
-            Console.WriteLine("against the plain walk: " + (WalkComparison.First(table, PlainWalk.Run(table, table.Stretches(range.Lowest)[0].Id, Along.WithTrack, c.Mode, across: +1, byHand: true), r)?.ToString() ?? "the same steps"));
+            Console.WriteLine("against the plain walk: " + (WalkComparison.First(table, PlainWalk.Run(table, start.Id, Along.WithTrack, c.Mode, across: +1, byHand: true), r)?.ToString() ?? "the same steps"));
         foreach (var e in r.Events) Console.WriteLine("EVENT " + e);
         if (Environment.GetEnvironmentVariable("WALK_DRAW") is { Length: > 0 } draw) Draw(c, r.Turns[int.Parse(draw)], draw + ".svg");
         foreach (var t in r.Turns) Console.WriteLine(F($"TURN {t.From} {t.Way} -> {t.To} {t.LandWay} onto {t.Onto}{(t.OntoWorked ? " (worked)" : "")}: {t.Verdict.Length:F0} m, {t.Verdict}"));
@@ -141,6 +152,18 @@ public class PipelineWalkTests
     /// <summary>The three fields driven in AgOpenGPS, from the start the spike used for them (the middle pass, its
     /// longest stretch, the way the track runs, turning left), each method until it would first go on by hand; then
     /// each the whole field, on by hand.</summary>
+    [Test, Explicit("a whole field walked through the pipeline: a minute or two")]
+    public void A_tractor_put_on_the_next_pass_is_not_read_as_driving_across_its_heading()
+    {
+        // Baetas: put on pass after pass 6 m apart where no turn fits, the walk moved the tractor 6 m sideways in a fix.
+        // The app's dual heading check reads a move under 10 m as travel: twice in a row it was 63° off the antenna's
+        // heading and AutoSteer went off. A tractor does not move sideways; put on a pass, it stands while engaged.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "Baetas|1 Principal AB 8 deg|6m-r6|hard|normal");
+        var table = TurnPlanner.Make(c.Inputs);
+        var r = PipelineWalk.Run(c, table, WalkStart(table)!.Id, Along.WithTrack, +1, planner: true);
+        Assert.That(r.HandMoves.Where(h => h.Why.Contains("antenna")), Is.Empty);
+    }
+
     [Test, Explicit("the three fields driven in AgOpenGPS, both methods: some minutes")]
     public void The_fields_driven_in_AgOpenGPS()
     {
