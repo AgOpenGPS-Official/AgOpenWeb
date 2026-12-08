@@ -17,7 +17,26 @@ function cfgGet(key) {
     const d = config.tool && config.tool.trailingToolToPivotLength;
     return typeof d !== 'number' ? undefined : d > 0.005 ? 'behind' : d < -0.005 ? 'ahead' : 'zero';
   }
+  // Each side's Minimum To Move, from the lower one and the other side's extra (AutoSteerConfig
+  // MinPwmRight / MinPwmLeft); the host sets both from either (config.set, SetSideMinPwm).
+  if (key === 'autosteer.minPwmRight' || key === 'autosteer.minPwmLeft') {
+    const a = config.autosteer;
+    if (!a || typeof a.minPwm !== 'number' || typeof a.sideMinExtra !== 'number') return undefined;
+    return key === 'autosteer.minPwmRight' ? a.minPwm + Math.max(a.sideMinExtra, 0) : a.minPwm - Math.min(a.sideMinExtra, 0);
+  }
   const p = key.split('.'); return config[p[0]] && config[p[0]][p[1]];
+}
+// The range a side's Minimum To Move slider can take beside the other side's (AutoSteerConfig
+// SideMinPwmRange): within 50 of it, and the lower of the two at most 200. Set on every fill,
+// the dragged slider too, so it never asks for a value the host would not keep (a value the
+// host clamped stayed on the focused slider, which the fill leaves alone).
+function cfgSideRange(s) {
+  const k = s.dataset.key;
+  if (k !== 'autosteer.minPwmRight' && k !== 'autosteer.minPwmLeft') return;
+  const other = cfgGet(k === 'autosteer.minPwmRight' ? 'autosteer.minPwmLeft' : 'autosteer.minPwmRight');
+  if (typeof other !== 'number') return;
+  s.min = Math.max(1, other - 50);
+  s.max = other <= 200 ? other + 50 : 200;
 }
 // A setting changed since the settings panel opened: closing the Vehicle, Tool or AutoSteer
 // panel then saves the profile, as AgOpenGPS does when its settings form closes. Unsaved, a
@@ -39,7 +58,8 @@ function saveProfile() {
 // panel. cfg-typebtn active state compares the config value to data-active (falling
 // back to data-val) so name-valued buttons (tool type) can match an int field.
 // Slider readout formatter (data-fmt): f0/f1/f2 fixed decimals, p0 = value×100 %,
-// pct = value %, deg = value °. Used by generic .cfg-slider controls.
+// pct = value %, deg = value °, lr = a side and its value in words (Left 10, Right 10, 0 both
+// alike: the left / right balance). Used by generic .cfg-slider controls.
 function fmtRo(v, fmt) {
   const n = Number(v);
   switch (fmt) {
@@ -49,6 +69,7 @@ function fmtRo(v, fmt) {
     case 'p0': return Math.round(n * 100) + '%';
     case 'pct': return Math.round(n) + '%';
     case 'deg': return Math.round(n) + '°';
+    case 'lr': { const r = Math.round(n); return r < 0 ? tr('Left') + ' ' + -r : r > 0 ? tr('Right') + ' ' + r : '0'; }
     default: return String(v);
   }
 }
@@ -154,6 +175,7 @@ function populateCfgControls(panel, force) {
   for (const b of panel.querySelectorAll('.ln-seg .cfg-act[data-key][data-val]'))
     b.classList.toggle('active', String(cfgGet(b.dataset.key)) === b.dataset.val);
   for (const s of panel.querySelectorAll('.cfg-slider[data-fmt]')) {
+    cfgSideRange(s);
     if ((!force && document.activeElement === s) || s.dataset.nudging) continue;
     const val = cfgGet(s.dataset.key);
     if (typeof val === 'number') {

@@ -108,8 +108,8 @@ Port = 5126<br>
             <td align=center>minSpeed</td>
             <td align=center>sett1</td>
             <td align=center>***</td>
-            <td align=center>***</td>
-            <td align=center>***</td>
+            <td align=center>sideBalance</td>
+            <td align=center>sideMinExtra</td>
             <td align=center>***</td>
             <td align=center>CRC</td>
         </tr>
@@ -1206,6 +1206,32 @@ left of it (−), height = above the ground.
 | 24 | CRC | |
 
 The antenna position is set in Vehicle Configuration → Vehicle, the IMU position in Vehicle Configuration → Roll.
+
+<br>
+<br>
+
+## Left / right balance (PGN 251 bytes 10 and 11)
+
+Some steering does not answer the same way to each side. A single-rod cylinder turns the
+wheels faster one way at the same PWM (the rod side holds less oil), and a valve can need
+more PWM to start moving one way. AgOpenWeb sends two values in PGN 251 bytes that
+AgOpenGPS sends as 0, so a module that knows them can drive each side alike. They are set on
+the AutoSteer page's Gain tab (Minimum To Move Right and Left, Slow the Faster Side) and kept
+in the vehicle profile, 0 by definition. PGN 252 carries the lower Minimum To Move, so a
+module that does not read byte 11 uses that one for both sides. With both at 0 the frame is
+the one AgOpenGPS sends, and a module that does not read them ignores them.
+
+| Byte | Name | Type | Meaning |
+|---|---|---|---|
+| 10 | sideBalance | int8, -50..50 | The faster side gets (100 - n) % of its drive above its Minimum To Move. +n slows the right side, -n the left |
+| 11 | sideMinExtra | int8, -50..50 | One side's Minimum To Move is the setting + n. +n is the right side, -n the left |
+
+The side is the way the wheels must go (towards a larger steer angle is right), before
+the module applies Invert Motor. The balance only lowers the output above Minimum To Move,
+and a firmware keeps the extra Minimum To Move under the Max Limit, so neither drives a
+side harder than the operator's Max Limit. They are sent with the rest of PGN 251: at start,
+when the vehicle settings or profile change, and when the steer module's PGN 253 is heard
+again after 3 s of silence, so a module may keep them in RAM only.
 
 <br>
 <br>

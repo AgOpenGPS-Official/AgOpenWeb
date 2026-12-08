@@ -451,7 +451,9 @@ public record AutoSteerConfigDto(
     int LineWidth, int NudgeDistance, double NextGuidanceTime, int CmPerPixel,
     bool LightbarEnabled, bool SteerBarEnabled, bool GuidanceBarOn,
     // Ref Nudge panel step, cm (moves the reference line; NudgeDistance offsets the guidance line).
-    int RefNudgeDistance);
+    int RefNudgeDistance,
+    // The left / right balance (PGN 251 bytes 10 and 11), -50..50 each; the last of the frame.
+    int SideBalance = 0, int SideMinExtra = 0);
 
 /// <summary>Screen &amp; Alerts panel (ConfigStore.Display): display toggles, on-screen
 /// buttons, alert sounds, plus the App-Settings device flags (keyboard / start

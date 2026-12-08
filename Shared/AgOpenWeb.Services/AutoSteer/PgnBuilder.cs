@@ -745,8 +745,9 @@ public static class PgnBuilder
 
     /// <summary>
     /// Build PGN 251 (Steer Config) from AutoSteerConfig.
-    /// Format: [0x80, 0x81, 0x7F, 0xFB, 8, set0, pulseCount, minSpeed, set1, angVel, 0, 0, 0, CRC]
-    /// (AgOpenGPS's framing: a length of 8 with the last three data bytes zero; the modules read five)
+    /// Format: [0x80, 0x81, 0x7F, 0xFB, 8, set0, pulseCount, minSpeed, set1, angVel, sideBalance, sideMinExtra, 0, CRC]
+    /// (AgOpenGPS's framing: a length of 8, AgOpenGPS sending the last three data bytes zero; the
+    /// AiO v4 firmware reads five, and both left / right bytes at 0 is AgOpenGPS's frame)
     ///
     /// Byte 5 (set0):
     ///   bit 0: Invert WAS
@@ -764,7 +765,9 @@ public static class PgnBuilder
     ///   bit 2: Current Sensor
     ///   bit 3-4: IMU Axis Swap
     /// Byte 9:  Angular velocity
-    /// Byte 10-12: 0
+    /// Byte 10: left / right balance, signed -50..50 (<see cref="AutoSteerConfig.SideBalance"/>; 0 = both sides the same)
+    /// Byte 11: one side's extra Minimum To Move, signed -50..50 (<see cref="AutoSteerConfig.SideMinExtra"/>)
+    /// Byte 12: 0
     /// Byte 13: CRC
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -797,9 +800,11 @@ public static class PgnBuilder
         // Angular velocity (not currently used, set to 0)
         buf[9] = 0;
 
-        // AgOpenGPS pads the frame to 8 data bytes
-        buf[10] = 0;
-        buf[11] = 0;
+        // AgOpenGPS pads the frame to 8 data bytes with zeros. Two of them carry the left / right
+        // balance (Docs/PGN.md); a module that does not read them ignores them, as it ignores
+        // AgOpenGPS's zeros, and with both 0 the frame is the one AgOpenGPS sends.
+        buf[10] = unchecked((byte)(sbyte)Math.Clamp(config.SideBalance, -AutoSteerConfig.SideLimit, AutoSteerConfig.SideLimit));
+        buf[11] = unchecked((byte)(sbyte)Math.Clamp(config.SideMinExtra, -AutoSteerConfig.SideLimit, AutoSteerConfig.SideLimit));
         buf[12] = 0;
 
         return WithCrc(buf);
