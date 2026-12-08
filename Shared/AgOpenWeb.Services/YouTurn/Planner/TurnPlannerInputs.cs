@@ -88,10 +88,38 @@ public sealed record TurnSettings(
 /// <param name="BodyCost">A metre driven in the body of the field costs this many metres driven at
 /// its edge: a turn is made at the edge.</param>
 public sealed record SearchOptions(
-    int MaxPoses = 5000,
+    int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
     double StepLength = 1.5,
-    double BodyCost = 3.0);
+    double BodyCost = 3.0)
+{
+    /// <summary>
+    /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported
+    /// (the Pi 4B). One number: the budget is what fits in it (<see cref="DefaultMaxPoses"/>), and a distance that
+    /// depends on it is what the tractor drives in it (<see cref="DrivenInAnswerTime"/>), never metres of its own.
+    /// An answer that comes later is asked again from where the tractor then is. (A whole second was walked too:
+    /// at 18 km/h a turn asked at a landing could then not leave within 5 m of the tractor, and 159 turns of
+    /// 67,227 became moves by hand, for the one search in a hundred that takes longer than half a second.)
+    /// </summary>
+    public const double AnswerTime = 0.5;
+
+    /// <summary>
+    /// Poses a search expands in a second on the Pi 4B: 100 µs a pose, the 99th centile. Measured there on 825
+    /// searches of the corpus (~/planner-cost, 5 Dec 2026): 40 µs a pose at the median, 71 µs at the 90th centile,
+    /// 107 µs at the 99th; four searches were slower than 200 µs, all among Quinta Torta's obstacles with the 21 m
+    /// rig (to 437 µs: the longest search with a turn 0.9 s, the longest refusal 2.1 s). Half the searches take
+    /// under 30 ms, 99 in 100 under 0.32 s.
+    /// </summary>
+    public const double PiPosesPerSecond = 10000;
+
+    /// <summary>The budget: what the Pi searches in the answer time allowed. Counted in poses so that the same
+    /// question has the same answer on every machine.</summary>
+    public const int DefaultMaxPoses = (int)(AnswerTime * PiPosesPerSecond);
+
+    /// <summary>How far a tractor at this speed (m/s) drives in the answer time allowed, metres: how far ahead of
+    /// the tractor a turn asked now may first leave its pass.</summary>
+    public static double DrivenInAnswerTime(double metresPerSecond) => Math.Abs(metresPerSecond) * AnswerTime;
+}
 
 /// <summary>Everything a planner is made for. When any of it changes, a new planner is made.</summary>
 public sealed record PlannerInputs(

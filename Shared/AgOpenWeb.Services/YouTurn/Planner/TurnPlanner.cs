@@ -108,7 +108,7 @@ public sealed class TurnPlanner : ITurnPlanner
 
     /// <summary>
     /// A manual turn, or the reason there is none: the operator turns here, so the turn leaves the
-    /// pass <see cref="TurnSearch.AheadOfTractor"/> metres ahead of the tractor and nowhere else, to
+    /// pass <see cref="ManualTurnRequest.Ahead"/> metres ahead of the tractor and nowhere else, to
     /// the side asked for, and lands on the pass that many over, driven back the other way, beside
     /// where it left or as soon after as that pass can be landed on. The rules are every turn's:
     /// where the tractor is nearer the fence than the U-turn distance there is no manual turn.
@@ -121,7 +121,7 @@ public sealed class TurnPlanner : ITurnPlanner
 
         var landWay = request.Way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
         double tractorAt = _table.Locate(new Vec2(request.Pose.Easting, request.Pose.Northing), request.Pass, request.Way).S;
-        double leaveAt = tractorAt + (int)request.Way * TurnSearch.AheadOfTractor;
+        double leaveAt = tractorAt + (int)request.Way * Math.Max(0, request.Ahead);
         var leave = _table.PointOn(request.Pass, leaveAt, request.Way);
         if (!_rig.FitsInTurn(leave, _rig.Start(leave), TurnSearch.Give))
             return TurnAnswer.Refused(new TurnRefusal(RefusalReason.NoRoomToTurnHere));

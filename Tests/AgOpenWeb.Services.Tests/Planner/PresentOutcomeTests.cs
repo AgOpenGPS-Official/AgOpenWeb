@@ -44,7 +44,7 @@ public class PresentOutcomeTests
         var planner = Make(Square(100), North, 8, offset, 6, 2);
         var from = planner.PointOn(0, 20, Along.WithTrack);
         Assert.That(from.Easting, Is.EqualTo(4 - offset).Within(1e-9), "the tractor steers beside the pass, the tool on it");
-        var turn = planner.ManualTurn(new ManualTurnRequest(from, 0, Along.WithTrack, across, 1));
+        var turn = planner.ManualTurn(new ManualTurnRequest(from, 0, Along.WithTrack, across, 1, TurnAsk.Ahead));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
         Assert.That(turn.Path![^1].Easting, Is.EqualTo(endsAt).Within(0.05));
         Assert.That(Math.Abs(Math.IEEERemainder(turn.Path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.01), "heading back");

@@ -198,7 +198,7 @@ public class TurnPlannerServiceTests
 
         service.HoldWorker();
         var asked = service.AskTurn(Request(planner));
-        var manual = service.AskManualTurn(new ManualTurnRequest(planner.PointOn(Request(planner).From.Pass, Request(planner).NotBefore!.Value - 2, Along.WithTrack), Request(planner).From.Pass, Along.WithTrack, 1, 1));
+        var manual = service.AskManualTurn(new ManualTurnRequest(planner.PointOn(Request(planner).From.Pass, Request(planner).NotBefore!.Value - 2, Along.WithTrack), Request(planner).From.Pass, Along.WithTrack, 1, 1, TurnAsk.Ahead));
         var second = FromApp(Open("12m-r8")); // another tool: another planner
         service.Use(second);
         Assert.That(service.Planner, Is.Null, "the planner for the old inputs is not the one for the new");

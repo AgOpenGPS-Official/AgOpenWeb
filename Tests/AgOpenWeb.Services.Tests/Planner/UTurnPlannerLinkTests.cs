@@ -144,7 +144,7 @@ public class UTurnPlannerLinkTests
         var link = h.Pipeline.PlannerLink!;
         var here = link.Here!;
         var to = made.Stretches(HotPathHarness.Pass + 1)[0];
-        var request = new TurnRequest(here.Stretch!.Value, Along.WithTrack, to.Id, Along.AgainstTrack, here.S + TurnSearch.AheadOfTractor);
+        var request = new TurnRequest(here.Stretch!.Value, Along.WithTrack, to.Id, Along.AgainstTrack, here.S + TurnAsk.Ahead);
         var question = link.Ask(request);
         Assert.That(Until(() => question.Answer).Path, Is.Not.Null);
         Assert.That(link.Question, Is.SameAs(question));

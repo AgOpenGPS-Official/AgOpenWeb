@@ -47,7 +47,7 @@ public class TurnSearchTests
         var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
         var a = table.Stretches(from.Pass)[from.Index]; var b = table.Stretches(to.Pass)[to.Index];
         double at = tractorAt ?? a.Exit(way) - (int)way * Math.Min(60, a.Length);
-        var answer = new TurnSearch(table).Find(a, way, tractorAt == null ? null : at + (int)way * TurnSearch.AheadOfTractor, b, landWay, maxPoses, cancel);
+        var answer = new TurnSearch(table).Find(a, way, tractorAt == null ? null : at + (int)way * TurnAsk.Ahead, b, landWay, maxPoses, cancel);
         var verdict = answer.Path == null ? null : new TurnJudge(inputs).Judge(new JudgedTurn(answer.Path, from.Pass, way, to.Pass, landWay, table.PointOn(from.Pass, at, way)));
         return new Asked(answer, verdict, table);
     }

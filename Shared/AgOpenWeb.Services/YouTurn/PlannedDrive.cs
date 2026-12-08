@@ -482,7 +482,7 @@ internal sealed class PlannedDrive
                 {
                     // Asked as the turn completes, from the landing: no turn leaves the pass before it.
                     int dir = (int)to.Onto.Way;
-                    double from = to.At - dir * TurnSearch.AheadOfTractor;
+                    double from = to.At - dir * Ahead(in ctx);
                     AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, to.Onto.Stretch, to.Onto.Way,
                         here != null && (here.S - from) * dir > 0 ? here.S : from);
                 }
@@ -620,7 +620,7 @@ internal sealed class PlannedDrive
         // Every candidate is put to the worker at once, in order, so none waits a fix for the one before; none after
         // one that already has a turn. The turn leaves the pass ahead of the tractor (before the stretch, anywhere on it).
         var questions = end.Questions!;
-        double notBefore = at + (int)way * TurnSearch.AheadOfTractor;
+        double notBefore = at + (int)way * Ahead(in ctx);
         for (int i = end.Index; i < questions.Length; i++)
         {
             var asked = questions[i] ??= view.Ask(new TurnRequest(on, way, end.Candidates[i].Stretch, end.Candidates[i].Way, notBefore));
@@ -844,6 +844,10 @@ internal sealed class PlannedDrive
         YouTurnStateMachine.DiscardPlannedTurn(turn);
     }
 
+    /// <summary>How far ahead of the tractor a turn asked on this fix may first leave its pass: what the tractor
+    /// drives at its speed now in the answer time allowed.</summary>
+    private static double Ahead(in YouTurnStateMachine.TickContext ctx) => SearchOptions.DrivenInAnswerTime(ctx.CurrentPosition.Speed);
+
     /// <summary>How far ahead of the last nearest point the next is looked for, in path points (a planner
     /// path has a point every half metre or so: some 20 m, where a fix moves the tractor under 2 m).</summary>
     private const int ProgressWindow = 40;
@@ -993,7 +997,7 @@ internal sealed class PlannedDrive
         manual.Asks++;
         var p = ctx.CurrentPosition;
         var pose = new Vec3(p.Easting, p.Northing, p.Heading * Math.PI / 180.0);
-        manual.Question = view.AskManual(new ManualTurnRequest(pose, manual.Pass, manual.Way, manual.Across, Math.Max(0, ctx.UTurnSkipRows) + 1));
+        manual.Question = view.AskManual(new ManualTurnRequest(pose, manual.Pass, manual.Way, manual.Across, Math.Max(0, ctx.UTurnSkipRows) + 1, Ahead(in ctx)));
     }
 
     /// <summary>The manual turn asked for is no longer wanted: AutoSteer off, the track gone or changed.</summary>

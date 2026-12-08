@@ -24,7 +24,7 @@ public class PlannedManualTurnTests
     private static int Across(bool left, Along way) => left == (way == Along.WithTrack) ? -1 : 1;
 
     private static ManualTurnRequest Request(PlannedTurnRig rig, int pass, Along way, bool left) =>
-        new(new Vec3(rig.Position.Easting, rig.Position.Northing, rig.Heading), pass, way, Across(left, way), 1);
+        new(new Vec3(rig.Position.Easting, rig.Position.Northing, rig.Heading), pass, way, Across(left, way), 1, PlannedTurnRig.Ahead);
 
     /// <summary>The middle of the field's longest stretch, and a side the planner has a manual turn to from there.</summary>
     private static (int Pass, double S, bool Left) MidField(ITurnPlanner planner)
@@ -35,7 +35,7 @@ public class PlannedManualTurnTests
         foreach (bool left in new[] { true, false })
         {
             var p = planner.PointOn(longest.Id.Pass, s, Along.WithTrack);
-            var answer = planner.ManualTurn(new ManualTurnRequest(p, longest.Id.Pass, Along.WithTrack, Across(left, Along.WithTrack), 1));
+            var answer = planner.ManualTurn(new ManualTurnRequest(p, longest.Id.Pass, Along.WithTrack, Across(left, Along.WithTrack), 1, TurnAsk.Ahead));
             if (answer.Path != null) return (longest.Id.Pass, s, left);
         }
         throw new InconclusiveException("no manual turn from the middle of the longest stretch");
@@ -104,7 +104,7 @@ public class PlannedManualTurnTests
             var p = planner.PointOn(stretch.Id.Pass, s, Along.WithTrack);
             foreach (bool left in new[] { true, false })
             {
-                var answer = planner.ManualTurn(new ManualTurnRequest(p, stretch.Id.Pass, Along.WithTrack, Across(left, Along.WithTrack), 1));
+                var answer = planner.ManualTurn(new ManualTurnRequest(p, stretch.Id.Pass, Along.WithTrack, Across(left, Along.WithTrack), 1, TurnAsk.Ahead));
                 if (answer.Refusal?.Reason != RefusalReason.NoRoomToLand) continue;
 
                 rig.PutOn(stretch.Id.Pass, s - 2, Along.WithTrack);

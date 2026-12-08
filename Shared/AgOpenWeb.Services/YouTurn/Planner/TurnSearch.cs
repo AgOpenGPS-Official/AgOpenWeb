@@ -45,9 +45,6 @@ public sealed class TurnSearch
     /// <summary>A turn begins no more than this far before the end of its pass, metres.</summary>
     public const double StartBack = 80;
 
-    /// <summary>A turn begins at least this far ahead of the tractor, metres: what the asker adds to the tractor's
-    /// place (<see cref="TurnRequest.NotBefore"/>), and where a manual turn leaves the pass.</summary>
-    public const double AheadOfTractor = 2;
     // Where on the stretch a turn may land: this far in from the end it is entered at.
     private static readonly double[] LandBack = { 0, 2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 60 };
     // One pose is kept per cell of this size and this many headings.

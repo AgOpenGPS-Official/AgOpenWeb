@@ -125,13 +125,13 @@ public class TurnPlannerTests
         foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
         {
             var tractor = planner.PointOn(pass, 100, way);
-            var answer = planner.ManualTurn(new ManualTurnRequest(tractor, pass, way, across, over));
+            var answer = planner.ManualTurn(new ManualTurnRequest(tractor, pass, way, across, over, TurnAsk.Ahead));
             Assert.That(answer.Path, Is.Not.Null, answer.Refusal?.Sentence());
             int target = pass + across * over; var landWay = (Along)(-(int)way);
             var verdict = new TurnJudge(inputs).Judge(new JudgedTurn(answer.Path!, pass, way, target, landWay, tractor));
             Assert.That(verdict.Clean, Is.True, verdict.ToString());
             Assert.That(answer.Lands!.Value.Pass, Is.EqualTo(target));
-            Assert.That(answer.LeavesAt, Is.EqualTo(100 + (int)way * TurnSearch.AheadOfTractor).Within(1e-6));
+            Assert.That(answer.LeavesAt, Is.EqualTo(100 + (int)way * TurnAsk.Ahead).Within(1e-6));
             // In open ground it is the plain turn, landing beside where it left or a little after.
             Assert.That(answer.Length, Is.LessThan(answer.PlainLength * 1.1 + 1));
             Assert.That((answer.LandsAt - answer.LeavesAt) * (int)landWay, Is.InRange(-0.01, 2 * rig.Radius));
@@ -144,25 +144,25 @@ public class TurnPlannerTests
         var rig = Rig("6m-r6");
         var planner = TurnPlanner.Make(Box(rig));
         // Past the turn line, beside the fence: the rig may not be there in a turn.
-        var atFence = planner.ManualTurn(new ManualTurnRequest(new Vec3(53, 298, 0), 5, Along.WithTrack, 1, 1));
+        var atFence = planner.ManualTurn(new ManualTurnRequest(new Vec3(53, 298, 0), 5, Along.WithTrack, 1, 1, TurnAsk.Ahead));
         Assert.That(atFence.Refusal!.Reason, Is.EqualTo(RefusalReason.NoRoomToTurnHere));
         Assert.That(atFence.Refusal.Sentence(), Does.Contain("no room to turn here"));
         // The pass asked for is not in the field: pass 0 is 23 m from the west fence, five passes of 6 m over is beyond it.
-        var outside = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(0, 100, Along.WithTrack), 0, Along.WithTrack, -1, 5));
+        var outside = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(0, 100, Along.WithTrack), 0, Along.WithTrack, -1, 5, TurnAsk.Ahead));
         Assert.That(outside.Refusal!.Reason, Is.EqualTo(RefusalReason.PassNotInField));
         // Too near the end for the loop to fit before the turn line: every turn tried leaves the allowed ground.
-        var nearEnd = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 243, Along.WithTrack), 5, Along.WithTrack, 1, 1));
+        var nearEnd = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 243, Along.WithTrack), 5, Along.WithTrack, 1, 1, TurnAsk.Ahead));
         Assert.That(nearEnd.Path, Is.Null);
         Assert.That(nearEnd.Refusal!.Reason, Is.AnyOf(RefusalReason.NoTurnFits, RefusalReason.BudgetSpent));
         Console.WriteLine(F($"near the end: {nearEnd.Refusal.Reason}, {nearEnd.Report}"));
         // Driving the other way from the same place there is the whole field to turn in, but the pass beside has
         // only a few metres ahead of where the turn would land on it: the landing room is every turn's rule.
-        var noRoom = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 243, Along.AgainstTrack), 5, Along.AgainstTrack, 1, 1));
+        var noRoom = planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 243, Along.AgainstTrack), 5, Along.AgainstTrack, 1, 1, TurnAsk.Ahead));
         Assert.That(noRoom.Refusal!.Reason, Is.EqualTo(RefusalReason.NoRoomToLand));
         Assert.That(noRoom.Refusal.Needed, Is.EqualTo(20));
         Assert.That(noRoom.Refusal.Have, Is.LessThan(10));
         // Thirty metres further from the end it is made.
-        Assert.That(planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 213, Along.AgainstTrack), 5, Along.AgainstTrack, 1, 1)).Path, Is.Not.Null);
+        Assert.That(planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 213, Along.AgainstTrack), 5, Along.AgainstTrack, 1, 1, TurnAsk.Ahead)).Path, Is.Not.Null);
     }
 
     [Test]
@@ -191,7 +191,7 @@ public class TurnPlannerTests
                     var way = n % 2 == 0 ? Along.WithTrack : Along.AgainstTrack;
                     int across = n % 3 == 0 ? -1 : 1, over = 1 + n % 2;
                     var tractor = planner.PointOn(k, st.From + st.Length * (0.1 + 0.8 * (n % 7) / 6.0), way);
-                    var a = planner.ManualTurn(new ManualTurnRequest(tractor, k, way, across, over));
+                    var a = planner.ManualTurn(new ManualTurnRequest(tractor, k, way, across, over, TurnAsk.Ahead));
                     var v = a.Path == null ? null : judge.Judge(new JudgedTurn(a.Path, k, way, k + across * over, (Along)(-(int)way), tractor));
                     all.Add((F($"{c.field.Name}|{c.field.Tracks[c.track].Name}|{c.rig.Name}|{(c.hard ? "hard" : "soft")}: pass {k} {way} {across * over:+0;-0}"), a, v));
                 }
@@ -244,5 +244,15 @@ public class TurnPlannerTests
         double late = ofTheEnd.LeavesAt + dir * 1.0;
         var later = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, late));
         if (later.Path != null) Assert.That((later.LeavesAt - late) * dir, Is.GreaterThanOrEqualTo(0), "the later turn leaves no earlier than asked");
+    }
+
+    [Test]
+    public void The_budget_is_what_the_Pi_searches_in_the_answer_time_allowed()
+    {
+        Assert.That(new SearchOptions().MaxPoses, Is.EqualTo((int)(SearchOptions.AnswerTime * SearchOptions.PiPosesPerSecond)));
+        Assert.That(new SearchOptions().MaxPoses, Is.EqualTo(5000), "the budget the corpus was walked with");
+        // A distance that depends on the answer time is what the tractor drives in it: 18 km/h is 5 m a second.
+        Assert.That(SearchOptions.DrivenInAnswerTime(18 / 3.6), Is.EqualTo(5.0 * SearchOptions.AnswerTime).Within(1e-9));
+        Assert.That(SearchOptions.DrivenInAnswerTime(-2.5), Is.EqualTo(2.5 * SearchOptions.AnswerTime).Within(1e-9), "reversing");
     }
 }

@@ -47,6 +47,8 @@ public sealed class PlannedTurnRig : IDisposable
 {
     private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Headland = 16;
     private static readonly double Step = SpeedKmh / 3.6 * Dt;
+    /// <summary>How far ahead of the tractor a turn asked at the rig's speed leaves its pass: what it drives in the answer time allowed.</summary>
+    public static double Ahead => SearchOptions.DrivenInAnswerTime(SpeedKmh / 3.6);
 
     private readonly GpsService _gps;
     private readonly GpsPipelineService _pipeline;

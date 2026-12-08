@@ -179,7 +179,9 @@ public sealed record TurnRequest(StretchId From, Along Way, StretchId To, Along 
 /// <param name="Pass">The pass the tractor is on.</param>
 /// <param name="Across">+1 to turn towards higher pass numbers, -1 towards lower.</param>
 /// <param name="PassesOver">How many passes over the turn lands (the skip + 1).</param>
-public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, int? MaxPoses = null);
+/// <param name="Ahead">How far ahead of the tractor the turn leaves the pass, metres: what the tractor drives in
+/// the answer time allowed (<see cref="SearchOptions.DrivenInAnswerTime"/>).</param>
+public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, double Ahead, int? MaxPoses = null);
 
 /// <summary>Why there is no turn.</summary>
 public enum RefusalReason
