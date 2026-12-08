@@ -184,14 +184,15 @@ public sealed class PipelineWalk
         finally { walk._pipeline.Stop(); walk._gps.Stop(); walk._planner?.Dispose(); }
     }
 
-    private GpsCycleResult Cycle(double e, double n, double h)
+    /// <param name="standing">The tractor standing (speed 0): put on a pass, it is lined up and AutoSteer engaged.</param>
+    private GpsCycleResult Cycle(double e, double n, double h, bool standing = false)
     {
         _tool.Update(new Vec3(e, n, h), h);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
         double deg = h * 180 / Math.PI; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
         {
-            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = SpeedKmh / 3.6 },
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : SpeedKmh / 3.6 },
             FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
             SentenceType = GpsSentenceType.Simulator, IsValid = true,
         });
@@ -247,7 +248,10 @@ public sealed class PipelineWalk
             e = p.Easting; n = p.Northing; h = p.Heading; steer = 0;
             pass = s.Id.Pass; way = w; on = s.Id;
             _pipeline.SetActiveTrack(_track, s.Id.Pass, 0);
-            for (int i = 0; i < 3; i++) Cycle(e, n, h);
+            // Standing: a tractor does not move sideways onto the next pass in a fix. Moved there at speed, the app's dual
+            // heading check read the jump (under 10 m) as travel across the antenna's heading, and on Baetas, put on pass
+            // after pass 6 m apart, AutoSteer went off.
+            for (int i = 0; i < 3; i++) Cycle(e, n, h, standing: true);
             // Work to the side with a stretch still to do, the walk's side first.
             int side = across;
             bool Open(int a)

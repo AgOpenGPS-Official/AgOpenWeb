@@ -152,6 +152,18 @@ public class PipelineWalkTests
     /// <summary>The three fields driven in AgOpenGPS, from the start the spike used for them (the middle pass, its
     /// longest stretch, the way the track runs, turning left), each method until it would first go on by hand; then
     /// each the whole field, on by hand.</summary>
+    [Test, Explicit("a whole field walked through the pipeline: a minute or two")]
+    public void A_tractor_put_on_the_next_pass_is_not_read_as_driving_across_its_heading()
+    {
+        // Baetas: put on pass after pass 6 m apart where no turn fits, the walk moved the tractor 6 m sideways in a fix.
+        // The app's dual heading check reads a move under 10 m as travel: twice in a row it was 63° off the antenna's
+        // heading and AutoSteer went off. A tractor does not move sideways; put on a pass, it stands while engaged.
+        var c = PlannerCorpus.Cases().Single(x => x.Id == "Baetas|1 Principal AB 8 deg|6m-r6|hard|normal");
+        var table = TurnPlanner.Make(c.Inputs);
+        var r = PipelineWalk.Run(c, table, WalkStart(table)!.Id, Along.WithTrack, +1, planner: true);
+        Assert.That(r.HandMoves.Where(h => h.Why.Contains("antenna")), Is.Empty);
+    }
+
     [Test, Explicit("the three fields driven in AgOpenGPS, both methods: some minutes")]
     public void The_fields_driven_in_AgOpenGPS()
     {
