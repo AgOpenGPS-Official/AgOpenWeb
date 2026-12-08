@@ -213,6 +213,51 @@ the Pi's search time against runs B and C, the same on all 1,384 cases at both s
 walks but the timings; 67,138 and 67,076 turns, 9,625 and 9,696 moves by hand, 7,984 and 7,985 notices,
 line for line). The Services suite (2,946 passed) and the hot-path budgets (29) pass.
 
+## Step 3 as built (2026-12-08)
+
+`TurnRequest(From, Way, To, LandWay, NotBefore)`: no pose. `TurnPlanner.Turn` searches the end's own turn
+first, with no regard to the tractor (`TurnSearch.Find` with no `notBefore`), and that is the answer while it
+leaves the pass at or after `NotBefore`. Only when the tractor is already past where it leaves is a second
+search made, for a turn that leaves no earlier than `NotBefore`. With no turn of the end there is none.
+
+The search (`TurnSearch`):
+- The places a turn may leave the pass are counted back from the stretch's end in steps (the end, 1.5 m
+  before it, 3 m), as far back as 80 m or the stretch's beginning: the end's, not the tractor's.
+- They are looked at from the end back, each priced with the pass it leaves unworked, so a place further
+  back is looked at only when a shorter turn could still make that good.
+- A place on the pass is come to once and is not a pose "seen before" (a first place under a cell from the
+  next one ended the search after one pose).
+
+Tried and not kept: one search over the end's places at or after the tractor. It costs what the search cost
+before, but the turn is not the same from each place (found from some, "not found in the time allowed" from
+others): how many places lie behind changes the count of poses, and the search's stops go by that count.
+
+The drive asks with `NotBefore` 2 m ahead of the tractor (`TurnSearch.AheadOfTractor`; a time in step 5).
+The manual turn is still asked from the tractor's pose.
+
+Failing first: `The_turn_at_an_end_is_the_same_from_wherever_before_it_the_tractor_is` (Quinta Torta, pass -5
+onto pass -2: a turn from 0, 0.5, 2, 2.5 and 4 m onto the stretch, "not found in the time allowed" from 1,
+1.5, 3, 3.5 and 6.5 m; G03 neck: three turns in turn).
+
+The sample against runs B and C (1,384 cases, the Pi's search time):
+
+| | 9 km/h before | after | 18 km/h before | after |
+|---|---|---|---|---|
+| Turns | 67,137 | 67,112 | 67,075 | 67,019 |
+| Moves by hand | 9,624 | 9,650 | 9,695 | 9,753 |
+| told "no turn fits" | 3,248 | 3,147 | 2,886 | 2,720 |
+| told "not found in the time allowed" | 810 | 928 | 781 | 741 |
+| told "past the end of this pass" | 420 | 493 | 979 | 1,303 |
+| Moves with nothing said | 7 | 7 | 10 | 11 |
+| Stretches never driven | 1,240 | 1,261 | 1,092 | 990 |
+
+Fewer ends have no turn; more are told late. Traced (Tapada da Casa, 1 Principal, 3 m, hard, snake, at
+18 km/h): on a stretch of 20 m entered by a turn, with six to eight stretches to ask, the search from the
+tractor grew cheaper as the tractor neared the end (two fixes a refusal at the last), and the end's search
+does not (up to eight fixes each): the same end with no turn is told "past the end" where it was told "not
+found in the time allowed". This is the time of the asking, steps 4 and 5: all the stretches asked at the
+landing, and the time an answer may take.
+
 ## How it is judged
 
 By what the field comes to, on the same sample at 9 and 18 km/h with the Pi's search time, against

@@ -74,7 +74,7 @@ public static class WalkComparison
             var turn = plain.Turns[plain.Steps.Take(i).Count(s => !s.ByHand)];
             // The plain walk's turn, asked again from where the app first asked, is refused.
             if (piped.AskedFrom.TryGetValue(i, out var asked)
-                && table.Turn(new TurnRequest(asked, from.Id, step.Way, to, step.LandWay)) is { Path: null } again)
+                && table.Turn(TurnAsk.From(table, asked, from.Id, step.Way, to, step.LandWay)) is { Path: null } again)
                 return F($"asked {On(asked):F1} m on (the plain walk's turn leaves {Math.Abs(turn.Answer.LeavesAt - start):F1} m on): {again.Refusal?.Sentence()}");
             // The app asks one stretch a fix, the later ones from further on: it asked the plain walk's turn itself and
             // was refused it.
@@ -83,7 +83,7 @@ public static class WalkComparison
         }
         // The app turned onto a stretch that the plain walk, from where it asked, was refused.
         if (i < piped.Steps.Count && piped.Steps[i] is { ByHand: false, To: { } onto } app && app.From == step.From && app.Way == step.Way
-            && table.Turn(new TurnRequest(table.PointOn(fromId.Pass, start, step.Way), fromId, step.Way, onto, app.LandWay)) is { Path: null } refusedPlain)
+            && table.Turn(TurnAsk.From(table, table.PointOn(fromId.Pass, start, step.Way), fromId, step.Way, onto, app.LandWay)) is { Path: null } refusedPlain)
             return F($"the plain walk was refused the app's turn onto {onto} from where it asked: {refusedPlain.Refusal?.Sentence()}");
         return null;
     }

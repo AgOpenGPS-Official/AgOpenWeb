@@ -56,7 +56,7 @@ public class PlannerToolsTests
     private static Verdict JudgeFirstTurn(RectanglePlanner planner, out TurnAnswer answer)
     {
         var pose = planner.PointOn(0, 50, Along.WithTrack);
-        answer = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack));
+        answer = planner.Turn(TurnAsk.From(planner, pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack));
         return new TurnJudge(planner.Inputs).Judge(new JudgedTurn(answer.Path!, 0, Along.WithTrack, 1, Along.AgainstTrack, pose));
     }
 
@@ -101,7 +101,7 @@ public class PlannerToolsTests
     {
         var planner = new RectanglePlanner(toolWidth: 3);
         var pose = planner.PointOn(0, 50, Along.WithTrack);
-        var path = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!;
+        var path = planner.Turn(TurnAsk.From(planner, pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!;
         IReadOnlyList<Vec2> Pole(double e, double n) => new List<Vec2> { new(e - 0.5, n - 0.5), new(e + 0.5, n - 0.5), new(e + 0.5, n + 0.5), new(e - 0.5, n + 0.5) };
         Verdict With(double e, double n) => new TurnJudge(planner.Inputs with { Field = planner.Inputs.Field with { Obstacles = new[] { Pole(e, n) } } })
             .Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.AgainstTrack, pose));
@@ -131,7 +131,7 @@ public class PlannerToolsTests
         var from = planner.Stretches(-51)[0];
         var to = planner.Stretches(-50)[0];
         var pose = planner.PointOn(-51, 489.7, Along.AgainstTrack);
-        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var answer = planner.Turn(TurnAsk.From(planner, pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
         var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
         var bare = judge.Judge(new JudgedTurn(answer.Path!, -51, Along.AgainstTrack, -50, Along.WithTrack, pose, runs));
         var path = answer.Path!.ToList();
@@ -153,7 +153,7 @@ public class PlannerToolsTests
         var from = planner.Stretches(-17)[0];
         var to = planner.Stretches(-15)[0];
         var pose = planner.PointOn(-17, 445.6, Along.WithTrack);
-        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.WithTrack, to.Id, Along.AgainstTrack));
+        var answer = planner.Turn(TurnAsk.From(planner, pose, from.Id, Along.WithTrack, to.Id, Along.AgainstTrack));
         var runs = JudgedTurn.ShortRuns(from, Along.WithTrack, to, Along.AgainstTrack);
         var path = answer.Path!.ToList();
         for (double d = 1; d <= Math.Min(10, answer.LandsAt - to.From); d += 1)
@@ -175,7 +175,7 @@ public class PlannerToolsTests
         var from = planner.Stretches(-35)[0];
         var to = planner.Stretches(-33)[0];
         var pose = planner.PointOn(-35, 285.2, Along.AgainstTrack);
-        var answer = planner.Turn(new TurnRequest(pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var answer = planner.Turn(TurnAsk.From(planner, pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
         var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
         var path = answer.Path!.ToList();
         for (double d = 1; d <= Math.Min(10, to.To - answer.LandsAt); d += 1)
@@ -195,7 +195,7 @@ public class PlannerToolsTests
         var judge = new TurnJudge(c.Inputs);
         var from = planner.Stretches(1)[0];
         var to = planner.Stretches(3)[0];
-        var answer = planner.Turn(new TurnRequest(planner.PointOn(1, from.From + 3, Along.AgainstTrack), from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
+        var answer = planner.Turn(TurnAsk.From(planner, planner.PointOn(1, from.From + 3, Along.AgainstTrack), from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
         var pose = planner.PointOn(1, from.From, Along.AgainstTrack);
         var path = answer.Path!.SkipWhile(q => (q.Easting - pose.Easting) * Math.Sin(pose.Heading) + (q.Northing - pose.Northing) * Math.Cos(pose.Heading) < 0.25).ToList();
         var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
@@ -229,7 +229,7 @@ public class PlannerToolsTests
     {
         var planner = new RectanglePlanner();
         var pose = planner.PointOn(0, 50, Along.WithTrack);
-        var path = planner.Turn(new TurnRequest(pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!.ToList();
+        var path = planner.Turn(TurnAsk.From(planner, pose, First, Along.WithTrack, new StretchId(1, 0), Along.AgainstTrack)).Path!.ToList();
         var judge = new TurnJudge(planner.Inputs);
         var ahead = planner.PointOn(0, 80, Along.WithTrack);
         Assert.That(judge.Judge(new JudgedTurn(path, 0, Along.WithTrack, 1, Along.AgainstTrack, ahead)).Breaches.Select(b => b.Rule), Does.Contain("STARTS-BEHIND"));

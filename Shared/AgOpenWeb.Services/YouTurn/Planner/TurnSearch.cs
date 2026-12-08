@@ -42,10 +42,11 @@ public sealed class TurnSearch
     /// <summary>A turn's poses are this far apart, metres.</summary>
     public const double PointSpacing = 0.5;
 
-    // A turn begins no more than this far before the end of its pass, and this far ahead of the tractor.
-    private const double StartBack = 80;
+    /// <summary>A turn begins no more than this far before the end of its pass, metres.</summary>
+    public const double StartBack = 80;
 
-    /// <summary>A turn begins at least this far ahead of the tractor, metres.</summary>
+    /// <summary>A turn begins at least this far ahead of the tractor, metres: what the asker adds to the tractor's
+    /// place (<see cref="TurnRequest.NotBefore"/>), and where a manual turn leaves the pass.</summary>
     public const double AheadOfTractor = 2;
     // Where on the stretch a turn may land: this far in from the end it is entered at.
     private static readonly double[] LandBack = { 0, 2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 60 };
@@ -151,17 +152,25 @@ public sealed class TurnSearch
     }
 
     /// <summary>
-    /// The turn from stretch <paramref name="from"/>, driven <paramref name="way"/> with the tractor
-    /// <paramref name="tractorAt"/> metres along its pass, onto stretch <paramref name="to"/>, to be
-    /// driven <paramref name="landWay"/>; or why there is none. The stretch is worked as far as the
-    /// turn allows: the turn begins near its end, and lands near the end the other is entered at.
+    /// The turn from the end of stretch <paramref name="from"/>, driven <paramref name="way"/>, onto stretch
+    /// <paramref name="to"/>, to be driven <paramref name="landWay"/>; or why there is none. The stretch is worked
+    /// as far as the turn allows: the turn begins near its end, and lands near the end the other is entered at.
     /// The path begins where it leaves the pass driven.
+    /// <para>The places the turn may leave the pass are counted back from the stretch's end: the end, a step
+    /// before it, two steps, as far back as <see cref="StartBack"/>, the stretch's beginning or
+    /// <paramref name="notBefore"/> (metres along the pass; null for none), and that furthest place itself. So
+    /// the same end has the same places whoever asks and from where.</para>
     /// </summary>
-    public TurnAnswer Find(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
+    public TurnAnswer Find(Stretch from, Along way, double? notBefore, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
     {
         double end = from.Exit(way);
-        double start = way == Along.WithTrack ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end - StartBack), from.From)
-                                              : Math.Min(Math.Min(tractorAt - AheadOfTractor, end + StartBack), from.To);
+        double back = way == Along.WithTrack ? Math.Max(end - StartBack, from.From) : Math.Min(end + StartBack, from.To);
+        if (notBefore is { } nb) back = way == Along.WithTrack ? Math.Max(back, nb) : Math.Min(back, nb);
+        // Asked no earlier than a place: the end's places after it, then that place itself (past the end: too
+        // late, the search says so). Else the end's places only.
+        int dir = (int)way;
+        double step = _in.Search.StepLength;
+        double start = notBefore != null ? back : end - dir * Math.Floor((end - back) * dir / step + 1e-9) * step;
         return Answer(new Question(from.Id.Pass, way, start, end, to, landWay, null, from), maxPoses, cancel);
     }
 
@@ -363,14 +372,19 @@ public sealed class TurnSearch
             return ((ix * 1_000_000 + iy) * Bins + bin) * 2 + (on ? 1 : 0);
         }
         double Left(in Node nd) => Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
+        // The least a turn through this pose costs: a place on the pass costs the pass left unworked from it.
+        double Least(in Node nd) => nd.G + (nd.OnPass ? (end1 - nd.S) * dir : 0) + Left(nd);
         void Push(in Node nd)
         {
             long key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
             if (seen.TryGetValue(key, out double g) && g <= nd.G) return;
             seen[key] = nd.G; nodes.Add(nd);
-            open.Enqueue(nodes.Count - 1, nd.G + Left(nd));
+            open.Enqueue(nodes.Count - 1, Least(nd));
         }
-        Push(new Node(start.X, start.Y, start.Th, 0, true, -1, sStart, 0, _rig.Start(Pose(start.X, start.Y, start.Th))));
+        // From the end of the pass back: the end is the first place a turn may leave it, and a place further back
+        // is looked at only when the pass it leaves unworked could still be made good by a shorter turn.
+        var last = On1(end1);
+        Push(new Node(last.X, last.Y, last.Th, 0, true, -1, end1, 0, _rig.Start(Pose(last.X, last.Y, last.Th))));
 
         // Asked the other way round: from the landings driven backwards (straight and the tightest bend either way, the
         // rig fitting at every step), where could the tractor have come from? Where the loop of a turn does not fit
@@ -430,7 +444,7 @@ public sealed class TurnSearch
                 foreach (var w in open.UnorderedItems) waiting.Add(w.Element);
                 waiting.Sort();   // the order they were made in: the queue's own order is not kept
                 open.Clear();
-                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, w.G + Left(w)); }
+                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, Least(w)); }
             }
             if (bestCurve == null && poses == AskArrivalAt && !ArrivalPossible()) { stop = SearchStop.NothingArrives; break; }
 
@@ -499,13 +513,16 @@ public sealed class TurnSearch
                 }
             }
 
-            // On along the pass: wherever the stretch goes, to its end.
-            if (nd.OnPass && nd.S != end1)
+            // The place before this one on the pass: a whole number of steps before the end, or the first place.
+            if (nd.OnPass && nd.S != sStart)
             {
-                double sOn = nd.S + dir * ds;
-                if ((end1 - sOn) * dir < 0) sOn = end1;
+                double sOn = nd.S - dir * ds;
+                if ((sOn - sStart) * dir < 1e-9) sOn = sStart;
                 var on = On1(sOn);
-                Push(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th))));
+                // Each place is come to once, from the one after it: not a pose to be seen twice (and a first place
+                // under a cell from the next is still looked at).
+                nodes.Add(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th))));
+                open.Enqueue(nodes.Count - 1, Least(nodes[^1]));
             }
             if (!mayTurn) continue;
             // Off it, or on from here: straight, or the tightest bend either way.

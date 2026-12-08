@@ -85,17 +85,25 @@ public sealed class TurnPlanner : ITurnPlanner
     }
 
     /// <summary>
-    /// A turn from the tractor on one stretch onto another, or the reason there is none. The
-    /// stretch driven is worked as far as the turn allows; the tractor may still be short of it
-    /// (driving in from the fence, or through a notch), and the turn is then planned from where
-    /// the stretch begins.
+    /// A turn from the end of one stretch onto another, or the reason there is none. The stretch driven is
+    /// worked as far as the turn allows.
+    /// <para>The turn is the end's: it is searched from the end back (<see cref="TurnSearch.Find"/>), with no
+    /// regard to where the tractor is, so every asker is given the same turn. Only when that turn leaves the pass
+    /// before <see cref="TurnRequest.NotBefore"/> (the tractor is already past where it leaves) is a turn
+    /// searched that leaves at or after it. With no turn from the end there is none later either.</para>
     /// </summary>
     public TurnAnswer Turn(TurnRequest request, CancellationToken cancel = default)
     {
         if (Find(request.From) is not { } from || Find(request.To) is not { } to || !from.Allows(request.Way) || !to.Allows(request.LandWay))
             return TurnAnswer.Refused(new TurnRefusal(RefusalReason.PassNotInField));
-        double tractorAt = _table.Locate(new Vec2(request.Pose.Easting, request.Pose.Northing), from.Id.Pass, request.Way).S;
-        return _search.Find(from, request.Way, tractorAt, to, request.LandWay, request.MaxPoses, cancel);
+        // Past the end of the stretch there is nothing to search.
+        if (request.NotBefore is { } past && (from.Exit(request.Way) - past) * (int)request.Way < 0)
+            return _search.Find(from, request.Way, past, to, request.LandWay, request.MaxPoses, cancel);
+        var ofTheEnd = _search.Find(from, request.Way, null, to, request.LandWay, request.MaxPoses, cancel);
+        if (request.NotBefore is not { } notBefore || ofTheEnd.Path == null || (ofTheEnd.LeavesAt - notBefore) * (int)request.Way >= 0)
+            return ofTheEnd;
+        var later = _search.Find(from, request.Way, notBefore, to, request.LandWay, request.MaxPoses, cancel);
+        return later with { Report = later.Report with { Poses = later.Report.Poses + ofTheEnd.Report.Poses } };
     }
 
     /// <summary>

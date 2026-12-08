@@ -423,7 +423,7 @@ internal sealed class PlannedDrive
 
             if (_turn == null && aligned && view.Planner is { } asked
                 && here is { Stretch: { } on, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
-                AskEnd(in ctx, track, abHeading, headingRadians, guidance, turn, effects, view, asked, on, way);
+                AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, on, way, here.S);
         }
 
         if (_turn is { Driven: false } planned)
@@ -495,10 +495,10 @@ internal sealed class PlannedDrive
     }
 
     /// <summary>The end of the stretch the tractor is on, or the one ahead of it: its candidates asked one a fix,
-    /// from where the tractor is, and the first with a turn taken.</summary>
-    private void AskEnd(in YouTurnStateMachine.TickContext ctx, Models.Track.Track track, double abHeading, double headingRadians,
+    /// the tractor <paramref name="at"/> metres along the pass, and the first with a turn taken.</summary>
+    private void AskEnd(in YouTurnStateMachine.TickContext ctx, Models.Track.Track track, double abHeading,
         GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, IPlannerView view,
-        ITurnPlanner planner, StretchId on, Along way)
+        ITurnPlanner planner, StretchId on, Along way, double at)
     {
         if (_end is not { } end || !ReferenceEquals(end.Planner, planner) || end.From != on || end.Way != way)
         {
@@ -553,8 +553,8 @@ internal sealed class PlannedDrive
                 end.Candidates = next.Candidates;
             }
             var candidate = end.Candidates[end.Index];
-            var pose = new Vec3(ctx.CurrentPosition.Easting, ctx.CurrentPosition.Northing, headingRadians);
-            end.Question = view.Ask(new TurnRequest(pose, on, way, candidate.Stretch, candidate.Way));
+            // The turn leaves the pass ahead of the tractor (before the stretch, anywhere on it).
+            end.Question = view.Ask(new TurnRequest(on, way, candidate.Stretch, candidate.Way, at + (int)way * TurnSearch.AheadOfTractor));
         }
 
         var question = end.Question;

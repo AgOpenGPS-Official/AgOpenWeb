@@ -39,13 +39,15 @@ public class TurnSearchTests
 
     private sealed record Asked(TurnAnswer Answer, Verdict? Verdict, PassTable Table);
 
-    /// <summary>The turn from the end ahead of a stretch onto another, the tractor 60 m before that end, and the judge's verdict on it.</summary>
+    /// <summary>The turn from the end ahead of a stretch onto another and the judge's verdict on it: the end's own turn,
+    /// or with <paramref name="tractorAt"/> the one that leaves the pass no earlier than 2 m ahead of the tractor there.
+    /// The judge takes the tractor 60 m before the end when no place is given.</summary>
     private static Asked Ask(PlannerInputs inputs, StretchId from, Along way, StretchId to, Along landWay, int? maxPoses = null, CancellationToken cancel = default, double? tractorAt = null)
     {
         var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
         var a = table.Stretches(from.Pass)[from.Index]; var b = table.Stretches(to.Pass)[to.Index];
         double at = tractorAt ?? a.Exit(way) - (int)way * Math.Min(60, a.Length);
-        var answer = new TurnSearch(table).Find(a, way, at, b, landWay, maxPoses, cancel);
+        var answer = new TurnSearch(table).Find(a, way, tractorAt == null ? null : at + (int)way * TurnSearch.AheadOfTractor, b, landWay, maxPoses, cancel);
         var verdict = answer.Path == null ? null : new TurnJudge(inputs).Judge(new JudgedTurn(answer.Path, from.Pass, way, to.Pass, landWay, table.PointOn(from.Pass, at, way)));
         return new Asked(answer, verdict, table);
     }
@@ -64,7 +66,9 @@ public class TurnSearchTests
                 Assert.That(asked.Answer.Refusal, Is.Null, $"{rigName} {way} onto {to}");
                 Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
                 Assert.That(asked.Answer.PlainLength, Is.EqualTo(TurnJudge.PlainTurnLength(rig.Radius, rig.Width)).Within(1e-9), "the planner's plain turn is the judge's");
-                Assert.That(asked.Answer.Length, Is.EqualTo(asked.Verdict.Length).Within(1.0), "the length it says is the length the judge measures");
+                // The judge leaves out the path's last metres, where it is already within its tolerance of the pass
+                // landed on (a hard fence's turn comes onto it in a flat curve).
+                Assert.That(asked.Answer.Length, Is.EqualTo(asked.Verdict.Length).Within(2.5), "the length it says is the length the judge measures");
                 // The square end leaves no room beyond the pass, so a turn that swings out first is a little longer than the plain one.
                 Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.25 + 2), $"{rigName} {way} onto {to}");
                 Assert.That(asked.Answer.Report.FoundAt, Is.LessThan(120), "found among the first poses, on the pass");
