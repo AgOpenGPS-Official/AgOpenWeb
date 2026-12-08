@@ -89,9 +89,14 @@ public sealed class PipelineWalkResult
 /// </summary>
 public sealed class PipelineWalk
 {
-    private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Headland = 16;
+    private const double Wheelbase = 2.9, Dt = 0.1, Hitch = 1.0, Headland = 16;
     private const int MaxCycles = 3_000_000, NoTurnCycles = 40_000, TurnCycles = 4_000;
-    private static readonly double Step = SpeedKmh / 3.6 * Dt;
+    /// <summary>The walk's speed, km/h, and how far the tractor goes in a fix (10 Hz).</summary>
+    private readonly double _kmh, Step;
+
+    /// <summary>A planner search's time on the Pi 4B, per pose: the 99th centile of the bench (~/planner-cost, 5 Dec
+    /// 2026: median 41 µs, 90th 73 µs); Quinta Torta's obstacles with the 21 m rig ran to 400 µs.</summary>
+    public const double PiMicrosecondsPerPose = 125;
 
     private readonly CorpusCase _case;
     private readonly ITurnPlanner _table;
@@ -111,9 +116,16 @@ public sealed class PipelineWalk
 
     /// <param name="planner">With the search planner switched on (Plans/UTURN_PLANNER_BUILD_PLAN.md, Phase 2): the
     /// pipeline plans its turns with it, answering on the cycle's own thread so a walk is the same every run.</param>
-    private PipelineWalk(CorpusCase c, ITurnPlanner table, bool planner = false)
+    private PipelineWalk(CorpusCase c, ITurnPlanner table, bool planner = false, double kmh = 9, bool piTime = false)
     {
+        _kmh = kmh; Step = kmh / 3.6 * Dt;
         _planner = planner ? new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) : null;
+        // As on the Pi: an answer comes the fixes its search takes there, and never on the fix it was asked (the app
+        // reads the worker's answer on its next fix at the earliest).
+        if (_planner != null && piTime)
+            _planner.FixesToAnswer = a => a is TurnAnswer t
+                ? (int)Math.Ceiling(t.Report.Poses * PiMicrosecondsPerPose / 1000.0 / (Dt * 1000))
+                : 1;
         _case = c; _table = table; _judge = new TurnJudge(c.Inputs);
         var rig = c.Rig;
         var cfg = new ConfigurationStore();
@@ -176,10 +188,12 @@ public sealed class PipelineWalk
     /// <summary>Walks a case from a stretch, the work going <paramref name="across"/> (+1 / -1: to higher or lower passes).
     /// With <paramref name="byHand"/> false the walk ends where it would first go on by hand.</summary>
     /// <param name="planner">The app with the search planner switched on, in place of the present method.</param>
+    /// <param name="kmh">The walk's speed.</param>
+    /// <param name="piTime">Each planner answer comes as many fixes after it was asked as its search would take on the Pi 4B.</param>
     public static PipelineWalkResult Run(CorpusCase c, ITurnPlanner table, StretchId start, Along way, int across, bool byHand = true,
-        bool keepPaths = false, bool planner = false)
+        bool keepPaths = false, bool planner = false, double kmh = 9, bool piTime = false)
     {
-        var walk = new PipelineWalk(c, table, planner) { _keepPaths = keepPaths };
+        var walk = new PipelineWalk(c, table, planner, kmh, piTime) { _keepPaths = keepPaths };
         try { return walk.Walk(start, way, across, byHand); }
         finally { walk._pipeline.Stop(); walk._gps.Stop(); walk._planner?.Dispose(); }
     }
@@ -187,12 +201,13 @@ public sealed class PipelineWalk
     /// <param name="standing">The tractor standing (speed 0): put on a pass, it is lined up and AutoSteer engaged.</param>
     private GpsCycleResult Cycle(double e, double n, double h, bool standing = false)
     {
+        _planner?.NextFix();
         _tool.Update(new Vec3(e, n, h), h);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
         double deg = h * 180 / Math.PI; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
         {
-            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : SpeedKmh / 3.6 },
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : _kmh / 3.6 },
             FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
             SentenceType = GpsSentenceType.Simulator, IsValid = true,
         });

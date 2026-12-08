@@ -60,6 +60,13 @@ public static class PlannerCorpus
         Rig("21m-r8", 21, 8, 10.5),     // wider than twice the radius
     };
 
+    /// <summary>A big sprayer, for the corpus walks only (the planner's fixed values on a real rig: its long turns,
+    /// the landing room, the search budget): not in <see cref="Cases"/>, which the unit tests go through.</summary>
+    public static readonly IReadOnlyList<CorpusRig> BigRigs = new[]
+    {
+        Rig("36m-r10", 36, 10, 18),
+    };
+
     public static readonly IReadOnlyList<(string Name, TurnMode Mode)> Modes = new[]
     {
         ("normal", new TurnMode(TurnOrder.Normal)),
@@ -100,6 +107,15 @@ public static class PlannerCorpus
         from hard in new[] { false, true }
         from mode in Modes
         select new CorpusCase(field, track, rig, hard, mode.Mode, mode.Name);
+
+    /// <summary><see cref="Cases"/> and the same with <see cref="BigRigs"/>.</summary>
+    public static IEnumerable<CorpusCase> AllCases() => Cases().Concat(
+        from field in Fields
+        from track in Enumerable.Range(0, field.Tracks.Count)
+        from rig in BigRigs
+        from hard in new[] { false, true }
+        from mode in Modes
+        select new CorpusCase(field, track, rig, hard, mode.Mode, mode.Name));
 
     public static PlannerInputs Inputs(CorpusField field, int track, CorpusRig rig, bool hard) => new(
         new PlannerField(field.Fence, hard, field.Obstacles),

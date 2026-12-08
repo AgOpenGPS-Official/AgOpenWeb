@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Channels;
@@ -52,6 +53,27 @@ public sealed class TurnPlannerService : IDisposable
     internal TurnPlannerService(ILogger<TurnPlannerService> logger, bool inline) : this(logger) => _inline = inline;
 
     private readonly bool _inline;
+
+    /// <summary>Tests that walk a field inline: how many fixes an answer takes to come, as on the hardware it would
+    /// be searched on (from its pose count). Null: on the fix it was asked, as before.</summary>
+    internal Func<object, int>? FixesToAnswer { get; set; }
+
+    // Inline with FixesToAnswer: the answers made and not yet given, with the fix each is given at (the asker's thread).
+    private readonly List<(Action Give, Func<bool> CalledOff, Action Drop, long At)> _held = new();
+    private long _fix;
+
+    /// <summary>Tests that walk a field inline: a fix has come; the answers due are given.</summary>
+    internal void NextFix()
+    {
+        _fix++;
+        for (int i = 0; i < _held.Count; i++)
+        {
+            if (_held[i].At > _fix) continue;
+            var h = _held[i];
+            _held.RemoveAt(i--);
+            if (h.CalledOff()) h.Drop(); else h.Give();
+        }
+    }
 
     /// <summary>What the planner is made, or being made, for; null when there is nothing to plan in.</summary>
     public PlannerInputs? Inputs => Volatile.Read(ref _current).Inputs;
@@ -118,8 +140,11 @@ public sealed class TurnPlannerService : IDisposable
             }
             var answer = search(planner, question.Cancel);
             // Asked of a planner that has since been replaced: the answer is for another field, track or setting.
-            if (IsCurrent(generation) && !question.IsCalledOff) question.Give(answer);
-            else question.Drop();
+            if (!IsCurrent(generation) || question.IsCalledOff) question.Drop();
+            else if (_inline && FixesToAnswer is { } fixes)
+                _held.Add((() => { if (IsCurrent(generation)) question.Give(answer); else question.Drop(); },
+                    () => question.IsCalledOff, question.Drop, _fix + Math.Max(1, fixes(answer))));
+            else question.Give(answer);
         });
         if (!posted) question.Drop(); // the service is gone
         return question;

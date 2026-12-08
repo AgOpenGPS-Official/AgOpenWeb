@@ -215,6 +215,31 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    public void Inline_an_answer_comes_the_fixes_it_is_given_and_never_on_the_fix_it_was_asked()
+    {
+        // The pipeline walk, as on the Pi: the search done at once, its answer given the fixes it would take there.
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 3 };
+        service.Use(FromApp(Open()));
+        var planner = service.Planner!;
+        var question = service.AskTurn(Request(planner));
+        var calledOff = service.AskTurn(Request(planner));
+        calledOff.CallOff();
+        service.NextFix();
+        service.NextFix();
+        Assert.That(question.IsDone || calledOff.IsDone, Is.False, "two fixes on");
+        service.NextFix();
+        Assert.That(question.Answer?.Path, Is.EqualTo(planner.Turn(Request(planner)).Path));
+        Assert.That(calledOff.IsDropped, Is.True);
+
+        // Taking no fixes still waits for the next one.
+        service.FixesToAnswer = _ => 0;
+        var next = service.AskTurn(Request(planner));
+        Assert.That(next.IsDone, Is.False);
+        service.NextFix();
+        Assert.That(next.Answer, Is.Not.Null);
+    }
+
+    [Test]
     public void A_question_called_off_is_dropped()
     {
         using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
