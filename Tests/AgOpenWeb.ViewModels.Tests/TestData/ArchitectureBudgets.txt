@@ -42,7 +42,6 @@
 1 no thread stated PolygonOffsetService in Shared/AgOpenWeb.Services/Geometry/PolygonOffsetService.cs
 1 no thread stated SectionControlService in Shared/AgOpenWeb.Services/Section/SectionControlService.cs
 1 no thread stated SettingsService in Shared/AgOpenWeb.Services/SettingsService.cs
-1 no thread stated SmartWasCalibrationService in Shared/AgOpenWeb.Services/AutoSteer/SmartWasCalibrationService.cs
 1 no thread stated ToolProfileService in Shared/AgOpenWeb.Services/ToolProfileService.cs
 1 no thread stated TrackCopierService in Shared/AgOpenWeb.Services/TrackCopierService.cs
 1 no thread stated TrackGuidanceService in Shared/AgOpenWeb.Services/Track/TrackGuidanceService.cs
