@@ -59,14 +59,15 @@ public sealed record PlannerRig(ToolGeometry Tool, double PassSpacing);
 /// (<c>UTurnDistanceFromBoundary</c>).</param>
 /// <param name="MaxTurnLength">The longest turn that is made, the whole turn in metres. A turn that
 /// would be longer is refused, with the length it needs.</param>
-/// <param name="LandingRoom">How much of a pass must lie ahead of where a turn lands on it.</param>
+/// <param name="LandingRoom">How much of a pass must lie ahead of where a turn lands on it: in the app the
+/// operator's Extension (<c>UTurnExtension</c>), which is the tool's.</param>
 public sealed record TurnSettings(
     double Radius,
     double DistanceFromBoundary,
     double MaxTurnLength,
     double LandingRoom = TurnSettings.DefaultLandingRoom)
 {
-    /// <summary>The 20 m of AgOpenGPS and of the present method.</summary>
+    /// <summary>The 20 m the Extension is installed with (AgOpenGPS's too), for a planner made without the app's settings.</summary>
     public const double DefaultLandingRoom = 20.0;
 
     /// <summary>Max Turn Length as installed: longer than any turn of the spike's 181,000 (the

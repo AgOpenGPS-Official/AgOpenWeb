@@ -303,12 +303,99 @@ Answers that came too late ("past the end" and "too near the end" together): 741
 1,537 to 983 at 18 km/h. One end is not yet enough at 18 km/h; the remedy of section 2 (the
 search of the end a turn leads to begun when that turn is taken) stays open, with step 5's answer time.
 
-Open, at 18 km/h only: six more cases drove out of the field on AutoSteer just after a turn, all at a
-hard fence with a 3 m or 6 m rig (I03 slant twice, G20 endbay, Baetas twice, G19 tip). Traced on G19: the
-guidance ran off the end of the path with the tractor still heading out, 100 fixes (the path's length)
-after the turn began: at 18 km/h the walk's tractor does not hold a 6 m radius and runs wide of the path.
-Supposed, not shown: it ran as wide before, and was not counted while the turn was "being driven" to the
-end of the lead-out, 10 m further on. To be settled with the speed a turn is driven at.
+At 18 km/h six more cases drove out of the field on AutoSteer just after a turn, all at a hard fence with
+a 3 m or 6 m rig (I03 slant twice, G20 endbay, Baetas twice, G19 tip): the follower, traced and put right
+in step 5.
+
+## Step 5 as built (2026-12-08)
+
+Three changes, each with its test.
+
+**The follower follows a path in its order.** The six cases of step 4 that drove out of the field at
+18 km/h (seven moves) were not a tractor running wide. The planner's turn at the tip of G19 (6 m rig,
+6 m radius) goes left round a loop and comes back over its own first metres; the follower
+(`YouTurnGuidanceService`) took the nearest point of the whole path each fix, so where the way back
+crosses the way in it steered at the way in, went to full lock, then straight on until it was 4 m
+off the path, which the guidance reads as the turn done. Now the cycle keeps how far along the path
+the tractor has come (`GuidanceStep`, `YouTurnGuidanceInput.Progress`) and the follower looks for it
+only round there: from 10 m of path behind (a tractor backed up in a turn) to 10 m past the nearest
+point found. A caller that keeps nothing (`Progress` negative) searches the whole path as before. It
+is the follower of both methods. Failing first: `A_turn_that_crosses_itself_is_followed_in_its_order`
+(G19's own turn, pure pursuit and Stanley).
+
+**The answer time allowed is half a second** (`SearchOptions.AnswerTime`), from the Pi's 825 searches:
+half take under 30 ms, 99 in 100 under 0.32 s, at 40 / 71 / 107 µs a pose (median, 90th, 99th centile).
+The budget is what the Pi searches in it at the 99th centile's rate (`PiPosesPerSecond` 10,000): 5,000
+poses, as before, now derived. How far ahead of the tractor a turn may first leave its pass is what the
+tractor drives in it at its speed now (`SearchOptions.DrivenInAnswerTime`: 1.25 m at 9 km/h, 2.5 m at
+18 km/h) in place of `TurnSearch.AheadOfTractor`'s 2 m; a manual turn is asked with that distance
+(`ManualTurnRequest.Ahead`). A whole second was walked first: at 18 km/h a turn asked at a landing
+could not leave within 5 m of the tractor, "too near the end of the pass" went from 272 to 628 and
+159 turns became moves by hand, for the one search in a hundred that takes longer than half a second.
+Four searches of the 825 were slower than 200 µs a pose, all among Quinta Torta's obstacles with the
+21 m rig (a turn 0.9 s, a refusal 2.1 s): those answers come late and are asked again, as now.
+
+**The landing room is the operator's Extension** (the maintainer, 2026-12-08: a 2 m implement on a
+small tractor needs less than a 15 m sprayer on a large one, and 20 m may be right for neither). The
+U-turn settings already have it: Extension (`UTurnExtension`, 3 to 50 m, installed at 20 m, saved with
+the tool), the present method's leg out of the turn along the new pass. `PlannerInputsFromApp` gives it
+to the planner as `TurnSettings.LandingRoom`, and what may be left of a worked stretch
+(`WorkedStretches.LeftOver`) reads it from the planner. The planner is made again when it changes, as
+for any setting. Test: `The_landing_room_is_the_operators_Extension`. The corpus keeps 20 m, so the
+walks below are not changed by it.
+
+What it should be set to, measured on the walk (G19, how far after a turn completes the tractor is
+within 0.1 m and 2 degrees of its pass): 13 to 14 m at 9 km/h and 19 to 20 m at 18 km/h, the same for
+a 6 m radius and an 8 m radius. Less the 4 m of path left when a turn completes, that is some 10 m
+and 16 m past the landing: about two of the follower's look-aheads (5 m and 7 m at those speeds). So
+it goes with the speed worked at and the look-ahead more than with the turn radius; a trailed tool
+adds its own length to come into line (the corpus has none). The corpus walked with shorter
+rooms is below.
+
+The sample against step 4 (1,384 cases, the Pi's search time):
+
+| | 9 km/h step 4 | step 5 | 18 km/h step 4 | step 5 |
+|---|---|---|---|---|
+| Turns | 67,271 | 67,302 | 67,227 | 67,212 |
+| Moves by hand | 9,490 | 9,459 | 9,541 | 9,549 |
+| drove out of the field on AutoSteer | 0 | 0 | 7 | 0 |
+| told "past the end of this pass" | 304 | 298 | 711 | 710 |
+| told "too near the end of the pass" | 285 | 195 | 272 | 301 |
+| told "not found in the time allowed" | 826 | 832 | 759 | 758 |
+| Moves with nothing said | 7 | 7 | 16 | 9 |
+| Stretches never driven | 721 | 750 | 570 | 554 |
+| Ground worked, m | 11,031,629 | 11,030,954 | 11,035,525 | 11,035,100 |
+| Turns onto worked ground | 5 | 5 | 12 | 5 |
+| Redriven, m | 105 | 105 | 170 | 166 |
+
+The follower's change alone, walked apart: 9 km/h the same as step 4 in every count; 18 km/h the
+seven drive-outs gone, nothing said 16 to 9, turns onto worked ground 12 to 5, the rest the same.
+
+Answers that came too late: 589 to 493 at 9 km/h, 983 to 1,011 at 18 km/h. The answer time does not
+remove them at 18 km/h: the remedy of section 2 (the search of the end a turn leads to begun when
+that turn is taken) is still open.
+
+**The landing room walked** (the corpus given a room of 6, 10, 14 and 20 m, the app and the judge alike):
+
+| | 9 km/h 6 m | 10 m | 14 m | 20 m | 18 km/h 6 m | 10 m | 14 m | 20 m |
+|---|---|---|---|---|---|---|---|---|
+| Turns | 69,957 | 69,204 | 68,565 | 67,302 | 69,805 | 69,115 | 68,423 | 67,212 |
+| Moves by hand | 6,800 | 7,556 | 8,198 | 9,459 | 6,952 | 7,645 | 8,340 | 9,549 |
+| Stretches never driven | 1,718 | 1,230 | 995 | 751 | 1,362 | 958 | 763 | 554 |
+| Pass driven, km | 10,994 | 11,003 | 11,009 | 11,031 | 11,000 | 11,006 | 11,015 | 11,035 |
+| Turns that break a rule | 15 | 19 | 18 | 14 | 52 | 39 | 39 | 36 |
+
+Every break is a turn that starts off its pass; no turn abandoned, none out of the field at a hard
+fence. How straight the tractor is when the next turn begins goes with the distance since it landed,
+not with the room: within 0.02 m and 1 degree from 15 m at 9 km/h and from 20 m at 18 km/h (about
+10 m and 2 s of travel); within 10 m of the landing typically 0.2 to 0.5 m and 2 to 15 degrees off.
+The walk's tractor steers at once and its tools are mounted: a real rig needs more.
+
+Open: whether the speed adds to the Extension; and the shorter rooms drive less pass, not more (the
+stretches never driven), which is looked at next.
+
+Open: a turn the guidance gives up 4 m off its path is completed as if it had landed (`CompleteFromGuidance`,
+from #163); no case of the sample comes to it now.
 
 ## How it is judged
 
@@ -324,6 +411,6 @@ it gets no new explanations.
   where it lands, the way taken from the turn.
 - **The restructure first** (step 2, proven by unchanged walks), the changes of behaviour after it.
 - **Answers by time**: an answer time allowed, and distances that are speed times it, never metres
-  in the code. Its value is set from the Pi's figures in step 5.
+  in the code. Its value is set from the Pi's figures in step 5 (half a second).
 - **No end kept ahead.** Only the end ahead of the tractor is asked. Whether that is enough at speed
   is measured (section 2), and the search of the next end begun earlier only if it is not.

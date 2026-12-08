@@ -31,6 +31,14 @@ public sealed record PipelineTurn(int From, Along Way, int To, Along LandWay, St
     /// <summary>The path and where the tractor was when it was planned; kept only when asked for (to draw a turn).</summary>
     public IReadOnlyList<Vec3>? Path { get; init; }
     public Vec3 PlannedAt { get; init; }
+    /// <summary>How the turn was driven. Metres driven on AutoSteer since the turn before completed (NaN: the
+    /// operator drove in between); how far off the turn's first leg and how many degrees off its heading the tractor
+    /// was where the turn began; the furthest it came off the path; the nearest it came to the fence (negative: outside).</summary>
+    public double SinceLanding { get; init; } = double.NaN;
+    public double OffAtStart { get; init; }
+    public double DegreesOffAtStart { get; init; }
+    public double OffPathMost { get; init; }
+    public double FenceLeast { get; init; }
 }
 
 /// <summary>What a walk of the app through its pipeline found.</summary>
@@ -136,6 +144,8 @@ public sealed class PipelineWalk
         cfg.Tool.Overlap = 0; cfg.Tool.IsToolFrontFixed = false; cfg.Tool.IsToolRearFixed = true;
         cfg.Tool.IsToolTrailing = false; cfg.Tool.IsToolTBT = false; cfg.Tool.WorkingPointFromHitch = 0;
         cfg.Guidance.UTurnRadius = rig.Radius; cfg.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
+        // The landing room is the Extension: the app's planner has the room the case (and the walk's judge) has.
+        cfg.Guidance.UTurnExtension = c.Inputs.Settings.LandingRoom;
         cfg.Guidance.UTurnStyle = 0;
         cfg.Connections.IsDualGps = true; cfg.Connections.AutoDualFix = false;
 
@@ -289,6 +299,8 @@ public sealed class PipelineWalk
         string? lastNote = null; int c = 0;
         int sinceEvent = 0, turnCycles = 0;
         IReadOnlyList<Vec3>? turnPath = null; int turnFrom = pass; Along turnWay = way; Vec3 turnPose = default;
+        // How each turn is driven (PipelineTurn): since the landing before, off the line where it began, off its path, the fence.
+        double sinceLanding = double.NaN, drivenSince = double.NaN, offAtStart = 0, degreesOffAtStart = 0, offPathMost = 0, fenceLeast = 0; int turnProgress = 0;
         // Where the tractor was when the turn now planned was first planned: the judge's "behind the tractor" is from there.
         Vec3? plannedAt = null;
 
@@ -330,7 +342,7 @@ public sealed class PipelineWalk
             res.Events.Add(FormattableString.Invariant($"{c} HAND from {on} at {e:F1},{n:F1} to {best.Id} {bestWay}: {why}"));
             done.Add(best.Id);
             PutOn(best, bestWay);
-            executing = false; told = false; sinceEvent = 0; turnCycles = 0; plannedAt = null;
+            executing = false; told = false; sinceEvent = 0; turnCycles = 0; plannedAt = null; sinceLanding = double.NaN;
             return true;
         }
 
@@ -377,6 +389,10 @@ public sealed class PipelineWalk
                 while (first < path.Count - 3 && (path[first].Easting - e) * Math.Sin(h) + (path[first].Northing - n) * Math.Cos(h) < 0) first++;
                 turnPath = first == 0 ? path : path.Skip(first).ToList();
                 turnFrom = pass; turnWay = WayOn(pass, e, n, h); turnPose = new Vec3(e, n, h); turnCycles = 0;
+                var leg = turnPath[0];
+                offAtStart = Math.Abs((e - leg.Easting) * Math.Cos(leg.Heading) - (n - leg.Northing) * Math.Sin(leg.Heading));
+                degreesOffAtStart = Math.Abs(Math.IEEERemainder(h - leg.Heading, 2 * Math.PI)) * 180 / Math.PI;
+                drivenSince = sinceLanding; offPathMost = 0; fenceLeast = fd; turnProgress = 0;
                 res.Events.Add(FormattableString.Invariant($"{c} TURN starts pass {pass} {turnWay} at {e:F1},{n:F1}"));
                 plannedAt = null;
             }
@@ -398,7 +414,9 @@ public sealed class PipelineWalk
                 var runs = _planner != null && fromStretch != null && onto != null ? JudgedTurn.ShortRuns(fromStretch, turnWay, onto, landWay) : null;
                 var verdict = _judge.Judge(new JudgedTurn(turnPath, turnFrom, turnWay, to, landWay, turnPose, runs));
                 res.Turns.Add(new PipelineTurn(turnFrom, turnWay, to, landWay, onto?.Id, ontoWorked, verdict)
-                    { Path = _keepPaths ? turnPath : null, PlannedAt = turnPose });
+                    { Path = _keepPaths ? turnPath : null, PlannedAt = turnPose, SinceLanding = drivenSince, OffAtStart = offAtStart,
+                      DegreesOffAtStart = degreesOffAtStart, OffPathMost = offPathMost, FenceLeast = fenceLeast });
+                sinceLanding = 0;
                 // As the view model does when a turn completes: the pass it landed on is the track's pass.
                 _pipeline.SetActiveTrack(_track, to, 0);
                 // What is told on this fix is of the end the turn leads to.
@@ -406,6 +424,22 @@ public sealed class PipelineWalk
                 res.Events.Add(FormattableString.Invariant($"{c} TURN done onto pass {to} {landWay} at {e:F1},{n:F1}"));
             }
             executing = nowExecuting;
+            if (executing && turnPath != null)
+            {
+                // The tractor's place on the path, looked for a little ahead of the last (a path may cross itself).
+                int last = Math.Min(turnPath.Count - 1, turnProgress + 40); double best = double.MaxValue;
+                for (int i = turnProgress; i <= last; i++)
+                {
+                    double d = (turnPath[i].Easting - e) * (turnPath[i].Easting - e) + (turnPath[i].Northing - n) * (turnPath[i].Northing - n);
+                    if (d < best) { best = d; turnProgress = i; }
+                }
+                // Off the path is to its side at that place: the way along it (before its first point, between two
+                // points) is not off it.
+                var near = turnPath[turnProgress];
+                double side = Math.Abs((e - near.Easting) * Math.Cos(near.Heading) - (n - near.Northing) * Math.Sin(near.Heading));
+                offPathMost = Math.Max(offPathMost, side); fenceLeast = Math.Min(fenceLeast, fd);
+            }
+            else if (_pipeline.IsAutoSteerEngaged) sinceLanding += Step;
             if (!executing && r.Guidance is { } g)
             {
                 pass = g.HowManyPathsAway; way = landed is { } l3 && l3.Stretch.Pass == pass ? l3.Way : WayOn(pass, e, n, h);

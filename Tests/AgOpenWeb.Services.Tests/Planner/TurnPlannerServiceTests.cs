@@ -111,6 +111,26 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    public void The_landing_room_is_the_operators_Extension()
+    {
+        // A small rig needs less of a pass ahead of a landing than a wide sprayer: the operator sets it with the tool.
+        var c = PlannerCorpus.Cases().First(k => k.Field.Tracks[k.Track].Points.Count == 2 && k.Rig.Width == 6 && k.Field.Name.StartsWith("G19"));
+        int Landable(double extension)
+        {
+            var cfg = Config(c.Rig);
+            cfg.Guidance.UTurnExtension = extension;
+            var inputs = PlannerInputsFromApp.Build(BoundaryOf(c), TrackOf(c), 0, cfg, null)!;
+            Assert.That(inputs.Settings.LandingRoom, Is.EqualTo(extension));
+            var planner = TurnPlanner.Make(inputs);
+            var range = planner.PassRange!.Value;
+            return Enumerable.Range(range.Lowest, range.Highest - range.Lowest + 1)
+                .SelectMany(k => planner.Stretches(k)).Sum(st => (st.Low.CanLand ? 1 : 0) + (st.High.CanLand ? 1 : 0));
+        }
+        Assert.That(Landable(8), Is.GreaterThan(Landable(20)), "ends of passes a turn may land at, in a field that comes to a tip");
+        Assert.That(Landable(20), Is.GreaterThan(Landable(40)));
+    }
+
+    [Test]
     public void A_drive_through_obstacle_is_not_one_and_the_headland_is_the_work_area()
     {
         var c = PlannerCorpus.Cases().First(k => k.Field.Obstacles.Count >= 2);

@@ -151,6 +151,7 @@ public class PipelineWalkTests
         foreach (var t in r.Turns) Console.WriteLine(F($"TURN {t.From} {t.Way} -> {t.To} {t.LandWay} onto {t.Onto}{(t.OntoWorked ? " (worked)" : "")}: {t.Verdict.Length:F0} m, {t.Verdict}"));
         foreach (var h in r.HandMoves) Console.WriteLine(F($"HAND {h.From} -> {h.To}: {h.Why}"));
         foreach (var n in r.Notices) Console.WriteLine(F($"NOTICE {n.Value}x {n.Key}"));
+        if (r.Unworked.Count > 0) Console.WriteLine("never driven: " + string.Join("; ", r.Unworked));
         Console.WriteLine(F($"{r.Cycles} cycles, mean {r.CycleMeanMs:F2} ms, most {r.CycleMaxMs:F1} ms; driven {r.Metres:F0} m; unworked {r.Unworked.Count}; end {r.End}"));
     }
 
@@ -239,8 +240,8 @@ public class PipelineWalkTests
         }
         // walks.tsv last: a walk in it is a walk whose other rows are written.
         Add("hand.tsv", "case\tfrom\tto\twhy", w.Result.HandMoves.Select(h => $"{w.Id}\t{h.From}\t{h.To}\t{h.Why}"));
-        Add("turns.tsv", "case\tfrom\tto\tjudged length m\ttimes the plain turn\tonto worked ground\tkeeps every rule\tverdict",
-            w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Verdict.Length:F1}\t{t.Verdict.TimesPlain:F2}\t{t.OntoWorked}\t{t.Verdict.Clean}\t{t.Verdict}")));
+        Add("turns.tsv", "case\tfrom\tto\tjudged length m\ttimes the plain turn\tonto worked ground\tkeeps every rule\tverdict\tsince landing m\toff at start m\tdegrees off at start\toff path most m\tfence least m",
+            w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Verdict.Length:F1}\t{t.Verdict.TimesPlain:F2}\t{t.OntoWorked}\t{t.Verdict.Clean}\t{t.Verdict}\t{t.SinceLanding:F1}\t{t.OffAtStart:F2}\t{t.DegreesOffAtStart:F1}\t{t.OffPathMost:F2}\t{t.FenceLeast:F2}")));
         Add("notices.tsv", "case\ttimes\tnotice", w.Result.Notices.Select(n => $"{w.Id}\t{n.Value}\t{n.Key}"));
         if (w.Plain != null)
         {

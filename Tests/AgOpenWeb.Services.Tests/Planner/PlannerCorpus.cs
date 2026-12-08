@@ -121,7 +121,12 @@ public static class PlannerCorpus
         new PlannerField(field.Fence, hard, field.Obstacles),
         new PlannerTrack(field.Tracks[track].Points),
         new PlannerRig(rig.Tool, PassSpacing: rig.Width),
-        new TurnSettings(rig.Radius, rig.FromBoundary, MaxTurnLength));
+        new TurnSettings(rig.Radius, rig.FromBoundary, MaxTurnLength, LandingRoom));
+
+    /// <summary>The landing room of every case: 20 m, or WALK_ROOM for a corpus walk that measures another.</summary>
+    public static readonly double LandingRoom =
+        double.TryParse(Environment.GetEnvironmentVariable("WALK_ROOM"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double room)
+            ? room : TurnSettings.DefaultLandingRoom;
 
     // ── The farm fields ─────────────────────────────────────────────────────────────────────────
 
