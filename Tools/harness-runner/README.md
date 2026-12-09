@@ -70,7 +70,13 @@ harnesses on a development machine, where the app and other runs share its ports
   `spot-round.sh run` begins the same round again on another instance, `SPOT_RETAKES` times
   (default 2): the comparisons that had ended are kept (`run-round.sh`, `RESUME=1`, each leaving
   `<name>.done`), the base results are in the cache, and what was running is run again.
-  (`sudo touch /run/aow-reclaim-test` on the instance stands for the notice, to try it.) Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
+  (`sudo touch /run/aow-reclaim-test` on the instance stands for the notice, to try it.)
+  **With `SPOT_BUCKET=<an S3 bucket>`** there is no volume and the round runs in the zone where an
+  instance is least likely to be taken back (the spot placement score, over `SPOT_REGIONS`; `setup`
+  prepares each): the bucket holds the base results and NuGet between rounds and each round's results
+  (`rounds/<round>`, sent every minute, at the notice and at the end), and a round taken back is
+  begun again from it, wherever is best then. The instance uses the bucket by its role
+  (`aow-harness-instance`); the header has the details. Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
   the harnesses are paced, and the working day at pace 4 (`AGOPENWEB_DAY_PACE`, 25x). About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
   piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
   (selected by the harness's own rule, so the base commit's harness runs them too; the longest about
