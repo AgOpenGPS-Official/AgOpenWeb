@@ -37,6 +37,8 @@ internal interface IPlannerView
     PlannerQuestion Ask(TurnRequest request);
     PlannerQuestion AskManual(ManualTurnRequest request);
     PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode);
+    /// <summary>The mode driven and the pass the tractor is on: what the planner's table of turns is filled for.</summary>
+    void FillAround(TurnMode mode, int pass);
     void CallOff();
 }
 
@@ -83,6 +85,17 @@ internal enum EndOutcome
 /// place), which stretch comes next (<see cref="ITurnPlanner.Next"/>, with the stretches worked and the side
 /// the work goes), and a turn onto each candidate, all put to the planner's worker at once; the first in order
 /// with a turn is the turn. With none, the operator is told why, once.
+/// <para><b>When an end is asked.</b> As the tractor comes onto its stretch: when AutoSteer is engaged on it, and
+/// for the stretch a turn lands on, when that turn is taken (<see cref="AskAhead"/>): the landing is known then,
+/// and the search has the time the turn takes to drive. Asked only at the landing, a turn that must leave its pass
+/// a few metres on was answered after the tractor had passed it (at 18 km/h, 5 m a second). What is asked early is
+/// only searched early: the end is asked at the landing as it always was, of the stretches worked then, and takes
+/// the answers already there.</para>
+/// <para><b>The answers are mostly there already.</b> The planner keeps the turns of its stretch ends and fills
+/// them in ahead, nearest the tractor first (<see cref="TurnTable"/>); the drive says each fix which mode is
+/// driven and which pass the tractor is on, on AutoSteer or by hand (<see cref="IPlannerView.FillAround"/>). A
+/// turn the table has is answered on the fix it is asked. A turn taken is kept: a better one found later for the
+/// same end is for the next time that end is asked.</para>
 /// <para><b>Each fix</b> (<see cref="Tick"/>) the drive is in one <see cref="PlannedDriveState"/>, worked out
 /// from the fix's inputs (AutoSteer, the switches, the planner, the place on the pass, the way) and from what
 /// it keeps: the end ahead (<see cref="EndAhead"/>), the turn planned or driven (<see cref="PlannedTurn"/>), the
@@ -164,6 +177,8 @@ internal sealed class PlannedDrive
         /// <summary>How far along the path the tractor has come: the index of its nearest point.</summary>
         public int Progress;
         public bool ApproachAlarmed;
+        /// <summary>The end it leads to has been asked (<see cref="AskAhead"/>).</summary>
+        public bool NextAsked;
         public bool IsTurnLeft, WasHeadingSameWay;
         public double NextTrackTurnOffset;
         public Models.Track.Track? NextTrack;
@@ -206,6 +221,8 @@ internal sealed class PlannedDrive
     private (NextStretch Onto, double At)? _landed;
     // A turn driven to its end and not yet told to the stretches worked (the guidance completed it).
     private (StretchId From, Along Way, NextStretch Onto)? _drove;
+    // Asked as a turn was taken, of the end it leads to: each question, for that end to take when it is asked.
+    private readonly List<(TurnRequest Request, PlannerQuestion Question)> _early = new();
 
     public PlannedDrive(ConfigurationStore config, ILogger logger)
     {
@@ -238,6 +255,7 @@ internal sealed class PlannedDrive
     public void Forget(YouTurnWorkingState turn)
     {
         CallOffManual();
+        DropEarly();
         _end?.CallOff();
         _end = null;
         _turn = null;
@@ -255,6 +273,7 @@ internal sealed class PlannedDrive
     {
         if (_turn == null) return;
         _turn = null;
+        DropEarly();
         if (_end is { Outcome: EndOutcome.Turn }) _end = null;
         Publish(turn);
     }
@@ -262,6 +281,7 @@ internal sealed class PlannedDrive
     /// <summary>The U-turn switched off: an end told with no turn is said again when it is switched on.</summary>
     public void SwitchedOff()
     {
+        DropEarly();
         _end?.CallOff();
         _end = null;
     }
@@ -279,6 +299,7 @@ internal sealed class PlannedDrive
         {
             _logger.LogDebug("[YouTurn] Left the turn path in reverse - turn cancelled, staying on path {Cur}", guidance.HowManyPathsAway);
             _turn = null;
+            DropEarly();
             if (_end is { Outcome: EndOutcome.Turn }) _end = null;
             YouTurnStateMachine.DiscardPlannedTurn(turn);
             turn.YouTurnCounter = 0;
@@ -307,6 +328,8 @@ internal sealed class PlannedDrive
     {
         YouTurnEffects? effects = null;
         TellDriven(view);
+        // On AutoSteer or by hand: the turns round the tractor are found before they are asked for.
+        if (tickable && automatic) view.FillAround(Mode(in ctx), guidance.HowManyPathsAway);
         if (manualPress is { } left && tickable)
             PressManual(left, engaged, in ctx, guidance, turn, view, effects = new YouTurnEffects());
         // A manual turn asked and not answered is no longer wanted without AutoSteer or a track.
@@ -321,6 +344,8 @@ internal sealed class PlannedDrive
         }
         // The operator drives, or there is no track: where the tractor is is read again.
         if (!engaged || !tickable) _landed = null;
+        // What was asked early was for a landing on AutoSteer with U-turns on.
+        if (!engaged || !tickable || !automatic) DropEarly();
 
         if (!tickable) State = PlannedDriveState.Off;
         else if (!engaged) State = PlannedDriveState.ByHand;
@@ -385,6 +410,18 @@ internal sealed class PlannedDrive
     private static TurnMode PlannerMode(in YouTurnStateMachine.TickContext ctx) => new(
         ctx.IsSkipWorkedMode ? TurnOrder.Snake : ctx.IsAlternateSkipMode ? TurnOrder.Alternate : TurnOrder.Normal,
         Math.Max(0, ctx.UTurnSkipRows));
+
+    // The mode last read, kept so that a fix with the same mode makes nothing.
+    private TurnMode? _mode;
+
+    /// <summary><see cref="PlannerMode"/>, the same object while the mode is the same.</summary>
+    private TurnMode Mode(in YouTurnStateMachine.TickContext ctx)
+    {
+        var order = ctx.IsSkipWorkedMode ? TurnOrder.Snake : ctx.IsAlternateSkipMode ? TurnOrder.Alternate : TurnOrder.Normal;
+        int skip = Math.Max(0, ctx.UTurnSkipRows);
+        if (_mode == null || _mode.Order != order || _mode.SkipRows != skip) _mode = new TurnMode(order, skip);
+        return _mode;
+    }
 
     /// <summary>On AutoSteer with U-turns on: the place looked at and told of, the end ahead asked, the turn
     /// triggered and driven.</summary>
@@ -482,18 +519,21 @@ internal sealed class PlannedDrive
                 {
                     // Asked as the turn completes, from the landing: no turn leaves the pass before it.
                     int dir = (int)to.Onto.Way;
-                    double from = to.At - dir * Ahead(in ctx);
+                    double first = here != null ? here.S + dir * Ahead(in ctx) : to.At;
                     AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, to.Onto.Stretch, to.Onto.Way,
-                        here != null && (here.S - from) * dir > 0 ? here.S : from);
+                        (first - to.At) * dir > 0 ? first : to.At);
                 }
                 else if (aligned && here is { Stretch: { } ahead, Kind: PlaceKind.OnStretch or PlaceKind.BeforeStretch })
-                    AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, ahead, way, here.S);
+                    AskEnd(in ctx, track, abHeading, guidance, turn, effects, view, asked, ahead, way, here.S + (int)way * Ahead(in ctx));
             }
+            // What was asked early and not taken by the end asked now is not wanted.
+            DropEarly();
         }
 
         if (_turn is { Driven: false } planned)
             Trigger(position, headingRadians, planned, here, turn, effects);
         if (!drove) DriveTurn(in ctx, guidance, turn, effects, view);
+        if (_turn is { Driven: true } taken) AskAhead(in ctx, taken, view);
         return Turning ? PlannedDriveState.Turning : state;
     }
 
@@ -560,10 +600,11 @@ internal sealed class PlannedDrive
     }
 
     /// <summary>The end of the stretch the tractor is on, or the one ahead of it: its candidates asked all at once,
-    /// the tractor <paramref name="at"/> metres along the pass, and the first in order with a turn taken.</summary>
+    /// no turn leaving the pass before <paramref name="notBefore"/> metres along it (ahead of the tractor, or the
+    /// landing), and the first in order with a turn taken.</summary>
     private void AskEnd(in YouTurnStateMachine.TickContext ctx, Models.Track.Track track, double abHeading,
         GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, IPlannerView view,
-        ITurnPlanner planner, StretchId on, Along way, double at)
+        ITurnPlanner planner, StretchId on, Along way, double notBefore)
     {
         if (_end is not { } end || !ReferenceEquals(end.Planner, planner) || end.From != on || end.Way != way)
         {
@@ -620,11 +661,14 @@ internal sealed class PlannedDrive
         // Every candidate is put to the worker at once, in order, so none waits a fix for the one before; none after
         // one that already has a turn. The turn leaves the pass ahead of the tractor (before the stretch, anywhere on it).
         var questions = end.Questions!;
-        double notBefore = at + (int)way * Ahead(in ctx);
         for (int i = end.Index; i < questions.Length; i++)
         {
-            var asked = questions[i] ??= view.Ask(new TurnRequest(on, way, end.Candidates[i].Stretch, end.Candidates[i].Way, notBefore));
-            if (asked.Answer is { Path.Count: > 2 }) break;
+            if (questions[i] == null)
+            {
+                var request = new TurnRequest(on, way, end.Candidates[i].Stretch, end.Candidates[i].Way, notBefore);
+                questions[i] = TakeEarly(request) ?? view.Ask(request);
+            }
+            if (questions[i]!.Answer is { Path.Count: > 2 }) break;
         }
 
         // The first in order with a turn, once every one before it is refused.
@@ -652,6 +696,64 @@ internal sealed class PlannedDrive
             end.Index++;
         }
         NoTurn(end, effects, NoTurnAtThisEnd(end.Why));
+    }
+
+    /// <summary>
+    /// The end the turn being driven leads to, asked as the turn is taken: the candidates of the stretch it lands
+    /// on, as they will be when it has landed (the stretch left and the one landed on worked, a turn more made),
+    /// each asked from the landing. Nothing is decided here: <see cref="AskEnd"/> at the landing reads the
+    /// candidates again and takes these answers for the ones it asks (<see cref="TakeEarly"/>); a candidate it does
+    /// not ask is called off. Each fix after, the candidates behind the first in order with a turn are called off,
+    /// as <see cref="AskEnd"/> does.
+    /// </summary>
+    private void AskAhead(in YouTurnStateMachine.TickContext ctx, PlannedTurn taken, IPlannerView view)
+    {
+        if (taken.NextAsked)
+        {
+            for (int i = 0; i < _early.Count && _early[i].Question.IsDone; i++)
+            {
+                if (_early[i].Question.Answer is not { Path.Count: > 2 }) continue;
+                for (int j = _early.Count - 1; j > i; j--)
+                {
+                    _early[j].Question.CallOff();
+                    _early.RemoveAt(j);
+                }
+                break;
+            }
+            return;
+        }
+        taken.NextAsked = true;
+        DropEarly();
+        if (view.Planner is not { } planner || _across == 0 || StretchIn(planner, taken.Onto.Stretch) == null) return;
+        var on = taken.Onto.Stretch;
+        var worked = new HashSet<StretchId>(view.Worked) { on };
+        if (taken.From is { } from) worked.Add(from.Stretch);
+        var next = planner.Next(on, taken.Onto.Way, PlannerMode(in ctx), new DriveState(worked, _across, _turnsMade + 1));
+        foreach (var candidate in next.Candidates)
+        {
+            var request = new TurnRequest(on, taken.Onto.Way, candidate.Stretch, candidate.Way, taken.LandsAt);
+            _early.Add((request, view.Ask(request)));
+        }
+    }
+
+    /// <summary>The question asked early for this request, if one was and it was not dropped since.</summary>
+    private PlannerQuestion? TakeEarly(TurnRequest request)
+    {
+        for (int i = 0; i < _early.Count; i++)
+        {
+            if (_early[i].Request != request) continue;
+            var question = _early[i].Question;
+            _early.RemoveAt(i);
+            return question.IsDropped || question.IsCalledOff ? null : question;
+        }
+        return null;
+    }
+
+    /// <summary>What was asked early is no longer wanted.</summary>
+    private void DropEarly()
+    {
+        foreach (var early in _early) early.Question.CallOff();
+        _early.Clear();
     }
 
     /// <summary>No turn at the end of this pass, and why.</summary>

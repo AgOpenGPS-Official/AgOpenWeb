@@ -251,12 +251,126 @@ public class TurnPlannerServiceTests
         Assert.That(question.Answer?.Path, Is.EqualTo(planner.Turn(Request(planner)).Path));
         Assert.That(calledOff.IsDropped, Is.True);
 
-        // Taking no fixes still waits for the next one.
+        // Taking no fixes still waits for the next one (another turn: the one answered is kept, below).
         service.FixesToAnswer = _ => 0;
-        var next = service.AskTurn(Request(planner));
+        var other = Request(planner);
+        var next = service.AskTurn(other with { Way = Along.AgainstTrack, LandWay = Along.WithTrack, NotBefore = null });
         Assert.That(next.IsDone, Is.False);
         service.NextFix();
         Assert.That(next.Answer, Is.Not.Null);
+    }
+
+    // ── The table of turns ──────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public void A_turn_searched_is_kept_and_answered_at_once_when_asked_again()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        service.WaitIdle();
+        var planner = service.Planner!;
+        var first = service.AskTurn(Request(planner));
+        service.WaitIdle();
+        Assert.That(first.Answer?.Path, Is.Not.Null);
+
+        // The worker held: nothing can be searched, and the answer is there on the asker's thread.
+        service.HoldWorker();
+        try
+        {
+            var again = service.AskTurn(Request(planner));
+            Assert.That(again.IsDone, Is.True, "answered as it is asked");
+            Assert.That(again.Answer!.Path, Is.EqualTo(first.Answer!.Path));
+            // From further along the pass, while the turn still leaves ahead of that: the same turn.
+            var later = service.AskTurn(Request(planner) with { NotBefore = first.Answer.LeavesAt - 1 });
+            Assert.That(later.Answer?.Path, Is.EqualTo(first.Answer.Path));
+            // Past where that turn leaves, another must be searched.
+            var past = service.AskTurn(Request(planner) with { NotBefore = first.Answer.LeavesAt + 3 });
+            Assert.That(past.IsDone, Is.False, "a later turn is searched");
+        }
+        finally { service.ReleaseWorker(); }
+    }
+
+    [Test]
+    public void The_table_is_filled_ahead_and_answers_as_the_search_does()
+    {
+        // As the pipeline walk has it: the worker with nothing asked fills the table, some poses a fix.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "Olival|AB 159 deg|6m-r6|soft|normal");
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 5, FillPosesPerFix = 800 };
+        service.Use(FromApp(c));
+        var planner = (TurnPlanner)service.Planner!;
+        var table = planner.Turns;
+        service.FillAround(c.Mode, 0);
+
+        // The quick round: within a few seconds of fixes every end has been looked at once.
+        for (int fix = 0; fix < 100; fix++) service.NextFix();
+        int quick = table.Count;
+        Assert.That(quick, Is.GreaterThan(50), "ends looked at in ten seconds");
+        for (int fix = 0; fix < 20_000 && !table.Filled; fix++) service.NextFix();
+        Assert.That(table.Filled, Is.True, "the whole table filled");
+
+        // Every turn the normal order asks on a field with nothing worked is answered as it is asked, and is the search's own.
+        var fresh = TurnPlanner.Make(planner.Inputs);
+        int asked = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                    {
+                        if (!stretch.Allows(way)) continue;
+                        var next = planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1));
+                        if (next.Candidates.Count == 0) continue;
+                        var request = new TurnRequest(stretch.Id, way, next.Candidates[0].Stretch, next.Candidates[0].Way);
+                        var question = service.AskTurn(request);
+                        Assert.That(question.IsDone, Is.True, $"{request}: answered as it is asked");
+                        var own = fresh.Turn(request);
+                        Assert.That(question.Answer!.Path == null, Is.EqualTo(own.Path == null), $"{request}");
+                        Assert.That(question.Answer.Length, Is.EqualTo(own.Length).Within(1e-9), $"{request}");
+                        asked++;
+                    }
+        Assert.That(asked, Is.GreaterThan(50));
+    }
+
+    [Test]
+    public void A_quick_turn_fits_and_the_searchs_own_takes_its_place()
+    {
+        // G25's 36 m rig: the quick search's turn is often not the search's own.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G25 tip|AB 24 deg|36m-r10|soft|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var hint = new FillHint(c.Mode, 0);
+        var requests = new List<TurnRequest>();
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                        foreach (var candidate in planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates.Take(1))
+                            requests.Add(new TurnRequest(stretch.Id, way, candidate.Stretch, candidate.Way));
+
+        // The quick round alone: every search within its poses.
+        var quick = new Dictionary<TurnRequest, TurnAnswer>();
+        while (planner.Turns.FillStep(hint, default, out int poses) && poses <= TurnTable.QuickPoses * 2)
+            foreach (var request in requests)
+                if (!quick.ContainsKey(request) && planner.Turns.Lookup(request) is { Path: not null } found) quick[request] = found;
+        Assert.That(quick, Is.Not.Empty, "turns the quick round found");
+        foreach (var (request, turn) in quick)
+        {
+            var verdict = judge.Judge(new JudgedTurn(turn.Path!, request.From.Pass, request.Way, request.To.Pass, request.LandWay, turn.Path![0], null));
+            Assert.That(verdict.Clean, Is.True, $"{request}: {verdict}");
+        }
+
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+        Assert.That(planner.Turns.Filled, Is.True);
+        var own = TurnPlanner.Make(c.Inputs);
+        int bettered = 0;
+        foreach (var (request, turn) in quick)
+        {
+            var now = planner.Turns.Lookup(request)!;
+            Assert.That(now.Length, Is.EqualTo(own.Turn(request).Length).Within(1e-9), $"{request}: the search's own turn");
+            if (now.Length < turn.Length - 0.05) bettered++;
+        }
+        Console.WriteLine($"{quick.Count} quick turns, {bettered} bettered by the whole search");
     }
 
     [Test]

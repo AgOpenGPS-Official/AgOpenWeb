@@ -150,7 +150,9 @@ public class UTurnPlannerLinkTests
         Assert.That(link.Question, Is.SameAs(question));
 
         planner.HoldWorker();
-        var second = link.Ask(request);
+        // A turn that must leave later than the one found is searched (the same asked again is answered from the
+        // planner's table of turns, with nothing to call off).
+        var second = link.Ask(request with { NotBefore = question.Answer!.LeavesAt + 1 });
         Assert.That(question.IsDone, Is.True, "the first is answered and kept as it was");
         h.Pipeline.SetActiveTrack(h.Track, HotPathHarness.Pass, 0.3);
         h.Drive(130, 131);

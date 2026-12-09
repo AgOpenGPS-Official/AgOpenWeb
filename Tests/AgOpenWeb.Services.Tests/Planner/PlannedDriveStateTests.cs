@@ -78,7 +78,8 @@ public class PlannedDriveStateTests
     /// <summary>
     /// Every candidate of an end is put to the worker at once (wiring plan, section 2): one a fix, each waiting for
     /// the one before, the fourth was asked 4.5 m after the landing at 18 km/h. With answers that take long to come,
-    /// the end a turn leads to has all its questions waiting on the fix the turn completes.
+    /// the end a turn leads to has all its questions waiting on the fix the turn completes. (They are put as the turn
+    /// is taken, so the answers are made slow before that.)
     /// </summary>
     [Test]
     public void Every_candidate_of_an_end_is_asked_at_once()
@@ -88,8 +89,9 @@ public class PlannedDriveStateTests
         var (lo, hi) = planner.PassRange!.Value;
         var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
         rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
-        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true, 20000), Is.True, "a turn is driven");
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.TurnPath is { Count: > 2 }, 20000), Is.True, "a turn is planned");
         rig.Service.FixesToAnswer = _ => 100_000;
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true, 20000), Is.True, "the turn is driven");
         Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
         Assert.That(Drive(rig).End, Is.EqualTo(EndOutcome.Asking));
         Assert.That(rig.Pipeline.PlannerLink!.Waiting, Is.GreaterThan(1), "every candidate is waiting, not the first alone");

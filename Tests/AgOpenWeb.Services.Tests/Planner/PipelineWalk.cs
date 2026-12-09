@@ -134,6 +134,8 @@ public sealed class PipelineWalk
             _planner.FixesToAnswer = a => a is TurnAnswer t
                 ? (int)Math.Ceiling(t.Report.Poses * PiMicrosecondsPerPose / 1000.0 / (Dt * 1000))
                 : 1;
+        // And the worker with nothing asked of it fills the table of turns at the Pi's speed.
+        if (_planner != null && piTime) _planner.FillPosesPerFix = Dt * 1e6 / PiMicrosecondsPerPose;
         _case = c; _table = table; _judge = new TurnJudge(c.Inputs);
         var rig = c.Rig;
         var cfg = new ConfigurationStore();
@@ -264,6 +266,8 @@ public sealed class PipelineWalk
 
         // The tractor put on a stretch's first metre, AutoSteer off for three fixes (the guidance takes the nearest pass),
         // then on, the U-turn arrow to the side the work goes.
+        TurnTable? Turns() => (_planner?.Planner as TurnPlanner)?.Turns;
+
         void PutOn(Stretch s, Along w)
         {
             _pipeline.SetAutoSteerEngaged(false);
@@ -340,6 +344,7 @@ public sealed class PipelineWalk
             res.Steps.Add(new WalkStep(from, fromWay, best.Id, bestWay, true, why));
             toldOn = null;
             res.Events.Add(FormattableString.Invariant($"{c} HAND from {on} at {e:F1},{n:F1} to {best.Id} {bestWay}: {why}"));
+            if (Turns() is { } tt) res.Events.Add(FormattableString.Invariant($"{c} TABLE {tt.Count} ends, {tt.Hits} answered from it, searched: {tt.Missed.NotThere} not there, {tt.Missed.QuickFoundNone} quick found none, {tt.Missed.Later} later; filled {tt.Filled}"));
             done.Add(best.Id);
             PutOn(best, bestWay);
             executing = false; told = false; sinceEvent = 0; turnCycles = 0; plannedAt = null; sinceLanding = double.NaN;
@@ -510,6 +515,7 @@ public sealed class PipelineWalk
             for (int k = pr.Lowest; k <= pr.Highest; k++)
                 foreach (var q in _table.Stretches(k))
                     if (metres.GetValueOrDefault(q.Id) < Math.Min(5, q.Length - 1)) res.Unworked.Add(q.Id);
+        if (Turns() is { } table) res.Events.Add(FormattableString.Invariant($"{c} TABLE {table.Count} ends, {table.Hits} answered from it, searched: {table.Missed.NotThere} not there, {table.Missed.QuickFoundNone} quick found none, {table.Missed.Later} later; filled {table.Filled}"));
         res.Cycles = cycleMs.Count;
         if (cycleMs.Count > 0)
         {

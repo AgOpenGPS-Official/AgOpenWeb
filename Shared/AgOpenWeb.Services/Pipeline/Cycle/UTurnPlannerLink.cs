@@ -121,6 +121,9 @@ internal sealed class UTurnPlannerLink : IPlannerView
         return question;
     }
 
+    /// <summary>What the planner's table of turns is filled for (<see cref="TurnPlannerService.FillAround"/>).</summary>
+    public void FillAround(TurnMode mode, int pass) => _service.FillAround(mode, pass);
+
     /// <summary>The first turn's side, asked of the planner's worker (it walks the work area).</summary>
     public PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode) => _service.AskFirstSide(on, way, mode);
 

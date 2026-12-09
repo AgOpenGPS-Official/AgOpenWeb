@@ -92,19 +92,43 @@ public sealed class TurnPlanner : ITurnPlanner
     /// before <see cref="TurnRequest.NotBefore"/> (the tractor is already past where it leaves) is a turn
     /// searched that leaves at or after it. With no turn from the end there is none later either.</para>
     /// </summary>
-    public TurnAnswer Turn(TurnRequest request, CancellationToken cancel = default)
+    public TurnAnswer Turn(TurnRequest request, CancellationToken cancel = default) => Turn(request, null, cancel);
+
+    /// <summary>
+    /// <see cref="Turn(TurnRequest, CancellationToken)"/> with the end's own turn already known
+    /// (<paramref name="ofTheEnd"/>: the answer with no <see cref="TurnRequest.NotBefore"/>, from
+    /// <see cref="Turns"/>): it is not searched again, and only a turn that must leave later is.
+    /// </summary>
+    public TurnAnswer Turn(TurnRequest request, TurnAnswer? ofTheEnd, CancellationToken cancel = default)
     {
         if (Find(request.From) is not { } from || Find(request.To) is not { } to || !from.Allows(request.Way) || !to.Allows(request.LandWay))
             return TurnAnswer.Refused(new TurnRefusal(RefusalReason.PassNotInField));
         // Past the end of the stretch there is nothing to search.
         if (request.NotBefore is { } past && (from.Exit(request.Way) - past) * (int)request.Way < 0)
             return _search.Find(from, request.Way, past, to, request.LandWay, request.MaxPoses, cancel);
-        var ofTheEnd = _search.Find(from, request.Way, null, to, request.LandWay, request.MaxPoses, cancel);
+        bool known = ofTheEnd != null;
+        ofTheEnd ??= _search.Find(from, request.Way, null, to, request.LandWay, request.MaxPoses, cancel);
         if (request.NotBefore is not { } notBefore || ofTheEnd.Path == null || (ofTheEnd.LeavesAt - notBefore) * (int)request.Way >= 0)
             return ofTheEnd;
         var later = _search.Find(from, request.Way, notBefore, to, request.LandWay, request.MaxPoses, cancel);
-        return later with { Report = later.Report with { Poses = later.Report.Poses + ofTheEnd.Report.Poses } };
+        return known ? later : later with { Report = later.Report with { Poses = later.Report.Poses + ofTheEnd.Report.Poses } };
     }
+
+    /// <summary>What the end's own turn (<paramref name="ofTheEnd"/>) answers <paramref name="request"/> with and no
+    /// search: itself, when it has no turn or its turn leaves at or after <see cref="TurnRequest.NotBefore"/>.
+    /// Null when a search is needed (a later turn, or the tractor past the end).</summary>
+    public TurnAnswer? Known(TurnRequest request, TurnAnswer ofTheEnd)
+    {
+        if (Find(request.From) is not { } from) return null;
+        if (request.NotBefore is not { } notBefore) return ofTheEnd;
+        if ((from.Exit(request.Way) - notBefore) * (int)request.Way < 0) return null;
+        return ofTheEnd.Path == null || (ofTheEnd.LeavesAt - notBefore) * (int)request.Way >= 0 ? ofTheEnd : null;
+    }
+
+    private TurnTable? _turns;
+
+    /// <summary>The turns of this planner's stretch ends found so far, and the filling of the rest (<see cref="TurnTable"/>).</summary>
+    public TurnTable Turns => Volatile.Read(ref _turns) ?? Interlocked.CompareExchange(ref _turns, new TurnTable(this), null) ?? _turns!;
 
     /// <summary>
     /// A manual turn, or the reason there is none: the operator turns here, so the turn leaves the

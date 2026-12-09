@@ -74,9 +74,13 @@ the Pi and a refusal 2.1 s). Distances that depend on it are speed times it, nev
 All of an end's candidates are put to the worker at once, in order (today: one a fix, each waiting
 for the one before). When one has a turn the later ones are called off.
 
+(Since step 5 the answers are mostly there before they are asked: "The table of turns", below. What follows
+is when an end is asked, which stands.)
+
 **One end is kept: the one ahead of the tractor** (the maintainer, 2026-12-08). It is asked when the
 tractor comes onto the stretch: as the turn before completes, or when AutoSteer is engaged on it.
-Nothing is asked of the end a turn leads to while that turn is still driven. (This is not the
+Since step 5 the end a turn leads to is also searched while that turn is driven, and the answers
+kept for the asking at the landing ("The table of turns"). (This is not the
 spike's looking two or three turns ahead to choose a turn, which gained nothing: the turn chosen
 would be the same either way; the question here is only when its search begins.)
 
@@ -426,10 +430,98 @@ A quarter fewer stretches never driven (23 to 29 %) for half a percent more turn
 moves by hand in every column, and the everyday turn as it was. The pass driven hardly moves (10 km):
 the stretches won back are short ones. Failing first:
 `A_short_stretch_is_worked_though_the_turn_that_gives_it_up_is_shorter`.
-Open: whether the speed adds to the Extension.
+**No speed in the room** (the maintainer, 2026-12-08). The tractor is straight later at speed (15 m after
+a landing at 9 km/h, 20 m at 18 km/h), but the turns begun before that are on stretches too short to be
+straight on, where the room is half the stretch whatever it is set to: at 18 km/h 33 turns of 69,830 start
+off their pass (12 at 9 km/h), each begun 5 to 10 m after a landing or after a move by hand with the tractor
+5 to 25 degrees off. 10 m more room at 18 km/h is some 1,400 more moves by hand for 13 of them. The room is
+the Extension and nothing else.
 
 Open: a turn the guidance gives up 4 m off its path is completed as if it had landed (`CompleteFromGuidance`,
 from #163); no case of the sample comes to it now.
+
+## The table of turns (2026-12-08)
+
+The maintainer's: when a field is opened to work, take a few seconds to build a table of the passes and the
+stretches, know from it where the tractor is, where the next turn is and the one after; when the operator
+changes something, work it out again.
+
+The passes and stretches were such a table already (`PassTable`, made in tens of milliseconds, made again
+when the field, the track, the nudge, the rig or a U-turn setting changes). The turns were not: each was
+searched when the tractor came onto its stretch, and the search is the slow part. Since step 3 a turn
+belongs to the end of a stretch and not to where the tractor is or what is worked, so it can be kept.
+
+**The table** (`TurnTable`, the planner's): for a stretch, the way it is driven, the stretch landed on and the
+way that is driven, the end's own turn (asked with no `NotBefore`) or that there is none. `AskTurn` looks
+there first and answers on the asker's thread, on the fix it is asked: the end's turn when it leaves at or
+after `NotBefore`, the refusal when there is none. Only a turn that must leave later (AutoSteer engaged past
+where the end's turn leaves) or an end not in the table is searched, on the worker as before, and kept.
+
+**Filled ahead**, by the planner's worker while nothing is asked of it, one search at a time; a question put
+meanwhile stops the search under way, which is made again later. The drive says each fix which mode is driven
+and which pass the tractor is on (`FillAround`), on AutoSteer or by hand. Filled for a field with nothing
+worked: from each stretch, each way, to each side, the pass a step over (and the passes the alternate and the
+snake fill in on), the candidates in order to the first with a turn.
+
+**How long the whole table takes** was measured over the sample (1,384 cases, 370,813 searches, the Pi's
+median 41 µs a pose; three times that at its 99th centile's rate):
+
+| Rig | Stretches (median / most) | Searches (median / most) | Whole fill: median | 9 in 10 under | Longest |
+|---|---|---|---|---|---|
+| 3 m | 127 / 652 | 503 / 4,167 | 23 s | 46 s | 3.9 min |
+| 6 m | 62 / 358 | 248 / 2,926 | 5 s | 19 s | 2.4 min |
+| 12 m | 31 / 208 | 128 / 2,397 | 5 s | 15 s | 2.1 min |
+| 21 m | 17 / 98 | 74 / 1,589 | 3 s | 7 s | 1.1 min |
+| 36 m | 9 / 38 | 43 / 545 | 2 s | 6 s | 19 s |
+
+Not a wait at field open. A third of the work is plain turns (780 poses each, nearly all of it proving that
+nothing betters a turn found at once), a third other turns, a third ends with no turn. So the fill is in two
+rounds (`feature/route-planning` of April planned a whole field in seconds because its turns were formulas
+with no search; the quick round is the same idea, kept honest by the whole one):
+
+| A search's budget | Ends with a turn that get one | The search's own turn | Whole field: median | 9 in 10 under | Longest |
+|---|---|---|---|---|---|
+| 50 poses | 91 % | 83 % of those | 0.3 s | 1.1 s | 5.9 s |
+| 100 poses (`QuickPoses`) | 93 % | 85 % | 0.5 s | 2.2 s | 11 s |
+| 300 poses | 96 % | 88 % | 1.2 s | 6.2 s | 32 s |
+| 1,000 poses | 98 % | 95 % | 3.1 s | 19 s | 88 s |
+
+- **The quick round**: every end searched with 100 poses. A turn so found fits; it is not always the best.
+  A search that ran out of its poses with no turn says nothing, and that end waits for the whole round.
+- **The whole round**: the search as it always was. Its answer takes the quick one's place in the table.
+- **The order**: round the tractor first (the passes within two turns of its pass), quick then whole, so the
+  turns about to be asked are the search's own; then the rest of the field nearest first, quick then whole.
+- **A turn taken is kept** (the maintainer): the drive holds the turn it planned; a better one found later is
+  for the next time that end is asked.
+
+**A change**: the mode, the skip, the U-turn arrow and what is worked change which candidate is taken, a
+lookup; the table stands (another mode has other ends, which are added). The nudge, the tool, the radius, the
+distance from the boundary, the Extension, another track, the field: every pass has moved or every turn has
+another shape, so the planner is made again and its table with it, round the tractor first: the end ahead has
+its turn again in a fraction of a second. (Max Turn Length could keep the turns and only compare; it does not
+yet.)
+
+**With the early search** (the end a turn leads to asked when that turn is taken, of the stretches worked
+then). The table alone was walked first and gained less than hoped: once the passes beside are worked the
+drive asks about passes ten and more over, which the fill does not list (in one field 833 of 871 turns still
+searched), and those are asked early instead. Late answers (the tractor past the end, or too near it, before
+the answer came), the sample walked on the Pi's time, 2026-12-08/09:
+
+| Speed, room | As it was | Early search alone | Table alone | Both |
+|---|---|---|---|---|
+| 18 km/h, 6 m | 1,040 | 779 | 839 | 690 |
+| 18 km/h, 20 m | 998 | 945 | 866 | 839 |
+| 9 km/h, 6 m | 468 | 444 | 398 | 395 |
+| 9 km/h, 20 m | 483 | 484 | 446 | not walked |
+
+**What it does not change, and what it costs.** The moves by hand are nearly the same (6,927 to 6,859 at
+18 km/h and 6 m): the answer that now comes in time is mostly that there is no turn ("No turn fits", step 6),
+told while the operator can still act on it. And stretches driven less than 5 m rise (1,038 to 1,205, 395 to
+472 with the 20 m room): on a short stretch the next turn is known at the landing and is begun within a few
+metres (turns begun under 5 m from the landing 665 to 816), where before the tractor drove the stretch out,
+passed its end and was handed back. Each turn may give up half a stretch at a metre of turn a metre; the turn
+landing and the turn leaving are priced apart. 170 of 70,000 turns, a quarter of a percent: accepted (the
+maintainer, 2026-12-09), and the pair is not priced together.
 
 ## How it is judged
 
@@ -447,4 +539,5 @@ it gets no new explanations.
 - **Answers by time**: an answer time allowed, and distances that are speed times it, never metres
   in the code. Its value is set from the Pi's figures in step 5 (half a second).
 - **No end kept ahead.** Only the end ahead of the tractor is asked. Whether that is enough at speed
-  is measured (section 2), and the search of the next end begun earlier only if it is not.
+  is measured (section 2), and the search of the next end begun earlier only if it is not. (It was
+  not: step 5 searches it while the turn is driven, "The table of turns".)

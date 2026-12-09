@@ -87,6 +87,33 @@ public class PlannedTurnTests
         Assert.That(rig.Turns.Select(t => t.NoticeAtCompletion).Where(n => n != null), Is.Empty, "nothing said as a turn completes");
     }
 
+    /// <summary>
+    /// The planner keeps the turns of its stretch ends and fills them in ahead, so the end a turn leads to has its
+    /// answer on the fix the turn lands. Searched only when the turn landed, with answers that take a second and a
+    /// half (a slow search on the Pi), the tractor was 4 m (9 km/h) or 8 m (18 km/h) along its new pass before it
+    /// had a turn or was told there was none: at 18 km/h a tenth of the moves by hand were ends passed before they
+    /// were answered.
+    /// </summary>
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|skip1")]
+    public void The_end_a_turn_leads_to_has_its_answer_when_the_turn_lands(string id)
+    {
+        using var rig = new PlannedTurnRig(Case(id), fixesToAnswer: 15, fillPosesPerFix: 800);
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        for (int i = 0; i < 200_000 && rig.Turns.Count < 10; i++)
+        {
+            var r = rig.Fix();
+            if (!rig.AutoSteerOn || (r.YouTurn?.IsExecuting != true && rig.FenceDistance < -5)) break;
+        }
+
+        Assert.That(rig.Turns, Has.Count.GreaterThanOrEqualTo(5), "turns driven");
+        Assert.That(rig.Turns.Where(t => !t.EndAnsweredAtCompletion).Select(t => $"pass {t.From} to {t.To}"), Is.Empty,
+            "turns that landed with the end ahead still to be answered");
+    }
+
     /// <summary>The present method sounds "no U-turn" once until a turn is built. After a move by hand onto another
     /// pass with no turn either the operator heard nothing (I00 in the first walks): each end is told.</summary>
     [Test]
