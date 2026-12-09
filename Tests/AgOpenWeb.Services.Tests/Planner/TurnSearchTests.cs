@@ -211,6 +211,32 @@ public class TurnSearchTests
         Assert.That(asked.Answer.LeavesAt - asked.Table.Stretches(3)[0].From, Is.GreaterThan(10));
     }
 
+    [Test]
+    public void A_short_stretch_is_worked_though_the_turn_that_gives_it_up_is_shorter()
+    {
+        // Baetas, a 3 m rig, 20 m stretches side by side between an obstacle and the fence, a landing room of 6 m.
+        // A 38 m turn leaves pass 47's stretch 2 m in and lands 12 m into pass 46's: 30 m of the two unworked. A
+        // metre of pass unworked priced as a metre of turn throughout, that turn was taken, and so along the whole
+        // row. Beyond half a stretch the metre costs 3, and the turn made is the longer one that works them.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "Baetas|2 Norte AB 63 deg|3m-r6|soft|normal");
+        var inputs = c.Inputs with { Settings = c.Inputs.Settings with { LandingRoom = 6 } };
+
+        double Unworked(PlannerInputs with)
+        {
+            var table = PassTable.Build(with, AllowedArea.Build(with.Field));
+            var from = table.Stretches(47)[1]; var to = table.Stretches(46)[1];
+            Assume.That(from.Length, Is.InRange(15, 25));
+            var answer = new TurnSearch(table).Find(from, Along.WithTrack, null, to, Along.AgainstTrack);
+            Assert.That(answer.Path, Is.Not.Null, answer.Refusal?.Sentence());
+            double unworked = Math.Abs(from.Exit(Along.WithTrack) - answer.LeavesAt) + Math.Abs(answer.LandsAt - to.Entry(Along.AgainstTrack));
+            Console.WriteLine(F($"pass cost {with.Search.UnworkedPassCost}: a {answer.Length:F1} m turn, {unworked:F1} m of the two stretches unworked"));
+            return unworked;
+        }
+
+        Assert.That(Unworked(inputs), Is.LessThan(15), "as the planner is made");
+        Assert.That(Unworked(inputs with { Search = inputs.Search with { UnworkedPassCost = 1 } }), Is.GreaterThan(25), "a metre of pass priced as a metre of turn");
+    }
+
     private static readonly ToolGeometry Rear6 = new(ToolMount.RearFixed, 6, 0, -1, 0, 0, 0);
 
     /// <summary>Two squares joined by a neck, and pass 1 cut by the fence between them.</summary>

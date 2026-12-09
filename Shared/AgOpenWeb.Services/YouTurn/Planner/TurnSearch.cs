@@ -215,10 +215,16 @@ public sealed class TurnSearch
     {
         var way = asked.Way; var landWay = asked.LandWay; var to = asked.To;
         int k = asked.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
-        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost;
+        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost, passCost = _in.Search.UnworkedPassCost;
         double across = Math.Abs(_in.SteerOffset(k2, landWay) - _in.SteerOffset(k, way));
         double plain = way != landWay ? PlainTurnLength(r, across) : 0;
         double end1 = asked.EndAt;
+        // Pass left unworked: a metre of it costs a metre of turn while the half of its stretch is still worked, and
+        // UnworkedPassCost beyond that (the plain turn's own depth is given up on every pass; a short stretch is not
+        // given up whole to it).
+        double freeLeave = asked.From is { } fromStretch ? fromStretch.Length / 2 : double.MaxValue, freeLand = to.Length / 2;
+        double LeaveCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLeave);
+        double LandCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLand);
         (TurnAnswer, bool) No(RefusalReason why, SearchStop stop, int poses = 0, int landings = 0, double have = 0, double needed = 0, bool held = false) =>
             (TurnAnswer.Refused(new TurnRefusal(why, have, needed), new SearchReport(poses, 0, landings, stop)) with { PlainLength = plain }, held);
 
@@ -370,7 +376,7 @@ public sealed class TurnSearch
         }
         double Left(in Node nd) => Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
         // The least a turn through this pose costs: a place on the pass costs the pass left unworked from it.
-        double Least(in Node nd) => nd.G + (nd.OnPass ? (end1 - nd.S) * dir : 0) + Left(nd);
+        double Least(in Node nd) => nd.G + (nd.OnPass ? LeaveCost((end1 - nd.S) * dir) : 0) + Left(nd);
         void Push(in Node nd)
         {
             long key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
@@ -445,7 +451,7 @@ public sealed class TurnSearch
             }
             if (bestCurve == null && poses == AskArrivalAt && !ArrivalPossible()) { stop = SearchStop.NothingArrives; break; }
 
-            double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn begins here
+            double leave = nd.OnPass ? LeaveCost((end1 - nd.S) * dir) : 0;   // pass left unworked when the turn begins here
             double lenSoFar = nd.OnPass ? 0 : nd.Len;
             // A turn leaves the pass only from where the rig fits as a turn needs it (a stretch is driven through
             // between the turn line and the fence, and no turn begins there).
@@ -477,7 +483,7 @@ public sealed class TurnSearch
                         if (!DubinsCurve.TryMake((DubinsCurve.Kind)kind, nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, out var parts)) continue;
                         if (parts.Turning > MostTurning) continue;
                         if (lenSoFar + parts.Radii * r > longest) { held = true; continue; }
-                        double c = nd.G + leave + parts.Radii * r + g.Back;
+                        double c = nd.G + leave + parts.Radii * r + LandCost(g.Back);
                         if (c < bestCost) shots.Add((c, parts, g));
                     }
                 }
@@ -487,7 +493,7 @@ public sealed class TurnSearch
                     var sh = shots[si];
                     curve.Clear();
                     if (!DubinsCurve.Walk(sh.Parts, nd.X, nd.Y, nd.Th, sh.To.X, sh.To.Y, sh.To.Th, r, PointSpacing, curve)) continue;
-                    double cost = nd.G + leave + sh.To.Back, px = nd.X, py = nd.Y; bool ok = true;
+                    double cost = nd.G + leave + LandCost(sh.To.Back), px = nd.X, py = nd.Y; bool ok = true;
                     var rig = nd.Rig;
                     for (int i = 0; i < curve.Count && ok; i++)
                     {

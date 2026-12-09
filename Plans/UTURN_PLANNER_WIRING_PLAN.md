@@ -309,7 +309,7 @@ in step 5.
 
 ## Step 5 as built (2026-12-08)
 
-Three changes, each with its test.
+Four changes, each with its test.
 
 **The follower follows a path in its order.** The six cases of step 4 that drove out of the field at
 18 km/h (seven moves) were not a tractor running wide. The planner's turn at the tip of G19 (6 m rig,
@@ -375,7 +375,8 @@ Answers that came too late: 589 to 493 at 9 km/h, 983 to 1,011 at 18 km/h. The a
 remove them at 18 km/h: the remedy of section 2 (the search of the end a turn leads to begun when
 that turn is taken) is still open.
 
-**The landing room walked** (the corpus given a room of 6, 10, 14 and 20 m, the app and the judge alike):
+**The landing room walked** (the corpus given a room of 6, 10, 14 and 20 m, the app and the judge alike;
+price 1 below is the planner as it was):
 
 | | 9 km/h 6 m | 10 m | 14 m | 20 m | 18 km/h 6 m | 10 m | 14 m | 20 m |
 |---|---|---|---|---|---|---|---|---|
@@ -391,8 +392,41 @@ not with the room: within 0.02 m and 1 degree from 15 m at 9 km/h and from 20 m 
 10 m and 2 s of travel); within 10 m of the landing typically 0.2 to 0.5 m and 2 to 15 degrees off.
 The walk's tractor steers at once and its tools are mounted: a real rig needs more.
 
-Open: whether the speed adds to the Extension; and the shorter rooms drive less pass, not more (the
-stretches never driven), which is looked at next.
+**Pass left unworked beyond half its stretch costs 3 m of turn a metre** (`SearchOptions.UnworkedPassCost`;
+the maintainer, 2026-12-08). The shorter room drove less pass, not more: the search priced a metre of
+pass left unworked (leaving a stretch before its end, landing in from where the next is entered) as a
+metre of turn. On Baetas (3 m rig, 20 m stretches side by side between an obstacle and the fence) it
+left each stretch 2 m in and landed 12 m into the next with a 38 m turn, where a 75 m turn works both
+to within 6 m of their ends: 30 m of the two unworked against 12, along the whole row. The loss was on
+the narrow rigs (never driven at 6 m against 20 m of room: 963 and 399 for the 3 m rig, 17 and 12 for
+the 36 m). A turn that leaves early because none fits later (the 36 m rig in a tip) is not changed.
+
+A flat price was walked first, at 3 and at 10. It works more pass (88 % to 92 % at 3) but by changing
+the everyday turn: the plain turn in open ground itself leaves its pass 10 to 20 m before the end
+(3 m rig 18 m, 12 m rig 19.5 m, 21 m rig 9 m), and at 3 that turn became one a half longer that leaves
+later (five failures of `In_open_ground_the_turn_is_the_plain_turn_found_at_once`; turns within 1.1
+times the plain turn from 70 % to 36 %, a quarter more turn driven). At 10, 18 % and more searches
+out of time. So the price is not flat: a metre given up costs a metre of turn while half of its stretch
+is still worked, and 3 beyond. The plain turn keeps its price, and no turn is paid to give up most of
+a stretch. Walked (flat 3 beside it):
+
+| | 9 km/h 6 m, as it was | flat 3 | half | 20 m, as it was | flat 3 | half | 18 km/h 6 m, as it was | flat 3 | half | 20 m, as it was | flat 3 | half |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Turns | 69,957 | 69,905 | 69,967 | 67,302 | 67,213 | 67,311 | 69,805 | 69,801 | 69,830 | 67,212 | 67,089 | 67,221 |
+| Moves by hand | 6,800 | 6,852 | 6,790 | 9,459 | 9,548 | 9,450 | 6,952 | 6,957 | 6,927 | 9,549 | 9,672 | 9,540 |
+| Stretches never driven | 1,718 | 1,048 | 1,322 | 751 | 465 | 539 | 1,362 | 817 | 1,038 | 554 | 332 | 395 |
+| Pass driven, km (of 12,458) | 10,994 | 11,446 | 11,007 | 11,031 | 11,474 | 11,041 | 11,000 | 11,448 | 11,011 | 11,035 | 11,477 | 11,044 |
+| Turn driven, km | 2,781 | 3,513 | 2,796 | 2,724 | 3,439 | 2,733 | 2,767 | 3,502 | 2,782 | 2,708 | 3,426 | 2,717 |
+| Turns within 1.1 times the plain turn | 70 % | 36 % | 70 % | 70 % | 35 % | 70 % | 70 % | 36 % | 70 % | 70 % | 35 % | 70 % |
+| Turns over 1.5 times it | 5 % | 31 % | 5 % | 5 % | 32 % | 5 % | 5 % | 31 % | 5 % | 5 % | 32 % | 5 % |
+| Turns that break a rule | 15 | 15 | 12 | 14 | 11 | 14 | 52 | 43 | 33 | 36 | 28 | 24 |
+| told "not found in the time allowed" | 653 | 741 | 671 | 832 | 927 | 837 | 591 | 648 | 565 | 758 | 856 | 745 |
+
+A quarter fewer stretches never driven (23 to 29 %) for half a percent more turn, more turns and fewer
+moves by hand in every column, and the everyday turn as it was. The pass driven hardly moves (10 km):
+the stretches won back are short ones. Failing first:
+`A_short_stretch_is_worked_though_the_turn_that_gives_it_up_is_shorter`.
+Open: whether the speed adds to the Extension.
 
 Open: a turn the guidance gives up 4 m off its path is completed as if it had landed (`CompleteFromGuidance`,
 from #163); no case of the sample comes to it now.
