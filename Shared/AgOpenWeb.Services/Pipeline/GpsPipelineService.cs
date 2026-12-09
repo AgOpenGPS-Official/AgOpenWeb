@@ -1090,24 +1090,35 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private LocalPlane? _pathPlane;
     private bool _pathPlaneSeen;
 
+    /// <summary>The fix checks turned the fix down for its corrections' age alone (Smart WAS): its quality and its HDOP
+    /// pass them.</summary>
+    private bool TurnedDownOnlyForCorrectionsAge(GpsData data) =>
+        !data.IsValid && data.FixQuality > 0
+        && data.DifferentialAge > _configStore.Connections.MaxDifferentialAge
+        && GpsFixQualityValidator.IsAcceptable(data.FixQuality, data.Hdop, 0, out _, _configStore);
+
     /// <summary>Step 13, the fix's PGNs: AutoSteer's (254), the GPS data (214), the corrected position (100) and the loopback copies.</summary>
     private void SendPgns(GpsData data, Position pos, LocalPlane? headingPlane,
         double driftedEasting, double driftedNorthing, double headingRad, bool hasActiveField,
         double driftE, double driftN)
     {
         // ── (9) AutoSteer pipeline (PGN/latency) ────────────────────────
-        // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down (quality, HDOP, its
-        // corrections' age; the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged
-        // straight on it; nor is the first fix after the Offset Fix changed, which moved the place by its step, or after
-        // the plane changed, which put it in another frame: either can be under the 1 m a gap is otherwise taken from.
-        // The plane is the one the place is in (PoseStep's, which starts the heading again on a change the same way).
+        // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down for its quality or its HDOP
+        // (the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged straight on it;
+        // nor is the first fix after the Offset Fix changed, which moved the place by its step, or after the plane
+        // changed, which put it in another frame: either can be under the 1 m a gap is otherwise taken from. The plane is
+        // the one the place is in (PoseStep's, which starts the heading again on a change the same way). A fix turned
+        // down only for its corrections' age is measured by: the receiver still gives its fix as good as the checks ask,
+        // the cycle steers by it, and a path is judged over 20 m driven in a few seconds. Left out, a tester's NTRIP link
+        // lost 11 s before AutoSteer went on left out every reading of the next 90 s, the receiver RTK fixed and the
+        // tractor straight.
         bool driftSame = driftE == _pathDriftE && driftN == _pathDriftN;
         _pathDriftE = driftE;
         _pathDriftN = driftN;
         bool planeSame = !_pathPlaneSeen || ReferenceEquals(headingPlane, _pathPlane);
         _pathPlane = headingPlane;
         _pathPlaneSeen = true;
-        bool measuredBy = data.IsValid && driftSame && planeSame;
+        bool measuredBy = (data.IsValid || TurnedDownOnlyForCorrectionsAge(data)) && driftSame && planeSame;
         _autoSteerService.ProcessSimulatedPosition(
             pos.Latitude, pos.Longitude, pos.Altitude,
             pos.Heading, pos.Speed, data.FixQuality,

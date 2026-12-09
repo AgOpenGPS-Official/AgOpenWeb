@@ -173,7 +173,7 @@ public class SmartWasPathFromCycleTests
     }
 
     [Test]
-    public void A_fix_the_fix_checks_turn_down_is_no_place_to_measure_by()
+    public void A_fix_the_fix_checks_turn_down_for_its_quality_or_HDOP_is_no_place_to_measure_by()
     {
         using var cycle = new Cycle();
         cycle.Config.Connections.MinFixQuality = 4;
@@ -183,10 +183,30 @@ public class SmartWasPathFromCycleTests
         cycle.Fix(4);
         cycle.Fix(2);                         // DGPS, under the quality asked
         cycle.Fix(4, hdop: 3);                // an HDOP over the most allowed
-        cycle.Fix(4, differentialAge: 30);    // RTK fixed on corrections older than allowed
         cycle.Fix(4, differentialAge: 2);
 
-        Assert.That(cycle.MeasuredBy(), Is.EqualTo(new[] { true, false, false, false, true }));
+        Assert.That(cycle.MeasuredBy(), Is.EqualTo(new[] { true, false, false, true }));
+    }
+
+    // A tester's tablet lost the internet 11 s before AutoSteer went on (9 Dec 2026): every fix of the 90 s that
+    // followed was RTK fixed on corrections 13 to 103 s old, over Max differential age (5 s), and every reading was
+    // left out. The receiver keeps RTK fixed for a while on old corrections and the cycle steers by such a fix, so it is
+    // measured by; old corrections beside a poor quality or HDOP are not.
+    [Test]
+    public void A_fix_turned_down_only_for_its_corrections_age_is_measured_by()
+    {
+        using var cycle = new Cycle();
+        cycle.Config.Connections.MinFixQuality = 4;
+        cycle.Config.Connections.MaxHdop = 2;
+        cycle.Config.Connections.MaxDifferentialAge = 5;
+
+        cycle.Fix(4, differentialAge: 30);          // RTK fixed on corrections older than allowed
+        cycle.Fix(4, differentialAge: 103);
+        cycle.Fix(2, differentialAge: 30);          // DGPS on old corrections
+        cycle.Fix(4, hdop: 3, differentialAge: 30); // an HDOP over the most allowed, on old corrections
+        cycle.Fix(4, differentialAge: 30);
+
+        Assert.That(cycle.MeasuredBy(), Is.EqualTo(new[] { true, true, false, false, true }));
     }
 
     // A change of the Offset Fix moves every place by its step, under the 1 m a gap is taken from; it is not the

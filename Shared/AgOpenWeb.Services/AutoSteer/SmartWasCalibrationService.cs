@@ -46,9 +46,11 @@ namespace AgOpenWeb.Services.AutoSteer;
 /// <see cref="SetupChanged"/>), and again at the next reading, the next fix and at Apply, so a zero is never worked out
 /// from readings of two set-ups nor applied to another one. Every change of one of them is counted as it is made
 /// (<c>_setupChanges</c>), so one changed and put back between two looks starts again too.</para>
-/// <para><b>Only fixes it may measure by</b>: the GPS cycle goes on with a fix its fix checks turned down (quality, HDOP,
-/// the corrections' age) and steers by it; that is not where the receiver puts the tractor, so it is a gap in the path,
-/// as a fix lost is.</para>
+/// <para><b>Only fixes it may measure by</b>: the GPS cycle goes on with a fix its fix checks turned down for its quality
+/// or its HDOP and steers by it; that is not where the receiver puts the tractor, so it is a gap in the path, as a fix
+/// lost is. A fix turned down only for its corrections' age is measured by (the GPS cycle's <c>measuredBy</c>): the
+/// receiver keeps its RTK fix for a while on corrections older than Max differential age, and an NTRIP link lost just
+/// before AutoSteer went on left out every reading of a tester's straight passes.</para>
 /// <para><b>Threads</b>: <see cref="AddSample"/> on the PGN 253 receive thread (under AutoSteerService's steer data
 /// lock), <see cref="AddPosition"/> on the GPS cycle's thread (AutoSteerService.ProcessSimulatedPosition), the commands
 /// on the host loop, a change of the steering set-up on the thread that makes it (the host loop). All of the state is

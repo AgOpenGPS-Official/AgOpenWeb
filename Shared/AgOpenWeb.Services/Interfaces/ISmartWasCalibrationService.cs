@@ -44,8 +44,9 @@ public interface ISmartWasCalibrationService
     /// The pivot's position in the field's plane (m), once a fix, from the GPS cycle's thread
     /// (AutoSteerService.ProcessSimulatedPosition): the path the samples are judged straight on. A step over 1 m, or more
     /// than a second, since the last fix is a gap: the samples waiting are left out. So is a fix not
-    /// <paramref name="measuredBy"/> (turned down by the fix checks, or the first after the Offset Fix changed), and no
-    /// sample is taken until a fix that is.
+    /// <paramref name="measuredBy"/> (turned down by the fix checks for its quality or HDOP, or the first after the Offset
+    /// Fix changed; one turned down only for its corrections' age is measured by), and no sample is taken until a fix
+    /// that is.
     /// </summary>
     void AddPosition(double easting, double northing, bool measuredBy);
 
