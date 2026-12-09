@@ -56,11 +56,17 @@ export RUN_TIMEOUT="${RUN_TIMEOUT:-240}"
 J=Tests/AgOpenWeb.FieldJobScenarios.Tests
 codes() { grep -ohE "\"$1[0-9]+\"" "$repo/$J/$2" | tr -d '"' | sort -u -V | paste -sd, -; }
 
+# A round begun again in the same out dir (RESUME=1: spot-round.sh, after its instance was taken back) runs
+# only the comparisons that had not ended: each leaves <out>/<name>.done when it ends. Not when the
+# machine is going (ROUND_RECLAIMED, the file spot-round.sh's watcher writes at the two minutes'
+# notice): a comparison that ends then ended because its containers were being stopped.
 cmp() { # name, then env assignments and runner-compare arguments
   local name=$1; shift
   on_github "$name" && return
+  if [ "${RESUME:-0}" = 1 ] && [ -e "$out/$name.done" ]; then echo "=== $name ended before this round was begun again"; return; fi
   ( cd "$repo" && echo "=== $name $(date +%H:%M)" \
-    && env OUT_DIR="$out/$name" "$@" > "$out/$name.log" 2>&1; echo "=== $name exit $? $(date +%H:%M)" ) &
+    && env OUT_DIR="$out/$name" "$@" > "$out/$name.log" 2>&1; rc=$?; echo "=== $name exit $rc $(date +%H:%M)"
+    [ -n "${ROUND_RECLAIMED:-}" ] && [ -e "$ROUND_RECLAIMED" ] || echo "$rc" > "$out/$name.done" ) &
   sleep 5 # the containers of one comparison are started before the next looks for room
 }
 rc="$here/runner-compare.sh"

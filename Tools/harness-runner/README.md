@@ -64,8 +64,13 @@ harnesses on a development machine, where the app and other runs share its ports
   Ctrl-C or a lost network leave it running, and `spot-round.sh watch` follows it again, copies the
   results and ends the instance. SSH is opened to this machine's address only; the instance ends
   itself an hour after its round if nobody came for the results (they stay on the volume) and after
-  `SPOT_MAX_HOURS` (default 4) whatever happens; a spot instance taken back mid-round loses the
-  round: run it again. Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
+  `SPOT_MAX_HOURS` (default 4) whatever happens; a spot instance taken back mid-round is
+  noticed at AWS's two minutes' notice (the round's script on the instance watches the metadata's
+  `spot/instance-action`, says so in the log and leaves `<round>.reclaimed` on the volume), and
+  `spot-round.sh run` begins the same round again on another instance, `SPOT_RETAKES` times
+  (default 2): the comparisons that had ended are kept (`run-round.sh`, `RESUME=1`, each leaving
+  `<name>.done`), the base results are in the cache, and what was running is run again.
+  (`sudo touch /run/aow-reclaim-test` on the instance stands for the notice, to try it.) Its runs share a budget of three times the threads (`SPOT_CPU_BUDGET`), as
   the harnesses are paced, and the working day at pace 4 (`AGOPENWEB_DAY_PACE`, 25x). About a dollar a round; still as long as its longest piece. The AWS permissions it needs are in its header. Vehicle & Tool, 2.5 hours in one
   piece, runs as its two operators and its settings sweep in the shards of `sweep-shards.txt`
   (selected by the harness's own rule, so the base commit's harness runs them too; the longest about

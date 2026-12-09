@@ -30,8 +30,12 @@
 # are copied to the out dir and the instance is terminated. An instance ends itself an hour after
 # its round if nobody came for the results (they stay on the volume, in /data/rounds), and
 # SPOT_MAX_HOURS (default 4) after it starts whatever happens.
-# A spot instance can be taken back with two minutes' notice: the round's containers are then gone
-# (marked !!) and the round is run again.
+# A spot instance can be taken back with two minutes' notice. The round's script on the instance
+# watches for the notice (the instance metadata's spot/instance-action, every 5 s), says so in the
+# round's log and leaves /data/rounds/<round>.reclaimed on the volume. This side then asks for
+# another instance and begins the same round again there, SPOT_RETAKES times (default 2): the
+# comparisons that had ended are kept (run-round.sh, RESUME), the base results are in the cache,
+# and only what was running is run again.
 #
 # The AWS CLI must be configured (`aws configure`) with a user allowed: ec2 Describe*, CreateFleet,
 # RunInstances, CreateTags, TerminateInstances, CreateLaunchTemplate, DeleteLaunchTemplate,
@@ -119,6 +123,7 @@ ssh_opts=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=
 on() { local ip=$1; shift; ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"; }
 # Follows a round on its instance (its log, as it grows) until it has ended, copies its results to
 # the out dir and terminates the instance. A lost connection is waited out: the round runs on.
+# Returns 75 when the instance was taken back (the notice seen, or the instance found gone).
 follow() { # instance id, ip, round id, out dir
   local id=$1 ip=$2 rid=$3 out=$4 n=0 got rc="" lost=0 state
   echo "=== following round $rid on $id (Ctrl-C leaves it running; spot-round.sh watch picks it up)"
@@ -129,12 +134,16 @@ follow() { # instance id, ip, round id, out dir
       [ $lost = 0 ] || echo "-- connected again $(date +%H:%M)"; lost=0
       [ -z "$got" ] || { echo "$got"; n=$(( n + $(echo "$got" | wc -l) )); }
       [ -z "$rc" ] || break
+      # The two minutes' notice: nothing more comes of this instance.
+      if on "$ip" "test -e /data/rounds/$rid.reclaimed" 2>/dev/null; then
+        echo "!! $id is being taken back $(date +%H:%M) (what had ended is on the volume in /data/rounds/$rid)"; return 75
+      fi
     else
       [ $lost = 1 ] || echo "-- lost the instance $(date +%H:%M); the round runs on, retrying"
       lost=1
       state=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || echo unknown)
       case "$state" in shutting-down|terminated|stopped|stopping)
-        echo "!! $id is $state: taken back mid-round, or ended itself (results, if any, on the volume in /data/rounds/$rid)"; exit 1 ;;
+        echo "!! $id is $state: taken back mid-round, or ended itself (results, if any, on the volume in /data/rounds/$rid)"; return 75 ;;
       esac
     fi
     sleep 20
@@ -243,6 +252,9 @@ EOF
     echo "$fleet" | jq -r '.Instances[0].InstanceIds[0] // empty'
     echo "$fleet" | jq -r '.Errors[]? | "   \(.LaunchTemplateAndOverrides.Overrides.InstanceType): \(.ErrorMessage)"' >&2
   }
+  rid="$(date +%m%d-%H%M)-${fixsha:0:8}"
+  retakes="${SPOT_RETAKES:-2}"; taken=0
+  while :; do # one instance; again when it is taken back
   id=$(request $types 2>"${TMPDIR:-/tmp}/aow-spot-errors" || true)
   if [ -z "$id" ] && [ -n "$fallback_types" ]; then
     echo "-- no instance with a local disk ($types); trying $fallback_types"; cat "${TMPDIR:-/tmp}/aow-spot-errors"
@@ -292,7 +304,6 @@ EOF
   # On the volume alone (no local disk) the round is held to the threads, as before: more runs at
   # once fill its 100 GB.
   if [ "$want" = /scratch ]; then budget="${SPOT_CPU_BUDGET:-$(( ncpu * 3 ))}"; else budget="${SPOT_CPU_BUDGET:-$ncpu}"; fi
-  rid="$(date +%m%d-%H%M)-${fixsha:0:8}"
   ec2 create-tags --resources "$id" --tags "Key=aow-round,Value=$rid" >/dev/null
   on "$ip" "set -e; sudo install -d -o ubuntu -g ubuntu /data/src /data/rounds; [ -d /data/src/.git ] || git clone -q https://github.com/AgOpenGPS-Official/AgOpenWeb.git /data/src
     git -C /data/src fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
@@ -307,6 +318,8 @@ EOF
     { env | grep -E '^(AGOPENWEB_[A-Z0-9_]+|BASE_CACHE|RUN_TIMEOUT|CONFIG|MIN_FREE_GB|MAX_RUNS|SHARDS|CPUS)=' || true; } \
       | while IFS='=' read -r k v; do printf '%s=%q\n' "$k" "$v"; done
     echo "RUNNER_CONTEXT=default"; echo "GITHUB_PART=''"; echo "CPU_BUDGET=$budget"; echo "CACHE_VOLUME=/data/cache"
+    # Begun again after an instance was taken back, the round keeps the comparisons that had ended.
+    echo "RESUME=1"; echo "ROUND_RECLAIMED=/data/rounds/$rid.reclaimed"
     # The round's log in this machine's time, not the instance's UTC.
     tz=$(readlink /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p'); [ -z "$tz" ] || echo "TZ=$tz"
   } | on "$ip" "cat > /data/rounds/$rid.env"
@@ -322,6 +335,21 @@ if [ "\$(docker image inspect -f '{{index .Config.Labels "aow.hash"}}' aow-harne
   echo "=== building the harness image \$(date +%H:%M)"
   docker build -q --label "aow.hash=\$hash" -t aow-harness:latest Tools/harness-runner >/dev/null || { echo "!! the image did not build"; echo 2 > /data/rounds/$rid.rc; exit; }
 fi
+rm -f /data/rounds/$rid.reclaimed
+# The two minutes' notice that the instance is taken back (the metadata answers 404 until then): said
+# in this log and left on the volume, for run-round.sh and for the side that follows the round.
+# /run/aow-reclaim-test stands for the notice, to try this without waiting for AWS.
+(
+  while sleep 5; do
+    [ ! -e /data/rounds/$rid.rc ] || exit 0
+    token=\$(curl -fsS -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token 2>/dev/null) || continue
+    if [ -e /run/aow-reclaim-test ] || curl -fsS -m 2 -H "X-aws-ec2-metadata-token: \$token" http://169.254.169.254/latest/meta-data/spot/instance-action >/dev/null 2>&1; then
+      date > /data/rounds/$rid.reclaimed; sync
+      echo "!! the instance is being taken back: two minutes' notice \$(date +%H:%M:%S)"
+      exit 0
+    fi
+  done
+) &
 echo "=== round \$(date +%H:%M), CPU budget \$CPU_BUDGET"
 Tools/harness-runner/run-round.sh $fixsha $basesha /data/rounds/$rid
 rc=\$?
@@ -331,12 +359,21 @@ echo \$rc > /data/rounds/$rid.rc
 # results stay on the volume, in /data/rounds.
 sudo shutdown -h +60 >/dev/null 2>&1
 EOF
-  on "$ip" "nohup setsid bash /data/rounds/$rid.sh > /data/rounds/$rid.log 2>&1 < /dev/null &"
+  on "$ip" "rm -f /data/rounds/$rid.reclaimed /data/rounds/$rid.rc; nohup setsid bash /data/rounds/$rid.sh > /data/rounds/$rid.log 2>&1 < /dev/null &"
   echo "=== round $rid started on the instance $(date +%H:%M)"
   # From here on this side only watches: leaving it (Ctrl-C, a closed lid, a lost network) leaves the
   # round running; spot-round.sh watch picks it up again.
   trap - EXIT INT TERM
-  follow "$id" "$ip" "$rid" "$out"
+  frc=0; follow "$id" "$ip" "$rid" "$out" || frc=$?
+  [ $frc = 75 ] || exit $frc
+  taken=$(( taken + 1 ))
+  [ $taken -le "$retakes" ] || { echo "!! taken back $taken times: not begun again (SPOT_RETAKES=$retakes). What ended is on the volume in /data/rounds/$rid"; exit 1; }
+  echo "=== beginning round $rid again on another instance ($taken of $retakes) $(date +%H:%M)"
+  ssh-keygen -R "$ip" >/dev/null 2>&1 || true
+  # AWS ends the instance itself; the volume is free when it has.
+  ec2 terminate-instances --instance-ids "$id" >/dev/null 2>&1 || true
+  ec2 wait instance-terminated --instance-ids "$id"
+  done
   ;;
 
 watch)
@@ -346,7 +383,9 @@ watch)
   ip=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
   rid=$(ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].Tags[?Key==`aow-round`].Value | [0]' --output text)
   [ "$rid" != None ] || { echo "!! $id runs no round (spot-round.sh down ends it)"; exit 2; }
-  follow "$id" "$ip" "$rid" "${1:-./harness-out/spot-$rid}"
+  frc=0; follow "$id" "$ip" "$rid" "${1:-./harness-out/spot-$rid}" || frc=$?
+  [ $frc != 75 ] || echo "!! taken back: run the round again (spot-round.sh run began it again by itself; watch does not know its refs)"
+  exit $frc
   ;;
 
 *) sed -n 5,40p "$0"; exit 2 ;;
