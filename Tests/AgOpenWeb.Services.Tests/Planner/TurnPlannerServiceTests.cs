@@ -324,6 +324,8 @@ public class TurnPlannerServiceTests
                         var question = service.AskTurn(request);
                         Assert.That(question.IsDone, Is.True, $"{request}: answered as it is asked");
                         var own = fresh.Turn(request);
+                        // What the search had no time for, the filling searched deeper.
+                        if (own.Refusal?.Reason == RefusalReason.BudgetSpent) own = fresh.Turn(request with { MaxPoses = TurnTable.DeepPoses });
                         Assert.That(question.Answer!.Path == null, Is.EqualTo(own.Path == null), $"{request}");
                         Assert.That(question.Answer.Length, Is.EqualTo(own.Length).Within(1e-9), $"{request}");
                         asked++;
@@ -426,5 +428,33 @@ public class TurnPlannerServiceTests
         var planner = Until(() => service.Planner);
         service.Dispose();
         Assert.That(service.AskTurn(Request(planner)).IsDropped, Is.True);
+    }
+
+    [Test]
+    public void An_end_refused_for_want_of_poses_is_searched_deeper_by_the_filling()
+    {
+        // The answer time allowed is for a tractor waiting on its answer; nothing waits on the filling. Asked, the
+        // big sprayer's turn from pass 0 onto pass -2 is not found in the time allowed, and the operator was handed
+        // the end though a turn fits there.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var hint = new FillHint(c.Mode, 0);
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+        Assert.That(planner.Turns.Filled, Is.True);
+
+        var asked = TurnPlanner.Make(c.Inputs);
+        int deeper = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                        foreach (var candidate in planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates.Take(1))
+                        {
+                            var request = new TurnRequest(stretch.Id, way, candidate.Stretch, candidate.Way);
+                            if (asked.Turn(request).Refusal?.Reason != RefusalReason.BudgetSpent) continue;
+                            if (planner.Turns.Lookup(request) is { Path: not null }) deeper++;
+                        }
+        Assert.That(deeper, Is.GreaterThan(0), "ends with a turn the asked search had no time to find");
     }
 }

@@ -26,7 +26,9 @@ public sealed record FillHint(TurnMode Mode, int Pass);
 /// ends in ten that have one, a whole field in a second or so on the Pi 4B where the whole search takes up to
 /// minutes. The whole round then gives every end the search's own answer: the best turn, or that there is none.
 /// A quick turn is a turn that fits, only not always the best; the best one takes its place in the table when it
-/// is found, and a turn already given to an asker is the asker's to keep.</para>
+/// is found, and a turn already given to an asker is the asker's to keep. Last, the deep round: an end the search
+/// refused only because its poses ran out (the answer time allowed is for a tractor waiting on the answer) is
+/// searched with <see cref="DeepPoses"/>, since nothing waits on the filling.</para>
 /// <para><b>The ends filled</b> are those of a field with nothing worked: from each stretch, each way and to each
 /// side, the pass a step over (the mode's step, and for the alternate and the snake the passes they fill in on),
 /// the candidates in order to the first with a turn, and the rest of the same pass beyond an obstacle. What the
@@ -43,15 +45,27 @@ public sealed class TurnTable
     /// field on the Pi 4B.</summary>
     public const int QuickPoses = 100;
 
+    /// <summary>The poses of the deep round: ten times what an asked search may expand. Measured on a quarter of the
+    /// corpus (2026-12-09, 81,336 ends of fields with nothing worked): of the 4,828 ends with no turn, 9 % have one
+    /// at this budget.</summary>
+    public const int DeepPoses = 10 * SearchOptions.DefaultMaxPoses;
+
     /// <summary>How many stretches of the pass a step over are filled from one end: with stretches worked the
     /// nearest is not always the one asked.</summary>
     private const int StretchesAPass = 3;
 
     private readonly record struct Key(StretchId From, Along Way, StretchId To, Along LandWay);
 
-    /// <summary>The end's own turn (asked with no <see cref="TurnRequest.NotBefore"/>). Not <see cref="Final"/>: found
-    /// by the quick search, which ran out of its poses; a turn so found fits, a refusal says nothing.</summary>
-    private sealed record Entry(TurnAnswer OfTheEnd, bool Final);
+    /// <summary>The end's own turn (asked with no <see cref="TurnRequest.NotBefore"/>), and the round it is from
+    /// (<see cref="Quick"/>, <see cref="Whole"/>, <see cref="Deep"/>); a search that did not run out of its poses
+    /// answers for every round. A quick turn fits; a quick refusal says nothing.</summary>
+    private sealed record Entry(TurnAnswer OfTheEnd, int Round)
+    {
+        public bool Final => Round >= Whole;
+    }
+
+    private const int Quick = 0, Whole = 1, Deep = 2;
+    private static int? PosesOf(int round) => round == Quick ? QuickPoses : round == Deep ? DeepPoses : null;
 
     private readonly TurnPlanner _planner;
     private readonly ConcurrentDictionary<Key, Entry> _turns = new();
@@ -96,7 +110,7 @@ public sealed class TurnTable
         if (_turns.TryGetValue(key, out var entry) && entry.Final) return _planner.Turn(request, entry.OfTheEnd, cancel);
         var ofTheEnd = _planner.Turn(request with { NotBefore = null }, cancel);
         if (ofTheEnd.Report.Stop == SearchStop.Cancelled) return ofTheEnd;
-        Keep(key, ofTheEnd, final: true);
+        Keep(key, ofTheEnd, Whole);
         var answer = _planner.Turn(request, ofTheEnd, cancel);
         return ReferenceEquals(answer, ofTheEnd) ? answer
             : answer with { Report = answer.Report with { Poses = answer.Report.Poses + ofTheEnd.Report.Poses } };
@@ -104,9 +118,13 @@ public sealed class TurnTable
 
     private static Key KeyOf(TurnRequest r) => new(r.From, r.Way, r.To, r.LandWay);
 
-    /// <summary>A search's own answer is never replaced, and a quick one only by it.</summary>
-    private void Keep(Key key, TurnAnswer ofTheEnd, bool final) =>
-        _turns.AddOrUpdate(key, new Entry(ofTheEnd, final), (_, had) => had.Final || !final ? had : new Entry(ofTheEnd, true));
+    /// <summary>An answer is replaced only by one of a later round; one that did not run out of its poses is the
+    /// answer of every round.</summary>
+    private void Keep(Key key, TurnAnswer ofTheEnd, int round)
+    {
+        var entry = new Entry(ofTheEnd, ofTheEnd.Report.Stop == SearchStop.Budget ? round : Deep);
+        _turns.AddOrUpdate(key, entry, (_, had) => had.Round >= entry.Round ? had : entry);
+    }
 
     // ── Filled ahead (the searching thread only) ─────────────────────────────────────────────────
 
@@ -114,41 +132,45 @@ public sealed class TurnTable
     private sealed class End(Key[] candidates)
     {
         public readonly Key[] Candidates = candidates;
-        /// <summary>The first candidate not yet settled, in the quick round and in the whole one.</summary>
-        public int Quick, Whole;
+        /// <summary>The first candidate not yet settled, in each round.</summary>
+        public readonly int[] At = new int[3];
     }
 
     private TurnMode? _mode;
     // The ends by pass, from the lowest pass; and how many are still to fill in each round.
     private List<End>[] _ends = Array.Empty<List<End>>();
-    private int _lowest, _quickLeft, _wholeLeft;
+    private int _lowest;
+    private readonly int[] _left = new int[3];
 
     /// <summary>Nothing is left to fill for the mode last filled for.</summary>
-    public bool Filled => _mode != null && _quickLeft == 0 && _wholeLeft == 0;
+    public bool Filled => _mode != null && _left[Quick] == 0 && _left[Whole] == 0 && _left[Deep] == 0;
 
     /// <summary>
     /// One search of the filling. Round the tractor first (the passes within two turns of <paramref name="hint"/>'s
     /// pass): the quick round, then the whole one, so the turns about to be asked are the search's own. Then the
-    /// rest of the field, nearest first: the quick round, then the whole one. False when nothing was searched (all
+    /// rest of the field, nearest first: the quick round, the deep one round the tractor, the whole one, the deep
+    /// one. False when nothing was searched (all
     /// is filled, or the search was called off). <paramref name="poses"/>: what the search cost.
     /// </summary>
     public bool FillStep(FillHint hint, CancellationToken cancel, out int poses)
     {
         poses = 0;
         if (hint.Mode != _mode) List(hint.Mode);
-        if (_quickLeft == 0 && _wholeLeft == 0) return false;
+        if (Filled) return false;
         int at = Math.Clamp(hint.Pass - _lowest, 0, Math.Max(0, _ends.Length - 1));
         int near = 2 * PassOrder.Step(hint.Mode);
-        return Round(at, near, quick: true, cancel, out poses) || Round(at, near, quick: false, cancel, out poses)
-            || Round(at, _ends.Length, quick: true, cancel, out poses) || Round(at, _ends.Length, quick: false, cancel, out poses);
+        int all = _ends.Length;
+        return Round(at, near, Quick, cancel, out poses) || Round(at, near, Whole, cancel, out poses)
+            || Round(at, all, Quick, cancel, out poses) || Round(at, near, Deep, cancel, out poses)
+            || Round(at, all, Whole, cancel, out poses) || Round(at, all, Deep, cancel, out poses);
     }
 
     /// <summary>One search for the end nearest pass <paramref name="at"/>, within <paramref name="reach"/> passes
     /// of it, that still wants one in this round.</summary>
-    private bool Round(int at, int reach, bool quick, CancellationToken cancel, out int poses)
+    private bool Round(int at, int reach, int round, CancellationToken cancel, out int poses)
     {
         poses = 0;
-        if ((quick ? _quickLeft : _wholeLeft) == 0 || cancel.IsCancellationRequested) return false;
+        if (_left[round] == 0 || cancel.IsCancellationRequested) return false;
         for (int d = 0; d <= reach && d < _ends.Length; d++)
             for (int side = d == 0 ? 1 : -1; side <= 1; side += 2)
             {
@@ -156,8 +178,8 @@ public sealed class TurnTable
                 if (i < 0 || i >= _ends.Length) continue;
                 foreach (var end in _ends[i])
                 {
-                    if ((quick ? end.Quick : end.Whole) >= end.Candidates.Length) continue;
-                    if (Advance(end, quick, cancel, out poses)) return true;
+                    if (end.At[round] >= end.Candidates.Length) continue;
+                    if (Advance(end, round, cancel, out poses)) return true;
                     if (cancel.IsCancellationRequested) return false;
                 }
             }
@@ -166,28 +188,28 @@ public sealed class TurnTable
 
     /// <summary>The end's candidates in order to the first with a turn: one of them searched (true), or the end
     /// found settled with nothing to search.</summary>
-    private bool Advance(End end, bool quick, CancellationToken cancel, out int poses)
+    private bool Advance(End end, int round, CancellationToken cancel, out int poses)
     {
         poses = 0;
-        ref int at = ref quick ? ref end.Quick : ref end.Whole;
+        ref int at = ref end.At[round];
         while (at < end.Candidates.Length)
         {
             var key = end.Candidates[at];
             bool has = _turns.TryGetValue(key, out var entry);
-            if (!has || (!quick && !entry!.Final))
+            // A turn found is not searched deeper: the deep round is for the ends refused for want of poses.
+            if (!has || entry!.Round < round && (round != Deep || entry.OfTheEnd.Path == null))
             {
-                var answer = _planner.Turn(new TurnRequest(key.From, key.Way, key.To, key.LandWay, null, quick ? QuickPoses : null), cancel);
+                var answer = _planner.Turn(new TurnRequest(key.From, key.Way, key.To, key.LandWay, null, PosesOf(round)), cancel);
                 poses = answer.Report.Poses;
                 if (answer.Report.Stop == SearchStop.Cancelled) return false;
-                // The quick search that did not run out of its poses is the search's own answer.
-                Keep(key, answer, final: !quick || answer.Report.Stop != SearchStop.Budget);
+                Keep(key, answer, round);
                 return true;
             }
             if (entry!.OfTheEnd.Path != null) break; // the first with a turn: the ones after it are not asked
             at++;
         }
         at = end.Candidates.Length;
-        if (quick) _quickLeft--; else _wholeLeft--;
+        _left[round]--;
         return false;
     }
 
@@ -195,7 +217,7 @@ public sealed class TurnTable
     private void List(TurnMode mode)
     {
         _mode = mode;
-        _quickLeft = _wholeLeft = 0;
+        Array.Clear(_left);
         if (_planner.PassRange is not { } range) { _ends = Array.Empty<List<End>>(); return; }
         _lowest = range.Lowest;
         _ends = new List<End>[range.Highest - range.Lowest + 1];
@@ -235,8 +257,7 @@ public sealed class TurnTable
                             }
                             if (keys.Count == 0) continue;
                             ends.Add(new End(keys.ToArray()));
-                            _quickLeft++;
-                            _wholeLeft++;
+                            for (int round = Quick; round <= Deep; round++) _left[round]++;
                         }
                 }
         }
