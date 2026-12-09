@@ -523,6 +523,59 @@ passed its end and was handed back. Each turn may give up half a stretch at a me
 landing and the turn leaving are priced apart. 170 of 70,000 turns, a quarter of a percent: accepted (the
 maintainer, 2026-12-09), and the pair is not priced together.
 
+## Step 6: "No turn fits" (2026-12-09)
+
+The maintainer's yardstick: there will always be ends handed back and turns that cannot be made. What
+counts is that the operator is told early enough to act, that the cases are few enough for the rest to
+pay, and that it betters AgOpenGPS and the present method; not every case.
+
+**Where the ends with no turn are.** A random quarter of the sample (346 cases, 81,336 ends of fields with
+nothing worked; every end's candidates asked): 5.9 % have no turn, 2.7 % in the made fields and 18 % in
+the four real ones (Tapada da Casa alone 16 % of its ends in the walks).
+
+| Rig | Hard fence | Soft fence |
+|---|---|---|
+| 3 m | 3.8 % | 1.7 % |
+| 6 m | 7.3 % | 6.8 % |
+| 12 m | 9.7 % | 4.2 % |
+| 21 m | 18.9 % | 2.9 % |
+| 36 m | 38.0 % | 14.3 % |
+
+They are the ends of short stretches: the stretch the tractor is on is under 20 m in 88 % of the 3 m
+rig's, 80 % of the 6 m's, 68 % of the 12 m's (the slivers the turn line cuts off in corners and round
+obstacles). Asked again with one thing changed: half the distance from the boundary gives 36 % of them a
+turn; the fence soft, 41 % of those at a hard fence; no landing room, 12 %; three quarters of the radius,
+9 %; ten times the search's budget, 9 %; three times Max Turn Length, none. 43 % have none whatever is
+changed: for a tractor that only drives forward the turn is not there.
+
+So most refusals are true, most of the rest hang on the operator's own settings, and one part is ours:
+
+- **The deep round** (`TurnTable.DeepPoses`): an end refused only because the search ran out of the answer
+  time allowed is searched again by the filling with ten times the budget; nothing waits on the filling.
+  Walked (6 m room): moves by hand 6,797 to 6,653 at 9 km/h and 6,859 to 6,732 at 18 km/h, "not found in
+  the time allowed" 683 to 524 and 651 to 530.
+- **Told early.** While a turn is driven, the end of the pass it leads to is already asked (the early
+  search). When every candidate is answered and none has a turn, the operator is told then: "No U-turn at
+  the end of the next pass: (why). Take over manually at the end of the next pass." On the pass itself it
+  is told again, as every end is.
+- **Told what would help.** When the table is filled, each end left with no turn is asked again of a
+  planner with one setting changed: the fence soft, half the distance from the boundary, no Extension
+  (`TurnHelp`, `TurnTable.HelpFor`). The notice says which would give a turn there ("With a Soft boundary
+  a turn would fit here."). Worked out for the ends of a field with nothing worked; an end asked of other
+  candidates has no such line.
+- **Hints at the settings** (the U-turn settings and the boundary list): what the distance from the
+  boundary, the Extension, the radius and a hard boundary do to the number of automatic turns.
+
+- **The field counted** (`FieldAdvice`): when the table is filled, the ends the mode's own step asks about
+  are counted: how many have no turn, and how many of those would with each setting changed. The U-turn
+  settings show it ("This field, with this track: 7 of 10 pass ends have no automatic U-turn. 6 of them
+  would have one with a Soft boundary."), asked of the host while they are open (`/uturn-advice.json`),
+  not sent in a frame.
+- **Told twice** (the maintainer, 2026-12-09): early, and again on the pass.
+
+The early notice and the settings' help change nothing in how a field is driven: walked at 9 and 18 km/h
+(6 m room), the same turns and moves by hand as the deep round alone.
+
 ## How it is judged
 
 By what the field comes to, on the same sample at 9 and 18 km/h with the Pi's search time, against

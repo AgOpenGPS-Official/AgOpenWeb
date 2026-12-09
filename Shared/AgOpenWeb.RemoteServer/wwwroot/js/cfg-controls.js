@@ -178,3 +178,22 @@ function wireTabStrip(panel, stripId) {
       for (const body of panel.querySelectorAll('.cfg-body[data-strip="' + stripId + '"]')) body.hidden = (body.id !== t.dataset.tab);
     });
 }
+
+// The U-turn settings: this field's pass ends with no automatic turn, and which setting would give them one
+// (the planner's count, /uturn-advice.json). Asked only while the settings are on the screen (frame.js starts it).
+function uturnAdvice() {
+  const el = document.getElementById('ut-advice'), body = document.getElementById('tc-uturn');
+  if (!el || !body || body.hidden || !body.offsetParent) return;
+  fetch('/uturn-advice.json').then(r => r.json()).then(a => {
+    if (a.state === 'working') { el.textContent = tr('Working out the U-turns of this field…'); el.hidden = false; return; }
+    if (a.state !== 'done' || !a.ends) { el.hidden = true; return; }
+    const lines = [a.noTurn
+      ? tr('This field, with this track: {n} of {ends} pass ends have no automatic U-turn.', { n: a.noTurn, ends: a.ends })
+      : tr('This field, with this track: every pass end has an automatic U-turn.')];
+    if (a.soft) lines.push(tr('{n} of them would have one with a Soft boundary.', { n: a.soft }));
+    if (a.half) lines.push(tr('{n} of them would have one with half the distance from boundary.', { n: a.half }));
+    if (a.noExtension) lines.push(tr('{n} of them would have one with no Extension.', { n: a.noExtension }));
+    el.textContent = lines.join(' ');
+    el.hidden = false;
+  }).catch(() => { el.hidden = true; });
+}

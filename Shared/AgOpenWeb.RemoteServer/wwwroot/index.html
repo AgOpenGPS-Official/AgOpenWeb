@@ -618,6 +618,13 @@
         <div class="vc-diagrow"><img src="/icons/ConU_UturnDistance.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Distance from boundary (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.distanceFromBoundary" type="number" min="0" step="0.1"></div></div>
         <div class="vc-diagrow fs-planner"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Max Turn Length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.maxTurnLength" type="number" min="10" step="10"></div></div>
       </div>
+      <!-- This field's pass ends with no automatic turn, and what would give them one (js/cfg-controls.js, uturnAdvice). -->
+      <div class="cfg-note fs-planner" id="ut-advice" hidden></div>
+      <!-- What each setting does to the automatic turns (the planner's: Plans/UTURN_PLANNER_WIRING_PLAN.md, step 6). -->
+      <div class="sa-hint">Distance from boundary: how near the boundary the tractor may turn. Smaller gives a turn more room, so more pass ends get an automatic U-turn; larger gives fewer.</div>
+      <div class="sa-hint fs-planner">Extension: the straight run a turn needs on the next pass. Shorter lets a turn land on short passes; longer hands more short passes back to you.</div>
+      <div class="sa-hint fs-planner">Radius: the tightest the tractor turns. Larger needs more room at every pass end.</div>
+      <div class="sa-hint fs-planner">A Hard boundary (Boundary menu) keeps the implement inside it in a turn. With a wide implement, far fewer pass ends then get an automatic U-turn than with a Soft one.</div>
     </div>
     <!-- ===== MACHINE ===== -->
     <div id="tc-machine" class="cfg-body" data-strip="tc-top" hidden>
@@ -1500,6 +1507,7 @@
     </div>
     <div class="bm-lhdr"><span>Boundary</span><span>Area</span><span>Drive Thru</span><span>Hard</span></div>
     <div id="bm-list" class="bm-list"></div>
+    <div class="sa-hint fs-planner">Hard: the implement stays inside the boundary in a U-turn (a wall, a ditch). Soft: it may swing over it. A wide implement gets far fewer automatic U-turns at a Hard boundary.</div>
   </div>
   <!-- Boundary Player — GPS drive-around recording. The title says what is recorded, the field's
        outer boundary or an obstacle (renderBoundaryPlayer, from the host): both said "Stop Record
