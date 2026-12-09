@@ -215,12 +215,12 @@ public sealed class TurnSearch
     {
         var way = asked.Way; var landWay = asked.LandWay; var to = asked.To;
         int k = asked.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
-        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost, passCost = _in.Search.UnworkedPassCost;
+        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost, passCost = _in.Search.EarlyTurnCost;
         double across = Math.Abs(_in.SteerOffset(k2, landWay) - _in.SteerOffset(k, way));
         double plain = way != landWay ? PlainTurnLength(r, across) : 0;
         double end1 = asked.EndAt;
         // Pass left unworked: a metre of it costs a metre of turn while the half of its stretch is still worked, and
-        // UnworkedPassCost beyond that (the plain turn's own depth is given up on every pass; a short stretch is not
+        // EarlyTurnCost beyond that (the plain turn's own depth is given up on every pass; a short stretch is not
         // given up whole to it).
         double freeLeave = asked.From is { } fromStretch ? fromStretch.Length / 2 : double.MaxValue, freeLand = to.Length / 2;
         double LeaveCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLeave);

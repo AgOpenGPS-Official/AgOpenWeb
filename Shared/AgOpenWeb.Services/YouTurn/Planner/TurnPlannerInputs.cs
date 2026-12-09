@@ -88,7 +88,7 @@ public sealed record TurnSettings(
 /// <param name="StepLength">The length of one step of the search, metres.</param>
 /// <param name="BodyCost">A metre driven in the body of the field costs this many metres driven at
 /// its edge: a turn is made at the edge.</param>
-/// <param name="UnworkedPassCost">A metre of pass a turn leaves unworked (leaving the stretch before its end, landing
+/// <param name="EarlyTurnCost">A metre of pass a turn gives up by turning early (leaving the stretch before its end, landing
 /// in from where the next is entered) costs a metre of turn while half of that stretch is still worked, and this many
 /// beyond. A plain turn in open ground gives up 10 to 20 m of the pass it leaves, which is the turn the operator
 /// expects and stays at its price; at a metre for a metre throughout, a turn gave up 18 m of a 20 m stretch to be
@@ -98,7 +98,7 @@ public sealed record SearchOptions(
     int StopAfterNoGain = 1000,
     double StepLength = 1.5,
     double BodyCost = 3.0,
-    double UnworkedPassCost = 3.0)
+    double EarlyTurnCost = 3.0)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported

@@ -229,12 +229,12 @@ public class TurnSearchTests
             var answer = new TurnSearch(table).Find(from, Along.WithTrack, null, to, Along.AgainstTrack);
             Assert.That(answer.Path, Is.Not.Null, answer.Refusal?.Sentence());
             double unworked = Math.Abs(from.Exit(Along.WithTrack) - answer.LeavesAt) + Math.Abs(answer.LandsAt - to.Entry(Along.AgainstTrack));
-            Console.WriteLine(F($"pass cost {with.Search.UnworkedPassCost}: a {answer.Length:F1} m turn, {unworked:F1} m of the two stretches unworked"));
+            Console.WriteLine(F($"pass cost {with.Search.EarlyTurnCost}: a {answer.Length:F1} m turn, {unworked:F1} m of the two stretches unworked"));
             return unworked;
         }
 
         Assert.That(Unworked(inputs), Is.LessThan(15), "as the planner is made");
-        Assert.That(Unworked(inputs with { Search = inputs.Search with { UnworkedPassCost = 1 } }), Is.GreaterThan(25), "a metre of pass priced as a metre of turn");
+        Assert.That(Unworked(inputs with { Search = inputs.Search with { EarlyTurnCost = 1 } }), Is.GreaterThan(25), "a metre of pass priced as a metre of turn");
     }
 
     private static readonly ToolGeometry Rear6 = new(ToolMount.RearFixed, 6, 0, -1, 0, 0, 0);

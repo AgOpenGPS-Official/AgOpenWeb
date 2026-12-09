@@ -396,7 +396,7 @@ not with the room: within 0.02 m and 1 degree from 15 m at 9 km/h and from 20 m 
 10 m and 2 s of travel); within 10 m of the landing typically 0.2 to 0.5 m and 2 to 15 degrees off.
 The walk's tractor steers at once and its tools are mounted: a real rig needs more.
 
-**Pass left unworked beyond half its stretch costs 3 m of turn a metre** (`SearchOptions.UnworkedPassCost`;
+**A turn made early beyond half its stretch costs 3 m of turn a metre** (`SearchOptions.EarlyTurnCost`;
 the maintainer, 2026-12-08). The shorter room drove less pass, not more: the search priced a metre of
 pass left unworked (leaving a stretch before its end, landing in from where the next is entered) as a
 metre of turn. On Baetas (3 m rig, 20 m stretches side by side between an obstacle and the fence) it
