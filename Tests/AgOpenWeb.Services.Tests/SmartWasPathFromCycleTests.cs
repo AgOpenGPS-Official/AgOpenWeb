@@ -133,7 +133,7 @@ public class SmartWasPathFromCycleTests
         }
 
         // A fix 0.2 m further north on the line it drives on.
-        public void Fix(int quality, double differentialAge = 0, double hdop = 0.6)
+        public void Fix(int quality, double differentialAge = 0, double hdop = 0.6, int satellites = 20)
         {
             _north += 0.2;
             _gps.UpdateGpsData(new GpsData
@@ -146,7 +146,7 @@ public class SmartWasPathFromCycleTests
                     Speed = 2,
                 },
                 FixQuality = quality,
-                SatellitesInUse = 20,
+                SatellitesInUse = satellites,
                 Hdop = hdop,
                 DifferentialAge = differentialAge,
             });
@@ -205,8 +205,9 @@ public class SmartWasPathFromCycleTests
         cycle.Fix(2, differentialAge: 30);          // DGPS on old corrections
         cycle.Fix(4, hdop: 3, differentialAge: 30); // an HDOP over the most allowed, on old corrections
         cycle.Fix(4, differentialAge: 30);
+        cycle.Fix(4, differentialAge: 30, satellites: 3); // 3 satellites: no fix by GpsData's own rule
 
-        Assert.That(cycle.MeasuredBy(), Is.EqualTo(new[] { true, true, false, false, true }));
+        Assert.That(cycle.MeasuredBy(), Is.EqualTo(new[] { true, true, false, false, true, false }));
     }
 
     // A change of the Offset Fix moves every place by its step, under the 1 m a gap is taken from; it is not the

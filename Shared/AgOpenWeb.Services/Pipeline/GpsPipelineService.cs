@@ -1090,12 +1090,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private LocalPlane? _pathPlane;
     private bool _pathPlaneSeen;
 
-    /// <summary>The fix checks turned the fix down for its corrections' age alone (Smart WAS): its quality and its HDOP
-    /// pass them.</summary>
+    /// <summary>The fix checks turned the fix down for its corrections' age alone (Smart WAS): a fix with 4 satellites or
+    /// more whose quality and HDOP pass them (<see cref="GpsFixQualityValidator.TurnedDownOnlyForCorrectionsAge"/>).</summary>
     private bool TurnedDownOnlyForCorrectionsAge(GpsData data) =>
-        !data.IsValid && data.FixQuality > 0
-        && data.DifferentialAge > _configStore.Connections.MaxDifferentialAge
-        && GpsFixQualityValidator.IsAcceptable(data.FixQuality, data.Hdop, 0, out _, _configStore);
+        !data.IsValid && GpsFixQualityValidator.TurnedDownOnlyForCorrectionsAge(
+            data.FixQuality, data.SatellitesInUse, data.Hdop, data.DifferentialAge, _configStore);
 
     /// <summary>Step 13, the fix's PGNs: AutoSteer's (254), the GPS data (214), the corrected position (100) and the loopback copies.</summary>
     private void SendPgns(GpsData data, Position pos, LocalPlane? headingPlane,
@@ -1103,8 +1102,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         double driftE, double driftN)
     {
         // ── (9) AutoSteer pipeline (PGN/latency) ────────────────────────
-        // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down for its quality or its HDOP
-        // (the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged straight on it;
+        // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down for its quality, its HDOP or
+        // its satellites (the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged straight on it;
         // nor is the first fix after the Offset Fix changed, which moved the place by its step, or after the plane
         // changed, which put it in another frame: either can be under the 1 m a gap is otherwise taken from. The plane is
         // the one the place is in (PoseStep's, which starts the heading again on a change the same way). A fix turned
