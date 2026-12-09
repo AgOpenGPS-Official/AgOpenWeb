@@ -18,8 +18,8 @@ namespace AgOpenWeb.Services.Pipeline;
 /// The GPS cycle's side of the U-turn planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, 2.2), part of
 /// <see cref="UTurnStep"/>: it keeps the <see cref="TurnPlannerService"/>'s inputs those of the
 /// field, track, nudge, rig and settings of this fix, says where the tractor is on its stretch and
-/// where the stretch ends ahead (<see cref="Here"/>), and holds the one question put to the planner
-/// and its answer. A search never runs here: <see cref="Ask"/> posts it to the service's worker and
+/// where the stretch ends ahead (<see cref="Here"/>), and holds the questions put to the planner
+/// and their answers. A search never runs here: <see cref="Ask"/> posts it to the service's worker and
 /// the answer is read on a later fix.
 /// <para><b>Thread.</b> The GPS cycle's worker only: every member is called from the cycle, and
 /// its state is its own. What crosses to the planner's worker crosses through the service (a post;
@@ -38,7 +38,8 @@ internal sealed class UTurnPlannerLink : IPlannerView
     private readonly WorkedStretches _worked = new();
     private InputsKey _key;
     private bool _hasKey;
-    private PlannerQuestion? _question;
+    // The questions put to the planner and still wanted: an end's candidates, all at once.
+    private readonly List<PlannerQuestion> _questions = new();
 
     public UTurnPlannerLink(TurnPlannerService service, ConfigurationStore config, Func<double, double, bool>? isCovered = null)
     {
@@ -69,8 +70,19 @@ internal sealed class UTurnPlannerLink : IPlannerView
     /// with no planner yet, no track to steer on, or during a turn.</summary>
     public Place? Here { get; private set; }
 
-    /// <summary>The question put to the planner, while it is wanted.</summary>
-    public PlannerQuestion? Question => _question;
+    /// <summary>The question last put to the planner, while it is wanted.</summary>
+    public PlannerQuestion? Question => _questions.Count > 0 ? _questions[^1] : null;
+
+    /// <summary>The questions put to the planner and not yet answered.</summary>
+    public int Waiting
+    {
+        get
+        {
+            int n = 0;
+            foreach (var q in _questions) if (!q.IsDone) n++;
+            return n;
+        }
+    }
 
     /// <summary>
     /// This fix: the planner's inputs kept those of the field and track, the tractor located on its
@@ -99,28 +111,39 @@ internal sealed class UTurnPlannerLink : IPlannerView
         _worked.Look(_isCovered);
     }
 
-    /// <summary>Puts a question to the planner; the one asked before is called off.</summary>
+    /// <summary>Puts a question to the planner's worker, after those already there (an end's candidates are put
+    /// at once, in order). The asker calls off the ones it no longer wants.</summary>
     public PlannerQuestion Ask(TurnRequest request)
     {
-        CallOff();
-        return _question = _service.AskTurn(request);
+        _questions.RemoveAll(static q => q.IsDone);
+        var question = _service.AskTurn(request);
+        _questions.Add(question);
+        return question;
     }
+
+    /// <summary>What the planner's table of turns is filled for (<see cref="TurnPlannerService.FillAround"/>).</summary>
+    public void FillAround(TurnMode mode, int pass) => _service.FillAround(mode, pass);
+
+    /// <inheritdoc/>
+    public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) => _service.HelpFor(from, way, to, landWay);
 
     /// <summary>The first turn's side, asked of the planner's worker (it walks the work area).</summary>
     public PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode) => _service.AskFirstSide(on, way, mode);
 
-    /// <summary>Puts a manual turn to the planner; the question asked before is called off.</summary>
+    /// <summary>Puts a manual turn to the planner; the questions asked before are called off.</summary>
     public PlannerQuestion AskManual(ManualTurnRequest request)
     {
         CallOff();
-        return _question = _service.AskManualTurn(request);
+        var question = _service.AskManualTurn(request);
+        _questions.Add(question);
+        return question;
     }
 
-    /// <summary>The question is no longer wanted.</summary>
+    /// <summary>The questions are no longer wanted.</summary>
     public void CallOff()
     {
-        _question?.CallOff();
-        _question = null;
+        foreach (var q in _questions) q.CallOff();
+        _questions.Clear();
     }
 
     private InputsKey KeyOf(Boundary? boundary, Models.Track.Track? track, double nudge, IReadOnlyList<Vec3>? workHeadland)

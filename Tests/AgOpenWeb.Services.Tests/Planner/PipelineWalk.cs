@@ -31,6 +31,14 @@ public sealed record PipelineTurn(int From, Along Way, int To, Along LandWay, St
     /// <summary>The path and where the tractor was when it was planned; kept only when asked for (to draw a turn).</summary>
     public IReadOnlyList<Vec3>? Path { get; init; }
     public Vec3 PlannedAt { get; init; }
+    /// <summary>How the turn was driven. Metres driven on AutoSteer since the turn before completed (NaN: the
+    /// operator drove in between); how far off the turn's first leg and how many degrees off its heading the tractor
+    /// was where the turn began; the furthest it came off the path; the nearest it came to the fence (negative: outside).</summary>
+    public double SinceLanding { get; init; } = double.NaN;
+    public double OffAtStart { get; init; }
+    public double DegreesOffAtStart { get; init; }
+    public double OffPathMost { get; init; }
+    public double FenceLeast { get; init; }
 }
 
 /// <summary>What a walk of the app through its pipeline found.</summary>
@@ -89,9 +97,14 @@ public sealed class PipelineWalkResult
 /// </summary>
 public sealed class PipelineWalk
 {
-    private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Headland = 16;
+    private const double Wheelbase = 2.9, Dt = 0.1, Hitch = 1.0, Headland = 16;
     private const int MaxCycles = 3_000_000, NoTurnCycles = 40_000, TurnCycles = 4_000;
-    private static readonly double Step = SpeedKmh / 3.6 * Dt;
+    /// <summary>The walk's speed, km/h, and how far the tractor goes in a fix (10 Hz).</summary>
+    private readonly double _kmh, Step;
+
+    /// <summary>A planner search's time on the Pi 4B, per pose: the 99th centile of the bench (~/planner-cost, 5 Dec
+    /// 2026: median 41 µs, 90th 73 µs); Quinta Torta's obstacles with the 21 m rig ran to 400 µs.</summary>
+    public const double PiMicrosecondsPerPose = 125;
 
     private readonly CorpusCase _case;
     private readonly ITurnPlanner _table;
@@ -111,9 +124,18 @@ public sealed class PipelineWalk
 
     /// <param name="planner">With the search planner switched on (Plans/UTURN_PLANNER_BUILD_PLAN.md, Phase 2): the
     /// pipeline plans its turns with it, answering on the cycle's own thread so a walk is the same every run.</param>
-    private PipelineWalk(CorpusCase c, ITurnPlanner table, bool planner = false)
+    private PipelineWalk(CorpusCase c, ITurnPlanner table, bool planner = false, double kmh = 9, bool piTime = false)
     {
+        _kmh = kmh; Step = kmh / 3.6 * Dt;
         _planner = planner ? new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) : null;
+        // As on the Pi: an answer comes the fixes its search takes there, and never on the fix it was asked (the app
+        // reads the worker's answer on its next fix at the earliest).
+        if (_planner != null && piTime)
+            _planner.FixesToAnswer = a => a is TurnAnswer t
+                ? (int)Math.Ceiling(t.Report.Poses * PiMicrosecondsPerPose / 1000.0 / (Dt * 1000))
+                : 1;
+        // And the worker with nothing asked of it fills the table of turns at the Pi's speed.
+        if (_planner != null && piTime) _planner.FillPosesPerFix = Dt * 1e6 / PiMicrosecondsPerPose;
         _case = c; _table = table; _judge = new TurnJudge(c.Inputs);
         var rig = c.Rig;
         var cfg = new ConfigurationStore();
@@ -124,6 +146,8 @@ public sealed class PipelineWalk
         cfg.Tool.Overlap = 0; cfg.Tool.IsToolFrontFixed = false; cfg.Tool.IsToolRearFixed = true;
         cfg.Tool.IsToolTrailing = false; cfg.Tool.IsToolTBT = false; cfg.Tool.WorkingPointFromHitch = 0;
         cfg.Guidance.UTurnRadius = rig.Radius; cfg.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
+        // The landing room is the Extension: the app's planner has the room the case (and the walk's judge) has.
+        cfg.Guidance.UTurnExtension = c.Inputs.Settings.LandingRoom;
         cfg.Guidance.UTurnStyle = 0;
         cfg.Connections.IsDualGps = true; cfg.Connections.AutoDualFix = false;
 
@@ -141,9 +165,9 @@ public sealed class PipelineWalk
             new YouTurnGuidanceService(),
             new YouTurnStateMachine(new YouTurnCreationService(NullLogger<YouTurnCreationService>.Instance, offset, cfg),
                 new YouTurnPathingService(NullLogger<YouTurnPathingService>.Instance, cfg),
-                _said, cfg),
+                NullLogger<YouTurnStateMachine>.Instance, cfg),
             Substitute.For<IAudioService>(), _intents, new GpsHeadingFusionService(cfg),
-            NullLogger<GpsPipelineService>.Instance, cfg, new PositionEstimator(), _planner);
+            _said, cfg, new PositionEstimator(), _planner);
         _pipeline.SetLocalPlane(_plane);
         _pipeline.SynchronousMode = true;
         _pipeline.CycleCompleted += r => _last = r;
@@ -176,10 +200,12 @@ public sealed class PipelineWalk
     /// <summary>Walks a case from a stretch, the work going <paramref name="across"/> (+1 / -1: to higher or lower passes).
     /// With <paramref name="byHand"/> false the walk ends where it would first go on by hand.</summary>
     /// <param name="planner">The app with the search planner switched on, in place of the present method.</param>
+    /// <param name="kmh">The walk's speed.</param>
+    /// <param name="piTime">Each planner answer comes as many fixes after it was asked as its search would take on the Pi 4B.</param>
     public static PipelineWalkResult Run(CorpusCase c, ITurnPlanner table, StretchId start, Along way, int across, bool byHand = true,
-        bool keepPaths = false, bool planner = false)
+        bool keepPaths = false, bool planner = false, double kmh = 9, bool piTime = false)
     {
-        var walk = new PipelineWalk(c, table, planner) { _keepPaths = keepPaths };
+        var walk = new PipelineWalk(c, table, planner, kmh, piTime) { _keepPaths = keepPaths };
         try { return walk.Walk(start, way, across, byHand); }
         finally { walk._pipeline.Stop(); walk._gps.Stop(); walk._planner?.Dispose(); }
     }
@@ -187,12 +213,13 @@ public sealed class PipelineWalk
     /// <param name="standing">The tractor standing (speed 0): put on a pass, it is lined up and AutoSteer engaged.</param>
     private GpsCycleResult Cycle(double e, double n, double h, bool standing = false)
     {
+        _planner?.NextFix();
         _tool.Update(new Vec3(e, n, h), h);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(n, e));
         double deg = h * 180 / Math.PI; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
         {
-            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : SpeedKmh / 3.6 },
+            CurrentPosition = new Position { Latitude = w.Latitude, Longitude = w.Longitude, Easting = e, Northing = n, Heading = deg, Speed = standing ? 0 : _kmh / 3.6 },
             FixQuality = 4, HasDualHeading = true, ImuHeading = deg, ImuValid = true,
             SentenceType = GpsSentenceType.Simulator, IsValid = true,
         });
@@ -239,6 +266,8 @@ public sealed class PipelineWalk
 
         // The tractor put on a stretch's first metre, AutoSteer off for three fixes (the guidance takes the nearest pass),
         // then on, the U-turn arrow to the side the work goes.
+        TurnTable? Turns() => (_planner?.Planner as TurnPlanner)?.Turns;
+
         void PutOn(Stretch s, Along w)
         {
             _pipeline.SetAutoSteerEngaged(false);
@@ -274,6 +303,8 @@ public sealed class PipelineWalk
         string? lastNote = null; int c = 0;
         int sinceEvent = 0, turnCycles = 0;
         IReadOnlyList<Vec3>? turnPath = null; int turnFrom = pass; Along turnWay = way; Vec3 turnPose = default;
+        // How each turn is driven (PipelineTurn): since the landing before, off the line where it began, off its path, the fence.
+        double sinceLanding = double.NaN, drivenSince = double.NaN, offAtStart = 0, degreesOffAtStart = 0, offPathMost = 0, fenceLeast = 0; int turnProgress = 0;
         // Where the tractor was when the turn now planned was first planned: the judge's "behind the tractor" is from there.
         Vec3? plannedAt = null;
 
@@ -313,9 +344,10 @@ public sealed class PipelineWalk
             res.Steps.Add(new WalkStep(from, fromWay, best.Id, bestWay, true, why));
             toldOn = null;
             res.Events.Add(FormattableString.Invariant($"{c} HAND from {on} at {e:F1},{n:F1} to {best.Id} {bestWay}: {why}"));
+            if (Turns() is { } tt) res.Events.Add(FormattableString.Invariant($"{c} TABLE {tt.Count} ends, {tt.Hits} answered from it, searched: {tt.Missed.NotThere} not there, {tt.Missed.QuickFoundNone} quick found none, {tt.Missed.Later} later; filled {tt.Filled}"));
             done.Add(best.Id);
             PutOn(best, bestWay);
-            executing = false; told = false; sinceEvent = 0; turnCycles = 0; plannedAt = null;
+            executing = false; told = false; sinceEvent = 0; turnCycles = 0; plannedAt = null; sinceLanding = double.NaN;
             return true;
         }
 
@@ -345,6 +377,10 @@ public sealed class PipelineWalk
             }
             var yt = r.YouTurn;
             bool nowExecuting = yt?.IsExecuting == true;
+            // Just landed (the planner's drive): the turn says the stretch and the way until the tractor is on its new
+            // pass and aligned with it. The turn completes where it lands, the tractor still coming round, so neither
+            // is read from its position and heading.
+            var landed = _pipeline.PlannerDrive?.Landed;
             double fd = _judge.FenceDistance(e, n), od = _judge.ObstacleDistance(e, n);
 
             if (!nowExecuting && yt?.TurnPath is { Count: > 2 }) plannedAt ??= new Vec3(e, n, h);
@@ -358,14 +394,20 @@ public sealed class PipelineWalk
                 while (first < path.Count - 3 && (path[first].Easting - e) * Math.Sin(h) + (path[first].Northing - n) * Math.Cos(h) < 0) first++;
                 turnPath = first == 0 ? path : path.Skip(first).ToList();
                 turnFrom = pass; turnWay = WayOn(pass, e, n, h); turnPose = new Vec3(e, n, h); turnCycles = 0;
+                var leg = turnPath[0];
+                offAtStart = Math.Abs((e - leg.Easting) * Math.Cos(leg.Heading) - (n - leg.Northing) * Math.Sin(leg.Heading));
+                degreesOffAtStart = Math.Abs(Math.IEEERemainder(h - leg.Heading, 2 * Math.PI)) * 180 / Math.PI;
+                drivenSince = sinceLanding; offPathMost = 0; fenceLeast = fd; turnProgress = 0;
                 res.Events.Add(FormattableString.Invariant($"{c} TURN starts pass {pass} {turnWay} at {e:F1},{n:F1}"));
                 plannedAt = null;
             }
             if (executing && !nowExecuting && turnPath != null && _pipeline.IsAutoSteerEngaged)
             {
                 int to = r.Guidance?.HowManyPathsAway ?? pass;
-                var landWay = WayOn(to, e, n, h);
-                var onto = StretchAt(to, landWay, e, n);
+                var landWay = landed is { } l1 && l1.Stretch.Pass == to ? l1.Way : WayOn(to, e, n, h);
+                var onto = landed is { } l2 && l2.Stretch.Pass == to
+                    ? _table.Stretches(to).FirstOrDefault(s => s.Id == l2.Stretch)
+                    : StretchAt(to, landWay, e, n);
                 // The planner turns between two short stretches on purpose (each too short to land with room): the
                 // plain walk's judge excuses those, and so does this one with the planner on.
                 var fromStretch = StretchAt(turnFrom, turnWay, turnPose.Easting, turnPose.Northing);
@@ -377,30 +419,51 @@ public sealed class PipelineWalk
                 var runs = _planner != null && fromStretch != null && onto != null ? JudgedTurn.ShortRuns(fromStretch, turnWay, onto, landWay) : null;
                 var verdict = _judge.Judge(new JudgedTurn(turnPath, turnFrom, turnWay, to, landWay, turnPose, runs));
                 res.Turns.Add(new PipelineTurn(turnFrom, turnWay, to, landWay, onto?.Id, ontoWorked, verdict)
-                    { Path = _keepPaths ? turnPath : null, PlannedAt = turnPose });
+                    { Path = _keepPaths ? turnPath : null, PlannedAt = turnPose, SinceLanding = drivenSince, OffAtStart = offAtStart,
+                      DegreesOffAtStart = degreesOffAtStart, OffPathMost = offPathMost, FenceLeast = fenceLeast });
+                sinceLanding = 0;
                 // As the view model does when a turn completes: the pass it landed on is the track's pass.
                 _pipeline.SetActiveTrack(_track, to, 0);
-                turnPath = null; told = false; sinceEvent = 0;
+                // What is told on this fix is of the end the turn leads to.
+                turnPath = null; told = r.YouTurnNotice is { Length: > 0 }; sinceEvent = 0;
                 res.Events.Add(FormattableString.Invariant($"{c} TURN done onto pass {to} {landWay} at {e:F1},{n:F1}"));
             }
             executing = nowExecuting;
+            if (executing && turnPath != null)
+            {
+                // The tractor's place on the path, looked for a little ahead of the last (a path may cross itself).
+                int last = Math.Min(turnPath.Count - 1, turnProgress + 40); double best = double.MaxValue;
+                for (int i = turnProgress; i <= last; i++)
+                {
+                    double d = (turnPath[i].Easting - e) * (turnPath[i].Easting - e) + (turnPath[i].Northing - n) * (turnPath[i].Northing - n);
+                    if (d < best) { best = d; turnProgress = i; }
+                }
+                // Off the path is to its side at that place: the way along it (before its first point, between two
+                // points) is not off it.
+                var near = turnPath[turnProgress];
+                double side = Math.Abs((e - near.Easting) * Math.Cos(near.Heading) - (n - near.Northing) * Math.Sin(near.Heading));
+                offPathMost = Math.Max(offPathMost, side); fenceLeast = Math.Min(fenceLeast, fd);
+            }
+            else if (_pipeline.IsAutoSteerEngaged) sinceLanding += Step;
             if (!executing && r.Guidance is { } g)
             {
-                pass = g.HowManyPathsAway; way = WayOn(pass, e, n, h);
+                pass = g.HowManyPathsAway; way = landed is { } l3 && l3.Stretch.Pass == pass ? l3.Way : WayOn(pass, e, n, h);
             }
+            // The stretch the tractor is on: the one just landed on, or where it is.
+            StretchId? onNow = landed is { } l4 && l4.Stretch.Pass == pass ? l4.Stretch : StretchAt(pass, way, e, n, onIt: true)?.Id;
 
             // Told there is no turn (with the planner): the operator takes over at the end of the stretch the tractor is
             // on, or at once on none, as the plain walk goes on by hand from the end of a stretch with no turn. Leaving
             // the stretch told of is looked at first: the app may tell of the next stretch's end on that same fix.
             if (executing) toldOn = null;
-            if (toldOn is { } left && StretchAt(pass, way, e, n, onIt: true)?.Id != left)
+            if (toldOn is { } left && onNow != left)
             {
                 if (GoByHand("told: " + toldNote, left, toldWay)) continue;
                 break;
             }
             if (_planner != null && r.YouTurnNotice is { Length: > 0 } && !executing)
             {
-                toldOn = StretchAt(pass, way, e, n, onIt: true)?.Id; toldWay = way; toldNote = lastNote;
+                toldOn = onNow; toldWay = way; toldNote = lastNote;
                 res.Events.Add(FormattableString.Invariant($"{c} TOLD taken for {(toldOn?.ToString() ?? "no stretch")} {toldWay}"));
                 if (toldOn == null) { if (GoByHand("told: " + toldNote)) continue; break; }
             }
@@ -452,6 +515,7 @@ public sealed class PipelineWalk
             for (int k = pr.Lowest; k <= pr.Highest; k++)
                 foreach (var q in _table.Stretches(k))
                     if (metres.GetValueOrDefault(q.Id) < Math.Min(5, q.Length - 1)) res.Unworked.Add(q.Id);
+        if (Turns() is { } table) res.Events.Add(FormattableString.Invariant($"{c} TABLE {table.Count} ends, {table.Hits} answered from it, searched: {table.Missed.NotThere} not there, {table.Missed.QuickFoundNone} quick found none, {table.Missed.Later} later; filled {table.Filled}"));
         res.Cycles = cycleMs.Count;
         if (cycleMs.Count > 0)
         {
@@ -462,15 +526,18 @@ public sealed class PipelineWalk
     }
 }
 
-/// <summary>What the state machine logs about the planner's turns (each candidate asked and its answer), kept for the
-/// walk's events: where a turn was asked from is where the two walks may part.</summary>
-internal sealed class StateMachineLog : Microsoft.Extensions.Logging.ILogger<YouTurnStateMachine>
+/// <summary>What the planner's drive logs about its turns (each candidate asked and its answer; the cycle's log), kept
+/// for the walk's events: where a turn was asked from is where the two walks may part.</summary>
+internal sealed class StateMachineLog : Microsoft.Extensions.Logging.ILogger<GpsPipelineService>
 {
     public List<string> Lines { get; } = new();
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
     public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
     public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? ex, Func<TState, Exception?, string> format)
     {
+        // The cycle logs much else: only the drive's lines are put into words.
+        if (state is IReadOnlyList<KeyValuePair<string, object?>> { Count: > 0 } values
+            && values[^1].Value is string template && !template.StartsWith("[YouTurn] ", StringComparison.Ordinal)) return;
         string line = format(state, ex);
         if (line.StartsWith("[YouTurn] Planner", StringComparison.Ordinal)) Lines.Add(line);
     }

@@ -156,4 +156,6 @@ if (typeof CanvasKitInit === 'function') {
 // then every minute, so a reconnected or long-running page is current too.
 setTimeout(sendClientDiag, 10000);
 setInterval(sendClientDiag, 60000);
+// The U-turn settings' count of pass ends with no automatic turn, while those settings are open (cfg-controls.js).
+setInterval(uturnAdvice, 3000);
 skFrame();

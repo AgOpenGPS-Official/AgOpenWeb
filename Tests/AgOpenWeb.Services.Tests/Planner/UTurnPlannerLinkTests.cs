@@ -144,13 +144,15 @@ public class UTurnPlannerLinkTests
         var link = h.Pipeline.PlannerLink!;
         var here = link.Here!;
         var to = made.Stretches(HotPathHarness.Pass + 1)[0];
-        var request = new TurnRequest(made.PointOn(HotPathHarness.Pass, here.S, Along.WithTrack), here.Stretch!.Value, Along.WithTrack, to.Id, Along.AgainstTrack);
+        var request = new TurnRequest(here.Stretch!.Value, Along.WithTrack, to.Id, Along.AgainstTrack, here.S + TurnAsk.Ahead);
         var question = link.Ask(request);
         Assert.That(Until(() => question.Answer).Path, Is.Not.Null);
         Assert.That(link.Question, Is.SameAs(question));
 
         planner.HoldWorker();
-        var second = link.Ask(request);
+        // A turn that must leave later than the one found is searched (the same asked again is answered from the
+        // planner's table of turns, with nothing to call off).
+        var second = link.Ask(request with { NotBefore = question.Answer!.LeavesAt + 1 });
         Assert.That(question.IsDone, Is.True, "the first is answered and kept as it was");
         h.Pipeline.SetActiveTrack(h.Track, HotPathHarness.Pass, 0.3);
         h.Drive(130, 131);

@@ -162,21 +162,26 @@ public sealed record FirstSide(int Across, double GroundHigher, double GroundLow
 
 // ── Question 4: a turn ──────────────────────────────────────────────────────────────────────────
 
-/// <summary>A turn asked for: from the tractor on one stretch onto another.</summary>
-/// <param name="Pose">Where the tractor is (heading in radians, clockwise from north).</param>
-/// <param name="From">The stretch it is on.</param>
-/// <param name="Way">The way it drives it.</param>
+/// <summary>A turn asked for: from the end of one stretch onto another. The turn belongs to the end, not to
+/// where the tractor is: the same end has the same turn whoever asks and from where
+/// (<see cref="TurnPlanner.Turn"/>).</summary>
+/// <param name="From">The stretch driven.</param>
+/// <param name="Way">The way it is driven.</param>
 /// <param name="To">The stretch to land on.</param>
 /// <param name="LandWay">The way that stretch is then driven. The same pass and the same way is a
 /// turn round an obstacle.</param>
+/// <param name="NotBefore">The turn leaves the pass no earlier than this many metres along it: ahead of the
+/// tractor by what it needs. Null: anywhere on the stretch.</param>
 /// <param name="MaxPoses">This question's budget, when not <see cref="SearchOptions.MaxPoses"/>.</param>
-public sealed record TurnRequest(Vec3 Pose, StretchId From, Along Way, StretchId To, Along LandWay, int? MaxPoses = null);
+public sealed record TurnRequest(StretchId From, Along Way, StretchId To, Along LandWay, double? NotBefore = null, int? MaxPoses = null);
 
 /// <summary>A manual turn asked for: from where the tractor is now, to one side.</summary>
 /// <param name="Pass">The pass the tractor is on.</param>
 /// <param name="Across">+1 to turn towards higher pass numbers, -1 towards lower.</param>
 /// <param name="PassesOver">How many passes over the turn lands (the skip + 1).</param>
-public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, int? MaxPoses = null);
+/// <param name="Ahead">How far ahead of the tractor the turn leaves the pass, metres: what the tractor drives in
+/// the answer time allowed (<see cref="SearchOptions.DrivenInAnswerTime"/>).</param>
+public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, double Ahead, int? MaxPoses = null);
 
 /// <summary>Why there is no turn.</summary>
 public enum RefusalReason

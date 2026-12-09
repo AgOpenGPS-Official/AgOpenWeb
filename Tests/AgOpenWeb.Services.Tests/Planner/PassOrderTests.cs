@@ -158,7 +158,7 @@ public class PassOrderTests
         var done = planner.Next(new StretchId(5, 1), Along.WithTrack, mode, new DriveState(new HashSet<StretchId> { new(5, 0), new(5, 1) }, +1));
         Assert.That(done.Candidates[0].Stretch.Pass, Is.Not.EqualTo(5));
         // And the turn itself is there to be had.
-        var turn = planner.Turn(new TurnRequest(planner.PointOn(5, 40, Along.WithTrack), new StretchId(5, 0), Along.WithTrack, first.Candidates[0].Stretch, first.Candidates[0].Way));
+        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(5, 40, Along.WithTrack), new StretchId(5, 0), Along.WithTrack, first.Candidates[0].Stretch, first.Candidates[0].Way));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
     }
 

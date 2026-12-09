@@ -44,7 +44,7 @@ public class PresentOutcomeTests
         var planner = Make(Square(100), North, 8, offset, 6, 2);
         var from = planner.PointOn(0, 20, Along.WithTrack);
         Assert.That(from.Easting, Is.EqualTo(4 - offset).Within(1e-9), "the tractor steers beside the pass, the tool on it");
-        var turn = planner.ManualTurn(new ManualTurnRequest(from, 0, Along.WithTrack, across, 1));
+        var turn = planner.ManualTurn(new ManualTurnRequest(from, 0, Along.WithTrack, across, 1, TurnAsk.Ahead));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
         Assert.That(turn.Path![^1].Easting, Is.EqualTo(endsAt).Within(0.05));
         Assert.That(Math.Abs(Math.IEEERemainder(turn.Path[^1].Heading - Math.PI, 2 * Math.PI)), Is.LessThan(0.01), "heading back");
@@ -56,7 +56,7 @@ public class PresentOutcomeTests
         var planner = Make(Square(60), North, 3, offset, 6, 2);
         var way = north ? Along.WithTrack : Along.AgainstTrack;
         var back = north ? Along.AgainstTrack : Along.WithTrack;
-        var turn = planner.Turn(new TurnRequest(planner.PointOn(0, 20, way), new StretchId(0, 0), way, new StretchId(1, 0), back));
+        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(0, 20, way), new StretchId(0, 0), way, new StretchId(1, 0), back));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
         var end = turn.Path![^1];
         var place = planner.Locate(new Vec2(end.Easting, end.Northing), 1, back);
@@ -106,8 +106,8 @@ public class PresentOutcomeTests
         // A turn is onto a stretch the way it may be driven.
         var from = planner.Stretches(-1).Single();
         var here = planner.PointOn(-1, 40, Along.AgainstTrack);
-        Assert.That(planner.Turn(new TurnRequest(here, from.Id, Along.AgainstTrack, north.Id, Along.WithTrack)).Path, Is.Not.Null);
-        Assert.That(planner.Turn(new TurnRequest(here, from.Id, Along.AgainstTrack, north.Id, Along.AgainstTrack)).Refusal?.Reason, Is.EqualTo(RefusalReason.PassNotInField));
+        Assert.That(planner.Turn(TurnAsk.From(planner, here, from.Id, Along.AgainstTrack, north.Id, Along.WithTrack)).Path, Is.Not.Null);
+        Assert.That(planner.Turn(TurnAsk.From(planner, here, from.Id, Along.AgainstTrack, north.Id, Along.AgainstTrack)).Refusal?.Reason, Is.EqualTo(RefusalReason.PassNotInField));
 
         // The order offers each the way it may be driven, and ground worked one way is worked the other.
         var mode = new TurnMode(TurnOrder.Normal);
@@ -198,12 +198,12 @@ public class PresentOutcomeTests
         Assert.That(next.End, Is.EqualTo(OrderEnd.None), "not the end of the field");
         var first = next.Candidates[0];
         Assert.That(first.Stretch.Pass, Is.LessThan(6), "west, onto a pass with room: no pass to the east can be landed on at this end");
-        var turn = planner.Turn(new TurnRequest(planner.PointOn(6, from.From + 10, Along.AgainstTrack), from.Id, Along.AgainstTrack, first.Stretch, first.Way));
+        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(6, from.From + 10, Along.AgainstTrack), from.Id, Along.AgainstTrack, first.Stretch, first.Way));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
         // The short pieces come after, and asked for, the reason is the present method's: how much there is, how much is needed.
         var shortOne = next.Candidates.First(c => c.Stretch.Pass > 6);
         Assert.That(next.Candidates.ToList().IndexOf(shortOne), Is.GreaterThan(0));
-        var refused = planner.Turn(new TurnRequest(planner.PointOn(6, from.From + 10, Along.AgainstTrack), from.Id, Along.AgainstTrack, shortOne.Stretch, shortOne.Way));
+        var refused = planner.Turn(TurnAsk.From(planner, planner.PointOn(6, from.From + 10, Along.AgainstTrack), from.Id, Along.AgainstTrack, shortOne.Stretch, shortOne.Way));
         Assert.That(refused.Refusal?.Reason, Is.EqualTo(RefusalReason.NoRoomToLand));
         Assert.That(refused.Refusal!.Have, Is.InRange(1, 20));
         Assert.That(refused.Refusal.Needed, Is.EqualTo(20));
@@ -221,7 +221,7 @@ public class PresentOutcomeTests
         TurnAnswer Turn(int from, int to)
         {
             var st = NorthOf(from);
-            return planner.Turn(new TurnRequest(planner.PointOn(from, st.From + 1, Along.WithTrack), st.Id, Along.WithTrack, NorthOf(to).Id, Along.AgainstTrack));
+            return planner.Turn(TurnAsk.From(planner, planner.PointOn(from, st.From + 1, Along.WithTrack), st.Id, Along.WithTrack, NorthOf(to).Id, Along.AgainstTrack));
         }
         var widening = Turn(9, 8);
         Assert.That(widening.Path, Is.Not.Null, widening.Refusal?.Sentence());
@@ -254,7 +254,7 @@ public class PresentOutcomeTests
     {
         var st = planner.Stretches(from)[0];
         var back = way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
-        return planner.Turn(new TurnRequest(planner.PointOn(from, (st.From + st.To) / 2, way), st.Id, way, planner.Stretches(to)[0].Id, back));
+        return planner.Turn(TurnAsk.From(planner, planner.PointOn(from, (st.From + st.To) / 2, way), st.Id, way, planner.Stretches(to)[0].Id, back));
     }
 
     [TestCase("issue694_open_curve_field.json", 9, 10)]      // the opening is turned at like a headland, at both ends

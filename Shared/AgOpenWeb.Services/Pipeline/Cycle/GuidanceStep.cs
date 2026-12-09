@@ -387,6 +387,8 @@ internal sealed class GuidanceStep
             }
             else
             {
+                // No turn followed: the next one is followed from its start.
+                _turnFollowed = null;
                 // Normal track guidance
                 var guidanceResult = CalculateTrackGuidance(
                     pos, track!, passNumber, nudgeOffset, driftedEasting, driftedNorthing, headingRad,
@@ -945,6 +947,12 @@ internal sealed class GuidanceStep
         return (nearestPass, resultTrack, xte, onReference);
     }
 
+    /// <summary>The turn path being followed and how far along it the tractor has come (the index of its nearest
+    /// point): the follower looks for the tractor from there on, as a path that comes back over itself needs.
+    /// The cycle's, as the rest of this step's state.</summary>
+    private List<Vec3>? _turnFollowed;
+    private int _turnProgress;
+
     /// <summary>
     /// Calculate YouTurn path-following guidance. Returns null if no path.
     /// Tuple includes diagnostic fields (anchor indices, anti-tangent guard
@@ -957,6 +965,8 @@ internal sealed class GuidanceStep
         CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse)
     {
         if (turnPath.Count == 0) return null;
+        // Another turn's path: followed from its start.
+        if (!ReferenceEquals(turnPath, _turnFollowed)) { _turnFollowed = turnPath; _turnProgress = 0; }
 
         var config = _configStore;
         double headingRad = currentPosition.Heading * Math.PI / 180.0;
@@ -988,10 +998,12 @@ internal sealed class GuidanceStep
             FixHeading = headingRad,
             AvgSpeed = speedKmh,
             IsReverse = isReverse,
-            UTurnStyle = config.Guidance.UTurnStyle
+            UTurnStyle = config.Guidance.UTurnStyle,
+            Progress = _turnProgress
         };
 
         var output = _youTurnGuidanceService.CalculateGuidance(input);
+        _turnProgress = output.Progress;
 
         if (output.IsTurnComplete)
             return (0, 0, 0, 0, true, 0, 0, 0, false);

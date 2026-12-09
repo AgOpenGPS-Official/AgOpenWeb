@@ -35,6 +35,8 @@ public sealed record DrivenTurn(int From, int To, double PathEndHeading)
     public double? PassHeadingAfter { get; set; }
     /// <summary>Whether the operator was told anything in the fix the turn completed.</summary>
     public string? NoticeAtCompletion { get; init; }
+    /// <summary>Whether, in the fix the turn completed, the end it led to had its answer: a turn planned, or none and why.</summary>
+    public bool EndAnsweredAtCompletion { get; init; }
 }
 
 /// <summary>
@@ -47,6 +49,8 @@ public sealed class PlannedTurnRig : IDisposable
 {
     private const double Wheelbase = 2.9, SpeedKmh = 9, Dt = 0.1, Hitch = 1.0, Headland = 16;
     private static readonly double Step = SpeedKmh / 3.6 * Dt;
+    /// <summary>How far ahead of the tractor a turn asked at the rig's speed leaves its pass: what it drives in the answer time allowed.</summary>
+    public static double Ahead => SearchOptions.DrivenInAnswerTime(SpeedKmh / 3.6);
 
     private readonly GpsService _gps;
     private readonly GpsPipelineService _pipeline;
@@ -93,12 +97,17 @@ public sealed class PlannedTurnRig : IDisposable
     /// time); false, on its own worker, as in the app, and its answers come on a later fix.</param>
     /// <param name="stanley">Steer with Stanley in place of pure pursuit.</param>
     /// <param name="configure">Settings of the operator's, set before the planner is made.</param>
-    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false, Action<ConfigurationStore>? configure = null)
+    /// <param name="fixesToAnswer">With <paramref name="inline"/>: every answer comes this many fixes after its search
+    /// began, one search at a time, as from the planner's worker on slow hardware.</param>
+    /// <param name="fillPosesPerFix">With <paramref name="fixesToAnswer"/>: the poses of the table's filling the worker
+    /// has time for in a fix with nothing asked; 0, the table is not filled ahead.</param>
+    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false, Action<ConfigurationStore>? configure = null, int fixesToAnswer = 0, double fillPosesPerFix = 0)
     {
         Case = c;
         _service = inline
             ? new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true)
             : new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        if (inline && fixesToAnswer > 0) { _service.FixesToAnswer = _ => fixesToAnswer; _service.FillPosesPerFix = fillPosesPerFix; }
         _judge = new TurnJudge(c.Inputs);
         var rig = c.Rig;
         var cfg = new ConfigurationStore();
@@ -210,7 +219,7 @@ public sealed class PlannedTurnRig : IDisposable
         {
             var a = _drivenPath[^2]; var b = _drivenPath[^1];
             Turns.Add(new DrivenTurn(_fromPass, r.Guidance?.HowManyPathsAway ?? _fromPass, Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing))
-                { NoticeAtCompletion = r.YouTurnNotice });
+                { NoticeAtCompletion = r.YouTurnNotice, EndAnsweredAtCompletion = _pipeline.PlannerDrive?.End is { } end && end != EndOutcome.Asking });
             _drivenPath = null;
             _sinceCompleted = 0;
         }
@@ -291,6 +300,7 @@ public sealed class PlannedTurnRig : IDisposable
 
     private GpsCycleResult Cycle()
     {
+        if (_service.FixesToAnswer != null) _service.NextFix();
         _tool.Update(new Vec3(_e, _n, _h), _h);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(_n, _e));
         double deg = _h * 180 / Math.PI % 360; if (deg < 0) deg += 360;

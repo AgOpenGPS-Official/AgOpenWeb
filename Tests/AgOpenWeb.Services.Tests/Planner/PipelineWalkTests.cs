@@ -26,6 +26,11 @@ public class PipelineWalkTests
         public bool? Repeats { get; set; }
     }
 
+    /// <summary>WALK_KMH: the walks' speed (9 km/h unless set). WALK_PI=1: each planner answer comes the fixes its search
+    /// takes on the Pi 4B (<see cref="PipelineWalk.PiMicrosecondsPerPose"/>).</summary>
+    private static double Kmh => double.TryParse(Environment.GetEnvironmentVariable("WALK_KMH"), NumberStyles.Float, CultureInfo.InvariantCulture, out double k) ? k : 9;
+    private static bool PiTime => Environment.GetEnvironmentVariable("WALK_PI") == "1";
+
     /// <summary>About how much pass a case has: the fence's area over the tool's width. Only to start the big walks first.</summary>
     private static double Size(CorpusCase c)
     {
@@ -46,7 +51,7 @@ public class PipelineWalkTests
             foreach (var line in File.ReadLines(Path.Combine(dir, "walks.tsv")).Skip(1)) done.Add(line.Split('\t')[0]);
         // The biggest first, so the longest walks do not finish alone at the end. WALK_IDS (cases separated by ';') walks
         // only those.
-        var cases = PlannerCorpus.Cases().Where((_, i) => i % every == offset).Where(c => !done.Contains(c.Id))
+        var cases = PlannerCorpus.AllCases().Where((_, i) => i % every == offset).Where(c => !done.Contains(c.Id))
             .Where(c => Environment.GetEnvironmentVariable("WALK_IDS") is not { Length: > 0 } ids || ids.Split(';').Contains(c.Id)).OrderByDescending(Size).ToList();
         Console.WriteLine($"{cases.Count} walks to go ({done.Count} already in {dir})");
         var all = new System.Collections.Concurrent.ConcurrentBag<Walked>();
@@ -67,7 +72,7 @@ public class PipelineWalkTests
             if (WalkStart(table) is not { } start) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             PipelineWalkResult r;
-            try { r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: planner); }
+            try { r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: planner, kmh: Kmh, piTime: PiTime); }
             catch (Exception ex) { r = new PipelineWalkResult { End = "threw " + ex.GetType().Name + ": " + ex.Message }; }
             double ms = sw.Elapsed.TotalMilliseconds;
             var plain = planner ? PlainWalk.Run(table, start.Id, Along.WithTrack, c.Mode, across: +1, byHand: true) : null;
@@ -86,10 +91,10 @@ public class PipelineWalkTests
         int again = int.TryParse(Environment.GetEnvironmentVariable("WALK_AGAIN"), out int k) ? k : 20;
         foreach (var w in all.Where(w => w.Divergence is { Explained: null }).OrderBy(w => w.Id, StringComparer.Ordinal).Take(again))
         {
-            var c = PlannerCorpus.Cases().First(x => x.Id == w.Id);
+            var c = PlannerCorpus.AllCases().First(x => x.Id == w.Id);
             var table = TurnPlanner.Make(c.Inputs);
             var start = WalkStart(table)!;
-            var second = WalkComparison.First(table, w.Plain!, PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: true));
+            var second = WalkComparison.First(table, w.Plain!, PipelineWalk.Run(c, table, start.Id, Along.WithTrack, across: +1, planner: true, kmh: Kmh, piTime: PiTime));
             w.Repeats = second is { } a && a.Same == w.Divergence!.Same && a.Piped == w.Divergence.Piped;
             if (dir != null) File.AppendAllLines(Path.Combine(dir, "again.tsv"), new[] { $"{w.Id}\t{w.Repeats}\t{second?.ToString() ?? "the same steps"}" });
         }
@@ -133,12 +138,12 @@ public class PipelineWalkTests
     [Test, Explicit("one walk, told in full: WALK_ID names the case, WALK_PLANNER=1 switches the planner on")]
     public void Tell()
     {
-        var c = PlannerCorpus.Cases().First(x => x.Id == (Environment.GetEnvironmentVariable("WALK_ID") ?? "Baetas|1 Principal AB 8 deg|3m-r6|soft|normal"));
+        var c = PlannerCorpus.AllCases().First(x => x.Id == (Environment.GetEnvironmentVariable("WALK_ID") ?? "Baetas|1 Principal AB 8 deg|3m-r6|soft|normal"));
         var table = TurnPlanner.Make(c.Inputs);
         var range = table.PassRange!.Value;
         bool planner = Environment.GetEnvironmentVariable("WALK_PLANNER") == "1";
         var start = WalkStart(table)!;
-        var r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, +1, keepPaths: true, planner: planner);
+        var r = PipelineWalk.Run(c, table, start.Id, Along.WithTrack, +1, keepPaths: true, planner: planner, kmh: Kmh, piTime: PiTime);
         if (planner)
             Console.WriteLine("against the plain walk: " + (WalkComparison.First(table, PlainWalk.Run(table, start.Id, Along.WithTrack, c.Mode, across: +1, byHand: true), r)?.ToString() ?? "the same steps"));
         foreach (var e in r.Events) Console.WriteLine("EVENT " + e);
@@ -146,6 +151,7 @@ public class PipelineWalkTests
         foreach (var t in r.Turns) Console.WriteLine(F($"TURN {t.From} {t.Way} -> {t.To} {t.LandWay} onto {t.Onto}{(t.OntoWorked ? " (worked)" : "")}: {t.Verdict.Length:F0} m, {t.Verdict}"));
         foreach (var h in r.HandMoves) Console.WriteLine(F($"HAND {h.From} -> {h.To}: {h.Why}"));
         foreach (var n in r.Notices) Console.WriteLine(F($"NOTICE {n.Value}x {n.Key}"));
+        if (r.Unworked.Count > 0) Console.WriteLine("never driven: " + string.Join("; ", r.Unworked));
         Console.WriteLine(F($"{r.Cycles} cycles, mean {r.CycleMeanMs:F2} ms, most {r.CycleMaxMs:F1} ms; driven {r.Metres:F0} m; unworked {r.Unworked.Count}; end {r.End}"));
     }
 
@@ -158,7 +164,7 @@ public class PipelineWalkTests
         // Baetas: put on pass after pass 6 m apart where no turn fits, the walk moved the tractor 6 m sideways in a fix.
         // The app's dual heading check reads a move under 10 m as travel: twice in a row it was 63° off the antenna's
         // heading and AutoSteer went off. A tractor does not move sideways; put on a pass, it stands while engaged.
-        var c = PlannerCorpus.Cases().Single(x => x.Id == "Baetas|1 Principal AB 8 deg|6m-r6|hard|normal");
+        var c = PlannerCorpus.AllCases().Single(x => x.Id == "Baetas|1 Principal AB 8 deg|6m-r6|hard|normal");
         var table = TurnPlanner.Make(c.Inputs);
         var r = PipelineWalk.Run(c, table, WalkStart(table)!.Id, Along.WithTrack, +1, planner: true);
         Assert.That(r.HandMoves.Where(h => h.Why.Contains("antenna")), Is.Empty);
@@ -169,7 +175,7 @@ public class PipelineWalkTests
     {
         foreach (var d in PlannerCorpus.AgOpenGpsDrives)
         {
-            var c = PlannerCorpus.Cases().First(x => x.Field.Name == d.Field && x.Field.Tracks[x.Track].Name == d.Track && x.Rig.Name == d.Rig && !x.Hard && x.ModeName == d.Mode);
+            var c = PlannerCorpus.AllCases().First(x => x.Field.Name == d.Field && x.Field.Tracks[x.Track].Name == d.Track && x.Rig.Name == d.Rig && !x.Hard && x.ModeName == d.Mode);
             // The farm fields went to AgOpenGPS as the spike had them: the fence only, without their obstacles.
             if (PlannerCorpus.Farm.Any(f => f.Name == c.Field.Name)) c = c with { Field = c.Field with { Obstacles = Array.Empty<IReadOnlyList<Models.Base.Vec2>>() } };
             var table = TurnPlanner.Make(c.Inputs);
@@ -234,8 +240,8 @@ public class PipelineWalkTests
         }
         // walks.tsv last: a walk in it is a walk whose other rows are written.
         Add("hand.tsv", "case\tfrom\tto\twhy", w.Result.HandMoves.Select(h => $"{w.Id}\t{h.From}\t{h.To}\t{h.Why}"));
-        Add("turns.tsv", "case\tfrom\tto\tjudged length m\ttimes the plain turn\tonto worked ground\tkeeps every rule\tverdict",
-            w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Verdict.Length:F1}\t{t.Verdict.TimesPlain:F2}\t{t.OntoWorked}\t{t.Verdict.Clean}\t{t.Verdict}")));
+        Add("turns.tsv", "case\tfrom\tto\tjudged length m\ttimes the plain turn\tonto worked ground\tkeeps every rule\tverdict\tsince landing m\toff at start m\tdegrees off at start\toff path most m\tfence least m",
+            w.Result.Turns.Select(t => F($"{w.Id}\t{t.From}\t{t.To}\t{t.Verdict.Length:F1}\t{t.Verdict.TimesPlain:F2}\t{t.OntoWorked}\t{t.Verdict.Clean}\t{t.Verdict}\t{t.SinceLanding:F1}\t{t.OffAtStart:F2}\t{t.DegreesOffAtStart:F1}\t{t.OffPathMost:F2}\t{t.FenceLeast:F2}")));
         Add("notices.tsv", "case\ttimes\tnotice", w.Result.Notices.Select(n => $"{w.Id}\t{n.Value}\t{n.Key}"));
         if (w.Plain != null)
         {

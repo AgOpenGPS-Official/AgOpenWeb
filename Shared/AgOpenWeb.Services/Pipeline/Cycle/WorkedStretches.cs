@@ -32,7 +32,7 @@ internal sealed class WorkedStretches
 
     /// <summary>What may be left of a worked stretch, metres: the landing room, and never more than
     /// half the stretch.</summary>
-    public static double LeftOver(Stretch s) => Math.Min(TurnSettings.DefaultLandingRoom, s.Length / 2);
+    public static double LeftOver(Stretch s, double landingRoom) => Math.Min(landingRoom, s.Length / 2);
 
     private ITurnPlanner? _planner;
     private readonly HashSet<StretchId> _worked = new();
@@ -144,7 +144,7 @@ internal sealed class WorkedStretches
         bool hasDriven = _driven.TryGetValue(s.Id, out var driven);
         int samples = (int)(s.Length / SampleSpacing) + 1;
         double step = samples > 1 ? s.Length / (samples - 1) : 0;
-        double allowed = LeftOver(s), left = 0;
+        double allowed = LeftOver(s, inputs.Settings.LandingRoom), left = 0;
         for (int i = 0; i < samples; i++)
         {
             double at = s.From + i * step;

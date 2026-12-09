@@ -88,7 +88,7 @@ public class PlannerCostTests
 
                 var pose = planner.PointOn(q.From.Pass, q.At, q.Way);
                 a0 = GC.GetAllocatedBytesForCurrentThread(); sw.Restart();
-                var turn = planner.Turn(new TurnRequest(pose, q.From, q.Way, q.To, q.LandWay));
+                var turn = planner.Turn(TurnAsk.From(planner, pose, q.From, q.Way, q.To, q.LandWay));
                 ms = sw.Elapsed.TotalMilliseconds; bytes = GC.GetAllocatedBytesForCurrentThread() - a0;
                 string answer = turn.Path is { } path
                     ? F($"{path.Count} points, {turn.Length:F2} m, leaves {turn.LeavesAt:F2}, lands {turn.LandsAt:F2}, ends {path[^1].Easting:F2} {path[^1].Northing:F2}, {turn.Report.Poses} poses")

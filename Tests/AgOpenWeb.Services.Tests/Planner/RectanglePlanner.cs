@@ -81,10 +81,11 @@ public sealed class RectanglePlanner : ITurnPlanner
         // The half circle's top comes the U-turn distance from the fence.
         double y0 = w > 0 ? _height - _d - _r : _d + _r;
         if (_fault == Fault.OverTheFence) y0 += w * (_d + 2);
-        if ((y0 - q.Pose.Northing) * w < 0) return TurnAnswer.Refused(new TurnRefusal(RefusalReason.TooLateToStart));
+        double from = q.NotBefore ?? (w > 0 ? 0 : _height);
+        if ((y0 - from) * w < 0) return TurnAnswer.Refused(new TurnRefusal(RefusalReason.TooLateToStart));
         double x0 = X(q.From.Pass), x1 = _fault == Fault.LandsBeside ? X(q.To.Pass) + a * 1.0 : X(q.To.Pass);
         var path = new List<Vec3>();
-        for (double y = q.Pose.Northing; (y0 - y) * w > 0.25; y += w * 0.5) path.Add(new Vec3(x0, y, w > 0 ? 0 : Math.PI));
+        for (double y = from; (y0 - y) * w > 0.25; y += w * 0.5) path.Add(new Vec3(x0, y, w > 0 ? 0 : Math.PI));
         // With the radius halved the two quarter circles are joined by a straight across.
         int n = (int)Math.Ceiling(Math.PI * r / 0.25);
         for (int i = 0; i <= n; i++)

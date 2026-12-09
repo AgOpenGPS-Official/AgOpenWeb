@@ -59,14 +59,15 @@ public sealed record PlannerRig(ToolGeometry Tool, double PassSpacing);
 /// (<c>UTurnDistanceFromBoundary</c>).</param>
 /// <param name="MaxTurnLength">The longest turn that is made, the whole turn in metres. A turn that
 /// would be longer is refused, with the length it needs.</param>
-/// <param name="LandingRoom">How much of a pass must lie ahead of where a turn lands on it.</param>
+/// <param name="LandingRoom">How much of a pass must lie ahead of where a turn lands on it: in the app the
+/// operator's Extension (<c>UTurnExtension</c>), which is the tool's.</param>
 public sealed record TurnSettings(
     double Radius,
     double DistanceFromBoundary,
     double MaxTurnLength,
     double LandingRoom = TurnSettings.DefaultLandingRoom)
 {
-    /// <summary>The 20 m of AgOpenGPS and of the present method.</summary>
+    /// <summary>The 20 m the Extension is installed with (AgOpenGPS's too), for a planner made without the app's settings.</summary>
     public const double DefaultLandingRoom = 20.0;
 
     /// <summary>Max Turn Length as installed: longer than any turn of the spike's 181,000 (the
@@ -87,11 +88,45 @@ public sealed record TurnSettings(
 /// <param name="StepLength">The length of one step of the search, metres.</param>
 /// <param name="BodyCost">A metre driven in the body of the field costs this many metres driven at
 /// its edge: a turn is made at the edge.</param>
+/// <param name="EarlyTurnCost">A metre of pass a turn gives up by turning early (leaving the stretch before its end, landing
+/// in from where the next is entered) costs a metre of turn while half of that stretch is still worked, and this many
+/// beyond. A plain turn in open ground gives up 10 to 20 m of the pass it leaves, which is the turn the operator
+/// expects and stays at its price; at a metre for a metre throughout, a turn gave up 18 m of a 20 m stretch to be
+/// 27 m shorter, and so along a whole row of them (Plans/UTURN_PLANNER_WIRING_PLAN.md, step 5).</param>
 public sealed record SearchOptions(
-    int MaxPoses = 5000,
+    int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
     double StepLength = 1.5,
-    double BodyCost = 3.0);
+    double BodyCost = 3.0,
+    double EarlyTurnCost = 3.0)
+{
+    /// <summary>
+    /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported
+    /// (the Pi 4B). One number: the budget is what fits in it (<see cref="DefaultMaxPoses"/>), and a distance that
+    /// depends on it is what the tractor drives in it (<see cref="DrivenInAnswerTime"/>), never metres of its own.
+    /// An answer that comes later is asked again from where the tractor then is. (A whole second was walked too:
+    /// at 18 km/h a turn asked at a landing could then not leave within 5 m of the tractor, and 159 turns of
+    /// 67,227 became moves by hand, for the one search in a hundred that takes longer than half a second.)
+    /// </summary>
+    public const double AnswerTime = 0.5;
+
+    /// <summary>
+    /// Poses a search expands in a second on the Pi 4B: 100 µs a pose, the 99th centile. Measured there on 825
+    /// searches of the corpus (~/planner-cost, 5 Dec 2026): 40 µs a pose at the median, 71 µs at the 90th centile,
+    /// 107 µs at the 99th; four searches were slower than 200 µs, all among Quinta Torta's obstacles with the 21 m
+    /// rig (to 437 µs: the longest search with a turn 0.9 s, the longest refusal 2.1 s). Half the searches take
+    /// under 30 ms, 99 in 100 under 0.32 s.
+    /// </summary>
+    public const double PiPosesPerSecond = 10000;
+
+    /// <summary>The budget: what the Pi searches in the answer time allowed. Counted in poses so that the same
+    /// question has the same answer on every machine.</summary>
+    public const int DefaultMaxPoses = (int)(AnswerTime * PiPosesPerSecond);
+
+    /// <summary>How far a tractor at this speed (m/s) drives in the answer time allowed, metres: how far ahead of
+    /// the tractor a turn asked now may first leave its pass.</summary>
+    public static double DrivenInAnswerTime(double metresPerSecond) => Math.Abs(metresPerSecond) * AnswerTime;
+}
 
 /// <summary>Everything a planner is made for. When any of it changes, a new planner is made.</summary>
 public sealed record PlannerInputs(

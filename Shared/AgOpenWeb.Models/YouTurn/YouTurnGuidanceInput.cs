@@ -15,6 +15,11 @@ namespace AgOpenWeb.Models.YouTurn
         // Turn path to follow
         public List<Vec3> TurnPath { get; set; } = new List<Vec3>();
 
+        /// <summary>How far along the path the tractor had come on the last fix: the index of the point nearest it then
+        /// (<c>YouTurnGuidanceOutput.Progress</c>), 0 on a turn's first fix. The nearest point is looked for round there.
+        /// Negative: not known (a caller that keeps nothing), and the whole path is searched.</summary>
+        public int Progress { get; set; } = -1;
+
         // Vehicle position
         public Vec3 PivotPosition { get; set; }      // For Pure Pursuit
         public Vec3 SteerPosition { get; set; }      // For Stanley

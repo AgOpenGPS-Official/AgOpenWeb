@@ -228,6 +228,10 @@ public sealed class RemoteServerHost
     }
     private Func<IsobusDto?>? _isobusProvider;
 
+    /// <summary>The U-turn planner's count of the field's pass ends with no turn, as JSON, for the U-turn settings
+    /// (<c>/uturn-advice.json</c>, asked by the page while those settings are open); null with no planner.</summary>
+    public Func<string?>? UturnAdviceProvider { get; set; }
+
     /// <summary>The field data card's numbers for the status frame (#321); null with no
     /// field open.</summary>
     public Func<FieldDataDto?>? FieldDataProvider
@@ -441,6 +445,11 @@ public sealed class RemoteServerHost
         // OOMs — so big PNGs are decoded in THIS (app) process (which already decodes
         // them for the native map) and re-encoded as a capped JPEG. Small images pass
         // through untouched. The client cache-busts with ?v=<version> on field change.
+        // The U-turn settings' count of pass ends with no automatic turn: asked while the settings are open, a few
+        // numbers that change when the planner is made again, so not in a frame every browser gets.
+        server.MapGet("/uturn-advice.json", () =>
+            SimpleWebServer.Response.Text(UturnAdviceProvider?.Invoke() ?? "{\"state\":\"none\"}", "application/json", noStore));
+
         server.MapGet("/backpic.png", () =>
         {
             var im = state.Field.Imagery;

@@ -505,7 +505,8 @@ be looked at at once (the one a turn is planned from). A new planner (another fi
 nudge, tool or setting) has other stretches: what was driven goes, and the map tells again.
 
 *2.3b, the automatic turns from the planner* (built). With the switch on, the cycle's U-turn step runs
-`YouTurnStateMachine.TickPlanned` (`YouTurnStateMachine.Planned.cs`) in place of the present
+`YouTurnStateMachine.TickPlanned` (`YouTurnStateMachine.Planned.cs`; since 2026-12-08 a class of its
+own, `PlannedDrive`, see [UTURN_PLANNER_WIRING_PLAN.md](UTURN_PLANNER_WIRING_PLAN.md)) in place of the present
 creation; the present code is not changed. At each end (a stretch and the way it is driven) it asks
 the four questions in every mode: where the stretch ends (the link's place), the first turn's side
 (once a track, then the operator's arrow), which stretch next with the stretches worked, and a turn
@@ -520,6 +521,8 @@ one in 119 of the corpus) and is now held by tests (`PlannedTurnTests`, in `Plan
   its new pass the wrong way. The path now goes on 10 m along the pass it lands on (never past the
   stretch), and a planner turn completes by the tractor's progress along its path (the nearest point
   looked for a little ahead of the last), since a U-turn's lead-out runs beside its start.
+  (Since step 4 of `Plans/UTURN_PLANNER_WIRING_PLAN.md` the lead-out is gone: the turn completes where it
+  lands, and the way and the stretch are the turn's until the tractor is aligned on its new pass.)
 - A turn's lead-out and landing are the planner's driving too: they count towards the stretches
   worked (`WorkedStretches.TurnDriven`); without them normal mode turned back onto worked passes.
 - The present method sounds "no U-turn" once until a turn is built; after a move by hand onto
@@ -555,7 +558,9 @@ it), from where the tractor joins the path, and it takes backing up. Tests, fail
 manual turns in a row; a turn joined 17 m along its path; 7 m backed up mid-turn (T8). If turns
 may not cross themselves, the follower is not changed.
 
-*Built: the tests; the follower is not changed.* The three findings were the spike's follower, which
+*Built: the tests; the follower is not changed.* (Changed since, 2026-12-08: it follows by the tractor's
+progress along the path; a turn of the planner's that crossed itself was driven off at 18 km/h. See the
+wiring plan, step 5.) The three findings were the spike's follower, which
 kept how far along a turn the tractor was and looked only ahead of it. The app's follower
 (`YouTurnGuidanceService`) keeps nothing: each fix it takes the nearest point of the whole path, and
 where two legs of the path come near each other, the one whose heading matches the tractor's (pure

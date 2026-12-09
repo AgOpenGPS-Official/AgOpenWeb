@@ -87,6 +87,65 @@ public class PlannedTurnTests
         Assert.That(rig.Turns.Select(t => t.NoticeAtCompletion).Where(n => n != null), Is.Empty, "nothing said as a turn completes");
     }
 
+    /// <summary>
+    /// The planner keeps the turns of its stretch ends and fills them in ahead, so the end a turn leads to has its
+    /// answer on the fix the turn lands. Searched only when the turn landed, with answers that take a second and a
+    /// half (a slow search on the Pi), the tractor was 4 m (9 km/h) or 8 m (18 km/h) along its new pass before it
+    /// had a turn or was told there was none: at 18 km/h a tenth of the moves by hand were ends passed before they
+    /// were answered.
+    /// </summary>
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|skip1")]
+    public void The_end_a_turn_leads_to_has_its_answer_when_the_turn_lands(string id)
+    {
+        using var rig = new PlannedTurnRig(Case(id), fixesToAnswer: 15, fillPosesPerFix: 800);
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        for (int i = 0; i < 200_000 && rig.Turns.Count < 10; i++)
+        {
+            var r = rig.Fix();
+            if (!rig.AutoSteerOn || (r.YouTurn?.IsExecuting != true && rig.FenceDistance < -5)) break;
+        }
+
+        Assert.That(rig.Turns, Has.Count.GreaterThanOrEqualTo(5), "turns driven");
+        Assert.That(rig.Turns.Where(t => !t.EndAnsweredAtCompletion).Select(t => $"pass {t.From} to {t.To}"), Is.Empty,
+            "turns that landed with the end ahead still to be answered");
+    }
+
+    /// <summary>
+    /// A pass with no turn at its end is told while the turn onto it is still driven, with the reason (the maintainer,
+    /// 2026-12-09: told early it is no surprise, and there is time to read why). Told only on the pass itself, a
+    /// short one left the operator a second or two.
+    /// </summary>
+    [Test]
+    public void A_pass_with_no_turn_at_its_end_is_told_while_the_turn_onto_it_is_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|1 Principal AB 162 deg|6m-r6|hard|normal"));
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        int ahead = 0, onThePass = 0, notices = 0;
+        bool toldInTurn = false;
+        for (int i = 0; i < 200_000 && rig.Turns.Count < 40 && onThePass == 0; i++)
+        {
+            int turns = rig.Turns.Count;
+            var r = rig.Fix();
+            if (!rig.AutoSteerOn || (r.YouTurn?.IsExecuting != true && rig.FenceDistance < -5)) break;
+            for (; notices < rig.Notices.Count; notices++)
+            {
+                string text = rig.Notices[notices].Text;
+                if (text.StartsWith("No U-turn at the end of the next pass")) { ahead++; toldInTurn = r.YouTurn?.IsExecuting == true; }
+                else if (text.StartsWith("No U-turn")) onThePass++;
+            }
+        }
+        Assert.That(onThePass, Is.EqualTo(1), "a pass with no turn at its end was reached: " + string.Join(" | ", rig.Notices.Select(n => n.Text)));
+        Assert.That(ahead, Is.EqualTo(1), "and was told ahead: " + string.Join(" | ", rig.Notices.Select(n => n.Text)));
+        Assert.That(toldInTurn, Is.True, "while the turn onto it was driven");
+    }
+
     /// <summary>The present method sounds "no U-turn" once until a turn is built. After a move by hand onto another
     /// pass with no turn either the operator heard nothing (I00 in the first walks): each end is told.</summary>
     [Test]
@@ -188,15 +247,21 @@ public class PlannedTurnTests
     /// the field on AutoSteer): put a metre into a short stretch, the tractor was past its end before every turn from it
     /// was asked. The end was settled there with "take over manually at the end of this pass", which was behind the
     /// tractor, and an obstacle a few metres ahead. Past the end, in a gap the obstacle crosses, the operator is told
-    /// that the tractor is past the end, at the obstacle.</summary>
+    /// that the tractor is past the end, at the obstacle. (The planner's worker is held here: with every turn asked at
+    /// once and answered on the fix, the end is settled while the tractor is still on the stretch.)</summary>
     [Test]
     public void An_end_settled_once_past_it_in_front_of_an_obstacle_says_so()
     {
-        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1"));
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|soft|skip1"), inline: false);
         var on = rig.Planner!.Stretches(92)[0];
         Assume.That(on.EndAhead(Along.WithTrack).Cause, Is.EqualTo(EndCause.Obstacle));
-        rig.PutAt(92, rig.Planner.PointOn(92, on.Entry(Along.WithTrack) + 0.1, Along.WithTrack));
-        rig.DriveUntil(r => r.YouTurnNotice != null || rig.ObstacleDistance < 0, 200);
+        rig.Service.HoldWorker();
+        try
+        {
+            rig.PutAt(92, rig.Planner.PointOn(92, on.Entry(Along.WithTrack) + 0.1, Along.WithTrack));
+            rig.DriveUntil(r => r.YouTurnNotice != null || rig.ObstacleDistance < 0, 200);
+        }
+        finally { rig.Service.ReleaseWorker(); }
         Assert.That(rig.ObstacleDistance, Is.GreaterThan(0), "told before the obstacle");
         Assert.That(rig.Notices.Select(n => n.Text), Has.Some.Contains("past the end of this pass, at an obstacle"),
             () => $"stretch {on.From:F1} to {on.To:F1}, obstacle distance {rig.ObstacleDistance:F1} m, notices: [{string.Join(" | ", rig.Notices.Select(n => n.Text))}]");

@@ -111,6 +111,26 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    public void The_landing_room_is_the_operators_Extension()
+    {
+        // A small rig needs less of a pass ahead of a landing than a wide sprayer: the operator sets it with the tool.
+        var c = PlannerCorpus.Cases().First(k => k.Field.Tracks[k.Track].Points.Count == 2 && k.Rig.Width == 6 && k.Field.Name.StartsWith("G19"));
+        int Landable(double extension)
+        {
+            var cfg = Config(c.Rig);
+            cfg.Guidance.UTurnExtension = extension;
+            var inputs = PlannerInputsFromApp.Build(BoundaryOf(c), TrackOf(c), 0, cfg, null)!;
+            Assert.That(inputs.Settings.LandingRoom, Is.EqualTo(extension));
+            var planner = TurnPlanner.Make(inputs);
+            var range = planner.PassRange!.Value;
+            return Enumerable.Range(range.Lowest, range.Highest - range.Lowest + 1)
+                .SelectMany(k => planner.Stretches(k)).Sum(st => (st.Low.CanLand ? 1 : 0) + (st.High.CanLand ? 1 : 0));
+        }
+        Assert.That(Landable(8), Is.GreaterThan(Landable(20)), "ends of passes a turn may land at, in a field that comes to a tip");
+        Assert.That(Landable(20), Is.GreaterThan(Landable(40)));
+    }
+
+    [Test]
     public void A_drive_through_obstacle_is_not_one_and_the_headland_is_the_work_area()
     {
         var c = PlannerCorpus.Cases().First(k => k.Field.Obstacles.Count >= 2);
@@ -162,7 +182,7 @@ public class TurnPlannerServiceTests
         int pass = (lo + hi) / 2;
         var from = planner.Stretches(pass).MaxBy(s => s.To - s.From)!;
         var to = planner.Stretches(pass + 1).MaxBy(s => s.To - s.From)!;
-        return new TurnRequest(planner.PointOn(pass, from.To - 60, Along.WithTrack), from.Id, Along.WithTrack, to.Id, Along.AgainstTrack);
+        return new TurnRequest(from.Id, Along.WithTrack, to.Id, Along.AgainstTrack, from.To - 58);
     }
 
     [Test]
@@ -198,7 +218,7 @@ public class TurnPlannerServiceTests
 
         service.HoldWorker();
         var asked = service.AskTurn(Request(planner));
-        var manual = service.AskManualTurn(new ManualTurnRequest(Request(planner).Pose, Request(planner).From.Pass, Along.WithTrack, 1, 1));
+        var manual = service.AskManualTurn(new ManualTurnRequest(planner.PointOn(Request(planner).From.Pass, Request(planner).NotBefore!.Value - 2, Along.WithTrack), Request(planner).From.Pass, Along.WithTrack, 1, 1, TurnAsk.Ahead));
         var second = FromApp(Open("12m-r8")); // another tool: another planner
         service.Use(second);
         Assert.That(service.Planner, Is.Null, "the planner for the old inputs is not the one for the new");
@@ -212,6 +232,147 @@ public class TurnPlannerServiceTests
         Assert.That(made.Inputs, Is.SameAs(second));
         var again = service.AskTurn(Request(made));
         Assert.That(Until(() => again.Answer).Path, Is.Not.Null);
+    }
+
+    [Test]
+    public void Inline_an_answer_comes_the_fixes_it_is_given_and_never_on_the_fix_it_was_asked()
+    {
+        // The pipeline walk, as on the Pi: the search done at once, its answer given the fixes it would take there.
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 3 };
+        service.Use(FromApp(Open()));
+        var planner = service.Planner!;
+        var question = service.AskTurn(Request(planner));
+        var calledOff = service.AskTurn(Request(planner));
+        calledOff.CallOff();
+        service.NextFix();
+        service.NextFix();
+        Assert.That(question.IsDone || calledOff.IsDone, Is.False, "two fixes on");
+        service.NextFix();
+        Assert.That(question.Answer?.Path, Is.EqualTo(planner.Turn(Request(planner)).Path));
+        Assert.That(calledOff.IsDropped, Is.True);
+
+        // Taking no fixes still waits for the next one (another turn: the one answered is kept, below).
+        service.FixesToAnswer = _ => 0;
+        var other = Request(planner);
+        var next = service.AskTurn(other with { Way = Along.AgainstTrack, LandWay = Along.WithTrack, NotBefore = null });
+        Assert.That(next.IsDone, Is.False);
+        service.NextFix();
+        Assert.That(next.Answer, Is.Not.Null);
+    }
+
+    // ── The table of turns ──────────────────────────────────────────────────────────────────────
+
+    [Test]
+    public void A_turn_searched_is_kept_and_answered_at_once_when_asked_again()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        service.WaitIdle();
+        var planner = service.Planner!;
+        var first = service.AskTurn(Request(planner));
+        service.WaitIdle();
+        Assert.That(first.Answer?.Path, Is.Not.Null);
+
+        // The worker held: nothing can be searched, and the answer is there on the asker's thread.
+        service.HoldWorker();
+        try
+        {
+            var again = service.AskTurn(Request(planner));
+            Assert.That(again.IsDone, Is.True, "answered as it is asked");
+            Assert.That(again.Answer!.Path, Is.EqualTo(first.Answer!.Path));
+            // From further along the pass, while the turn still leaves ahead of that: the same turn.
+            var later = service.AskTurn(Request(planner) with { NotBefore = first.Answer.LeavesAt - 1 });
+            Assert.That(later.Answer?.Path, Is.EqualTo(first.Answer.Path));
+            // Past where that turn leaves, another must be searched.
+            var past = service.AskTurn(Request(planner) with { NotBefore = first.Answer.LeavesAt + 3 });
+            Assert.That(past.IsDone, Is.False, "a later turn is searched");
+        }
+        finally { service.ReleaseWorker(); }
+    }
+
+    [Test]
+    public void The_table_is_filled_ahead_and_answers_as_the_search_does()
+    {
+        // As the pipeline walk has it: the worker with nothing asked fills the table, some poses a fix.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "Olival|AB 159 deg|6m-r6|soft|normal");
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 5, FillPosesPerFix = 800 };
+        service.Use(FromApp(c));
+        var planner = (TurnPlanner)service.Planner!;
+        var table = planner.Turns;
+        service.FillAround(c.Mode, 0);
+
+        // The quick round: within a few seconds of fixes every end has been looked at once.
+        for (int fix = 0; fix < 100; fix++) service.NextFix();
+        int quick = table.Count;
+        Assert.That(quick, Is.GreaterThan(50), "ends looked at in ten seconds");
+        for (int fix = 0; fix < 20_000 && !table.Filled; fix++) service.NextFix();
+        Assert.That(table.Filled, Is.True, "the whole table filled");
+
+        // Every turn the normal order asks on a field with nothing worked is answered as it is asked, and is the search's own.
+        var fresh = TurnPlanner.Make(planner.Inputs);
+        int asked = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                    {
+                        if (!stretch.Allows(way)) continue;
+                        var next = planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1));
+                        if (next.Candidates.Count == 0) continue;
+                        var request = new TurnRequest(stretch.Id, way, next.Candidates[0].Stretch, next.Candidates[0].Way);
+                        var question = service.AskTurn(request);
+                        Assert.That(question.IsDone, Is.True, $"{request}: answered as it is asked");
+                        var own = fresh.Turn(request);
+                        // What the search had no time for, the filling searched deeper.
+                        if (own.Refusal?.Reason == RefusalReason.BudgetSpent) own = fresh.Turn(request with { MaxPoses = TurnTable.DeepPoses });
+                        Assert.That(question.Answer!.Path == null, Is.EqualTo(own.Path == null), $"{request}");
+                        Assert.That(question.Answer.Length, Is.EqualTo(own.Length).Within(1e-9), $"{request}");
+                        asked++;
+                    }
+        Assert.That(asked, Is.GreaterThan(50));
+    }
+
+    [Test]
+    public void A_quick_turn_fits_and_the_searchs_own_takes_its_place()
+    {
+        // G25's 36 m rig: the quick search's turn is often not the search's own.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G25 tip|AB 24 deg|36m-r10|soft|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var judge = new TurnJudge(c.Inputs);
+        var hint = new FillHint(c.Mode, 0);
+        var requests = new List<TurnRequest>();
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                        foreach (var candidate in planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates.Take(1))
+                            requests.Add(new TurnRequest(stretch.Id, way, candidate.Stretch, candidate.Way));
+
+        // The quick round alone: every search within its poses.
+        var quick = new Dictionary<TurnRequest, TurnAnswer>();
+        while (planner.Turns.FillStep(hint, default, out int poses) && poses <= TurnTable.QuickPoses * 2)
+            foreach (var request in requests)
+                if (!quick.ContainsKey(request) && planner.Turns.Lookup(request) is { Path: not null } found) quick[request] = found;
+        Assert.That(quick, Is.Not.Empty, "turns the quick round found");
+        foreach (var (request, turn) in quick)
+        {
+            var verdict = judge.Judge(new JudgedTurn(turn.Path!, request.From.Pass, request.Way, request.To.Pass, request.LandWay, turn.Path![0], null));
+            Assert.That(verdict.Clean, Is.True, $"{request}: {verdict}");
+        }
+
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+        Assert.That(planner.Turns.Filled, Is.True);
+        var own = TurnPlanner.Make(c.Inputs);
+        int bettered = 0;
+        foreach (var (request, turn) in quick)
+        {
+            var now = planner.Turns.Lookup(request)!;
+            Assert.That(now.Length, Is.EqualTo(own.Turn(request).Length).Within(1e-9), $"{request}: the search's own turn");
+            if (now.Length < turn.Length - 0.05) bettered++;
+        }
+        Console.WriteLine($"{quick.Count} quick turns, {bettered} bettered by the whole search");
     }
 
     [Test]
@@ -267,5 +428,75 @@ public class TurnPlannerServiceTests
         var planner = Until(() => service.Planner);
         service.Dispose();
         Assert.That(service.AskTurn(Request(planner)).IsDropped, Is.True);
+    }
+
+    [Test]
+    public void An_end_refused_for_want_of_poses_is_searched_deeper_by_the_filling()
+    {
+        // The answer time allowed is for a tractor waiting on its answer; nothing waits on the filling. Asked, the
+        // big sprayer's turn from pass 0 onto pass -2 is not found in the time allowed, and the operator was handed
+        // the end though a turn fits there.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var hint = new FillHint(c.Mode, 0);
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+        Assert.That(planner.Turns.Filled, Is.True);
+
+        var asked = TurnPlanner.Make(c.Inputs);
+        int deeper = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                        foreach (var candidate in planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates.Take(1))
+                        {
+                            var request = new TurnRequest(stretch.Id, way, candidate.Stretch, candidate.Way);
+                            if (asked.Turn(request).Refusal?.Reason != RefusalReason.BudgetSpent) continue;
+                            if (planner.Turns.Lookup(request) is { Path: not null }) deeper++;
+                        }
+        Assert.That(deeper, Is.GreaterThan(0), "ends with a turn the asked search had no time to find");
+    }
+
+    [Test]
+    public void An_end_with_no_turn_is_asked_again_with_each_of_the_operators_settings_changed()
+    {
+        // The operator is told what would give the end a turn (the maintainer, 2026-12-09). The big sprayer at a hard
+        // fence: the implement must stay inside it, and many ends have a turn only with the fence soft.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var soft = TurnPlanner.Make(c.Inputs with { Field = c.Inputs.Field with { FenceIsHard = false } });
+        var hint = new FillHint(c.Mode, 0);
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+
+        int none = 0, withSoft = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                    {
+                        var candidates = planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates;
+                        if (candidates.Count == 0) continue;
+                        if (candidates.Any(x => planner.Turns.Lookup(new TurnRequest(stretch.Id, way, x.Stretch, x.Way))?.Path != null)) continue;
+                        none++;
+                        var help = planner.Turns.HelpFor(stretch.Id, way, candidates[0].Stretch, candidates[0].Way);
+                        Assert.That(help, Is.Not.Null, $"{stretch.Id} {way}: worked out");
+                        if ((help & TurnHelp.SoftBoundary) == 0) continue;
+                        withSoft++;
+                        var there = soft.Stretches(pass).First(q => q.From < stretch.To && q.To > stretch.From);
+                        var onSoft = soft.Next(there.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { there.Id }, across, 1)).Candidates;
+                        Assert.That(onSoft.Any(x => soft.Turn(new TurnRequest(there.Id, way, x.Stretch, x.Way)).Path != null), Is.True, $"{stretch.Id} {way}: a turn with the fence soft");
+                    }
+        Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
+        Assert.That(withSoft, Is.GreaterThan(0));
+
+        // And the field counted, for the U-turn settings: the ends of the mode's own step.
+        var advice = planner.Turns.Advice;
+        Assert.That(advice, Is.Not.Null, "counted when the table is filled");
+        Assert.That(advice!.Ends, Is.GreaterThan(0));
+        Assert.That(advice.NoTurn, Is.InRange(1, advice.Ends));
+        Assert.That(advice.WithSoftBoundary, Is.InRange(1, advice.NoTurn));
+        Console.WriteLine(advice);
     }
 }

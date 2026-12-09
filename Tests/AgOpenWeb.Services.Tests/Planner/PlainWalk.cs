@@ -133,7 +133,7 @@ public static class PlainWalk
             foreach (var cand in next.Candidates)
             {
                 if (worked.Contains(cand.Stretch) && mode.Order == TurnOrder.Snake) res.Faults.Add($"after {on.Id}: the snake was offered {cand.Stretch}, already worked");
-                var a = planner.Turn(new TurnRequest(pose, on.Id, way, cand.Stretch, cand.Way));
+                var a = planner.Turn(TurnAsk.From(planner, pose, on.Id, way, cand.Stretch, cand.Way));
                 if (a.Path != null) { taken = cand; answer = a; break; }
                 if (a.Refusal == null) { res.Faults.Add($"{on.Id} to {cand.Stretch}: no path and no reason"); continue; }
                 res.Refusals.Add(new WalkedRefusal(on.Id, cand.Stretch, a.Refusal));
