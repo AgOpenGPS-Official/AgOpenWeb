@@ -114,6 +114,38 @@ public class PlannedTurnTests
             "turns that landed with the end ahead still to be answered");
     }
 
+    /// <summary>
+    /// A pass with no turn at its end is told while the turn onto it is still driven, with the reason (the maintainer,
+    /// 2026-12-09: told early it is no surprise, and there is time to read why). Told only on the pass itself, a
+    /// short one left the operator a second or two.
+    /// </summary>
+    [Test]
+    public void A_pass_with_no_turn_at_its_end_is_told_while_the_turn_onto_it_is_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|1 Principal AB 162 deg|6m-r6|hard|normal"));
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        int ahead = 0, onThePass = 0, notices = 0;
+        bool toldInTurn = false;
+        for (int i = 0; i < 200_000 && rig.Turns.Count < 40 && onThePass == 0; i++)
+        {
+            int turns = rig.Turns.Count;
+            var r = rig.Fix();
+            if (!rig.AutoSteerOn || (r.YouTurn?.IsExecuting != true && rig.FenceDistance < -5)) break;
+            for (; notices < rig.Notices.Count; notices++)
+            {
+                string text = rig.Notices[notices].Text;
+                if (text.StartsWith("No U-turn at the end of the next pass")) { ahead++; toldInTurn = r.YouTurn?.IsExecuting == true; }
+                else if (text.StartsWith("No U-turn")) onThePass++;
+            }
+        }
+        Assert.That(onThePass, Is.EqualTo(1), "a pass with no turn at its end was reached: " + string.Join(" | ", rig.Notices.Select(n => n.Text)));
+        Assert.That(ahead, Is.EqualTo(1), "and was told ahead: " + string.Join(" | ", rig.Notices.Select(n => n.Text)));
+        Assert.That(toldInTurn, Is.True, "while the turn onto it was driven");
+    }
+
     /// <summary>The present method sounds "no U-turn" once until a turn is built. After a move by hand onto another
     /// pass with no turn either the operator heard nothing (I00 in the first walks): each end is told.</summary>
     [Test]

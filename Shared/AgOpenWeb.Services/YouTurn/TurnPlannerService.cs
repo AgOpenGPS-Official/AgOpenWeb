@@ -150,6 +150,11 @@ public sealed class TurnPlannerService : IDisposable
         return Ask((planner, cancel) => planner.Turns.Search(request, cancel));
     }
 
+    /// <summary>For an end with no turn: which of the operator's settings would give it one, when the planner's table
+    /// has worked that out (<see cref="TurnTable.HelpFor"/>). From any thread.</summary>
+    public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) =>
+        Volatile.Read(ref _current).Planner?.Turns.HelpFor(from, way, to, landWay);
+
     private FillHint? _fill;
     // The fill's search under way, for a question to stop.
     private CancellationTokenSource? _fillStop;

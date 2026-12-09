@@ -457,4 +457,38 @@ public class TurnPlannerServiceTests
                         }
         Assert.That(deeper, Is.GreaterThan(0), "ends with a turn the asked search had no time to find");
     }
+
+    [Test]
+    public void An_end_with_no_turn_is_asked_again_with_each_of_the_operators_settings_changed()
+    {
+        // The operator is told what would give the end a turn (the maintainer, 2026-12-09). The big sprayer at a hard
+        // fence: the implement must stay inside it, and many ends have a turn only with the fence soft.
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var soft = TurnPlanner.Make(c.Inputs with { Field = c.Inputs.Field with { FenceIsHard = false } });
+        var hint = new FillHint(c.Mode, 0);
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+
+        int none = 0, withSoft = 0;
+        var (lo, hi) = planner.PassRange!.Value;
+        for (int pass = lo; pass <= hi; pass++)
+            foreach (var stretch in planner.Stretches(pass))
+                foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    foreach (int across in new[] { 1, -1 })
+                    {
+                        var candidates = planner.Next(stretch.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { stretch.Id }, across, 1)).Candidates;
+                        if (candidates.Count == 0) continue;
+                        if (candidates.Any(x => planner.Turns.Lookup(new TurnRequest(stretch.Id, way, x.Stretch, x.Way))?.Path != null)) continue;
+                        none++;
+                        var help = planner.Turns.HelpFor(stretch.Id, way, candidates[0].Stretch, candidates[0].Way);
+                        Assert.That(help, Is.Not.Null, $"{stretch.Id} {way}: worked out");
+                        if ((help & TurnHelp.SoftBoundary) == 0) continue;
+                        withSoft++;
+                        var there = soft.Stretches(pass).First(q => q.From < stretch.To && q.To > stretch.From);
+                        var onSoft = soft.Next(there.Id, way, c.Mode, new DriveState(new HashSet<StretchId> { there.Id }, across, 1)).Candidates;
+                        Assert.That(onSoft.Any(x => soft.Turn(new TurnRequest(there.Id, way, x.Stretch, x.Way)).Path != null), Is.True, $"{stretch.Id} {way}: a turn with the fence soft");
+                    }
+        Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
+        Assert.That(withSoft, Is.GreaterThan(0));
+    }
 }

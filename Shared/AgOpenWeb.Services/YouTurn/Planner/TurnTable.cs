@@ -9,6 +9,19 @@ using System.Threading;
 
 namespace AgOpenWeb.Services.YouTurn.Planner;
 
+/// <summary>A setting of the operator's that, changed, would give an end with no turn a turn (each tried alone).</summary>
+[Flags]
+public enum TurnHelp
+{
+    None = 0,
+    /// <summary>The fence soft: the implement may swing over it in a turn.</summary>
+    SoftBoundary = 1,
+    /// <summary>Half the U-turn distance from the boundary.</summary>
+    HalfDistance = 2,
+    /// <summary>No Extension: no straight run asked for on the pass landed on.</summary>
+    NoExtension = 4,
+}
+
 /// <summary>What the table of turns is filled for: the mode driven, and the pass the tractor is on (the ends
 /// nearest it are filled first).</summary>
 public sealed record FillHint(TurnMode Mode, int Pass);
@@ -28,7 +41,10 @@ public sealed record FillHint(TurnMode Mode, int Pass);
 /// A quick turn is a turn that fits, only not always the best; the best one takes its place in the table when it
 /// is found, and a turn already given to an asker is the asker's to keep. Last, the deep round: an end the search
 /// refused only because its poses ran out (the answer time allowed is for a tractor waiting on the answer) is
-/// searched with <see cref="DeepPoses"/>, since nothing waits on the filling.</para>
+/// searched with <see cref="DeepPoses"/>, since nothing waits on the filling. And when all that is done, the ends
+/// left with no turn are asked again of planners made with one of the operator's settings changed
+/// (<see cref="TurnHelp"/>), so that the operator can be told what would give a turn there
+/// (<see cref="HelpFor"/>).</para>
 /// <para><b>The ends filled</b> are those of a field with nothing worked: from each stretch, each way and to each
 /// side, the pass a step over (the mode's step, and for the alternate and the snake the passes they fill in on),
 /// the candidates in order to the first with a turn, and the rest of the same pass beyond an obstacle. What the
@@ -64,11 +80,12 @@ public sealed class TurnTable
         public bool Final => Round >= Whole;
     }
 
-    private const int Quick = 0, Whole = 1, Deep = 2;
+    private const int Quick = 0, Whole = 1, Deep = 2, Advise = 3;
     private static int? PosesOf(int round) => round == Quick ? QuickPoses : round == Deep ? DeepPoses : null;
 
     private readonly TurnPlanner _planner;
     private readonly ConcurrentDictionary<Key, Entry> _turns = new();
+    private readonly ConcurrentDictionary<Key, TurnHelp> _help = new();
     private long _hits, _misses, _notThere, _quickFoundNone, _later;
 
     internal TurnTable(TurnPlanner planner) => _planner = planner;
@@ -86,6 +103,11 @@ public sealed class TurnTable
 
     /// <summary>The ends the table has an answer for.</summary>
     public int Count => _turns.Count;
+
+    /// <summary>For an end the table has no turn for (asked by its first candidate): which of the operator's settings
+    /// would give it one; null when that is not worked out (yet), <see cref="TurnHelp.None"/> when none would.</summary>
+    public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) =>
+        _help.TryGetValue(new Key(from, way, to, landWay), out var help) ? help : null;
 
     // ── Asked ────────────────────────────────────────────────────────────────────────────────────
 
@@ -129,21 +151,24 @@ public sealed class TurnTable
     // ── Filled ahead (the searching thread only) ─────────────────────────────────────────────────
 
     /// <summary>One end to fill: a stretch driven one way, and the stretches a turn from it may go onto, in order.</summary>
-    private sealed class End(Key[] candidates)
+    private sealed class End(Key[] candidates, Stretch stretch, Along way, int across, int over)
     {
         public readonly Key[] Candidates = candidates;
+        public readonly Stretch Stretch = stretch;
+        public readonly Along Way = way;
+        public readonly int Across = across, Over = over;
         /// <summary>The first candidate not yet settled, in each round.</summary>
-        public readonly int[] At = new int[3];
+        public readonly int[] At = new int[4];
     }
 
     private TurnMode? _mode;
     // The ends by pass, from the lowest pass; and how many are still to fill in each round.
     private List<End>[] _ends = Array.Empty<List<End>>();
     private int _lowest;
-    private readonly int[] _left = new int[3];
+    private readonly int[] _left = new int[4];
 
     /// <summary>Nothing is left to fill for the mode last filled for.</summary>
-    public bool Filled => _mode != null && _left[Quick] == 0 && _left[Whole] == 0 && _left[Deep] == 0;
+    public bool Filled => _mode != null && _left[Quick] == 0 && _left[Whole] == 0 && _left[Deep] == 0 && _left[Advise] == 0;
 
     /// <summary>
     /// One search of the filling. Round the tractor first (the passes within two turns of <paramref name="hint"/>'s
@@ -162,7 +187,8 @@ public sealed class TurnTable
         int all = _ends.Length;
         return Round(at, near, Quick, cancel, out poses) || Round(at, near, Whole, cancel, out poses)
             || Round(at, all, Quick, cancel, out poses) || Round(at, near, Deep, cancel, out poses)
-            || Round(at, all, Whole, cancel, out poses) || Round(at, all, Deep, cancel, out poses);
+            || Round(at, all, Whole, cancel, out poses) || Round(at, all, Deep, cancel, out poses)
+            || Round(at, all, Advise, cancel, out poses);
     }
 
     /// <summary>One search for the end nearest pass <paramref name="at"/>, within <paramref name="reach"/> passes
@@ -179,7 +205,7 @@ public sealed class TurnTable
                 foreach (var end in _ends[i])
                 {
                     if (end.At[round] >= end.Candidates.Length) continue;
-                    if (Advance(end, round, cancel, out poses)) return true;
+                    if (round == Advise ? Help(end, cancel, out poses) : Advance(end, round, cancel, out poses)) return true;
                     if (cancel.IsCancellationRequested) return false;
                 }
             }
@@ -211,6 +237,56 @@ public sealed class TurnTable
         at = end.Candidates.Length;
         _left[round]--;
         return false;
+    }
+
+    // The planner with one setting changed, made when first wanted; null where the change is none (a fence already soft).
+    private TurnPlanner?[]? _changed;
+
+    /// <summary>For an end left with no turn: whether a planner with one setting changed has one there. True when
+    /// something was searched.</summary>
+    private bool Help(End end, CancellationToken cancel, out int poses)
+    {
+        poses = 0;
+        foreach (var key in end.Candidates)
+            if (_turns.TryGetValue(key, out var entry) && entry.OfTheEnd.Path != null) { Done(); return false; }
+        var inputs = _planner.Inputs;
+        _changed ??= new[]
+        {
+            inputs.Field.FenceIsHard ? TurnPlanner.Make(inputs with { Field = inputs.Field with { FenceIsHard = false } }) : null,
+            inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }) : null,
+            inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }) : null,
+        };
+        var help = TurnHelp.None;
+        var only = new HashSet<StretchId>();
+        for (int i = 0; i < _changed.Length; i++)
+        {
+            if (_changed[i] is not { PassRange: { } range } changed || end.Stretch.Id.Pass < range.Lowest || end.Stretch.Id.Pass > range.Highest) continue;
+            // The same stretch there: with another turn line it is longer or shorter, and may be numbered otherwise.
+            Stretch? same = null;
+            foreach (var s in changed.Stretches(end.Stretch.Id.Pass))
+                if (s.Allows(end.Way) && s.From < end.Stretch.To && s.To > end.Stretch.From && (same == null
+                    || Math.Abs(s.Exit(end.Way) - end.Stretch.Exit(end.Way)) < Math.Abs(same.Exit(end.Way) - end.Stretch.Exit(end.Way)))) same = s;
+            if (same == null) continue;
+            only.Clear();
+            only.Add(same.Id);
+            int onPass = 0;
+            foreach (var candidate in changed.Next(same.Id, end.Way, new TurnMode(TurnOrder.Normal, end.Over - 1), new DriveState(only, end.Across, 1)).Candidates)
+            {
+                bool samePass = candidate.Stretch.Pass == same.Id.Pass;
+                if (!samePass && (candidate.Stretch.Pass != same.Id.Pass + end.Across * end.Over || ++onPass > StretchesAPass)) continue;
+                var answer = changed.Turn(new TurnRequest(same.Id, end.Way, candidate.Stretch, candidate.Way), cancel);
+                poses += answer.Report.Poses;
+                if (answer.Report.Stop == SearchStop.Cancelled) return false; // begun again when next come to
+                if (answer.Path == null) continue;
+                help |= (TurnHelp)(1 << i);
+                break;
+            }
+        }
+        _help[end.Candidates[0]] = help;
+        Done();
+        return true;
+
+        void Done() { end.At[Advise] = end.Candidates.Length; _left[Advise]--; }
     }
 
     /// <summary>The ends a mode can ask about, on a field with nothing worked.</summary>
@@ -256,8 +332,8 @@ public sealed class TurnTable
                                 keys.Add(new Key(stretch.Id, way, candidate.Stretch, candidate.Way));
                             }
                             if (keys.Count == 0) continue;
-                            ends.Add(new End(keys.ToArray()));
-                            for (int round = Quick; round <= Deep; round++) _left[round]++;
+                            ends.Add(new End(keys.ToArray(), stretch, way, across, k));
+                            for (int round = Quick; round <= Advise; round++) _left[round]++;
                         }
                 }
         }

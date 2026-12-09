@@ -39,6 +39,9 @@ internal interface IPlannerView
     PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode);
     /// <summary>The mode driven and the pass the tractor is on: what the planner's table of turns is filled for.</summary>
     void FillAround(TurnMode mode, int pass);
+    /// <summary>For an end with no turn (asked by its first candidate): which of the operator's settings would give it
+    /// one, when the planner has worked that out (<see cref="TurnTable.HelpFor"/>).</summary>
+    TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay);
     void CallOff();
 }
 
@@ -177,6 +180,8 @@ internal sealed class PlannedDrive
         /// <summary>How far along the path the tractor has come: the index of its nearest point.</summary>
         public int Progress;
         public bool ApproachAlarmed;
+        /// <summary>The operator has been told the end it leads to has no turn (<see cref="TellAhead"/>).</summary>
+        public bool NextTold;
         /// <summary>The end it leads to has been asked (<see cref="AskAhead"/>).</summary>
         public bool NextAsked;
         public bool IsTurnLeft, WasHeadingSameWay;
@@ -533,7 +538,7 @@ internal sealed class PlannedDrive
         if (_turn is { Driven: false } planned)
             Trigger(position, headingRadians, planned, here, turn, effects);
         if (!drove) DriveTurn(in ctx, guidance, turn, effects, view);
-        if (_turn is { Driven: true } taken) AskAhead(in ctx, taken, view);
+        if (_turn is { Driven: true } taken) AskAhead(in ctx, taken, view, effects);
         return Turning ? PlannedDriveState.Turning : state;
     }
 
@@ -695,7 +700,8 @@ internal sealed class PlannedDrive
                 question.Answer?.Refusal?.Sentence());
             end.Index++;
         }
-        NoTurn(end, effects, NoTurnAtThisEnd(end.Why));
+        NoTurn(end, effects, NoTurnAtThisEnd(end.Why,
+            end.Candidates is { Count: > 0 } asked ? view.HelpFor(end.From, end.Way, asked[0].Stretch, asked[0].Way) : null));
     }
 
     /// <summary>
@@ -706,10 +712,11 @@ internal sealed class PlannedDrive
     /// not ask is called off. Each fix after, the candidates behind the first in order with a turn are called off,
     /// as <see cref="AskEnd"/> does.
     /// </summary>
-    private void AskAhead(in YouTurnStateMachine.TickContext ctx, PlannedTurn taken, IPlannerView view)
+    private void AskAhead(in YouTurnStateMachine.TickContext ctx, PlannedTurn taken, IPlannerView view, YouTurnEffects effects)
     {
         if (taken.NextAsked)
         {
+            TellAhead(taken, effects, view);
             for (int i = 0; i < _early.Count && _early[i].Question.IsDone; i++)
             {
                 if (_early[i].Question.Answer is not { Path.Count: > 2 }) continue;
@@ -734,6 +741,32 @@ internal sealed class PlannedDrive
             var request = new TurnRequest(on, taken.Onto.Way, candidate.Stretch, candidate.Way, taken.LandsAt);
             _early.Add((request, view.Ask(request)));
         }
+        if (next.Candidates.Count == 0 && next.End != OrderEnd.FieldDone)
+        {
+            taken.NextTold = true;
+            Tell(effects, OperatorText.Say("No U-turn at the end of the next pass: the pass after it in this mode is not in the field. Take over manually at the end of the next pass."));
+        }
+    }
+
+    /// <summary>
+    /// The operator told, while the turn is still driven, that the pass it leads to has no turn at its end, and why:
+    /// when every candidate asked early is answered and none has a turn. Told at the landing it was a surprise on a
+    /// short pass, with no time to read why. The end is told again when the tractor is on it, as every end is.
+    /// </summary>
+    private void TellAhead(PlannedTurn taken, YouTurnEffects effects, IPlannerView view)
+    {
+        if (taken.NextTold || _early.Count == 0) return;
+        TurnRefusal? why = null;
+        foreach (var (_, question) in _early)
+        {
+            if (question.Answer is not { } answer || answer.Path != null) return;
+            why ??= answer.Refusal;
+        }
+        taken.NextTold = true;
+        var first = _early[0].Request;
+        Tell(effects, WouldHelp(OperatorText.Say("No U-turn at the end of the next pass:").Then(why?.Text() ?? OperatorText.Say("No turn was found.")),
+                view.HelpFor(first.From, first.Way, first.To, first.LandWay))
+            .ThenSay("Take over manually at the end of the next pass."));
     }
 
     /// <summary>The question asked early for this request, if one was and it was not dropped since.</summary>
@@ -757,9 +790,20 @@ internal sealed class PlannedDrive
     }
 
     /// <summary>No turn at the end of this pass, and why.</summary>
-    private static OperatorText NoTurnAtThisEnd(TurnRefusal? why) =>
-        OperatorText.Say("No U-turn:").Then(why?.Text() ?? OperatorText.Say("No turn was found."))
+    private static OperatorText NoTurnAtThisEnd(TurnRefusal? why, TurnHelp? help = null) =>
+        WouldHelp(OperatorText.Say("No U-turn:").Then(why?.Text() ?? OperatorText.Say("No turn was found.")), help)
             .ThenSay("Take over manually at the end of this pass.");
+
+    /// <summary>What would give this end a turn, said after why it has none: the operator's own settings, each tried
+    /// alone by the planner. Nothing is said when it is not worked out, or when none of them would.</summary>
+    private static OperatorText WouldHelp(OperatorText text, TurnHelp? help)
+    {
+        if (help is not { } would) return text;
+        if ((would & TurnHelp.NoExtension) != 0) text = text.ThenSay("With no Extension a turn would fit here.");
+        if ((would & TurnHelp.HalfDistance) != 0) text = text.ThenSay("With half the distance from boundary a turn would fit here.");
+        if ((would & TurnHelp.SoftBoundary) != 0) text = text.ThenSay("With a Soft boundary a turn would fit here.");
+        return text;
+    }
 
     /// <summary>The tractor past the end of a stretch, and what ends it.</summary>
     private static OperatorText PastTheEnd(EndCause cause) => cause switch
