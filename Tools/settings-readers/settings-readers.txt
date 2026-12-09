@@ -1039,6 +1039,10 @@ tool.defaultSectionWidth
   app      PassEnds.RigSides  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
+  app      PlannedDrive.Aim  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Aim  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Complete  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Complete  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PlannerInputsFromApp.Build  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PlannerInputsFromApp.Build  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
@@ -1301,6 +1305,10 @@ tool.numSections
   app      PassEnds.RigSides  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      PassEnds.RigSides  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
+  app      PlannedDrive.Aim  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Aim  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Complete  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Complete  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PlannerInputsFromApp.Build  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      PlannerInputsFromApp.Build  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
@@ -1374,6 +1382,7 @@ tool.offset
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
+  app      PlannedDrive.Aim
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      SectionControlService.RecalculateSectionPositions
@@ -1403,6 +1412,7 @@ tool.offsetSide
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
+  app      PlannedDrive.Aim
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      SectionControlService.RecalculateSectionPositions
@@ -1437,6 +1447,8 @@ tool.overlap
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      PlannedDrive.Aim
+  app      PlannedDrive.Complete
   app      PlannerInputsFromApp.Build
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
   app      UTurnPlannerLink.KeyOf
@@ -1479,6 +1491,8 @@ tool.overlapSide
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      PlannedDrive.Aim
+  app      PlannedDrive.Complete
   app      PlannerInputsFromApp.Build
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
   app      UTurnPlannerLink.KeyOf
@@ -1554,6 +1568,8 @@ tool.sectionWidth
   app      MainViewModel.TramValueRefused  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
+  app      PlannedDrive.Aim  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      PlannedDrive.Complete  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PlannerInputsFromApp.Build  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      RenderPose.OnRenderPullTick  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1787,6 +1803,7 @@ uturn.distanceFromBoundary
 
 uturn.extension
   writes   GuidanceConfig.UTurnExtension
+  app      PlannerInputsFromApp.Build
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnStateMachine.EndKey
@@ -1847,6 +1864,7 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
+  app      PlannedDrive.CompleteFromGuidance
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnStateMachine.CompleteFromGuidance
