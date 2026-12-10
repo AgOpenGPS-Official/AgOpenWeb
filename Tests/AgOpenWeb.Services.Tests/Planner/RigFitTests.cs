@@ -116,6 +116,25 @@ public class RigFitTests
     }
 
     [Test]
+    public void A_wide_implement_is_looked_at_between_two_poses_where_its_end_moves_further_than_the_tractor()
+    {
+        // The tractor bends right on a 10 m radius, round (60, 100), half a radian: 5 m of path. The left end of a
+        // 36 m boom, 28 m from that centre, goes 14 m, and a pole stands where it is half way: 7 m from the boom
+        // before and after, 6 m set.
+        var pole = new List<Vec2> { new(32.52, 105.86), new(32.72, 105.86), new(32.72, 106.06), new(32.52, 106.06) };
+        var before = new Vec3(50, 100, 0);
+        var pose = new Vec3(60 - 10 * Math.Cos(0.5), 100 + 10 * Math.Sin(0.5), 0.5);
+        var wide = Rig(Mounted(36), obstacles: pole); var narrow = Rig(Mounted(12), obstacles: pole);
+        Assert.That(wide.FitsInTurn(before, wide.Start(before)), Is.True);
+        Assert.That(wide.FitsInTurn(pose, wide.Start(pose)), Is.True, "at the pose itself the boom is clear of the pole");
+        Assert.That(wide.FitsInTurn(before, wide.Start(before), pose, wide.Start(pose)), Is.False, "between the two its end goes through the pole");
+        Assert.That(narrow.FitsInTurn(before, narrow.Start(before), pose, narrow.Start(pose)), Is.True, "a 12 m boom's end is 12 m short of it");
+        // The same two poses with no pole near: nothing between them to find.
+        var open = Rig(Mounted(36));
+        Assert.That(open.FitsInTurn(before, open.Start(before), pose, open.Start(pose)), Is.True);
+    }
+
+    [Test]
     public void The_whole_implement_keeps_the_Uturn_distance_from_an_obstacle_soft_fence_or_hard()
     {
         // A pole 10 m to the right of the tractor and a metre behind it: on the line of a 12 m implement, 4 m past its end.

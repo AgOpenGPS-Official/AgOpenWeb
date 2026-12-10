@@ -192,6 +192,23 @@ public class TurnSearchTests
         Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.1));
     }
 
+    [Test]
+    public void The_end_of_a_wide_boom_keeps_the_distance_set_from_an_obstacle_between_the_poses_of_a_turn()
+    {
+        // Tapada da Casa, a 36 m boom at radius 10, 1 m from the boundary, the fence hard (the settings sweep of
+        // 10 Dec 2026). The path was looked at every half metre, and on that radius the boom's end goes 1.4 m in a
+        // half metre of path: at two poses it was 0.92 m and 0.94 m from an obstacle's corner, between them 0.64 m.
+        var field = PlannerCorpus.Field("Tapada da Casa");
+        int track = Enumerable.Range(0, field.Tracks.Count).First(i => field.Tracks[i].Name == "1 Principal AB 162 deg");
+        var inputs = PlannerCorpus.Inputs(field, track, PlannerCorpus.BigRigs[0], hard: true);
+        inputs = inputs with { Settings = inputs.Settings with { DistanceFromBoundary = 1, LandingRoom = 20 } };
+        var answer = TurnPlanner.Make(inputs).Turn(new TurnRequest(new StretchId(-1, 0), Along.AgainstTrack, new StretchId(-3, 1), Along.WithTrack));
+        Assert.That(answer.Refusal, Is.Null);
+        var verdict = new TurnJudge(inputs).Judge(new JudgedTurn(answer.Path!, -1, Along.AgainstTrack, -3, Along.WithTrack));
+        Assert.That(verdict.Clean, Is.True, verdict.ToString());
+        Assert.That(verdict.MinImplementObstacle, Is.GreaterThan(1 - TurnJudge.Tolerance));
+    }
+
     // ── No turn, and why ────────────────────────────────────────────────────────────────────────
 
     [Test]
