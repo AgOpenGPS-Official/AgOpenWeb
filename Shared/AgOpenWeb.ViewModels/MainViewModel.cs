@@ -1827,26 +1827,11 @@ public partial class MainViewModel : ObservableObject
                     // track before its tram systems are loaded and builds the lines once after.
                     if (!_restoringTrack) UpdateTramLines(value);
 
-                    // Phase D D6: compute the initial pass number + nudge offset
-                    // locally from the track's persisted NudgeDistance (inverse of
-                    // NudgeDistance = widthMinusOverlap * pathsAway + nudgeOffset).
-                    // The cycle is the sole writer of State.Guidance post-D3, so
-                    // we don't touch it here — the values flow into _guidanceWorking
-                    // via SyncGuidanceStateToPipeline's SetActiveTrack below, and
-                    // the next cycle's snapshot mirrors them back to State.Guidance.
+                    // The pass and nudge the track was left on, read in the width they were counted in (TrackPassPosition):
+                    // the cycle is the sole writer of State.Guidance, so they go to it with SetActiveTrack below.
                     double widthMinusOverlap = ConfigStore.ActualToolWidth - Tool.Overlap;
-                    if (widthMinusOverlap > 0.1)
-                    {
-                        _pendingInitialPathsAway = (int)Math.Round(value.NudgeDistance / widthMinusOverlap);
-                        _pendingInitialNudgeOffset = value.NudgeDistance - (_pendingInitialPathsAway.Value * widthMinusOverlap);
-                        _logger.LogDebug($"[NUDGE] SelectedTrack setter: '{value.Name}' NudgeDistance={value.NudgeDistance:F2}m -> pathsAway={_pendingInitialPathsAway}, nudgeOffset={_pendingInitialNudgeOffset:F3}m");
-                    }
-                    else
-                    {
-                        _pendingInitialPathsAway = 0;
-                        _pendingInitialNudgeOffset = 0;
-                        _logger.LogDebug("[NUDGE] SelectedTrack setter: '{TrackName}' widthMinusOverlap too small, pathsAway=0", value.Name);
-                    }
+                    (_pendingInitialPathsAway, _pendingInitialNudgeOffset) = TrackPassPosition.Read(value, widthMinusOverlap);
+                    _logger.LogDebug($"[NUDGE] SelectedTrack setter: '{value.Name}' NudgeDistance={value.NudgeDistance:F2}m in passes of {value.PassWidth:F2}m -> pathsAway={_pendingInitialPathsAway}, nudgeOffset={_pendingInitialNudgeOffset:F3}m");
 
                     // For curved tracks, calculate and display max inward passes
                     if (value.Points.Count > 2)
@@ -4185,7 +4170,8 @@ public partial class MainViewModel : ObservableObject
         if (refreshNudgeFromGuidance && SelectedTrack != null && ReferenceEquals(State.Guidance.ActiveTrack, SelectedTrack))
         {
             double widthMinusOverlap = ConfigStore.ActualToolWidth - Tool.Overlap;
-            SelectedTrack.NudgeDistance = State.Guidance.HowManyPathsAway * widthMinusOverlap + State.Guidance.NudgeOffset;
+            // the pass, the width it was counted in and the nudge (TrackPassPosition)
+            (SelectedTrack.NudgeDistance, SelectedTrack.PassWidth, SelectedTrack.Nudge) = TrackPassPosition.Keep(State.Guidance.HowManyPathsAway, State.Guidance.NudgeOffset, widthMinusOverlap);
             _logger.LogDebug($"[NUDGE] SaveTracksToFile: SelectedTrack '{SelectedTrack.Name}' NudgeDistance = {State.Guidance.HowManyPathsAway} * {widthMinusOverlap:F2} + {State.Guidance.NudgeOffset:F3} = {SelectedTrack.NudgeDistance:F2}m");
         }
 

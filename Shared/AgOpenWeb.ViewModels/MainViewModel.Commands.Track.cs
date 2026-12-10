@@ -690,7 +690,7 @@ public partial class MainViewModel
         ResetNudgeCommand = new RelayCommand(() =>
         {
             if (SelectedTrack == null) return;
-            SelectedTrack.NudgeDistance = 0;
+            (SelectedTrack.NudgeDistance, SelectedTrack.PassWidth, SelectedTrack.Nudge) = TrackPassPosition.Reset(SelectedTrack);
             _intents.RequestGuidanceResetNudge();
             StatusMessage = "Nudge reset to zero";
         });
@@ -1737,15 +1737,16 @@ public partial class MainViewModel
         // The pair goes to the pipeline with the re-pushed track (SetActiveTrack); the
         // cycle's next snapshot mirrors it.
         int mirror = track.NoPassOffset ? 0 : -1;
-        double width = ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap;
+        double width = TrackPassPosition.IsKeptWidth(track.PassWidth) ? track.PassWidth : ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap;
         bool isActive = track == SelectedTrack;
         if (isActive)
         {
             _pendingInitialPathsAway = -State.Guidance.HowManyPathsAway + mirror;
             _pendingInitialNudgeOffset = -State.Guidance.NudgeOffset;
         }
-        // NudgeDistance = pass × width + nudge, the same pair as stored on the track
-        track.NudgeDistance = -track.NudgeDistance + mirror * width;
+        // the same pair as stored on the track (pass, nudge), in the width it was counted in; the nudge kept beside
+        // the number is mirrored with it (TrackPassPosition.Mirror)
+        (track.NudgeDistance, track.PassWidth, track.Nudge) = TrackPassPosition.Mirror(track, mirror, width);
 
         // The mirror still holds the pre-swap pair until that snapshot lands, so the save
         // keeps the NudgeDistance just set rather than recomputing it from the mirror.

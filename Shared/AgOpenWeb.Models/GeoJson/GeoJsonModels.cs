@@ -90,6 +90,10 @@ public static class FieldPropertyKeys
     public const string IsClosed = "isClosed";
     public const string NoPassOffset = "noPassOffset";
     public const string NudgeDistance = "nudgeDistance";
+    /// <summary>The pass width a track's <see cref="NudgeDistance"/> was counted in, m.</summary>
+    public const string PassWidth = "passWidth";
+    /// <summary>The nudge a track's <see cref="NudgeDistance"/> holds, m, written with <see cref="PassWidth"/>.</summary>
+    public const string Nudge = "nudge";
     public const string IsVisible = "isVisible";
     public const string IsDriveThrough = "isDriveThrough";
     public const string IsHard = "isHard";

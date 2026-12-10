@@ -90,6 +90,8 @@ public sealed class TrackCopierService : ITrackCopierService
             Type = source.Type,
             IsClosed = source.IsClosed,
             NudgeDistance = source.NudgeDistance,
+            PassWidth = source.PassWidth,
+            Nudge = source.Nudge,
             IsVisible = true, // Copied tracks should be visible by default
             Points = convertedPoints,
             // Reset worked paths — they're meaningless in the new field's coordinate system
