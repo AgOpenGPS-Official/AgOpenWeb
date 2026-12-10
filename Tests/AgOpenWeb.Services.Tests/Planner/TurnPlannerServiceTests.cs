@@ -434,15 +434,17 @@ public class TurnPlannerServiceTests
     public void An_end_refused_for_want_of_poses_is_searched_deeper_by_the_filling()
     {
         // The answer time allowed is for a tractor waiting on its answer; nothing waits on the filling. Asked, the
-        // big sprayer's turn from pass 0 onto pass -2 is not found in the time allowed, and the operator was handed
-        // the end though a turn fits there.
+        // big sprayer's turn from pass 0 onto pass -2 was not found in the time allowed, and the operator was handed
+        // the end though a turn fits there. (With a bend beyond the plain turn's counted three times that turn is
+        // found in the time allowed; the same is shown here with half the time.)
         var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
-        var planner = TurnPlanner.Make(c.Inputs);
+        var inputs = c.Inputs with { Search = c.Inputs.Search with { MaxPoses = SearchOptions.DefaultMaxPoses / 2 } };
+        var planner = TurnPlanner.Make(inputs);
         var hint = new FillHint(c.Mode, 0);
         while (planner.Turns.FillStep(hint, default, out _)) { }
         Assert.That(planner.Turns.Filled, Is.True);
 
-        var asked = TurnPlanner.Make(c.Inputs);
+        var asked = TurnPlanner.Make(inputs);
         int deeper = 0;
         var (lo, hi) = planner.PassRange!.Value;
         for (int pass = lo; pass <= hi; pass++)
