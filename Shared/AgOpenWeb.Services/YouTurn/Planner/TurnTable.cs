@@ -22,13 +22,6 @@ public enum TurnHelp
     NoExtension = 4,
 }
 
-/// <summary>
-/// The field's turns counted, when the table is filled: of the ends the mode's own step asks about on a field with
-/// nothing worked (each stretch, each way, to each side), how many have no turn, and how many of those would have
-/// one with one of the operator's settings changed (<see cref="TurnHelp"/>; an end may be in more than one).
-/// </summary>
-public sealed record FieldAdvice(int Ends, int NoTurn, int WithSoftBoundary, int WithHalfDistance, int WithNoExtension);
-
 /// <summary>What the table of turns is filled for: the mode driven, and the pass the tractor is on (the ends
 /// nearest it are filled first).</summary>
 public sealed record FillHint(TurnMode Mode, int Pass);
@@ -116,34 +109,6 @@ public sealed class TurnTable
     public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) =>
         _help.TryGetValue(new Key(from, way, to, landWay), out var help) ? help : null;
 
-    private FieldAdvice? _advice;
-
-    /// <summary>The field's turns counted (<see cref="FieldAdvice"/>); null until the table is filled for the mode
-    /// driven. From any thread.</summary>
-    public FieldAdvice? Advice => Volatile.Read(ref _advice);
-
-    /// <summary>The count, from the filled table (the searching thread).</summary>
-    private FieldAdvice Counted()
-    {
-        int step = _mode is { } mode ? PassOrder.Step(mode) : 1, ends = 0, none = 0, soft = 0, half = 0, noExtension = 0;
-        foreach (var pass in _ends)
-            foreach (var end in pass)
-            {
-                if (end.Over != step) continue;
-                ends++;
-                bool has = false;
-                foreach (var key in end.Candidates)
-                    if (_turns.TryGetValue(key, out var entry) && entry.OfTheEnd.Path != null) { has = true; break; }
-                if (has) continue;
-                none++;
-                if (!_help.TryGetValue(end.Candidates[0], out var help)) continue;
-                if ((help & TurnHelp.SoftBoundary) != 0) soft++;
-                if ((help & TurnHelp.HalfDistance) != 0) half++;
-                if ((help & TurnHelp.NoExtension) != 0) noExtension++;
-            }
-        return new FieldAdvice(ends, none, soft, half, noExtension);
-    }
-
     // ── Asked ────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The answer to <paramref name="request"/> if the table has it; null when it must be searched
@@ -216,11 +181,7 @@ public sealed class TurnTable
     {
         poses = 0;
         if (hint.Mode != _mode) List(hint.Mode);
-        if (Filled)
-        {
-            if (Advice == null) Volatile.Write(ref _advice, Counted());
-            return false;
-        }
+        if (Filled) return false;
         int at = Math.Clamp(hint.Pass - _lowest, 0, Math.Max(0, _ends.Length - 1));
         int near = 2 * PassOrder.Step(hint.Mode);
         int all = _ends.Length;
@@ -332,7 +293,6 @@ public sealed class TurnTable
     private void List(TurnMode mode)
     {
         _mode = mode;
-        Volatile.Write(ref _advice, null);
         Array.Clear(_left);
         if (_planner.PassRange is not { } range) { _ends = Array.Empty<List<End>>(); return; }
         _lowest = range.Lowest;

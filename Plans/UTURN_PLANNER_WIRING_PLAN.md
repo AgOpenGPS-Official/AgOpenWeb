@@ -566,11 +566,12 @@ So most refusals are true, most of the rest hang on the operator's own settings,
 - **Hints at the settings** (the U-turn settings and the boundary list): what the distance from the
   boundary, the Extension, the radius and a hard boundary do to the number of automatic turns.
 
-- **The field counted** (`FieldAdvice`): when the table is filled, the ends the mode's own step asks about
-  are counted: how many have no turn, and how many of those would with each setting changed. The U-turn
-  settings show it ("This field, with this track: 7 of 10 pass ends have no automatic U-turn. 6 of them
-  would have one with a Soft boundary."), asked of the host while they are open (`/uturn-advice.json`),
-  not sent in a frame.
+- **No count for the whole field** (the maintainer, 2026-12-09). One was built beside the U-turn settings and
+  taken out after the first drive: on the side bay field (16 m) it said 7 of 107 pass ends had no turn, and
+  the field was driven with every turn made and one end handed back. It counted every stretch each way to
+  each side, and only the turn onto the neighbouring pass, where the drive goes elsewhere. What an operator
+  will meet depends on where they start, which way, and what they do by hand (turns, skips): no number
+  made beforehand is right. The notice at each end, early, is what tells them.
 - **Told twice** (the maintainer, 2026-12-09): early, and again on the pass.
 
 The early notice and the settings' help change nothing in how a field is driven: walked at 9 and 18 km/h

@@ -618,8 +618,6 @@
         <div class="vc-diagrow"><img src="/icons/ConU_UturnDistance.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Distance from boundary (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.distanceFromBoundary" type="number" min="0" step="0.1"></div></div>
         <div class="vc-diagrow fs-planner"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Max Turn Length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.maxTurnLength" type="number" min="10" step="10"></div></div>
       </div>
-      <!-- This field's pass ends with no automatic turn, and what would give them one (js/cfg-controls.js, uturnAdvice). -->
-      <div class="cfg-note fs-planner" id="ut-advice" hidden></div>
       <!-- What each setting does to the automatic turns (the planner's: Plans/UTURN_PLANNER_WIRING_PLAN.md, step 6). -->
       <div class="sa-hint">Distance from boundary: how near the boundary the tractor may turn. Smaller gives a turn more room, so more pass ends get an automatic U-turn; larger gives fewer.</div>
       <div class="sa-hint fs-planner">Extension: the straight run a turn needs on the next pass. Shorter lets a turn land on short passes; longer hands more short passes back to you.</div>

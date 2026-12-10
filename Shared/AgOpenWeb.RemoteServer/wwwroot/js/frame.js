@@ -27,7 +27,10 @@ function renderSkia(canvas, rp) {
     for (const l of scene.recordedPaths || []) strokeFixedPtsSk(canvas, l, false, SKP.recPath);   // #110
     for (const l of scene.contourStrips || []) strokeFixedPtsSk(canvas, l, false, SKP.contourStrip);
     drawContourRefSk(canvas);
-    if (scene.nextTrack) strokeFixedPtsSk(canvas, scene.nextTrack, false, SKP.next);
+    // The next pass after the turn. An AB line's is its A and B moved over, so it is drawn across the
+    // field as the line steered is (extendAbLine): left as sent it began at A, far from where a turn
+    // beyond A comes out.
+    if (scene.nextTrack) strokeFixedPtsSk(canvas, extendAbLine(scene.nextTrack), false, SKP.next);
     if (scene.uTurnPath) strokeFixedPtsSk(canvas, scene.uTurnPath, false, SKP.uturn);
     // Purple reference (extended across the field). The reference is the edge between passes
     // (PassGeometry), so pass 0 lies half a width from it; only a track driven on the line
@@ -156,6 +159,4 @@ if (typeof CanvasKitInit === 'function') {
 // then every minute, so a reconnected or long-running page is current too.
 setTimeout(sendClientDiag, 10000);
 setInterval(sendClientDiag, 60000);
-// The U-turn settings' count of pass ends with no automatic turn, while those settings are open (cfg-controls.js).
-setInterval(uturnAdvice, 3000);
 skFrame();
