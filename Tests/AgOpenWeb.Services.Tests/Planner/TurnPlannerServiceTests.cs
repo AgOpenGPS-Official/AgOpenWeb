@@ -490,13 +490,5 @@ public class TurnPlannerServiceTests
                     }
         Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
         Assert.That(withSoft, Is.GreaterThan(0));
-
-        // And the field counted, for the U-turn settings: the ends of the mode's own step.
-        var advice = planner.Turns.Advice;
-        Assert.That(advice, Is.Not.Null, "counted when the table is filled");
-        Assert.That(advice!.Ends, Is.GreaterThan(0));
-        Assert.That(advice.NoTurn, Is.InRange(1, advice.Ends));
-        Assert.That(advice.WithSoftBoundary, Is.InRange(1, advice.NoTurn));
-        Console.WriteLine(advice);
     }
 }

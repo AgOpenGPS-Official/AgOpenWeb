@@ -155,17 +155,6 @@ public sealed class TurnPlannerService : IDisposable
     public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) =>
         Volatile.Read(ref _current).Planner?.Turns.HelpFor(from, way, to, landWay);
 
-    /// <summary>The field's turns counted (<see cref="FieldAdvice"/>): how many pass ends have no turn, and what
-    /// would give them one. <paramref name="working"/>: a planner is made and the count is still being worked out.
-    /// From any thread (the web server's).</summary>
-    public FieldAdvice? Advice(out bool working)
-    {
-        var planner = Volatile.Read(ref _current).Planner;
-        var advice = planner?.Turns.Advice;
-        working = planner != null && advice == null && Volatile.Read(ref _fill) != null;
-        return advice;
-    }
-
     private FillHint? _fill;
     // The fill's search under way, for a question to stop.
     private CancellationTokenSource? _fillStop;
