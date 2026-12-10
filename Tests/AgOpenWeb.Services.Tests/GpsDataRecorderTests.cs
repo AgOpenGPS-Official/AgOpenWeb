@@ -237,16 +237,58 @@ public class GpsDataRecorderTests
         });
     }
 
+    /// <summary>Fixes fed at a steady rate for a time, on a clock of the test's own; the first and last rows' times and the row count.</summary>
+    private static (int Rows, TimeSpan Span) Fed(double hz, TimeSpan forTime)
+    {
+        var now = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+        var rec = new GpsDataRecorder { UtcNow = () => now };
+        int n = (int)(forTime.TotalSeconds * hz);
+        for (int i = 0; i < n; i++)
+        {
+            rec.Record(MakeResult(i, 0, 0, null));
+            now = now.AddSeconds(1 / hz);
+        }
+        var rows = rec.ExportCsv().Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToArray();
+        TimeSpan At(string row) => TimeSpan.ParseExact(row.Split(',')[0], @"hh\:mm\:ss\.fff", CultureInfo.InvariantCulture);
+        return (rows.Length, At(rows[^1]) - At(rows[0]));
+    }
+
     [Test]
     public void Keeps_five_minutes_at_10_Hz()
+    {
+        var (rows, span) = Fed(10, TimeSpan.FromMinutes(8));
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows, Is.InRange(2999, 3001));
+            Assert.That(span.TotalSeconds, Is.EqualTo(300).Within(0.5));
+        });
+    }
+
+    /// <summary>
+    /// The simulator makes a fix every 33 ms. The log kept 3,000 records whatever the rate, so a dump made on the
+    /// simulator held 99 seconds: one taken two minutes after the tractor left the field had nothing of the drive
+    /// (the side bay field, 2026-12-09). Five minutes are kept by the clock.
+    /// </summary>
+    [Test]
+    public void Keeps_five_minutes_at_the_simulators_30_fixes_a_second()
+    {
+        var (rows, span) = Fed(1000 / 33.0, TimeSpan.FromMinutes(8));
+        Assert.Multiple(() =>
+        {
+            Assert.That(span.TotalSeconds, Is.EqualTo(300).Within(0.5));
+            Assert.That(rows, Is.InRange(9080, 9100));
+        });
+    }
+
+    [Test]
+    public void The_newest_record_is_last()
     {
         var rec = new GpsDataRecorder();
         for (int i = 0; i < GpsDataRecorder.BufferSize + 50; i++) rec.Record(MakeResult(i, 0, 0, null));
         Assert.Multiple(() =>
         {
-            Assert.That(GpsDataRecorder.BufferSize, Is.EqualTo(3000));
-            Assert.That(rec.Count, Is.EqualTo(3000));
-            Assert.That(LastDataLineFields(rec)[1], Is.EqualTo("3049.000"), "newest record is last");
+            Assert.That(rec.Count, Is.EqualTo(GpsDataRecorder.BufferSize));
+            Assert.That(LastDataLineFields(rec)[1], Is.EqualTo((GpsDataRecorder.BufferSize + 49).ToString(CultureInfo.InvariantCulture) + ".000"), "newest record is last");
         });
     }
 }
