@@ -1144,6 +1144,10 @@ public class CoverageMapService : ICoverageMapService
     /// wholesale, also on a grid of the same size: a snapshot walk across one starts again.</summary>
     private int _coverageGeneration;
 
+    private int _timesCleared;
+    /// <inheritdoc/>
+    public int TimesCleared => System.Threading.Volatile.Read(ref _timesCleared);
+
     /// <summary>The detection grid as read together under the lock.</summary>
     private readonly record struct DetectionView(byte[]? Bits, int OriginE, int OriginN, int Width, int Height);
 
@@ -1251,6 +1255,7 @@ public class CoverageMapService : ICoverageMapService
     /// </summary>
     public void ClearAll()
     {
+        System.Threading.Interlocked.Increment(ref _timesCleared);
         lock (_coverageLock) // the cycle thread paints concurrently
         {
             _coverageGeneration++;

@@ -16,6 +16,8 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <see cref="LeftOver"/>: ground worked by hand and in an earlier session counts, and a rig with no
 /// sections still has its driving. A stretch taken over part-way is not worked, and stays in the
 /// order; the planner has it driven whole, from one end.
+/// When the operator clears the coverage nothing is worked any more (<see cref="Forget"/>;
+/// <see cref="UTurnPlannerLink"/> sees the clear by <c>ICoverageMapService.TimesCleared</c>).
 /// <para><b>Thread.</b> The GPS cycle's worker only (<see cref="UTurnPlannerLink"/>); its state is its own.</para>
 /// <para><b>Per fix</b> it records the metres driven on the stretch the tractor is on, and looks at
 /// the coverage of a few stretches not yet worked (<see cref="LookupsPerFix"/> coverage lookups at
@@ -56,6 +58,17 @@ internal sealed class WorkedStretches
         if (planner?.PassRange is not { } range) return;
         for (int p = range.Lowest; p <= range.Highest; p++)
             _toLook.AddRange(planner.Stretches(p));
+    }
+
+    /// <summary>The coverage was cleared: nothing is worked. The operator starts the field again, and what this
+    /// kept of it (the stretches seen covered, and its own driving) is of the work cleared away. Held on to, a
+    /// field driven to its end and cleared had no pass left to turn onto: "No U-turn: the next pass in this mode
+    /// is not in the field" at every end (the maintainer, 2026-12-11).</summary>
+    public void Forget()
+    {
+        var planner = _planner;
+        _planner = null;
+        Use(planner);
     }
 
     /// <summary>This fix: the tractor at <paramref name="here"/>, working on AutoSteer or not.</summary>
