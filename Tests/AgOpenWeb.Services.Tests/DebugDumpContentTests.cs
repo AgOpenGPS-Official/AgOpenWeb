@@ -316,4 +316,62 @@ public class DebugDumpJobContentTests
             Assert.That(ft.GetProperty("IsUTurnSkipRowsEnabled").GetBoolean(), Is.True);
         });
     }
+
+    // The control loop's delivered rate belongs in system_info.txt: it is the number that
+    // explains "my 2 s section delay takes 3 s" — a requested 100 Hz that Windows' 15.6 ms
+    // timer actually runs at ~65 Hz. Invariant formatting, as the whole file.
+    [Test]
+    public void Dump_carries_the_control_loops_delivered_rate()
+    {
+        var loop = Substitute.For<ISteerMachineLoopService>();
+        loop.MeasuredHz.Returns(64.5);
+        loop.FrequencyHz.Returns(100);
+        loop.WorstTickMs.Returns(17.1);
+
+        var snap = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()),
+            new ConfigurationStore(), controlLoop: loop);
+        using var a = ZipFile.OpenRead(DebugDumpService.WriteDump(snap, outputDirectory: _dir));
+        string text = new StreamReader(a.GetEntry("system_info.txt")!.Open()).ReadToEnd();
+
+        Assert.That(text, Does.Contain("Control loop: 64.5 Hz (requested 100 Hz, worst tick gap 17.1 ms)"),
+            "the rate the loop delivered, not the one it asked for, with a dot decimal separator");
+    }
+
+    // A dump taken before the loop has measured a full second says nothing rather than "0.0 Hz",
+    // and must not call a loop that simply has not measured yet "not ticking".
+    [Test]
+    public void Dump_with_no_rate_measured_yet_omits_the_line()
+    {
+        var loop = Substitute.For<ISteerMachineLoopService>();
+        loop.MeasuredHz.Returns(0);
+        loop.IsRunning.Returns(true);
+        loop.IsStalled.Returns(false);
+        loop.FrequencyHz.Returns(100);
+
+        var snap = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()),
+            new ConfigurationStore(), controlLoop: loop);
+        using var a = ZipFile.OpenRead(DebugDumpService.WriteDump(snap, outputDirectory: _dir));
+        string text = new StreamReader(a.GetEntry("system_info.txt")!.Open()).ReadToEnd();
+
+        Assert.That(text, Does.Not.Contain("Control loop:"));
+    }
+
+    // A loop that is running but not ticking steers nothing, and the dump must not read as "fine"
+    // by leaving the line out: it says so.
+    [Test]
+    public void Dump_says_so_when_the_control_loop_is_not_ticking()
+    {
+        var loop = Substitute.For<ISteerMachineLoopService>();
+        loop.MeasuredHz.Returns(0);
+        loop.IsRunning.Returns(true);
+        loop.IsStalled.Returns(true);
+        loop.FrequencyHz.Returns(100);
+
+        var snap = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()),
+            new ConfigurationStore(), controlLoop: loop);
+        using var a = ZipFile.OpenRead(DebugDumpService.WriteDump(snap, outputDirectory: _dir));
+        string text = new StreamReader(a.GetEntry("system_info.txt")!.Open()).ReadToEnd();
+
+        Assert.That(text, Does.Contain("Control loop: not ticking (requested 100 Hz)"));
+    }
 }

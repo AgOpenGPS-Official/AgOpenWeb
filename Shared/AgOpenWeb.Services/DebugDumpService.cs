@@ -54,7 +54,8 @@ public class DebugDumpService
         string? ntripSessionReport = null,
         string? ntripSummary = null,
         string? browsersSummary = null,
-        string? dataQualityReport = null)
+        string? dataQualityReport = null,
+        ISteerMachineLoopService? controlLoop = null)
     {
         string? profileName = null;
         try { profileName = configStore.ActiveVehicleProfileName; } catch { }
@@ -64,7 +65,7 @@ public class DebugDumpService
         // 1. System info
         double? quality = null;
         try { quality = configStore.Display.DisplayResolutionMultiplier; } catch { }
-        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, dataQualityReport)));
+        entries.Add(("system_info.txt", BuildSystemInfo(ntripSummary, browsersSummary, quality, dataQualityReport, controlLoop)));
 
         // 2. App settings
         try
@@ -363,7 +364,7 @@ public class DebugDumpService
     }
 
     private static string BuildSystemInfo(string? ntripSummary, string? browsersSummary = null, double? displayQuality = null,
-        string? dataQualityReport = null)
+        string? dataQualityReport = null, ISteerMachineLoopService? controlLoop = null)
     {
         var sb = new StringBuilder();
 
@@ -390,6 +391,19 @@ public class DebugDumpService
         sb.AppendLine(inv, $"Machine: {Environment.MachineName}");
         sb.AppendLine(inv, $"Processors: {Environment.ProcessorCount}");
         sb.AppendLine(inv, $"Working Set: {Environment.WorkingSet / 1024 / 1024}MB");
+        // The 100 Hz control loop's delivered rate. A host whose timer cannot keep the 10 ms
+        // period (Windows' default 15.6 ms granularity: ~65 Hz) stretches every seconds-based
+        // section delay by the same factor — the one number a report of "2 s takes 3 s" needs.
+        if (controlLoop is { IsStalled: true } stuck)
+            // Running but not ticking: a subscriber is blocking or threw, or the loop's task never
+            // got a thread, and the steer, section and PGN work behind it is not happening at all.
+            // Silence would read as "fine".
+            sb.AppendLine(inv,
+                $"Control loop: not ticking (requested {stuck.FrequencyHz:0.#} Hz)");
+        else if (controlLoop is { MeasuredHz: > 0 } loop)
+            sb.AppendLine(inv,
+                $"Control loop: {loop.MeasuredHz:0.0} Hz (requested {loop.FrequencyHz:0.#} Hz, worst tick gap {loop.WorstTickMs:0.0} ms)");
+        // No line before the first second has been measured: nothing to report yet, not a fault.
         if (!string.IsNullOrEmpty(ntripSummary)) sb.AppendLine(inv, $"NTRIP: {ntripSummary}");
         // How the modules' data arrived (gaps, bursts): a faulty link is told apart from a slow
         // app at a glance.

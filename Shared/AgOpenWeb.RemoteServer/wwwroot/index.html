@@ -112,12 +112,16 @@
   </div>
   <!-- Dev diagnostics line (marker-gated by .show_dev_overlay): a second bar stacked under the
        status bar. FPS = client render rate; LINK = true server↔client round-trip latency
-       (diag.ping/PONG); CTRL = backend→AiO control-loop latency (GPS→PGN). Kept as DOM text
-       (not a canvas overlay) so monitoring FPS doesn't itself cost FPS. -->
+       (diag.ping/PONG); CTRL = backend→AiO control-loop latency (GPS→PGN); TICK = the control
+       loop's delivered rate against the rate it asks for (a host whose timer cannot keep the
+       10 ms period, as Windows at 15.6 ms, shows ~65/100 Hz and runs seconds-based section
+       delays long). Kept as DOM text (not a canvas overlay) so monitoring FPS doesn't itself
+       cost FPS. -->
   <div id="sb-diag">
     <span class="sbd-item"><span class="sbd-k">FPS</span><span class="sbd-v" id="sbd-fps">—</span></span>
     <span class="sbd-item"><span class="sbd-k">LINK</span><span class="sbd-v" id="sbd-link">—</span></span>
     <span class="sbd-item"><span class="sbd-k">CTRL</span><span class="sbd-v" id="sbd-ctrl">—</span></span>
+    <span class="sbd-item"><span class="sbd-k">TICK</span><span class="sbd-v" id="sbd-tick">—</span></span>
   </div>
   <!-- Top-centre HUD column (#hud-top), top to bottom; hidden rows collapse. -->
   <div id="hud-top">

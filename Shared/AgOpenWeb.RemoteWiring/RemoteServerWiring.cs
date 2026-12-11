@@ -1079,6 +1079,18 @@ public static partial class RemoteServerWiring
                         }
                         return list;
                     };
+                    // The control loop's delivered rate against the rate it asks for, and its
+                    // worst gap in the last second: the dev overlay's TICK readout, and the same
+                    // numbers in the bug report dump. A host whose timer cannot keep the 10 ms
+                    // period (Windows at 15.6 ms: ~65 Hz for a requested 100) is why a section
+                    // delay set to 2 s takes ~3 s there.
+                    var controlLoopSvc = services.GetService<AgOpenWeb.Services.Interfaces.ISteerMachineLoopService>();
+                    if (controlLoopSvc is not null)
+                    {
+                        server.ControlLoopProvider = () =>
+                            (controlLoopSvc.MeasuredHz, controlLoopSvc.FrequencyHz, controlLoopSvc.WorstTickMs,
+                             controlLoopSvc.IsStalled);
+                    }
                     server.SystemDataProvider = () =>
                     {
                         var d = gpsSvc.CurrentData;
