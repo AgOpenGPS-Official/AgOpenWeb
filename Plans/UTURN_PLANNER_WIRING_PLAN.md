@@ -405,7 +405,7 @@ to within 6 m of their ends: 30 m of the two unworked against 12, along the whol
 the narrow rigs (never driven at 6 m against 20 m of room: 963 and 399 for the 3 m rig, 17 and 12 for
 the 36 m). A turn that leaves early because none fits later (the 36 m rig in a tip) is not changed.
 
-**A bend beyond the plain turn's costs 3 m of turn a metre** (`SearchOptions.ExcessTurnCost`; the
+**A bend beyond the plain turn's costs 3 m of turn a metre** (by the angle since: the note after this one) (`SearchOptions.ExcessTurnCost`; the
 maintainer, 2026-12-10, from a drive on a Pi 4: an 8 m tool at radius 8 beside the side bay of the test
 field). Where the plain turn did not fit at the end of the pass the search worked more of the pass and
 turned the tractor further: onto the pass beside, 290 degrees one way, 3 m straight and 110 back (400
@@ -418,6 +418,18 @@ of the corpus (16,929 turns asked alone): turns turning more than 90 degrees bey
 1,565 to 153, more than 30 degrees 3,331 to 369; turns found 16,929 to 16,933; the pass left unworked
 a turn at the mean 0.9 m more (3 m rig), 2.2 m (6 m), 4.8 m (12 m), 0.5 m (21 m), none (36 m). Not
 walked as whole fields with the pipeline.
+
+**The turning beyond the plain turn's is counted by the angle: 40 m a radian** (the maintainer,
+2026-12-10, the same field that evening with the radius at 6 m). In the far bay, where the fence slants
+across the ends, the turn onto the next pass left 3 m before the end, bent 91 degrees towards the next
+pass, went 7 m along the fence and came 271 round the other way (362 degrees, 46 m; the loop turns 314
+in 33 m): "not acceptable, it would toss the operator around left and right too much". At 3 m a metre
+of bend the same angle cost less at a smaller radius (5 m of bend here, 7.5 m at a radius of 8), and
+the bay's turns changed to the loop one by one between 3.5 and 4.5. The cost is now metres a radian,
+whatever the radius (0.7 m a degree). The loop begins 8 to 10 m before the end and lands about 25 m in
+from the end of the next pass, which the other turn worked: the price of the shape, taken knowingly.
+Where a stretch is too short for the loop to begin earlier (pass -3 of that field, 11 m) the turn still
+turns further; nothing else fits.
 
 **A wide implement is looked at between two poses** (`RigFit.FitsInTurn` with the pose before;
 2026-12-10, from a sweep of the corpus over Distance from boundary and Extension: 2,307 cases, 46,140

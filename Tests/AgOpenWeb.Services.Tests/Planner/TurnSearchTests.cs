@@ -193,6 +193,24 @@ public class TurnSearchTests
     }
 
     [Test]
+    public void A_turn_turns_no_further_than_the_plain_turn_at_a_smaller_radius_too([Values(3, 4, 5)] int from)
+    {
+        // The same field driven again that evening with the radius at 6 m, in its far bay (the second stretch of
+        // each pass), where the fence slants across the ends. Onto the next pass the turn left 3 m before the end,
+        // bent 91 degrees towards the next pass, went 7 m along the fence and came 271 round the other way: 362
+        // degrees and 46 m, the loop of three arcs there turning 314 in 33 m. The cost of the excess was counted
+        // by the metre of bend, so the same angle cost less at a smaller radius: 5 m of bend here against 7.5 m at
+        // a radius of 8, and the turn that throws the operator left and right was the cheapest again.
+        var inputs = Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var asked = Ask(inputs, new StretchId(from, 1), Along.AgainstTrack, new StretchId(from + 1, 1), Along.WithTrack);
+        Assert.That(asked.Answer.Refusal, Is.Null);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(Turning(asked.Answer.Path!), Is.LessThan(TurnSearch.PlainTurnTurning(6, 8) + 0.05));
+        Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.1));
+    }
+
+    [Test]
     public void The_end_of_a_wide_boom_keeps_the_distance_set_from_an_obstacle_between_the_poses_of_a_turn()
     {
         // Tapada da Casa, a 36 m boom at radius 10, 1 m from the boundary, the fence hard (the settings sweep of
@@ -262,7 +280,8 @@ public class TurnSearchTests
         // metre of pass unworked priced as a metre of turn throughout, that turn was taken, and so along the whole
         // row. Beyond half a stretch the metre costs 3, and the turn made is the longer one that works them. (It was
         // then a turn of 75 m that turned the tractor 633 degrees, with 12 m unworked; a bend beyond the plain turn's
-        // counted three times, it is 55 m and 466 degrees with 18 m unworked.)
+        // counted three times, it was 55 m and 466 degrees with 18 m unworked; the turning beyond it counted by the
+        // angle, it is 41 m with 22.5 m unworked.)
         var c = PlannerCorpus.AllCases().First(x => x.Id == "Baetas|2 Norte AB 63 deg|3m-r6|soft|normal");
         var inputs = c.Inputs with { Settings = c.Inputs.Settings with { LandingRoom = 6 } };
 
@@ -278,7 +297,7 @@ public class TurnSearchTests
             return unworked;
         }
 
-        Assert.That(Unworked(inputs), Is.LessThan(20), "as the planner is made");
+        Assert.That(Unworked(inputs), Is.LessThan(25), "as the planner is made");
         Assert.That(Unworked(inputs with { Search = inputs.Search with { EarlyTurnCost = 1 } }), Is.GreaterThan(25), "a metre of pass priced as a metre of turn");
     }
 

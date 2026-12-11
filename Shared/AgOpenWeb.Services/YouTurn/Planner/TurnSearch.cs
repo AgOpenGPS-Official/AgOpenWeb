@@ -19,9 +19,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// than the operator's Max Turn Length.</para>
 /// <para><b>The cost.</b> The turn's length, a metre in the body of the field counted
 /// <see cref="SearchOptions.BodyCost"/> times (a turn is made at the edge when it can be, across
-/// the crop when nothing else will do), the pass left unworked at either end counted once, and a bend
-/// beyond what the plain turn between the two passes turns counted <see cref="SearchOptions.ExcessTurnCost"/>
-/// times (a turn is one a driver would make: the half circle or the loop, begun earlier where the end of the
+/// the crop when nothing else will do), the pass left unworked at either end counted once, and turning
+/// beyond what the plain turn between the two passes turns at <see cref="SearchOptions.ExcessTurnCost"/> metres
+/// a radian (a turn is one a driver would make: the half circle or the loop, begun earlier where the end of the
 /// pass has no room for it, before a way round that works more of the pass and turns the tractor further).</para>
 /// <para><b>The search</b> is Hybrid A* (Dolgov, Thrun, Montemerlo and Diebel, 2008): poses are
 /// moved on by a short straight or the tightest bend either way, one kept per cell of ground and
@@ -311,10 +311,10 @@ public sealed class TurnSearch
         }
 
         double Rate(double x, double y) => _area.ToFence(x, y) > _band ? bodyCost : 1;
-        // Turning beyond what the plain turn turns: each metre of such a bend costs ExcessTurnCost. A turn onto a
-        // pass driven the same way has no plain turn, and no bend of it is counted.
+        // Turning beyond what the plain turn turns: each radian of it costs ExcessTurnCost metres, whatever the
+        // radius. A turn onto a pass driven the same way has no plain turn, and no bend of it is counted.
         double plainTurning = way != landWay ? PlainTurnTurning(r, across) : double.MaxValue;
-        double extraBend = (_in.Search.ExcessTurnCost - 1) * r;
+        double extraBend = _in.Search.ExcessTurnCost;
         double Excess(double from, double to) => extraBend * (Math.Max(0, to - plainTurning) - Math.Max(0, from - plainTurning));
 
         Landing Nearest(double x, double y)
