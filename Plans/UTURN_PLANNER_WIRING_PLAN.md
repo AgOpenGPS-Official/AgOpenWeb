@@ -466,6 +466,20 @@ on the first, about four on the second, where a driver skips passes and the walk
 finds only such turns runs to its budget: the sweep took 48 minutes for 42. `SearchOptions.Curls` lets a
 search curl again, for the tests that show something else on such a turn.
 
+**A far turn is found in the time allowed** (the maintainer's drive of 2026-12-11, G04 sidebay with left turns:
+the side bay worked to its last pass, the passes left across the field, 330 m round the corner; every search
+spent its 5,000 poses, "No turn was found in the time allowed", and the drive ended). The turn is there: with no
+budget it is found after 30,000 poses. A search far from its landing orders its poses by the way priced over the
+ground, and at its metres it looks at every pose that might yet be part of the cheapest turn. The priced way now
+counts for 1.25 times its metres (`SearchOptions.FarWayWeight`): the turn onto each of the five passes tried is
+found in 2,300 to 2,900 poses, 5 m longer than the cheapest onto the first (343 for 338 m, 1.5 %). Only a search
+with no turn after 100 poses has a priced way, so a turn found sooner is as it was. The sweep (46,140 drives,
+against develop): turns 2,283,365 to 2,288,754 (+5,389, +0.24 %), by hand 280,235 to 274,846 (-5,389, -1.92 %;
+10.93 to 10.72 per 100 asked), refusals -55,690 (-4.16 %), turn driven 88,637 to 90,909 km (+2,273 km, +2.56 %),
+pass driven +17 km (+0.00 %), no rule broken, the same 6 faults. Test:
+`A_turn_the_long_way_round_out_of_a_bay_is_found_in_the_time_allowed`. Not explained: a landing on those passes
+driven the other way is not found at 200,000 poses either, with the swing and curl rules off.
+
 **A wide implement is looked at between two poses** (`RigFit.FitsInTurn` with the pose before;
 2026-12-10, from a sweep of the corpus over Distance from boundary and Extension: 2,307 cases, 46,140
 walks). A path is looked at every half metre, and half a metre of path on a 10 m radius moves the end

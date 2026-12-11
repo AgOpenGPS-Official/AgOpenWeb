@@ -519,4 +519,24 @@ public class TurnSearchTests
                             File.WriteAllLines(Path.Combine(dir, F($"{field.Replace(' ', '_')}_{k}.{from.Id.Index}_{(int)way}_{step}.csv")), a.Path.Select(p => F($"{p.Easting:F2},{p.Northing:F2}")));
                     }
     }
+
+    [Test]
+    public void A_turn_the_long_way_round_out_of_a_bay_is_found_in_the_time_allowed()
+    {
+        // The maintainer's drive of 2026-12-11 (G04 sidebay, an 8 m tool at a radius of 6): the side bay worked to
+        // its last pass, and the passes left were across the field, 330 m round the corner. Every search spent its
+        // budget ("No turn was found in the time allowed") and the drive ended there; the turn is there, and was
+        // found at six times the budget.
+        var inputs = Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var bay = table.Stretches(-2)[1];
+        foreach (int onto in new[] { -4, -5, -6, -8 })
+        {
+            var a = new TurnSearch(table).Find(bay, Along.WithTrack, null, table.Stretches(onto)[0], Along.WithTrack);
+            Assert.That(a.Path, Is.Not.Null, $"onto pass {onto}: {a.Refusal?.Reason}, {a.Report.Poses} poses");
+            // The cheapest turn onto pass -4 is 338 m (found with no budget): the one taken is not much longer.
+            Assert.That(a.Length, Is.LessThan(355), $"onto pass {onto}");
+        }
+    }
 }
