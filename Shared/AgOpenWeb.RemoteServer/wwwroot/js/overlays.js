@@ -273,7 +273,7 @@ const SB = {
   // Dev diagnostics line (marker-gated by .show_dev_overlay).
   diagRow: document.getElementById('sb-diag'),
   sbdFps: document.getElementById('sbd-fps'), sbdLink: document.getElementById('sbd-link'),
-  sbdCtrl: document.getElementById('sbd-ctrl'),
+  sbdCtrl: document.getElementById('sbd-ctrl'), sbdTick: document.getElementById('sbd-tick'),
 };
 // GPS fix-quality → dot colour.
 function fixColor(q) {
@@ -533,6 +533,27 @@ function renderStatusBar() {
       SB.sbdFps.textContent = fps.toFixed(0);
       SB.sbdLink.textContent = linkRttMs != null ? linkRttMs.toFixed(1) + ' ms' : '—';
       SB.sbdCtrl.textContent = (s.gpsToPgnLatencyMs || 0).toFixed(1) + ' ms';
+      // The host control loop's delivered rate against the rate it asks for. Below 90% of the
+      // target the phases that count seconds run long: Windows' 15.6 ms timer runs 100 Hz at
+      // ~65 Hz, so a 2 s section delay takes ~3 s there. A loop that is running but silent is
+      // the worst case of all and says so. With no rate yet — the first second after a start, and
+      // always for a hand-driven loop — there is nothing to warn about, so it shows what the dump
+      // does: nothing.
+      const loopHz = s.controlLoopHz || 0, loopTarget = s.controlLoopTargetHz || 0;
+      const loopStalled = !!s.controlLoopStalled;
+      const loopMeasured = loopHz > 0 && loopTarget > 0;
+      SB.sbdTick.textContent = loopStalled
+        ? tr('not ticking')
+        : loopMeasured
+          ? loopHz.toFixed(1) + '/' + loopTarget.toFixed(0) + ' Hz'
+          : '—';
+      SB.sbdTick.title = loopStalled
+        ? tr('the control loop is running but has not ticked for over 2 s')
+        : s.controlLoopWorstMs > 0
+          ? tr('worst tick gap {ms} ms', { ms: s.controlLoopWorstMs.toFixed(1) })
+          : '';
+      SB.sbdTick.style.color = loopStalled || (loopMeasured && loopHz < loopTarget * 0.9)
+        ? 'salmon' : '';
     }
   } else if (SB.diagRow.style.display !== 'none') {
     SB.diagRow.style.display = 'none';
