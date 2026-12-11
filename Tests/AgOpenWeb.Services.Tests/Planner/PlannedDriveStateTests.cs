@@ -97,6 +97,30 @@ public class PlannedDriveStateTests
         Assert.That(rig.Pipeline.PlannerLink!.Waiting, Is.GreaterThan(1), "every candidate is waiting, not the first alone");
     }
 
+    /// <summary>
+    /// The work goes on to the side of the last turn driven (the normal order). The maintainer's drive of 2026-12-11
+    /// on this field began towards the lower passes and worked them to the edge; the order then turned back to the
+    /// higher ones, and still held the lower side: four passes on, it took a 108 m turn into a bay on the lower
+    /// side with the next pass 10 m away on the other, and later left the bay half worked for a pass on the lower
+    /// side. Here the same from three passes above the edge.
+    /// </summary>
+    [Test]
+    public void The_work_goes_on_to_the_side_of_the_last_turn_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("G04 sidebay|Curve wave|6m-r6|soft|normal"));
+        var planner = rig.Planner!;
+        int lowest = planner.PassRange!.Value.Lowest;
+        var start = planner.Stretches(lowest + 2)[0];
+        // The arrow to the left, driving with the track: the lower passes.
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack, arrowLeft: true);
+        Assert.That(rig.DriveUntil(_ => rig.Turns.Count > 0, 40000), Is.True, "a turn is driven");
+        Assert.That(rig.Turns[0].To, Is.LessThan(rig.Turns[0].From));
+        Assert.That(Drive(rig).Across, Is.EqualTo(-1));
+
+        Assert.That(rig.DriveUntil(_ => rig.Turns[^1].To > rig.Turns[^1].From, 120000), Is.True, "with no pass left lower, a turn back to the higher");
+        Assert.That(Drive(rig).Across, Is.EqualTo(+1), "the work goes that way from now on");
+    }
+
     [Test]
     public void By_hand_with_AutoSteer_off()
     {
