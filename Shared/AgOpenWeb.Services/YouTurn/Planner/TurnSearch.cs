@@ -60,6 +60,8 @@ public sealed class TurnSearch
     // The direct curve is tried from every pose on the pass and every fourth off it, to the nearest landings.
     private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8;
     private const double MostTurning = 2.5 * Math.PI;
+    // How many times over a turn found is straightened: the second time joins what the first left in two.
+    private const int StraightenRounds = 3;
     // A path is on a pass, driving along it, this near its line and this near its heading (the judge's own measure).
     private const double OnPassLine = 0.3, AlongPassLine = 3 * Math.PI / 180;
     // The ground in rooms, and the way to the landing priced, on cells of this size.
@@ -424,14 +426,20 @@ public sealed class TurnSearch
             for (; !nodes[n].OnPass; n = nodes[n].Parent) turnLine.Add((nodes[n].X, nodes[n].Y, 0));
             turnLine.Add((nodes[n].X, nodes[n].Y, 0));
             turnLine.Reverse();
-            double leftAt = nodes[n].S, width = 2 * r;
+            double leftAt = nodes[n].S;
             int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
             for (int i = 0; i < c.Count; i++) if (i % every == every - 1 || i == c.Count - 1) turnLine.Add(c[i]);
 
+            return Curls(leftAt, land);
+        }
+        // The turn in turnLine comes round over itself, or over a pass within a loop's width of its end there.
+        bool Curls(double leftAt, in Landing land)
+        {
             for (int i = 1; i < turnLine.Count; i++)
                 for (int j = i + 2; j < turnLine.Count; j++)
                     if (Crosses(turnLine[i - 1], turnLine[i], turnLine[j - 1], turnLine[j])) return true;
 
+            double width = 2 * r;
             double behind = stretchLeft is { } f ? Math.Min(width, (leftAt - f.Entry(way)) * dir) : width;
             double ahead = Math.Min(width, (to.Exit(landWay) - land.S) * landDir);
             return CrossesPass(true, leftAt, behind) || CrossesPass(false, land.S, ahead);
@@ -662,8 +670,7 @@ public sealed class TurnSearch
         for (int i = bestNode; i >= 0 && !nodes[i].OnPass; i = nodes[i].Parent) chain.Add(i);
         chain.Reverse();
         var leaves = nodes[chain.Count > 0 ? nodes[chain[0]].Parent : bestNode];
-        var path = new List<Vec3> { Pose(leaves.X, leaves.Y, leaves.Th) };
-        double length = 0;
+        var line = new List<(double X, double Y, double Th)> { (leaves.X, leaves.Y, leaves.Th) };
         foreach (int c in chain)
         {
             var nd = nodes[c]; var pr = nodes[nd.Parent];
@@ -679,18 +686,134 @@ public sealed class TurnSearch
                     double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
                     th += bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                 }
-                path.Add(Pose(x, y, th));
-                length += step;
+                line.Add((x, y, th));
             }
         }
-        double lx = path[^1].Easting, ly = path[^1].Northing;
-        foreach (var q in bestCurve)
+        line.AddRange(bestCurve);
+
+        // The search goes by steps of one length, each straight or at the tightest bend, so along a fence that is
+        // not at one of its headings it weaves: a wave of bends a driver would not make (the maintainer's drive of
+        // 2026-12-11, "a strange wave in it on one but straight on the other leg"), and where its steps end it
+        // bends to the pose the curve onto the pass was made from. The steps are a way through, not the line to
+        // drive: between two places on the turn the direct curve is driven instead wherever the rig fits on it and
+        // it costs no more and turns no further than what it stands for. From each place the furthest is tried
+        // first, then half as far, and so on. A line straightened is asked all the rules again (a trailed tool is
+        // elsewhere on it than the search had it), and is straightened once more while that shortens it; one that
+        // fails a rule is not driven, and the line before it is.
+        if (chain.Count > 0)
         {
-            length += Math.Sqrt(Sq(q.X - lx) + Sq(q.Y - ly));
-            path.Add(Pose(q.X, q.Y, q.Th));
-            lx = q.X; ly = q.Y;
+            var straight = new List<(double X, double Y, double Th)>();
+            var scratch = new List<(double X, double Y, double Th)>();
+            var priced = new List<double>(); var turned = new List<double>();
+            for (int round = 0; round < StraightenRounds; round++)
+            {
+                if (!Straighten() || !Drivable()) break;
+                (line, straight) = (straight, line);
+            }
+
+            // The line straightened, in straight: false when no part of it was.
+            bool Straighten()
+            {
+                int every = Math.Max(1, (int)Math.Round(ds / PointSpacing)), last = line.Count - 1;
+                priced.Clear(); turned.Clear(); priced.Add(0); turned.Add(0);
+                for (int i = 1; i <= last; i++)
+                {
+                    priced.Add(priced[i - 1] + Math.Sqrt(Sq(line[i].X - line[i - 1].X) + Sq(line[i].Y - line[i - 1].Y)) * Rate(line[i].X, line[i].Y));
+                    turned.Add(turned[i - 1] + Math.Abs(Math.IEEERemainder(line[i].Th - line[i - 1].Th, 2 * Math.PI)));
+                }
+                straight.Clear(); straight.Add(line[0]);
+                bool any = false;
+                for (int i = 0; i < last;)
+                {
+                    int took = 0;
+                    for (int span = last - i; span >= 2 * every && took == 0; span = span / 2 / every * every)
+                        if (Shortcut(line[i], line[i + span], priced[i + span] - priced[i], turned[i + span] - turned[i])) took = span;
+                    if (took > 0) { straight.AddRange(scratch); any = true; }
+                    else { took = Math.Min(every, last - i); for (int j = 1; j <= took; j++) straight.Add(line[i + j]); }
+                    i += took;
+                }
+                return any;
+            }
+            // The shortest direct curve from one pose to another that the rig fits on, costing no more and turning
+            // no further than what it stands for (and shorter by a centimetre or turning less: a line drawn again
+            // as it is, is no gain). Left in scratch.
+            bool Shortcut((double X, double Y, double Th) a, (double X, double Y, double Th) b, double costs, double turns)
+            {
+                Span<DubinsCurve.Parts> kinds = stackalloc DubinsCurve.Parts[DubinsCurve.Kinds];
+                int n = 0;
+                for (int kind = 0; kind < DubinsCurve.Kinds; kind++)
+                    if (DubinsCurve.TryMake((DubinsCurve.Kind)kind, a.X, a.Y, a.Th, b.X, b.Y, b.Th, r, out var parts) && parts.Turning <= turns + 1e-9
+                        && parts.Radii * r <= costs + 1e-6 && (parts.Radii * r <= costs - 0.01 || parts.Turning <= turns - 1e-3))
+                    {
+                        int at = n++;
+                        for (; at > 0 && kinds[at - 1].Radii > parts.Radii; at--) kinds[at] = kinds[at - 1];
+                        kinds[at] = parts;
+                    }
+                for (int ki = 0; ki < n; ki++)
+                {
+                    scratch.Clear();
+                    if (!DubinsCurve.Walk(kinds[ki], a.X, a.Y, a.Th, b.X, b.Y, b.Th, r, PointSpacing, scratch)) continue;
+                    double cost = 0, px = a.X, py = a.Y, pth = a.Th; bool ok = true;
+                    var rig = _rig.Start(Pose(a.X, a.Y, a.Th));
+                    foreach (var q in scratch)
+                    {
+                        var was = rig;
+                        rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
+                        cost += Math.Sqrt(Sq(q.X - px) + Sq(q.Y - py)) * Rate(q.X, q.Y);
+                        if (cost > costs + 1e-6 || !Fits(px, py, pth, was, q.X, q.Y, q.Th, rig)) { ok = false; break; }
+                        px = q.X; py = q.Y; pth = q.Th;
+                    }
+                    if (ok) return true;
+                }
+                return false;
+            }
+            // The rig fits all the way along the line straightened, it lands on the stretch, and it is a turn a
+            // driver makes.
+            bool Drivable()
+            {
+                var rig = leaves.Rig; double th = leaves.Th, lo = leaves.Th, hi = leaves.Th;
+                for (int i = 1; i < straight.Count; i++)
+                {
+                    var p = straight[i - 1]; var q = straight[i];
+                    var was = rig;
+                    rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
+                    if (!Fits(p.X, p.Y, p.Th, was, q.X, q.Y, q.Th, rig)) return false;
+                    th += Math.IEEERemainder(q.Th - th, 2 * Math.PI);
+                    lo = Math.Min(lo, th); hi = Math.Max(hi, th);
+                }
+                if (JoinsBefore(straight, bestLanding.S) || Swings(leaves.Th, lo, hi)) return false;
+                if (_in.Search.Curls) return true;
+                int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
+                turnLine.Clear();
+                for (int i = 0; i < straight.Count; i++) if (i % every == 0 || i == straight.Count - 1) turnLine.Add(straight[i]);
+                return !Curls(leaves.S, bestLanding);
+            }
         }
-        return (new TurnAnswer(path, null, to.Id, leaves.S, bestLanding.S, length, plain, new SearchReport(poses, bestAt, landings.Count, stop)), held);
+
+        // A direct curve may begin with a straight run along the pass (its first bend of no length, or of a degree):
+        // the turn leaves the pass where that run ends, and the pass is worked to there. On the pass as JoinsBefore
+        // has it; the bend that leaves the pass is the turn's from its first point.
+        int lead = 0; double leavesAt = leaves.S, run = 0;
+        var runTo = new List<double> { leaves.S };
+        while (lead + 1 < line.Count)
+        {
+            var q = line[lead + 1];
+            double along = run + Math.Sqrt(Sq(q.X - line[lead].X) + Sq(q.Y - line[lead].Y)), s = leaves.S + dir * along;
+            if ((end1 - s) * dir < 0) break;
+            var on = On1(s);
+            if (Sq(q.X - on.X) + Sq(q.Y - on.Y) > OnPassLine * OnPassLine || Math.Abs(Math.IEEERemainder(q.Th - on.Th, 2 * Math.PI)) > AlongPassLine) break;
+            lead++; run = along; runTo.Add(s);
+        }
+        while (lead > 0 && Math.Abs(line[lead].Th - line[lead - 1].Th) > 1e-9) lead--;
+        leavesAt = runTo[lead];
+        var path = new List<Vec3>(line.Count - lead);
+        double length = 0;
+        for (int i = lead; i < line.Count; i++)
+        {
+            if (i > lead) length += Math.Sqrt(Sq(line[i].X - line[i - 1].X) + Sq(line[i].Y - line[i - 1].Y));
+            path.Add(Pose(line[i].X, line[i].Y, line[i].Th));
+        }
+        return (new TurnAnswer(path, null, to.Id, leavesAt, bestLanding.S, length, plain, new SearchReport(poses, bestAt, landings.Count, stop)), held);
     }
 
     private static double Sq(double v) => v * v;
