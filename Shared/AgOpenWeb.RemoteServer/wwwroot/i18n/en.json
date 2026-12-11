@@ -1038,6 +1038,7 @@
   "The next pass cannot be reached from here.": "The next pass cannot be reached from here.",
   "The next pass has only {have} in the field at this end; {needed} is needed to turn onto it.": "The next pass has only {have} in the field at this end; {needed} is needed to turn onto it.",
   "The next pass is not in the field.": "The next pass is not in the field.",
+  "The only turn onto the next pass here swings far out and back or loops over the pass. Skipping passes gives room to turn.": "The only turn onto the next pass here swings far out and back or loops over the pass. Skipping passes gives room to turn.",
   "the operator": "the operator",
   "The program closed the steer wizard: the screen in control stopped answering it for a moment (another window in front of it, the tablet asleep, the link lost).": "The program closed the steer wizard: the screen in control stopped answering it for a moment (another window in front of it, the tablet asleep, the link lost).",
   "The report is being sent; try again in a moment": "The report is being sent; try again in a moment",

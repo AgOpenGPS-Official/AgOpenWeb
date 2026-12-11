@@ -196,6 +196,9 @@ public enum RefusalReason
     LongerThanMaxTurnLength,
     /// <summary>Every turn tried leaves the allowed ground or is tighter than the radius.</summary>
     NoTurnFits,
+    /// <summary>The only turns that fit are ones no driver makes: they come round over the pass left, the pass
+    /// landed on or themselves, or swing far out one way and back the other.</summary>
+    NoTurnADriverMakes,
     /// <summary>The turn would have to begin behind the tractor.</summary>
     TooLateToStart,
     /// <summary>A manual turn asked for where the rig may not be in a turn: nearer the fence or an
@@ -224,6 +227,7 @@ public sealed record TurnRefusal(RefusalReason Reason, double Have = 0, double N
         RefusalReason.LongerThanMaxTurnLength => OperatorText.Say("The turn would be {needed} long; Max Turn Length is {have}.",
             OperatorText.Metres("needed", Needed), OperatorText.Metres("have", Have)),
         RefusalReason.NoTurnFits => OperatorText.Say("No turn fits between here and the next pass."),
+        RefusalReason.NoTurnADriverMakes => OperatorText.Say("The only turn onto the next pass here swings far out and back or loops over the pass. Skipping passes gives room to turn."),
         RefusalReason.TooLateToStart => OperatorText.Say("The tractor is too near the end of the pass to start the turn."),
         RefusalReason.NoRoomToTurnHere => OperatorText.Say("There is no room to turn here: the tractor is too near the boundary or an obstacle."),
         RefusalReason.BudgetSpent => OperatorText.Say("No turn was found in the time allowed."),

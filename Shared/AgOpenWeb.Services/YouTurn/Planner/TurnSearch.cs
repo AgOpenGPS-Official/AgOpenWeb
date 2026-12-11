@@ -16,7 +16,10 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// a trailed tool where this very path has swung it, and between two poses where a wide implement's end moves
 /// further than the tractor); the turn leaves the stretch driven ahead of
 /// the tractor, and joins the other stretch along it with the landing room ahead; it is no longer
-/// than the operator's Max Turn Length.</para>
+/// than the operator's Max Turn Length; and it is a turn a driver makes: it does not come round over the pass
+/// it left or the pass it lands on beside where it left or landed, nor over itself, and it swings out no further
+/// than the plain turn does and <see cref="SearchOptions.MostSwingOut"/> more (where it is that tight the
+/// operator skips passes).</para>
 /// <para><b>The cost.</b> The turn's length, a metre in the body of the field counted
 /// <see cref="SearchOptions.BodyCost"/> times (a turn is made at the edge when it can be, across
 /// the crop when nothing else will do), the pass left unworked at either end counted once, and turning
@@ -213,7 +216,8 @@ public sealed class TurnSearch
     }
 
     // Turned: how far the turn has turned the tractor since it left the pass, radians, either way counted alike.
-    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len, RigState Rig, double Turned = 0);
+    // Th0: its heading where it left the pass; Lo and Hi: the least and the most its heading has been since.
+    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len, RigState Rig, double Turned = 0, double Th0 = 0, double Lo = 0, double Hi = 0);
 
     private readonly record struct Landing(double S, double Back, double X, double Y, double Th);
 
@@ -388,6 +392,67 @@ public sealed class TurnSearch
 
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
+
+        // A turn no driver makes is no turn: nobody drives one by hand, and where it is that tight the operator
+        // skips passes (the maintainer, 2026-12-11). Two things make one.
+        // A curl: it comes round over the pass it left or the pass it lands on within a loop's width (twice the
+        // radius) of where it left or landed, or over itself. (Further back a turn may cross the pass it left: the
+        // way to a pass that begins far behind.)
+        // A swing: the tractor is turned further away from where the turn takes it than the plain turn swings out
+        // and MostSwingOut more, at either end: thrown hard one way and then the other. A turn takes the tractor
+        // from its heading to the opposite one, by the left or by the right; its heading stays between the two,
+        // the swing out beyond each. A turn onto a pass driven the same way has no plain turn, and only the curl
+        // is asked of it.
+        var turnLine = new List<(double X, double Y, double Th)>();
+        var stretchLeft = asked.From;
+        double swing = way != landWay ? (PlainTurnTurning(r, across) - Math.PI) / 4 + _in.Search.MostSwingOut : double.MaxValue;
+        bool Swings(double th0, double lo, double hi) =>
+            !(lo >= th0 - swing && hi <= th0 + Math.PI + swing) && !(hi <= th0 + swing && lo >= th0 - Math.PI - swing);
+        bool NoDriversTurn(int from, List<(double X, double Y, double Th)> c, in Landing land)
+        {
+            double th = nodes[from].Th, lo = nodes[from].Lo, hi = nodes[from].Hi;
+            foreach (var q in c)
+            {
+                th += Math.IEEERemainder(q.Th - th, 2 * Math.PI);
+                lo = Math.Min(lo, th); hi = Math.Max(hi, th);
+            }
+            if (Swings(nodes[from].Th0, lo, hi)) return true;
+            if (_in.Search.Curls) return false;
+
+            turnLine.Clear();
+            int n = from;
+            for (; !nodes[n].OnPass; n = nodes[n].Parent) turnLine.Add((nodes[n].X, nodes[n].Y, 0));
+            turnLine.Add((nodes[n].X, nodes[n].Y, 0));
+            turnLine.Reverse();
+            double leftAt = nodes[n].S, width = 2 * r;
+            int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
+            for (int i = 0; i < c.Count; i++) if (i % every == every - 1 || i == c.Count - 1) turnLine.Add(c[i]);
+
+            for (int i = 1; i < turnLine.Count; i++)
+                for (int j = i + 2; j < turnLine.Count; j++)
+                    if (Crosses(turnLine[i - 1], turnLine[i], turnLine[j - 1], turnLine[j])) return true;
+
+            double behind = stretchLeft is { } f ? Math.Min(width, (leftAt - f.Entry(way)) * dir) : width;
+            double ahead = Math.Min(width, (to.Exit(landWay) - land.S) * landDir);
+            return CrossesPass(true, leftAt, behind) || CrossesPass(false, land.S, ahead);
+        }
+        // The pass left, back from where the turn left it; or the pass landed on, on from the landing.
+        bool CrossesPass(bool left, double from, double far)
+        {
+            (double X, double Y, double Th) at(double m) => left ? On1(from - dir * m) : On2(from + landDir * m);
+            const double first = 1, apart = 4;   // clear of where the turn itself is on the pass
+            if (far <= first) return false;
+            var a = at(first);
+            for (double m = first; m < far;)
+            {
+                m = Math.Min(m + apart, far);
+                var b = at(m);
+                for (int i = 1; i < turnLine.Count; i++)
+                    if (Crosses(turnLine[i - 1], turnLine[i], a, b)) return true;
+                a = b;
+            }
+            return false;
+        }
         var seen = new Dictionary<long, double>();
         long Key(double x, double y, double th, bool on)
         {
@@ -409,7 +474,7 @@ public sealed class TurnSearch
         // From the end of the pass back: the end is the first place a turn may leave it, and a place further back
         // is looked at only when the pass it leaves unworked could still be made good by a shorter turn.
         var last = On1(end1);
-        Push(new Node(last.X, last.Y, last.Th, 0, true, -1, end1, 0, _rig.Start(Pose(last.X, last.Y, last.Th))));
+        Push(new Node(last.X, last.Y, last.Th, 0, true, -1, end1, 0, _rig.Start(Pose(last.X, last.Y, last.Th)), 0, last.Th, last.Th, last.Th));
 
         // Asked the other way round: from the landings driven backwards (straight and the tightest bend either way, the
         // rig fitting at every step), where could the tractor have come from? Where the loop of a turn does not fit
@@ -452,7 +517,7 @@ public sealed class TurnSearch
         var curve = new List<(double X, double Y, double Th)>();
         var shots = new List<(double Cost, DubinsCurve.Parts Parts, Landing To)>();
         var near = new Landing[NearLandings]; var nearAt = new double[NearLandings];
-        int poses = 0; bool held = false;
+        int poses = 0; bool held = false, undriven = false;
         var stop = SearchStop.NothingLeft;
         while (open.TryDequeue(out int idx, out double fCost))
         {
@@ -531,6 +596,7 @@ public sealed class TurnSearch
                     // The tractor is on the pass from where the curve joins it, not where the curve ends: a curve whose
                     // last metres run along the pass before the stretch begins lands where the stretch is not.
                     if (JoinsBefore(curve, sh.To.S)) continue;
+                    if (NoDriversTurn(idx, curve, sh.To)) { undriven = true; continue; }
                     if (cost < bestCost)
                     {
                         bestCost = cost; bestNode = idx; bestLanding = sh.To; bestAt = poses;
@@ -548,7 +614,7 @@ public sealed class TurnSearch
                 var on = On1(sOn);
                 // Each place is come to once, from the one after it: not a pose to be seen twice (and a first place
                 // under a cell from the next is still looked at).
-                nodes.Add(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th))));
+                nodes.Add(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th)), 0, on.Th, on.Th, on.Th));
                 open.Enqueue(nodes.Count - 1, Least(nodes[^1]));
             }
             if (!mayTurn) continue;
@@ -574,7 +640,8 @@ public sealed class TurnSearch
                     g += step * Rate(x, y);
                 }
                 double turned = nd.Turned + (bend == 0 ? 0 : ds / r);
-                if (ok) Push(new Node(x, y, th, g + Excess(nd.Turned, turned), false, idx, 0, lenSoFar + ds, rig, turned));
+                double lo = Math.Min(nd.Lo, th), hi = Math.Max(nd.Hi, th);
+                if (ok && !Swings(nd.Th0, lo, hi)) Push(new Node(x, y, th, g + Excess(nd.Turned, turned), false, idx, 0, lenSoFar + ds, rig, turned, nd.Th0, lo, hi));
             }
         }
 
@@ -584,6 +651,7 @@ public sealed class TurnSearch
             {
                 SearchStop.Budget => RefusalReason.BudgetSpent,
                 SearchStop.Cancelled => RefusalReason.Cancelled,
+                _ when undriven => RefusalReason.NoTurnADriverMakes,
                 _ => RefusalReason.NoTurnFits,
             };
             return No(why, stop, poses, landings.Count, held: held);
@@ -626,4 +694,11 @@ public sealed class TurnSearch
     }
 
     private static double Sq(double v) => v * v;
+
+    // Two pieces of line cross: each has the other's ends on either side of it (touching is not crossing).
+    private static bool Crosses((double X, double Y, double Th) a, (double X, double Y, double Th) b, (double X, double Y, double Th) c, (double X, double Y, double Th) d)
+    {
+        static double Side((double X, double Y, double Th) p, (double X, double Y, double Th) q, (double X, double Y, double Th) at) => (q.X - p.X) * (at.Y - p.Y) - (q.Y - p.Y) * (at.X - p.X);
+        return Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
+    }
 }

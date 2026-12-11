@@ -198,7 +198,9 @@ public class PresentOutcomeTests
         Assert.That(next.End, Is.EqualTo(OrderEnd.None), "not the end of the field");
         var first = next.Candidates[0];
         Assert.That(first.Stretch.Pass, Is.LessThan(6), "west, onto a pass with room: no pass to the east can be landed on at this end");
-        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(6, from.From + 10, Along.AgainstTrack), from.Id, Along.AgainstTrack, first.Stretch, first.Way));
+        // Asked as the tractor comes onto the piece: with 10 m of it left the only turn onto a pass 4 m away at a
+        // radius of 4 m crossed over itself, which is no turn.
+        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(6, from.To - 1, Along.AgainstTrack), from.Id, Along.AgainstTrack, first.Stretch, first.Way));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
         // The short pieces come after, and asked for, the reason is the present method's: how much there is, how much is needed.
         var shortOne = next.Candidates.First(c => c.Stretch.Pass > 6);
