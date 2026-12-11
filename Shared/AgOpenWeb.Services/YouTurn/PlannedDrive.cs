@@ -957,6 +957,7 @@ internal sealed class PlannedDrive
         {
             planned.ApproachAlarmed = true;
             effects.ApproachAlarmSound = true;
+            effects.OperatorNotice = TurnSpeed.Notice(position.Speed, _config.Guidance.UTurnRadius)?.Wire;
         }
         if (YouTurnStateMachine.IsOnPath(path, position, headingRadians))
         {

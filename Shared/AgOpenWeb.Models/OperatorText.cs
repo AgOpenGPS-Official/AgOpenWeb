@@ -47,6 +47,9 @@ public sealed class OperatorText
     /// <summary>A length in metres, shown to the operator in the units they use, to the metre.</summary>
     public static OperatorValue Metres(string name, double metres) => new(name, metres.ToString("F0", CultureInfo.InvariantCulture), "m");
 
+    /// <summary>A speed in km/h, shown to the operator in the units they use, to the whole number.</summary>
+    public static OperatorValue Speed(string name, double kmh) => new(name, kmh.ToString("F0", CultureInfo.InvariantCulture), "kmh");
+
     /// <summary>Words that are not translated (a name, a message from elsewhere).</summary>
     public static OperatorValue Words(string name, string text) => new(name, text, null);
 
@@ -90,7 +93,7 @@ public sealed class OperatorText
                 var key = parts[j][..eq];
                 var value = parts[j][(eq + 1)..];
                 int colon = key.IndexOf(':');
-                if (colon >= 0) { value += " " + key[(colon + 1)..]; key = key[..colon]; }
+                if (colon >= 0) { string unit = key[(colon + 1)..]; value += " " + (unit == "kmh" ? "km/h" : unit); key = key[..colon]; }
                 text = text.Replace("{" + key + "}", value, StringComparison.Ordinal);
             }
             sentences[i] = text;
@@ -100,5 +103,5 @@ public sealed class OperatorText
 }
 
 /// <summary>A value in an <see cref="OperatorText"/>: its name in the template, its text (invariant), and its
-/// unit when it is a quantity the page converts (<c>m</c>).</summary>
+/// unit when it is a quantity the page converts (<c>m</c>, <c>kmh</c>: the page's <c>UNIT_DEFS</c>).</summary>
 public readonly record struct OperatorValue(string Name, string Text, string? Unit);

@@ -890,7 +890,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
             // Status
             StatusMessage = jumpNotice ?? statusMessage ?? youTurnTickEffects?.StatusMessage ?? fixRejectionReason,
-            YouTurnNotice = youTurnTickEffects is { TellOperator: true } ? youTurnTickEffects.StatusMessage : null,
+            YouTurnNotice = youTurnTickEffects is { TellOperator: true } ? youTurnTickEffects.StatusMessage : youTurnTickEffects?.OperatorNotice,
         };
 
         CycleCompleted?.Invoke(result);
