@@ -100,13 +100,23 @@ public sealed record TurnSettings(
 /// pass than the loop begun earlier, and no driver makes it (a bug report of 10 Dec 2026). By the angle, not by the
 /// metre of bend: it is the turning that throws the operator about, and counted by the metre the same turn cost less
 /// at a smaller radius (at 3 m a metre it held at a radius of 8 and not at 6, the same evening).</param>
+/// <param name="MostSwingOut">How much further than the plain turn swings out a turn may turn the tractor away from
+/// where the turn takes it, at either end, radians (30 degrees; the loop for passes 8 m apart at a radius of 6 swings
+/// out 34 degrees each side, a half circle not at all). A turn that swings further throws the operator hard one way
+/// and then the other, which no seat is made for and no driver does: it is no turn
+/// (<see cref="RefusalReason.NoTurnADriverMakes"/>). Bends either way along a fence leave the heading where it was
+/// and are not swings.</param>
+/// <param name="Curls">A turn may come round over the pass it left, the pass it lands on or itself. Off as the
+/// planner is made: such a turn is no turn. On only to show what a search does without the rule.</param>
 public sealed record SearchOptions(
     int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
     double StepLength = 1.5,
     double BodyCost = 3.0,
     double EarlyTurnCost = 3.0,
-    double ExcessTurnCost = 40.0)
+    double ExcessTurnCost = 40.0,
+    double MostSwingOut = Math.PI / 6,
+    bool Curls = false)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported

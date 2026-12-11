@@ -190,9 +190,12 @@ public class PlannerToolsTests
         // G27 neck: pass 1's stretch runs to the end of its line, and the turn is planned there. The walk judges the
         // path from its first point ahead of the tractor (as the follower takes it up), half a metre past the line's
         // end, beside the line's end carried on by some centimetres only.
+        // (The only turn from there comes round over the pass it left, which is no turn since; the judge's rule is
+        // shown on a search that may curl and swing.)
         var c = PlannerCorpus.Cases().Single(x => x.Id == "G27 neck|Curve wave|3m-r6|hard|snake");
-        var planner = TurnPlanner.Make(c.Inputs);
-        var judge = new TurnJudge(c.Inputs);
+        var inputs = c.Inputs with { Search = c.Inputs.Search with { Curls = true, MostSwingOut = 10 } };
+        var planner = TurnPlanner.Make(inputs);
+        var judge = new TurnJudge(inputs);
         var from = planner.Stretches(1)[0];
         var to = planner.Stretches(3)[0];
         var answer = planner.Turn(TurnAsk.From(planner, planner.PointOn(1, from.From + 3, Along.AgainstTrack), from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));

@@ -210,6 +210,40 @@ public class TurnSearchTests
         Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.1));
     }
 
+    /// <summary>How far a path turns the tractor away from where the turn takes it (from its heading to the opposite
+    /// one, by the left or by the right), at either end, radians: the swing out.</summary>
+    private static double SwingOut(IReadOnlyList<Vec3> path)
+    {
+        double th = 0, lo = 0, hi = 0;
+        for (int i = 1; i < path.Count; i++)
+        {
+            th += Math.IEEERemainder(path[i].Heading - path[i - 1].Heading, 2 * Math.PI);
+            lo = Math.Min(lo, th); hi = Math.Max(hi, th);
+        }
+        return Math.Min(Math.Max(-lo, hi - Math.PI), Math.Max(hi, -lo - Math.PI));
+    }
+
+    [Test]
+    public void A_turn_swings_out_no_further_than_a_driver_does([Values] Along way, [Values(5000, 200000)] int poses)
+    {
+        // The same drive (the maintainer, 2026-12-11): pass -3 has 11 m in the far bay, too short for the loop to
+        // begin earlier, and the turn onto the next pass swung 103 degrees one way and came 283 round the other
+        // (the other way along it, 67 and 247, over the pass it lands on). "This should be considered a fail and
+        // be a handback. Making long turns in one direction and then back the other way is very uncomfortable for
+        // a human operator." And of the turns that curl: "not realistic: I don't know anyone who does them when
+        // driving by hand. If it gets that tight folks usually change to skip passes." The loop here swings out
+        // 34 degrees each side; a turn may swing 30 more, and what swings further is no turn.
+        var inputs = Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var land = way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
+        var asked = Ask(inputs, new StretchId(-3, 1), way, new StretchId(-2, 1), land, maxPoses: poses);
+        double plainSwing = (TurnSearch.PlainTurnTurning(6, 8) - Math.PI) / 4;
+        Assert.That(plainSwing * 180 / Math.PI, Is.EqualTo(33.6).Within(0.1));
+        if (asked.Answer.Path == null) { Assert.That(asked.Answer.Refusal!.Reason, Is.AnyOf(RefusalReason.BudgetSpent, RefusalReason.NoTurnADriverMakes)); return; }
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(SwingOut(asked.Answer.Path), Is.LessThan(plainSwing + inputs.Search.MostSwingOut + 0.02));
+    }
+
     [Test]
     public void The_end_of_a_wide_boom_keeps_the_distance_set_from_an_obstacle_between_the_poses_of_a_turn()
     {
@@ -283,7 +317,9 @@ public class TurnSearchTests
         // counted three times, it was 55 m and 466 degrees with 18 m unworked; the turning beyond it counted by the
         // angle, it is 41 m with 22.5 m unworked.)
         var c = PlannerCorpus.AllCases().First(x => x.Id == "Baetas|2 Norte AB 63 deg|3m-r6|soft|normal");
-        var inputs = c.Inputs with { Settings = c.Inputs.Settings with { LandingRoom = 6 } };
+        // (The turn that works them comes round over its own pass, and is no turn since: where it is that tight the
+        // operator skips passes. The price of the pass is shown here on a search that may curl and swing.)
+        var inputs = c.Inputs with { Settings = c.Inputs.Settings with { LandingRoom = 6 }, Search = c.Inputs.Search with { Curls = true, MostSwingOut = 10 } };
 
         double Unworked(PlannerInputs with)
         {

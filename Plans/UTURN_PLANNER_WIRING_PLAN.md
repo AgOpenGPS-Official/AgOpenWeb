@@ -429,7 +429,42 @@ the bay's turns changed to the loop one by one between 3.5 and 4.5. The cost is 
 whatever the radius (0.7 m a degree). The loop begins 8 to 10 m before the end and lands about 25 m in
 from the end of the next pass, which the other turn worked: the price of the shape, taken knowingly.
 Where a stretch is too short for the loop to begin earlier (pass -3 of that field, 11 m) the turn still
-turns further; nothing else fits.
+turned further (the note after this one).
+
+**A turn no driver makes is no turn** (the maintainer, 2026-12-11, of that pass -3, which swung 103 degrees
+one way and came 283 round the other: "This should be considered a fail and be a handback. Making long turns
+in one direction and then back the other way is very uncomfortable for a human operator. Most tractors don't
+have seats or seatbelts that lend themselves to high G maneuvers"; and of the turns that curl: "not realistic.
+I don't know anyone who does them when driving by hand. Turns that cross over themselves. If it gets that
+tight folks usually change to skip passes"). Two rules of every turn, beside the cost (`TurnSearch`,
+`NoDriversTurn`):
+- **No curl.** The turn does not cross the pass it left within twice the radius behind where it left it, the
+  pass it lands on within twice the radius on from the landing, or itself. Every bad turn of that bay
+  crossed one of the two passes; the loop never does. Further back a turn may cross the pass it left: Olival's
+  pass 3 onto 4, a half circle and 87 m back to a pass that begins far behind, is a turn.
+- **No swing.** A turn takes the tractor from its heading to the opposite one, by the left or by the right.
+  Its heading stays between the two, and beyond each by no more than the plain turn swings out (34 degrees
+  for passes 8 m apart at a radius of 6, nothing for a half circle) and `SearchOptions.MostSwingOut` more
+  (30 degrees, ours: the papers on headland turns limit the steering rate and the speed for the machine's
+  sake and give no figure for the operator). Counted on the heading, not bend by bend: a limit on each bend
+  was met by a turn of 57 and 61 degrees with a wiggle between them and 313 back, and small bends either way
+  along a fence leave the heading where it was. A pose that swings further is not searched from.
+A turn onto a pass driven the same way has no plain turn, and only the curl is asked of it. When only such
+turns fit the operator is told (`RefusalReason.NoTurnADriverMakes`: "The only turn onto the next pass here
+swings far out and back or loops over the pass. Skipping passes gives room to turn."); a search that runs out
+of its budget first says that, as before. On that pass -3 one way now gets 53 degrees out, 19 m straight and
+233 round; the other way is handed back (a search of 200,000 poses finds 108 m along the fence). Turns that
+were made and are not: the Baetas 20 m stretches between an obstacle and the fence (the turn that worked
+them came round over its own pass; 2 m of the stretch is worked, or it is handed back), and a turn asked
+with 10 m of pass left onto a pass 4 m away at a radius of 4 (it crossed itself).
+What it costs, the settings sweep against the one before (2,307 cases, 46,140 walks, 2,563,600 pass ends): no
+turn breaks a rule; turns made 2,293,658 to 2,283,365 (-10,293, -0.45 %), each a move by hand more (269,942 to
+280,235, +3.81 %): by hand 10.53 to 10.93 of 100 pass ends. Pass driven -4,608 km (-1.26 %), turn driven
+-2,406 km (-2.64 %). At the settings as installed the generated fields go from 5.71 to 5.86 of 100 by hand,
+the farm fields (small, with obstacles and short stretches) from 32.65 to 33.89: one more in a 300-pass day
+on the first, about four on the second, where a driver skips passes and the walk does not. A search that
+finds only such turns runs to its budget: the sweep took 48 minutes for 42. `SearchOptions.Curls` lets a
+search curl again, for the tests that show something else on such a turn.
 
 **A wide implement is looked at between two poses** (`RigFit.FitsInTurn` with the pose before;
 2026-12-10, from a sweep of the corpus over Distance from boundary and Extension: 2,307 cases, 46,140
