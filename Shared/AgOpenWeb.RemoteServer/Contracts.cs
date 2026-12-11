@@ -335,7 +335,17 @@ public record StatusDto(
     NtripSessionDto? NtripSession = null,
     // How each stream from the modules arrives (gaps, bursts): the GPS fixes first. null before
     // the first judgement.
-    IReadOnlyList<DataStreamDto>? DataQuality = null);
+    IReadOnlyList<DataStreamDto>? DataQuality = null,
+    // The control loop's delivered rate over its last measured second (Hz), the rate it asks for,
+    // and the worst gap between ticks in that second (ms); 0 = not measured yet (or no timer).
+    // Windows' default 15.6 ms timer granularity runs a requested 100 Hz at ~65 Hz, which
+    // stretches every seconds-based section delay by the same factor — this is that number.
+    double ControlLoopHz = 0,
+    double ControlLoopTargetHz = 0,
+    double ControlLoopWorstMs = 0,
+    // Running but not ticking (a subscriber blocking or thrown): 0 Hz would otherwise read as
+    // "not measured yet", which is not a fault at all.
+    bool ControlLoopStalled = false);
 
 /// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
 /// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>

@@ -60,6 +60,10 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<SystemDataDto?>? SystemDataProvider { get; set; }
     // How each stream from the modules arrives (System Data card, the status bar's rate).
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
+    // The control loop's delivered rate, the rate it asks for and its worst gap in the last
+    // second (Hz, Hz, ms) — the dev overlay's TICK readout and the bug report dump. 0 = not
+    // measured. Host-supplied; null when there is no timed loop (tests, a manual one).
+    public System.Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? ControlLoopProvider { get; set; }
 
     /// <summary>Host-supplied projector for the generated tram lines (ITramLineService's
     /// ParallelTramLines — pipeline state, but the service isn't injected here). Set by the
@@ -440,6 +444,7 @@ public sealed class SceneProjector : System.IDisposable
         var cfg = _config.Connections;
         var sw = _smartWas.GetSnapshot();
         var gpsSource = GpsSourceProvider?.Invoke() ?? ("", false);
+        var (loopHz, loopTargetHz, loopWorstMs, loopStalled) = ControlLoopProvider?.Invoke() ?? (0, 0, 0, false);
         // With the data lost, the last fix is history: read "No Fix", not a stale "RTK Fixed".
         bool gpsLost = c.IsGpsLost;
         return new StatusDto(
@@ -511,7 +516,9 @@ public sealed class SceneProjector : System.IDisposable
             cfg.SendCorrectedPosition,
             c.ScanReplySubnet ?? "",
             BuildNtripSession(cfg.NtripProfilePerField, c),
-            DataQualityProvider?.Invoke());
+            DataQualityProvider?.Invoke(),
+            // The control loop's delivered rate (dev overlay TICK, the dump).
+            loopHz, loopTargetHz, loopWorstMs, loopStalled);
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.
