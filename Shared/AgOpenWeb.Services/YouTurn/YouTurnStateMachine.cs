@@ -376,6 +376,7 @@ public sealed partial class YouTurnStateMachine
             {
                 _approachAlarmed = true;
                 effects.ApproachAlarmSound = true;
+                effects.OperatorNotice = TurnSpeed.Notice(currentPosition.Speed, _configStore.Guidance.UTurnRadius)?.Wire;
             }
 
             if (IsOnPath(turn.TurnPath, currentPosition, headingRadians))
@@ -2007,4 +2008,8 @@ public sealed class YouTurnEffects
     /// screen and a turn that failed only sounded.
     /// </summary>
     public bool TellOperator { get; set; }
+
+    /// <summary>Something the operator is told beside the status (a toast), or null: coming to the turn faster
+    /// than it is comfortable to sit through (<see cref="TurnSpeed.Notice"/>), with the approach alarm.</summary>
+    public string? OperatorNotice { get; set; }
 }
