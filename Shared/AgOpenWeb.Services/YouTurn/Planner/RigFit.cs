@@ -44,6 +44,10 @@ public sealed class RigFit
     // An edge of the implement is looked at this often, or less often where there is room to spare.
     private const double LineStep = 0.5;
 
+    /// <summary>Between two looks at the rig no part of it moves further than this, metres: a corner between the
+    /// two is then passed within 0.07 m of what the looks read (the distance set 1 m), less than the grid's own.</summary>
+    public const double LookAtMost = 0.75;
+
     private readonly AllowedArea _area;
     private readonly ToolGeometry _tool;
     private readonly double _fromBoundary;
@@ -138,6 +142,52 @@ public sealed class RigFit
         TractorFitsInTurn(pose, give)
         && ImplementKeeps(pose, state, _hard ? _fromBoundary - give : double.NegativeInfinity, _fromBoundary - give);
 
+    /// <summary>
+    /// May the rig come to this pose in a turn from the one before it on the path: the pose itself, and what lies
+    /// between the two. A path is looked at pose by pose, and the end of a wide implement moves further between
+    /// two of them than the tractor does (half a metre of path on a 10 m radius moves the end of a 36 m boom
+    /// 1.4 m): an obstacle's corner between two looks was passed 0.36 m nearer than the distance set (Tapada da
+    /// Casa, the settings sweep of 10 Dec 2026). Where a part of the implement has moved more than
+    /// <see cref="LookAtMost"/>, either the pose has that much room to spare, or the poses between are looked at.
+    /// </summary>
+    public bool FitsInTurn(Vec3 before, in RigState stateBefore, Vec3 pose, in RigState state, double give = 0)
+    {
+        if (!TractorFitsInTurn(pose, give)) return false;
+        double fromObstacle = _fromBoundary - give, fromFence = _hard ? fromObstacle : double.NegativeInfinity;
+        double moved = Moved(before, stateBefore, pose, state);
+        if (moved <= LookAtMost) return ImplementKeeps(pose, state, fromFence, fromObstacle);
+        // Every part of the implement was, since the pose before, within what it has moved of where it is now: with
+        // that much room to spare here there is nothing between the two to look at.
+        switch (ImplementRoom(pose, state, fromFence, fromObstacle, moved))
+        {
+            case Room.None: return false;
+            case Room.ToSpare: return true;
+        }
+        int looks = (int)Math.Ceiling(moved / LookAtMost);
+        double turned = Math.IEEERemainder(pose.Heading - before.Heading, 2 * Math.PI);
+        var s = stateBefore;
+        for (int k = 1; k < looks; k++)
+        {
+            double w = (double)k / looks;
+            var q = new Vec3(before.Easting + (pose.Easting - before.Easting) * w, before.Northing + (pose.Northing - before.Northing) * w, before.Heading + turned * w);
+            s = Step(s, q);
+            if (!ImplementKeeps(q, s, fromFence, fromObstacle)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>No part of the implement has moved further than this between two poses. A fixed tool turns with the
+    /// tractor (the tractor's own move, and its turn at the tool's reach); a trailed one is where its path put it.</summary>
+    private double Moved(Vec3 before, in RigState stateBefore, Vec3 pose, in RigState state)
+    {
+        double de = pose.Easting - before.Easting, dn = pose.Northing - before.Northing, tractor = Math.Sqrt(de * de + dn * dn);
+        if (!_trailed) return tractor + Math.Abs(Math.IEEERemainder(pose.Heading - before.Heading, 2 * Math.PI)) * Reach;
+        var a = Footprint(before, stateBefore); var b = Footprint(pose, state);
+        static double D(Vec2 p, Vec2 q) => Math.Sqrt((p.Easting - q.Easting) * (p.Easting - q.Easting) + (p.Northing - q.Northing) * (p.Northing - q.Northing));
+        return Math.Max(Math.Max(Math.Max(D(a.FrontLeft, b.FrontLeft), D(a.FrontRight, b.FrontRight)), Math.Max(D(a.RearLeft, b.RearLeft), D(a.RearRight, b.RearRight))),
+            Math.Max(D(a.WorkLeft, b.WorkLeft), D(a.WorkRight, b.WorkRight)));
+    }
+
     /// <summary>The tractor alone: the U-turn distance from the fence and from every obstacle.</summary>
     public bool TractorFitsInTurn(Vec3 pose, double give = 0) => _area.Clearance(pose.Easting, pose.Northing) >= _fromBoundary - give;
 
@@ -146,42 +196,55 @@ public sealed class RigFit
     /// the fence and <paramref name="fromObstacle"/> metres from every obstacle. Negative infinity
     /// for one that is not asked (a soft fence).
     /// </summary>
-    public bool ImplementKeeps(Vec3 pose, in RigState state, double fromFence, double fromObstacle)
+    public bool ImplementKeeps(Vec3 pose, in RigState state, double fromFence, double fromObstacle) =>
+        ImplementRoom(pose, state, fromFence, fromObstacle, 0) != Room.None;
+
+    // What an implement has at a pose: not the distances asked, the distances asked, or those and more to spare.
+    private enum Room { None, Kept, ToSpare }
+
+    private Room ImplementRoom(Vec3 pose, in RigState state, double fromFence, double fromObstacle, double toSpare)
     {
         var f = Footprint(pose, state);
-        if (!_body) return LineKeeps(f.WorkLeft, f.WorkRight, fromFence, fromObstacle);
-        return LineKeeps(f.FrontLeft, f.FrontRight, fromFence, fromObstacle)
-            && LineKeeps(f.RearLeft, f.RearRight, fromFence, fromObstacle)
-            && LineKeeps(f.FrontLeft, f.RearLeft, fromFence, fromObstacle)
-            && LineKeeps(f.FrontRight, f.RearRight, fromFence, fromObstacle);
+        if (!_body) return LineRoom(f.WorkLeft, f.WorkRight, fromFence, fromObstacle, toSpare);
+        var room = LineRoom(f.FrontLeft, f.FrontRight, fromFence, fromObstacle, toSpare);
+        if (room != Room.None) room = Least(room, LineRoom(f.RearLeft, f.RearRight, fromFence, fromObstacle, toSpare));
+        if (room != Room.None) room = Least(room, LineRoom(f.FrontLeft, f.RearLeft, fromFence, fromObstacle, toSpare));
+        if (room != Room.None) room = Least(room, LineRoom(f.FrontRight, f.RearRight, fromFence, fromObstacle, toSpare));
+        return room;
     }
+
+    private static Room Least(Room a, Room b) => a < b ? a : b;
 
     /// <summary>
     /// A line looked at from end to end. Where a point has room to spare, everything within that
     /// room of it has room too, so the next look is that far on: in open ground a 21 m implement
-    /// costs two or three looks, beside the fence one every half metre.
+    /// costs two or three looks, beside the fence one every half metre. With <paramref name="toSpare"/>
+    /// the line is also asked whether it has that much more than the distances everywhere: the next look is
+    /// then only as far on as the room beyond that, while that is still to be told.
     /// </summary>
-    private bool LineKeeps(Vec2 a, Vec2 b, double fromFence, double fromObstacle)
+    private Room LineRoom(Vec2 a, Vec2 b, double fromFence, double fromObstacle, double toSpare)
     {
         double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, length = Math.Sqrt(de * de + dn * dn);
         bool fence = !double.IsNegativeInfinity(fromFence), obstacle = !double.IsNegativeInfinity(fromObstacle);
+        bool more = toSpare > 0;
         for (double at = 0; ;)
         {
             double t = length > 0 ? at / length : 0, e = a.Easting + de * t, n = a.Northing + dn * t, spare = double.MaxValue;
             if (fence)
             {
                 double d = _area.ToFence(e, n);
-                if (d < fromFence) return false;
+                if (d < fromFence) return Room.None;
                 spare = d - fromFence;
             }
             if (obstacle)
             {
                 double d = _area.ToObstacle(e, n);
-                if (d < fromObstacle) return false;
+                if (d < fromObstacle) return Room.None;
                 spare = Math.Min(spare, d - fromObstacle);
             }
-            if (at >= length) return true;
-            at = Math.Min(length, at + Math.Max(LineStep, spare));
+            if (more && spare < toSpare) more = false;
+            if (at >= length) return more ? Room.ToSpare : Room.Kept;
+            at = Math.Min(length, at + Math.Max(LineStep, more ? spare - toSpare : spare));
         }
     }
 }
