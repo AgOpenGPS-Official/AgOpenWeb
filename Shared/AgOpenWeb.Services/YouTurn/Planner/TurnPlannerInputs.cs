@@ -93,12 +93,18 @@ public sealed record TurnSettings(
 /// beyond. A plain turn in open ground gives up 10 to 20 m of the pass it leaves, which is the turn the operator
 /// expects and stays at its price; at a metre for a metre throughout, a turn gave up 18 m of a 20 m stretch to be
 /// 27 m shorter, and so along a whole row of them (Plans/UTURN_PLANNER_WIRING_PLAN.md, step 5).</param>
+/// <param name="ExcessTurnCost">A metre of bend beyond what the plain turn between the two passes turns the tractor
+/// (half a turn; the loop of three arcs for passes nearer than twice the radius) costs this many metres. Without it
+/// the cheapest turn at a slanted end, for passes 8 m apart and a radius of 8 m, left the pass 3 m before its end,
+/// went 290 degrees round away from the next pass and 110 back: it worked 24 m more of the pass than the loop begun
+/// earlier, and no driver makes it (a bug report of 10 Dec 2026).</param>
 public sealed record SearchOptions(
     int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
     double StepLength = 1.5,
     double BodyCost = 3.0,
-    double EarlyTurnCost = 3.0)
+    double EarlyTurnCost = 3.0,
+    double ExcessTurnCost = 3.0)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported

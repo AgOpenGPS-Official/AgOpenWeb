@@ -151,19 +151,45 @@ public class TurnSearchTests
         Assert.That(Math.Abs(asked.Answer.LeavesAt - asked.Table.Stretches(3)[0].From), Is.LessThan(2));
     }
 
+    /// <summary>How far a path turns the tractor in all, radians, either way counted alike.</summary>
+    private static double Turning(IReadOnlyList<Vec3> path)
+    {
+        double turned = 0;
+        for (int i = 1; i < path.Count; i++) turned += Math.Abs(Math.IEEERemainder(path[i].Heading - path[i - 1].Heading, 2 * Math.PI));
+        return turned;
+    }
+
     [Test]
-    public void Quinta_Torta_a_turn_onto_the_next_pass_at_a_slanted_fence_goes_over_its_own_line()
+    public void Quinta_Torta_a_turn_onto_the_next_pass_at_a_slanted_fence_is_the_loop_begun_earlier()
     {
         // The round: "one on another field crosses itself". Passes 8 m apart and a radius of 8 m: the turn is a loop.
-        // Where the fence slants across the end there is no room to swing out first on the fence's side, so the
-        // tractor bends away from the next pass and comes round over its own line: a keyhole, as a driver makes it.
+        // Where the fence slants across the end there is no room to swing out first on the fence's side at the end
+        // of the pass. The search then bent 118 degrees away from the next pass and came 312 round over its own
+        // line, which was taken for a keyhole as a driver makes it; no driver does (the test below). The loop of
+        // three arcs is the turn, where it fits.
         var asked = Ask(Harness("Quinta Torta", 0), new StretchId(-20, 1), Along.WithTrack, new StretchId(-19, 0), Along.AgainstTrack);
         Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
-        Assert.That(asked.Verdict.CrossesItself, Is.True);
-        Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.5));
+        Assert.That(asked.Verdict.CrossesItself, Is.False);
+        Assert.That(Turning(asked.Answer.Path!), Is.LessThan(TurnSearch.PlainTurnTurning(8, 8) + 0.05));
+        Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.1));
         // On a square end the same rig turns without crossing.
         var square = Ask(Box(Harness("Olival", 0).Rig.Tool, 8, 2), new StretchId(5, 0), Along.WithTrack, new StretchId(6, 0), Along.AgainstTrack);
         Assert.That(square.Verdict!.CrossesItself, Is.False);
+    }
+
+    [Test]
+    public void A_turn_turns_no_further_than_the_plain_turn_where_it_fits_earlier_on_the_pass([Values(-2, 0)] int to)
+    {
+        // A bug report of 10 Dec 2026 (the side bay field on a Pi 4B: an 8 m tool, a radius of 8 m, 2 m from the
+        // fence, which slants across this end). The turn from pass -1 onto pass -2, on the right, left the pass 3 m
+        // before its end, went 290 degrees round to the left and then 110 to the right (400 in all; the loop of
+        // three arcs turns 346): the cheapest, as it gave up the least of the two passes, and a turn no driver
+        // makes. Onto pass 0 it was 118 one way, 312 the other and 14 back.
+        var asked = Ask(Harness("G04 sidebay", 0), new StretchId(-1, 0), Along.AgainstTrack, new StretchId(to, 0), Along.WithTrack);
+        Assert.That(asked.Answer.Refusal, Is.Null);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(Turning(asked.Answer.Path!), Is.LessThan(TurnSearch.PlainTurnTurning(8, 8) + 0.05));
+        Assert.That(asked.Answer.Length, Is.LessThan(asked.Answer.PlainLength * 1.1));
     }
 
     // ── No turn, and why ────────────────────────────────────────────────────────────────────────
@@ -217,7 +243,9 @@ public class TurnSearchTests
         // Baetas, a 3 m rig, 20 m stretches side by side between an obstacle and the fence, a landing room of 6 m.
         // A 38 m turn leaves pass 47's stretch 2 m in and lands 12 m into pass 46's: 30 m of the two unworked. A
         // metre of pass unworked priced as a metre of turn throughout, that turn was taken, and so along the whole
-        // row. Beyond half a stretch the metre costs 3, and the turn made is the longer one that works them.
+        // row. Beyond half a stretch the metre costs 3, and the turn made is the longer one that works them. (It was
+        // then a turn of 75 m that turned the tractor 633 degrees, with 12 m unworked; a bend beyond the plain turn's
+        // counted three times, it is 55 m and 466 degrees with 18 m unworked.)
         var c = PlannerCorpus.AllCases().First(x => x.Id == "Baetas|2 Norte AB 63 deg|3m-r6|soft|normal");
         var inputs = c.Inputs with { Settings = c.Inputs.Settings with { LandingRoom = 6 } };
 
@@ -233,7 +261,7 @@ public class TurnSearchTests
             return unworked;
         }
 
-        Assert.That(Unworked(inputs), Is.LessThan(15), "as the planner is made");
+        Assert.That(Unworked(inputs), Is.LessThan(20), "as the planner is made");
         Assert.That(Unworked(inputs with { Search = inputs.Search with { EarlyTurnCost = 1 } }), Is.GreaterThan(25), "a metre of pass priced as a metre of turn");
     }
 

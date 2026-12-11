@@ -215,16 +215,19 @@ public class TurnPlannerTests
     /// -2's second stretch, a turn was found with the tractor 0, 0.5, 2, 2.5 and 4 m onto the stretch and "no turn was
     /// found in the time allowed" at 1, 1.5, 3, 3.5 and 6.5 m, and where the turn left the pass went round three places
     /// half a metre apart. On G03's neck every place gave a turn, of three lengths. Asked from anywhere before where
-    /// it leaves, the turn is the same turn.
+    /// it leaves, the turn is the same turn. (Quinta Torta's is a hard one to find: at pose 4,460 of the 5,000 of
+    /// the time allowed, and at 6,088 with a bend beyond the plain turn's counted three times, where an asker gets
+    /// "no turn was found in the time allowed" from every place alike and the filling finds it. It is asked here
+    /// with twice the poses.)
     /// </summary>
-    [TestCase("Quinta Torta|AB 0°|6m-r6|soft|alt1", -5, 0, Along.AgainstTrack, -2, 1, Along.WithTrack)]
-    [TestCase("G03 neck|AB 12 deg|3m-r6|soft|snake", -17, 0, Along.WithTrack, -20, 1, Along.WithTrack)]
-    public void The_turn_at_an_end_is_the_same_from_wherever_before_it_the_tractor_is(string id, int pass, int index, Along way, int toPass, int toIndex, Along landWay)
+    [TestCase("Quinta Torta|AB 0°|6m-r6|soft|alt1", -5, 0, Along.AgainstTrack, -2, 1, Along.WithTrack, 2 * SearchOptions.DefaultMaxPoses)]
+    [TestCase("G03 neck|AB 12 deg|3m-r6|soft|snake", -17, 0, Along.WithTrack, -20, 1, Along.WithTrack, null)]
+    public void The_turn_at_an_end_is_the_same_from_wherever_before_it_the_tractor_is(string id, int pass, int index, Along way, int toPass, int toIndex, Along landWay, int? poses)
     {
         var planner = TurnPlanner.Make(PlannerCorpus.Cases().Single(c => c.Id == id).Inputs);
         var from = planner.Stretches(pass)[index]; var to = planner.Stretches(toPass)[toIndex];
         int dir = (int)way;
-        var ofTheEnd = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay));
+        var ofTheEnd = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, null, poses));
         Assert.That(ofTheEnd.Path, Is.Not.Null, () => $"no turn at this end: {ofTheEnd.Refusal?.Sentence()}");
         Assert.That(Math.Abs(ofTheEnd.LeavesAt - from.Entry(way)), Is.GreaterThan(10), "the turn leaves well into the stretch");
 
@@ -233,7 +236,7 @@ public class TurnPlannerTests
         {
             double notBefore = from.Entry(way) + dir * on;
             if ((ofTheEnd.LeavesAt - notBefore) * dir < 0) break;
-            var a = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, notBefore));
+            var a = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, notBefore, poses));
             Assert.That(a.Path, Is.Not.Null, () => F($"{on:F1} m onto the stretch: {a.Refusal?.Sentence()}"));
             Assert.That((a.LeavesAt, a.LandsAt, a.Length, a.Path!.Count), Is.EqualTo((ofTheEnd.LeavesAt, ofTheEnd.LandsAt, ofTheEnd.Length, ofTheEnd.Path!.Count)),
                 () => F($"{on:F1} m onto the stretch"));
@@ -242,7 +245,7 @@ public class TurnPlannerTests
 
         // Past where it leaves: another turn, leaving no earlier than asked, or none.
         double late = ofTheEnd.LeavesAt + dir * 1.0;
-        var later = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, late));
+        var later = planner.Turn(new TurnRequest(from.Id, way, to.Id, landWay, late, poses));
         if (later.Path != null) Assert.That((later.LeavesAt - late) * dir, Is.GreaterThanOrEqualTo(0), "the later turn leaves no earlier than asked");
     }
 
