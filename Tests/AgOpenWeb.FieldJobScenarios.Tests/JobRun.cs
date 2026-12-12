@@ -377,6 +377,7 @@ public sealed class JobRun : IAsyncDisposable
     }
 
     private int _realTimeUntilFix = -1;
+    private TurnRecord? _exitToMeasure;
 
     /// <summary>The wait before the next fix: the harness's pace, or a fix's own 100 ms while a search made at the
     /// operator's tap runs.</summary>
@@ -836,8 +837,11 @@ public sealed class JobRun : IAsyncDisposable
                         turn.EndHeadingOffDeg = dh * 180 / Math.PI;
                         double uq = U((tce.E, tce.N)) / Spacing - 0.5;
                         turn.EndOffPassM = Math.Abs(uq - Math.Round(uq)) * Spacing;
-                        turn.EndU = U((tce.E, tce.N));
                         turn.Spacing = Spacing;
+                        // Where the implement is beside its pass is taken as it comes into the cultivated area
+                        // (below), not here: a turn that ends where it lands on the pass hands back with the
+                        // tractor still coming straight, and the implement behind it still swinging round.
+                        _exitToMeasure = turn;
                     }
                     InTurn = false;
                     afterTurnUntil = Fix + 200;
@@ -990,6 +994,14 @@ public sealed class JobRun : IAsyncDisposable
             }
             var tc = ToolCentre();
             bool inWork = Ring.Inside((tc.E, tc.N), Work ?? Outer);
+            // The turn's exit: the implement beside the pass it then works, as it enters the cultivated area (or 15 s
+            // after the turn, on a pass that starts outside it).
+            if (_exitToMeasure is { } ended && (inWork || Seconds - ended.EndSeconds >= 15))
+            {
+                var tce = Truth.ToolCentre;
+                ended.EndU = U((tce.E, tce.N));
+                _exitToMeasure = null;
+            }
             if (_takeOverAtEnd is { } nrg && IsNoRoom(nrg.Text) && !InTurn)
             {
                 if (!inWork) _noRoomLeftWork = true;
