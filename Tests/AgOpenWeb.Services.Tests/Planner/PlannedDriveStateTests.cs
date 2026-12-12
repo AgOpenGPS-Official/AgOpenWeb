@@ -5,6 +5,8 @@
 using AgOpenWeb.Services.YouTurn;
 using AgOpenWeb.Services.YouTurn.Planner;
 
+using AgOpenWeb.Models.Configuration;
+
 namespace AgOpenWeb.Services.Tests.Planner;
 
 /// <summary>
@@ -81,6 +83,27 @@ public class PlannedDriveStateTests
     /// the end a turn leads to has all its questions waiting on the fix the turn completes. (They are put as the turn
     /// is taken, so the answers are made slow before that.)
     /// </summary>
+    /// <summary>The field job harness, J1 (2026-12-12): the app gives the cycle the headland line again after every turn
+    /// (the guidance state's sync), the cycle kept a new copy of it, and the planner took the copy for another headland:
+    /// it was made again after every turn, the passes driven were forgotten with it, and the job worked the same passes
+    /// over until its time ran out (37 turns on a field of 17).</summary>
+    [Test]
+    public void The_same_headland_given_again_keeps_the_planner_and_what_was_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"));
+        var start = rig.Planner!.Stretches(-6).MaxBy(st => st.Length)!;
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+        Assert.That(rig.DriveUntil(_ => rig.Turns.Count == 1 || !rig.AutoSteerOn, 6000), Is.True);
+        Assume.That(rig.AutoSteerOn, Is.True);
+        var planner = rig.Planner;
+
+        rig.HostSendsTheHeadlandAgain();
+        for (int i = 0; i < 20; i++) rig.Fix();
+
+        Assert.That(rig.Planner, Is.SameAs(planner), "the same headland: the same planner");
+        Assert.That(rig.Worked, Does.Contain(start.Id), "the pass driven is still worked");
+    }
+
     [Test]
     public void Every_candidate_of_an_end_is_asked_at_once()
     {
