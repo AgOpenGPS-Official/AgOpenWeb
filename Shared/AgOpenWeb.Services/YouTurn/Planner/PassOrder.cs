@@ -20,7 +20,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// of that pass, the same way, in every mode: the tractor drives round the obstacle.</item>
 /// <item><see cref="TurnOrder.Normal"/>: the pass the rows skipped plus one over, on the side the
 /// work goes, then the ones after it at the same step, then those on the other side. Never a
-/// pass the skip leaves out.</item>
+/// pass the skip leaves out. The side is the caller's: the drive takes it from the first turn or the
+/// operator's arrow, and then from each turn it drives (<c>PlannedDrive.SideFollows</c>), so an order
+/// that has turned back goes on that way.</item>
 /// <item><see cref="TurnOrder.Alternate"/>: out by the step, back by one less to fill in, as
 /// AgOpenGPS (with a step of 2: 0, 2, 1, 3, 5, 4, 6). Read from what is worked: the pass one less
 /// than the step behind is next when it is unworked and lies between worked passes; otherwise

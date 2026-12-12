@@ -42,6 +42,25 @@ public class PlannerWalkTests
     }
 
     [Test]
+    public void A_bay_is_worked_in_one_visit_once_the_work_has_turned_back()
+    {
+        // The maintainer's drive of 2026-12-11 (8 m, radius 6): from pass -1 down to the edge at pass -19, back to
+        // pass 0 and up. With the work still held to the lower side, pass 3 was followed by a 108 m turn into the
+        // bay (pass 2's second stretch) with pass 4 unworked 10 m away; the bay was worked down to pass -2 and up
+        // to pass 5, left for pass 4, and come back to from pass 7 for pass 6. The work goes on to the side of the
+        // last turn: up the field from pass 0, and the bay in one visit.
+        var inputs = TurnSearchTests.Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var planner = TurnPlanner.Make(inputs);
+        var walk = PlainWalk.Run(planner, new StretchId(-1, 0), Along.WithTrack, new TurnMode(TurnOrder.Normal, 0), across: -1, byHand: true);
+        var order = walk.Steps.Where(s => s.To != null).Select(s => s.To!.Value).ToList();
+        Assert.That(order[order.IndexOf(new StretchId(3, 0)) + 1], Is.EqualTo(new StretchId(4, 0)), "pass 3 is followed by the pass beside it");
+        var bay = order.Select((id, at) => (id, at)).Where(x => x.id.Index == 1).Select(x => x.at).ToList();
+        Assert.That(bay.Count, Is.GreaterThanOrEqualTo(9), "the bay's stretches of passes -2 to 6");
+        Assert.That(bay[^1] - bay[0], Is.EqualTo(bay.Count - 1), "one after another, with no pass outside the bay between them");
+    }
+
+    [Test]
     public void Fields_of_the_corpus_are_worked_and_every_turn_keeps_every_rule() => Report(Walk(every: 119), atLeast: 40);
 
     [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]

@@ -431,6 +431,25 @@ from the end of the next pass, which the other turn worked: the price of the sha
 Where a stretch is too short for the loop to begin earlier (pass -3 of that field, 11 m) the turn still
 turned further (the note after this one).
 
+**The work goes on to the side of the last turn driven** (the maintainer's drive of 2026-12-11 on G04 sidebay,
+8 m at a radius of 6, and their choice of rule). The side the work goes was the first turn's or the operator's
+arrow and nothing else changed it, and the normal order offers every unworked pass on that side, nearest first,
+before any on the other. The drive began to the lower passes, reached the edge at pass -19 and turned back to
+pass 0 (164 m). Still held to the lower side: after passes 0 to 3 it took a 108 m turn into the bay (pass 2's
+second stretch) with pass 4 unworked 10 m away; worked the bay down to pass -2 and up to pass 5; left it for
+pass 4 (54 m) with pass 6's stretch beside it; and came back from pass 7 for that one. No turn was refused in any
+of it. Now each turn driven that goes to another pass sets the side (`PlannedDrive.SideFollows`, the normal order
+only: the alternate and the snake go back and forth by their pattern; the operator's arrow and a manual turn set
+it as before). On that field: from pass 0 up to pass 24, then the bay in one visit, pass 6 down to -2. What is
+left behind on the first side waits until the side the work has turned to is done, and costs one long turn back.
+`PlainWalk` does the same. Tests: `The_work_goes_on_to_the_side_of_the_last_turn_driven` (the drive),
+`A_bay_is_worked_in_one_visit_once_the_work_has_turned_back` (the order on that field).
+The settings sweep against the one before (2,307 cases, 46,140 walks): no turn breaks a rule; turns made
+2,283,365 to 2,285,166 (+1,801, +0.08 %), by hand 280,235 to 278,434 (-1,801, -0.64 %; 10.93 to 10.86 of 100 pass
+ends); turn driven +60 km (+0.07 %), pass driven -33 km (-0.01 %); turns refused on the way 1,337,984 to
+1,281,623 (-4.21 %). The sweep's walk already changed side after a move by hand with nothing left on its side,
+so this is mostly the turn back at the edge.
+
 **A turn no driver makes is no turn** (the maintainer, 2026-12-11, of that pass -3, which swung 103 degrees
 one way and came 283 round the other: "This should be considered a fail and be a handback. Making long turns
 in one direction and then back the other way is very uncomfortable for a human operator. Most tractors don't
