@@ -466,6 +466,29 @@ on the first, about four on the second, where a driver skips passes and the walk
 finds only such turns runs to its budget: the sweep took 48 minutes for 42. `SearchOptions.Curls` lets a
 search curl again, for the tests that show something else on such a turn.
 
+**A turn found is straightened** (the maintainer's drive of 2026-12-11 on the same field: "The turn to reach the
+other bay has a strange wave in it on one but straight on the other leg"). The search goes by steps of 1.5 m,
+each straight or at the tightest bend, so it holds a heading that is not one of its own only by bending left
+and right in turn: 34 m along a fence came out as eight bends of 14 degrees. The curve onto the pass is made
+whole and was straight. The steps are the way through, not the line to drive: when the search is done, between
+two places on the turn the direct curve replaces what is there wherever the rig fits on it and it costs no more
+and turns no further (`TurnSearch`, `Straighten`; from each place the furthest is tried first, then half as
+far; up to three times over, so that a bend left where the steps met the curve onto the pass goes too). The
+line straightened is asked the fit of the rig, the landing and the two rules above again, and is not used if it
+fails one. That turn: right 49 degrees, 23 m straight, left 74 round the corner, 143 m straight and onto the
+pass; it changes hand twice, where it did six times, and turns 328 degrees for 446. Test:
+`A_turn_that_goes_along_a_fence_goes_straight_along_it`.
+A direct curve may begin with a straight run along the pass (a loop begun early came out as a bend of 14 degrees,
+a straight, 32 back and 274 round; straightened it is 8 m along the pass and the loop). That run is the pass:
+the turn leaves it where the run ends, begins there, and its length is counted from there (on the pass as
+`JoinsBefore` has it: 0.3 m and 3 degrees). Without that, 31 of 16,381 turns of the corpus said a length more
+than 5 m over what the judge measures (1 before, the same turn, at its landing end); with it 1 again. Test:
+`A_turn_leaves_the_pass_where_its_line_does`. On those 16,381 turns no rule is broken, and they are 605 m
+shorter in all (629,013 to 628,408 m, -0.10 %).
+The settings sweep against the one before (2,307 cases, 46,140 walks): no turn breaks a rule; turns made
+2,283,365 to 2,283,369 (+4), by hand 280,235 to 280,231 (-4, -0.001 %); turn driven 88,637 to 88,376 km (-261 km,
+-0.29 %), pass driven 359,742 to 359,833 km (+91 km, +0.03 %); walk faults 6, as before.
+
 **A wide implement is looked at between two poses** (`RigFit.FitsInTurn` with the pose before;
 2026-12-10, from a sweep of the corpus over Distance from boundary and Extension: 2,307 cases, 46,140
 walks). A path is looked at every half metre, and half a metre of path on a 10 m radius moves the end
