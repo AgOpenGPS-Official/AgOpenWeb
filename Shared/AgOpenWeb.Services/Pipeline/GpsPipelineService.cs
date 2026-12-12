@@ -780,7 +780,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             toolInHeadland);
 
         // ── Step 13: the PGNs ────────────────────────────────────────────
-        SendPgns(data, pos, headingPlane, driftedEasting, driftedNorthing, headingRad, hasActiveField);
+        SendPgns(data, pos, headingPlane, driftedEasting, driftedNorthing, headingRad, hasActiveField, driftE, driftN);
 
         // ── Step 14: the headland distance, then the RTK alarm ───────────
         _headlandStep.Proximity(headlandLine, _toolPositionService.ToolPivotPosition, headlandOn,
@@ -1085,16 +1085,46 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     }
 
+    // The Offset Fix and the plane the last cycle placed the pivot with (Smart WAS; the cycle's thread): a change of the
+    // Offset Fix moves every place by its step, and another plane (a field opened or closed, the origin moved) puts it
+    // in another frame, neither of which is the tractor driving. No plane seen yet before the first fix.
+    private double _pathDriftE, _pathDriftN;
+    private LocalPlane? _pathPlane;
+    private bool _pathPlaneSeen;
+
+    /// <summary>The fix checks turned the fix down for its corrections' age alone (Smart WAS): a fix with 4 satellites or
+    /// more whose quality and HDOP pass them (<see cref="GpsFixQualityValidator.TurnedDownOnlyForCorrectionsAge"/>).</summary>
+    private bool TurnedDownOnlyForCorrectionsAge(GpsData data) =>
+        !data.IsValid && GpsFixQualityValidator.TurnedDownOnlyForCorrectionsAge(
+            data.FixQuality, data.SatellitesInUse, data.Hdop, data.DifferentialAge, _configStore);
+
     /// <summary>Step 13, the fix's PGNs: AutoSteer's (254), the GPS data (214), the corrected position (100) and the loopback copies.</summary>
     private void SendPgns(GpsData data, Position pos, LocalPlane? headingPlane,
-        double driftedEasting, double driftedNorthing, double headingRad, bool hasActiveField)
+        double driftedEasting, double driftedNorthing, double headingRad, bool hasActiveField,
+        double driftE, double driftN)
     {
         // ── (9) AutoSteer pipeline (PGN/latency) ────────────────────────
+        // Whether the place can be measured by (Smart WAS): a fix the fix checks turned down for its quality, its HDOP or
+        // its satellites (the cycle goes on with it) is not where the receiver puts the tractor, so nothing is judged straight on it;
+        // nor is the first fix after the Offset Fix changed, which moved the place by its step, or after the plane
+        // changed, which put it in another frame: either can be under the 1 m a gap is otherwise taken from. The plane is
+        // the one the place is in (PoseStep's, which starts the heading again on a change the same way). A fix turned
+        // down only for its corrections' age is measured by: the receiver still gives its fix as good as the checks ask,
+        // the cycle steers by it, and a path is judged over 20 m driven in a few seconds. Left out, a tester's NTRIP link
+        // lost 11 s before AutoSteer went on left out every reading of the next 90 s, the receiver RTK fixed and the
+        // tractor straight.
+        bool driftSame = driftE == _pathDriftE && driftN == _pathDriftN;
+        _pathDriftE = driftE;
+        _pathDriftN = driftN;
+        bool planeSame = !_pathPlaneSeen || ReferenceEquals(headingPlane, _pathPlane);
+        _pathPlane = headingPlane;
+        _pathPlaneSeen = true;
+        bool measuredBy = (data.IsValid || TurnedDownOnlyForCorrectionsAge(data)) && driftSame && planeSame;
         _autoSteerService.ProcessSimulatedPosition(
             pos.Latitude, pos.Longitude, pos.Altitude,
             pos.Heading, pos.Speed, data.FixQuality,
             data.SatellitesInUse, data.Hdop,
-            driftedEasting, driftedNorthing);
+            driftedEasting, driftedNorthing, measuredBy);
 
         // ── (9b) PGN 100 corrected position, PGN 214 GPS data ───────────
         // AgOpenGPS sends pn.fix: the antenna with antenna offset, roll and drift applied

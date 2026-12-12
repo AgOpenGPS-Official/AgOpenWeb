@@ -54,4 +54,21 @@ public static class GpsFixQualityValidator
         rejectionReason = null;
         return true;
     }
+
+    /// <summary>
+    /// Asked of a fix <see cref="IsAcceptable"/> turned down: was it for its corrections' age alone? A fix by
+    /// <c>GpsData.IsValid</c>'s own rule (a quality over 0, 4 satellites or more) whose quality and HDOP pass the
+    /// thresholds as <see cref="IsAcceptable"/> judges them, with corrections older than allowed. The receiver keeps its
+    /// fix for a while on old corrections and the cycle steers by it, so Smart WAS measures by it. Judged here without a
+    /// message: nothing is allocated on the GPS cycle.
+    /// </summary>
+    public static bool TurnedDownOnlyForCorrectionsAge(int fixQuality, int satellites, double hdop,
+        double differentialAge, ConfigurationStore configStore)
+    {
+        var config = configStore.Connections;
+        return fixQuality > 0 && satellites >= 4
+            && fixQuality >= config.MinFixQuality
+            && !(hdop > config.MaxHdop)
+            && differentialAge > 0 && differentialAge > config.MaxDifferentialAge;
+    }
 }
