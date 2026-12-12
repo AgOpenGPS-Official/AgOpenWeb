@@ -405,6 +405,22 @@ public class TurnPlannerServiceTests
         Assert.That(question.IsDropped, Is.True);
     }
 
+    /// <summary>The working day harness (2026-12-12): with no field open the heap still held the last field's
+    /// distances to its fence (`AllowedArea`). The service kept the planner it made last, to make the next one of the
+    /// same field from, after the field was closed.</summary>
+    [Test]
+    public void The_field_closed_nothing_of_its_planner_is_kept()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        Until(() => service.Planner);
+        Assert.That(service.KeptForTheNext, Is.Not.Null, "kept while the field is open: the next planner is made from it");
+
+        service.Use(null);
+        service.WaitIdle();
+        Assert.That(service.KeptForTheNext, Is.Null);
+    }
+
     [Test]
     public void Inputs_no_planner_can_be_made_for_are_reported_and_answer_nothing()
     {
