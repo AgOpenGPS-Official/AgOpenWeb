@@ -508,5 +508,11 @@ public class TurnPlannerServiceTests
                     }
         Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
         Assert.That(withSoft, Is.GreaterThan(0));
+        // The working day harness (2026-12-12): parked with a field open the heap grew 6.7 MB. The planners with one
+        // setting changed each worked out the field's distances to its fence again, three more copies of the largest
+        // thing a planner has. The field is the same: they share the planner's.
+        Assert.That(planner.Turns.ChangedPlanners, Is.Not.Empty);
+        Assert.That(planner.Turns.ChangedPlanners.All(p => p.Area.FenceKept && p.Area.ObstaclesKept), Is.True,
+            "the planners with a setting changed keep the field's distances");
     }
 }

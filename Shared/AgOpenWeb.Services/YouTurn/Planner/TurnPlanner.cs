@@ -25,6 +25,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 public sealed class TurnPlanner : ITurnPlanner
 {
     private readonly AllowedArea _area;
+
+    /// <summary>The field's distances to its fence and obstacles.</summary>
+    internal AllowedArea Area => _area;
     private readonly PassTable _table;
     private readonly TurnSearch _search;
     private readonly RigFit _rig;
