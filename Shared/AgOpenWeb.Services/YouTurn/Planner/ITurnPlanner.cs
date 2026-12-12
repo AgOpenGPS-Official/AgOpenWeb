@@ -39,6 +39,12 @@ public interface ITurnPlanner
     /// that way.</summary>
     Vec3 PointOn(int pass, double s, Along way);
 
+    /// <summary>The part of a stretch that is ground to work, in metres along its pass: from where the tool's line
+    /// first lies inside the work area (the operator's headland line) to where it last does, to 5 m. A pass runs
+    /// on to the turn line, through the headland. All of the stretch with no headland, and for a stretch with
+    /// none of it inside (a pass in the headland band, which turns like any other).</summary>
+    (double From, double To) WorkedPart(Stretch stretch);
+
     // ── 2. Where this stretch ends ──────────────────────────────────────────────────────────────
 
     /// <summary>Where a point is on a pass driven <paramref name="way"/>, and where the pass ends

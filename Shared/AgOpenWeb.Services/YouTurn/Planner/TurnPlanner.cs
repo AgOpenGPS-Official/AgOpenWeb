@@ -38,6 +38,40 @@ public sealed class TurnPlanner : ITurnPlanner
         _search = new TurnSearch(_table);
         _rig = new RigFit(inputs, area);
         _order = new PassOrder(_table);
+        _workedParts = WorkedParts();
+    }
+
+    /// <summary>How far apart along a stretch its place in the work area is looked for, metres.</summary>
+    public const double WorkedPartSpacing = 5.0;
+
+    // The part of every stretch inside the work area, found as the planner is made (off the GPS cycle: the
+    // headland's edges are walked for each point): from each end inwards to the first point inside.
+    private readonly Dictionary<StretchId, (double From, double To)>? _workedParts;
+
+    private Dictionary<StretchId, (double From, double To)>? WorkedParts()
+    {
+        if (Inputs.Field.WorkArea is not { Count: >= 3 } area || PassRange is not { } range) return null;
+        var parts = new Dictionary<StretchId, (double From, double To)>();
+        for (int pass = range.Lowest; pass <= range.Highest; pass++)
+            foreach (var s in _table.Stretches(pass))
+            {
+                var way = s.Only ?? Along.WithTrack;
+                // The tool's line: the pass's own, which a tool to one side is beside the tractor's.
+                double shift = Inputs.PassOffset(pass) - Inputs.SteerOffset(pass, way), side = way == Along.WithTrack ? 1 : -1;
+                bool Inside(double at)
+                {
+                    var p = _table.PointOn(pass, at, way);
+                    return GeometryMath.IsPointInPolygon(area,
+                        new Vec2(p.Easting + side * Math.Cos(p.Heading) * shift, p.Northing - side * Math.Sin(p.Heading) * shift));
+                }
+                int samples = (int)(s.Length / WorkedPartSpacing) + 1;
+                double step = samples > 1 ? s.Length / (samples - 1) : 0;
+                int i = 0, j = samples - 1;
+                while (i <= j && !Inside(s.From + i * step)) i++;
+                while (j > i && !Inside(s.From + j * step)) j--;
+                parts[s.Id] = i > j ? (s.From, s.To) : (s.From + i * step, s.From + j * step);
+            }
+        return parts;
     }
 
     /// <summary>A planner for these inputs. With the planner there was before, what the field's
@@ -56,6 +90,10 @@ public sealed class TurnPlanner : ITurnPlanner
 
     /// <inheritdoc cref="ITurnPlanner.PassRange"/>
     public (int Lowest, int Highest)? PassRange => _table.PassRange;
+
+    /// <inheritdoc cref="ITurnPlanner.WorkedPart"/>
+    public (double From, double To) WorkedPart(Stretch stretch) =>
+        _workedParts != null && _workedParts.TryGetValue(stretch.Id, out var part) ? part : (stretch.From, stretch.To);
 
     /// <inheritdoc cref="ITurnPlanner.Stretches"/>
     public IReadOnlyList<Stretch> Stretches(int pass) => _table.Stretches(pass);

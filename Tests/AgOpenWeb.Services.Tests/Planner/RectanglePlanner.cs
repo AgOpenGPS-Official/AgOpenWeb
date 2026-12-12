@@ -40,6 +40,8 @@ public sealed class RectanglePlanner : ITurnPlanner
 
     public (int Lowest, int Highest)? PassRange => (0, Last);
 
+    public (double From, double To) WorkedPart(Stretch stretch) => (stretch.From, stretch.To);
+
     public IReadOnlyList<Stretch> Stretches(int pass) => InField(pass)
         ? new[] { new Stretch(new StretchId(pass, 0), _d, _height - _d, new StretchEnd(EndCause.Fence, true), new StretchEnd(EndCause.Fence, true)) }
         : Array.Empty<Stretch>();
