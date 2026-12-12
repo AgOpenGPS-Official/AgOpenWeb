@@ -30,7 +30,8 @@ public class FeatureSwitchesPageTests
         var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
         var body = Regex.Match(html, "<body class=\"([^\"]*)\"");
         Assert.That(body.Success, Is.True, "the body has the fs-no-* classes");
-        Assert.That(body.Groups[1].Value.Split(' '), Is.SupersetOf(new[] { "fs-no-vt", "fs-no-webcards", "fs-no-agshare" }));
+        Assert.That(body.Groups[1].Value.Split(' '), Is.SupersetOf(new[] { "fs-no-vt", "fs-no-webcards", "fs-no-agshare", "fs-no-oldturn" }));
+        Assert.That(body.Groups[1].Value.Split(' '), Does.Not.Contain("fs-no-planner"), "the planner's settings show from the start");
     }
 
     [Test]
@@ -50,11 +51,26 @@ public class FeatureSwitchesPageTests
     public void The_css_hides_each_feature_and_core_clears_it_from_the_hello()
     {
         var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "base.css"));
-        foreach (var rule in new[] { ".fs-no-vt #ln-vt", ".fs-no-webcards #ln-web", ".fs-no-webcards .web-card", ".fs-no-agshare .fs-agshare", ".fs-no-vt.fs-no-webcards .fs-cardpane" })
+        foreach (var rule in new[] { ".fs-no-vt #ln-vt", ".fs-no-webcards #ln-web", ".fs-no-webcards .web-card", ".fs-no-agshare .fs-agshare", ".fs-no-vt.fs-no-webcards .fs-cardpane",
+            ".fs-no-planner .fs-planner", ".fs-no-oldturn .fs-oldturn" })
             Assert.That(css, Does.Contain(rule), rule);
         var core = File.ReadAllText(Path.Combine(WwwRoot(), "js", "core.js"));
-        foreach (var cls in new[] { "'fs-no-vt', !(features & 1)", "'fs-no-webcards', !(features & 2)", "'fs-no-agshare', !(features & 4)" })
+        foreach (var cls in new[] { "'fs-no-vt', !(features & 1)", "'fs-no-webcards', !(features & 2)", "'fs-no-agshare', !(features & 4)",
+            "'fs-no-oldturn', !(features & 8)", "'fs-no-planner', !!(features & 8)" })
             Assert.That(core, Does.Contain(cls), cls);
+    }
+
+    /// <summary>The turn style and Smoothing are the old U-turn method's: the planner reads neither, so they show only
+    /// when the host runs the old method; Max Turn Length is the planner's.</summary>
+    [Test]
+    public void The_old_turn_settings_are_hidden_and_the_planners_shown()
+    {
+        var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
+        Assert.That(html, Does.Match("<div class=\"ln-seg cfg-seg-full fs-oldturn\">\\s*(<button[^>]*data-key=\"uturn.style\"[^>]*>[^<]*</button>\\s*){3}</div>"));
+        Assert.That(Regex.Matches(html, "data-key=\"uturn.style\"").Count, Is.EqualTo(3), "the style only there");
+        Assert.That(html, Does.Match("<div class=\"vc-diagrow fs-oldturn\">[^\\n]*data-key=\"uturn.smoothing\""));
+        Assert.That(Regex.Matches(html, "data-key=\"uturn.smoothing\"").Count, Is.EqualTo(1));
+        Assert.That(html, Does.Match("<div class=\"vc-diagrow fs-planner\">[^\\n]*data-key=\"uturn.maxTurnLength\""));
     }
 
     private static string WwwRoot()

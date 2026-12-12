@@ -461,8 +461,9 @@ are built but switched off (`FeatureSwitches` in `AgOpenWeb.Models`, `Default` n
 the VT service (no terminal, no gateway browsing) and refuses `vt.*`, `webcard.*`, `agshare.*` and the
 `conn.agShare*` settings; the page starts with them hidden (`fs-no-*` classes on the body, `css/base.css`)
 and the Hello frame's feature byte shows the ones the host runs. Settings made for them are kept.
-`AGOPENWEB_FEATURES=vt,webcards,agshare` (or `all`) turns them on for development. `planner` (not in `all`)
-switches the U-turn to the search planner being wired in (`Plans/UTURN_PLANNER_BUILD_PLAN.md`, Phase 2). The ISOBUS task
+`AGOPENWEB_FEATURES=vt,webcards,agshare` (or `all`) turns them on for development. The U-turns are the search
+planner's (`Plans/UTURN_PLANNER_BUILD_PLAN.md`, Phase 2); `oldturn` (not in `all`) goes back to the method before
+it, with its settings (turn style, Smoothing), until that code is removed. The ISOBUS task
 controller's section control (#312) is not hidden.
 
 ## VT cards, web cards and the card pane
@@ -530,6 +531,8 @@ CI also checks `en.json` (`Tools/i18n-extract.py --check`), the licence headers
 (`Tools/i18n-limits.py --check`).
 
 ## U-Turn System
+The search planner makes the turns (`Services/YouTurn/Planner`, `PlannedDrive`; `Plans/UTURN_PLANNER_BUILD_PLAN.md`). The method
+before it runs only with `AGOPENWEB_FEATURES=oldturn`, and for a manual turn with no field: there
 `YouTurnStateMachine` plans the turns (automatic at the turn line, manual from the buttons) and
 `YouTurnCreationService` builds the paths. **Read `Docs/UTURN.md` before changing U-turn code**:
 every rule is there with its reason. The ones most easily broken:

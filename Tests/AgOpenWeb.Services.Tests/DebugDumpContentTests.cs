@@ -250,6 +250,28 @@ public class DebugDumpJobContentTests
         });
     }
 
+    // A report says which U-turn method made its turns: the planner, or the one before it turned on by name.
+    [Test]
+    public void System_info_says_which_u_turn_method_runs()
+    {
+        string SystemInfo()
+        {
+            var snap = DebugDumpService.Capture(Settings(), RuntimeStateCapture.From(new ApplicationState()), new ConfigurationStore());
+            using var a = ZipFile.OpenRead(DebugDumpService.WriteDump(snap, outputDirectory: _dir));
+            return new StreamReader(a.GetEntry("system_info.txt")!.Open()).ReadToEnd();
+        }
+
+        var before = FeatureSwitches.Enabled;
+        try
+        {
+            FeatureSwitches.Enabled = SwitchedFeature.None;
+            Assert.That(SystemInfo(), Does.Contain("U-turn method: search planner"));
+            FeatureSwitches.Enabled = SwitchedFeature.OldUTurn;
+            Assert.That(SystemInfo(), Does.Contain("U-turn method: the one before the planner"));
+        }
+        finally { FeatureSwitches.Enabled = before; }
+    }
+
     [Test]
     public void Dump_without_a_job_has_no_job_entries()
     {

@@ -670,6 +670,15 @@ the present builder removed (`YouTurnCreationService`, `PassEnds`, `PassSeatWall
 the landing checks in the pathing service) with the tests listed in 1.8; `Docs/UTURN.md` written
 again as the planner's rules.
 
+*The switch, built (2026-12-12; the maintainer: the planner is the default and the old turn system hidden).* The
+switch is turned round: the planner makes the turns, and `AGOPENWEB_FEATURES=oldturn` (`SwitchedFeature.OldUTurn`,
+not in `all`) is the way back until the present builder is removed; `planner` in the list is ignored. The page
+hides the old method's settings (turn style, Smoothing: `fs-oldturn`) and shows the planner's, and the U-turn
+indicator draws one glyph. `system_info.txt` of a bug report says which method runs. Found on the way: a profile
+that still held K-turn ended a planner turn when the tractor reversed in it (the follower's K-turn rule), and the
+test of backing up mid-turn had held nothing since turns are straightened (no turn crossed its own line, so it
+was inconclusive). A planner turn now has no style, and the test takes any turn, with each saved style.
+
 **Phase 2 is done when**
 - a full harness round, the planner on against `develop`, has no new finding, and the findings of
   the present method on the compared fields are gone;

@@ -2,6 +2,13 @@
 
 Every rule of the U-turn system, with its reasons and its AgOpenGPS references. Read this before changing U-turn code; the short version is in `CLAUDE.md`.
 
+> **Which method.** Since December 2026 the turns are made by the search planner (`Services/YouTurn/Planner`, driven by
+> `PlannedDrive`): its rules and their reasons are in `Plans/UTURN_PLANNER_BUILD_PLAN.md` and
+> `Plans/UTURN_PLANNER_WIRING_PLAN.md`. What follows here is the method before it (`YouTurnStateMachine`'s own planning,
+> `YouTurnCreationService`), which runs only with `AGOPENWEB_FEATURES=oldturn` and with no field (a manual turn), until it
+> is removed and this page is written again as the planner's rules. The turn style and Smoothing are its settings: the
+> page hides them, and a planner turn reads neither.
+
 
 U-turns are planned by `YouTurnStateMachine` (automatic turns at the turn line, and manual
 turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
