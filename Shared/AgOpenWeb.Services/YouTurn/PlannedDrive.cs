@@ -217,7 +217,8 @@ internal sealed class PlannedDrive
     private ToldPlace _place;
     // In the gap last looked at, the pass leaves the field before the stretch ahead.
     private bool _placeLeaves;
-    // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, or the operator's arrow.
+    // The side the work goes (+1 to higher passes, -1 lower): the first turn's side, the operator's arrow, and in the
+    // normal order the side of the last turn driven (SideFollows).
     private int _across;
     private int _turnsMade;
     // The stretch the turn just driven landed on, the way it is driven and where: the turn says them until the
@@ -536,7 +537,10 @@ internal sealed class PlannedDrive
         }
 
         if (_turn is { Driven: false } planned)
+        {
             Trigger(position, headingRadians, planned, here, turn, effects);
+            if (planned.Driven) SideFollows(planned, PlannerMode(in ctx));
+        }
         if (!drove) DriveTurn(in ctx, guidance, turn, effects, view);
         if (_turn is { Driven: true } taken) AskAhead(in ctx, taken, view, effects);
         return Turning ? PlannedDriveState.Turning : state;
@@ -945,6 +949,19 @@ internal sealed class PlannedDrive
     }
 
     /// <summary>The turn planned and not yet driven: how far to it, the alarm before it, and the tractor on it or past it.</summary>
+    /// <summary>The work goes on to the side the turn now driven goes: once the order has had to turn back (no pass
+    /// left to turn onto on the side it was going), it carries on that way, and what is left behind waits until
+    /// that side is done. Held to the first side, every unworked pass on it came before the pass beside the
+    /// tractor on the other: a 108 m turn into a bay with the next pass 10 m away, and the bay left half worked for
+    /// a pass on the first side (the maintainer's drive of 2026-12-11). Only in the normal order: the alternate
+    /// and the snake go back and forth by their pattern.</summary>
+    private void SideFollows(PlannedTurn driven, TurnMode mode)
+    {
+        if (mode.Order != TurnOrder.Normal || driven.From is not { } from) return;
+        int over = driven.Onto.Stretch.Pass - from.Stretch.Pass;
+        if (over != 0) _across = Math.Sign(over);
+    }
+
     private void Trigger(Position position, double headingRadians, PlannedTurn planned, Place? here, YouTurnWorkingState turn, YouTurnEffects effects)
     {
         var path = planned.Path;
