@@ -146,7 +146,8 @@ public enum OrderEnd
     None,
     /// <summary>Every stretch the mode works is worked.</summary>
     FieldDone,
-    /// <summary>The mode's next pass is not in the field, and the mode goes to no other.</summary>
+    /// <summary>Ground the mode works is left, and none of it is offered: each stretch is further off than it is
+    /// long, or is another stretch of this pass. The operator drives to it.</summary>
     NoPassThatWay,
 }
 
