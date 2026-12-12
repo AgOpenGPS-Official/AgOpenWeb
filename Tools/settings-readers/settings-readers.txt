@@ -1804,6 +1804,7 @@ uturn.distanceFromBoundary
 uturn.extension
   writes   GuidanceConfig.UTurnExtension
   app      PlannerInputsFromApp.Build
+  app      UTurnPlannerLink.KeyOf
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnStateMachine.EndKey

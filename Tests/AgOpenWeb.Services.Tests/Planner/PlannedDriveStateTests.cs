@@ -104,6 +104,24 @@ public class PlannedDriveStateTests
         Assert.That(rig.Worked, Does.Contain(start.Id), "the pass driven is still worked");
     }
 
+    /// <summary>The Extension is the planner's landing room: changed while a field is worked, the planner is made
+    /// again with it, as for the radius. (It was not among what the cycle compares: the old room stayed until
+    /// something else changed.)</summary>
+    [Test]
+    public void The_extension_changed_makes_the_planner_again()
+    {
+        ConfigurationStore? cfg = null;
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"), configure: c => cfg = c);
+        double room = rig.Planner!.Inputs.Settings.LandingRoom;
+        var start = rig.Planner.Stretches(-6)[^1];
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+
+        cfg!.Guidance.UTurnExtension = room - 8;
+        for (int i = 0; i < 5; i++) rig.Fix();
+
+        Assert.That(rig.Planner!.Inputs.Settings.LandingRoom, Is.EqualTo(room - 8));
+    }
+
     [Test]
     public void Every_candidate_of_an_end_is_asked_at_once()
     {

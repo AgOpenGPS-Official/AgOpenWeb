@@ -679,6 +679,21 @@ that still held K-turn ended a planner turn when the tractor reversed in it (the
 test of backing up mid-turn had held nothing since turns are straightened (no turn crossed its own line, so it
 was inconclusive). A planner turn now has no style, and the test takes any turn, with each saved style.
 
+*The first harness round with the planner (2026-12-12).* The scenario rigs each list their own services and none
+had the planner: it is registered in all eleven as in `BackendServices`. The field jobs then found, each held by a
+test that failed before:
+- *The planner was made again after every turn.* The app gives the cycle the headland line with every sync of the
+  guidance state, the cycle kept a new copy each time, and the link compares the headland by reference. With the
+  planner went the passes driven; J1 (Olival, 17 passes) made 37 turns over the same ground until its time ran
+  out. The cycle keeps its list when the same line is given again.
+- *With a headland the map never said a pass was worked.* A stretch runs to the turn line, through the headland,
+  where the sections are off: 14 m at each end of every pass on a 16 m headland, more than the landing room. So
+  only this planner's own driving counted, against the rule of 2.3a (ground worked by hand and in an earlier
+  session counts). A stretch's worked part is what lies inside the headland line (`ITurnPlanner.WorkedPart`,
+  found as the planner is made, off the cycle), and what may be left is the landing room or half of that part.
+- *The Extension* (the landing room) was not among what the link compares: changed, the old room stayed until
+  something else changed.
+
 **Phase 2 is done when**
 - a full harness round, the planner on against `develop`, has no new finding, and the findings of
   the present method on the compared fields are gone;
