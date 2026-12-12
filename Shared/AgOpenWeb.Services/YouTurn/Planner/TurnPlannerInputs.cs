@@ -108,6 +108,16 @@ public sealed record TurnSettings(
 /// and are not swings.</param>
 /// <param name="Curls">A turn may come round over the pass it left, the pass it lands on or itself. Off as the
 /// planner is made: such a turn is no turn. On only to show what a search does without the rule.</param>
+/// <param name="FarWayWeight">What the priced way to a landing far off counts for in the order poses are looked at:
+/// more than its metres. At 1 a search looks at every pose that could yet be part of the cheapest turn, and for a
+/// turn of 330 m round a corner of the field that is 30,000 poses and more: the budget ran out and a bay could not
+/// be left (a drive of 11 Dec 2026). At 1.25 the same turn is found in 2,800, some metres longer (1.5 %). Only the way
+/// priced over the ground is weighted, which a search has after 100 poses without a turn: a turn found sooner is
+/// as it was.</param>
+/// <param name="FarWayFrom">How far from a landing the priced way starts to count for more, metres: only the part of
+/// it beyond this is weighted. Poses nearer than this are ordered as at a weight of 1, so a turn onto a pass near by
+/// is the one it was (weighted, a loop onto the next pass of 34.7 m came out 39.2 m, with a second change of hand),
+/// and a far turn is found after the same poses: all its far poses lose the same from their price.</param>
 public sealed record SearchOptions(
     int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
@@ -116,7 +126,9 @@ public sealed record SearchOptions(
     double EarlyTurnCost = 3.0,
     double ExcessTurnCost = 40.0,
     double MostSwingOut = Math.PI / 6,
-    bool Curls = false)
+    bool Curls = false,
+    double FarWayWeight = 1.25,
+    double FarWayFrom = 40.0)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported

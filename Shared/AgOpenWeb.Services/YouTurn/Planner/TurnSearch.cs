@@ -469,7 +469,15 @@ public sealed class TurnSearch
             long bin = (long)(turn / (2 * Math.PI) * Bins) % Bins;
             return ((ix * 1_000_000 + iy) * Bins + bin) * 2 + (on ? 1 : 0);
         }
-        double Left(in Node nd) => Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
+        // The priced way beyond FarWayFrom counts for more than its metres (SearchOptions.FarWayWeight): far from the
+        // landing the search goes there, and does not first look at every pose that might yet be cheaper. Nearer
+        // than that it counts for its metres, and the search is the one a near turn has.
+        double farOver = _in.Search.FarWayWeight - 1, farFrom = _in.Search.FarWayFrom;
+        double Left(in Node nd)
+        {
+            double way = Way(nd.X, nd.Y);
+            return Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), way + farOver * Math.Max(0, way - farFrom));
+        }
         // The least a turn through this pose costs: a place on the pass costs the pass left unworked from it.
         double Least(in Node nd) => nd.G + (nd.OnPass ? LeaveCost((end1 - nd.S) * dir) : 0) + Left(nd);
         void Push(in Node nd)
