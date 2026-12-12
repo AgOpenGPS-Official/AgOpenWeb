@@ -660,7 +660,7 @@ internal sealed class PlannedDrive
                     end.Outcome = EndOutcome.FieldDone;
                     Tell(effects, OperatorText.Say("End of field reached"));
                 }
-                else NoTurn(end, effects, OperatorText.Say("No U-turn: the ground left to work is too far from here for a turn - take over manually at the end of this pass."));
+                else NoTurn(end, effects, OperatorText.Say("No U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass."));
                 return;
             }
             end.Candidates = next.Candidates;
@@ -748,7 +748,7 @@ internal sealed class PlannedDrive
         if (next.Candidates.Count == 0 && next.End != OrderEnd.FieldDone)
         {
             taken.NextTold = true;
-            Tell(effects, OperatorText.Say("No U-turn at the end of the next pass: the ground left to work is too far from there for a turn. Take over manually at the end of the next pass."));
+            Tell(effects, OperatorText.Say("No U-turn at the end of the next pass: the pass after it in this mode is not in the field. Take over manually at the end of the next pass."));
         }
     }
 

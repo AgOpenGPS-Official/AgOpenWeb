@@ -125,11 +125,9 @@ internal sealed class PassOrder
         if (list.Count > MostCandidates) list.RemoveRange(MostCandidates, list.Count - MostCandidates);
         if (list.Count > 0) return new NextAnswer(list);
 
-        // Nothing to offer: is there still ground the mode works?
-        int step = Step(mode);
-        for (int k = range.Lowest; k <= range.Highest; k++)
-            if ((mode.Order != TurnOrder.Normal || (k - fromId.Pass) % step == 0) && Unworked(k, drive.Worked))
-                return new NextAnswer(Array.Empty<NextStretch>(), OrderEnd.NoPassThatWay);
+        // Nothing to offer: the field is done. What may be left is pieces of a pass further off than they are
+        // long, or another stretch of this pass; the operator is not told of them (the maintainer, 2026-12-12:
+        // the planner ends as it always does, talk of little pieces only confuses).
         return new NextAnswer(Array.Empty<NextStretch>(), OrderEnd.FieldDone);
     }
 

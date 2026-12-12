@@ -144,10 +144,9 @@ public enum OrderEnd
 {
     /// <summary>There is more: <see cref="NextAnswer.Candidates"/> is not empty.</summary>
     None,
-    /// <summary>Every stretch the mode works is worked.</summary>
+    /// <summary>The order has no stretch more to turn onto.</summary>
     FieldDone,
-    /// <summary>Ground the mode works is left, and none of it is offered: each stretch is further off than it is
-    /// long, or is another stretch of this pass. The operator drives to it.</summary>
+    /// <summary>The stretch asked from is not one of the planner's.</summary>
     NoPassThatWay,
 }
 
