@@ -224,6 +224,8 @@ public sealed class SteerWizardRig : IAsyncDisposable
         services.AddSingleton<YouTurnGuidanceService>();
         services.AddSingleton<YouTurnPathingService>();
         services.AddSingleton<YouTurnStateMachine>();
+        // As BackendServices: the search planner makes the U-turns unless the old method is turned on.
+        if (AgOpenWeb.Models.FeatureSwitches.UTurnPlanner) services.AddSingleton<AgOpenWeb.Services.YouTurn.TurnPlannerService>();
         services.AddSingleton<IToolPositionService, ToolPositionService>();
         services.AddSingleton<IWorkedAreaService, WorkedAreaService>();
         services.AddSingleton<ICoverageMapService, CoverageMapService>();
