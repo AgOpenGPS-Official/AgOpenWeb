@@ -43,45 +43,37 @@ public class PlannedTurnFollowingTests
         Assert.That(rig.Notices, Is.Empty);
     }
 
-    /// <summary>T8: the operator backs up 7 m in the middle of a turn that goes over its own line, then drives on.</summary>
+    /// <summary>T8: the operator backs up 7 m in the middle of a turn, then drives on. (The turn went over its own
+    /// line when this was written; since a turn found is straightened none on this field does, so any turn is taken.)
+    /// The turn style is the present method's setting and is not shown with the planner, but a profile may still hold
+    /// K-turn (1), whose turns end when the tractor reverses: a planner turn has no style.</summary>
     [Test]
-    public void A_turn_over_its_own_line_backed_up_7_m_mid_turn_is_driven_to_its_end(
-        [Values(0.25, 0.5, 0.75)] double backedAt, [Values(false, true)] bool stanley)
+    public void A_turn_backed_up_7_m_mid_turn_is_driven_to_its_end(
+        [Values(0.25, 0.5, 0.75)] double backedAt, [Values(false, true)] bool stanley, [Values(0, 1)] int savedStyle)
     {
-        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1"), stanley: stanley);
+        using var rig = new PlannedTurnRig(Case("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1"), stanley: stanley,
+            configure: c => c.Guidance.UTurnStyle = savedStyle);
         var planner = rig.Planner!;
         var (lo, hi) = planner.PassRange!.Value;
         var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
         rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
 
-        // Drive turns until one that crosses its own line is half driven.
-        for (int turns = 0; turns < 20; turns++)
-        {
-            Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true || !rig.AutoSteerOn, 20000), Is.True);
-            Assume.That(rig.AutoSteerOn, Is.True);
-            var path = rig.Last!.YouTurn!.TurnPath!.ToList();
-            int target = rig.Last.YouTurn.ReturnPassTargetPath!.Value;
-            if (!Crosses(path))
-            {
-                int before = rig.Turns.Count;
-                Assert.That(rig.DriveUntil(_ => rig.Turns.Count > before || !rig.AutoSteerOn, 3000), Is.True);
-                continue;
-            }
-
-            double length = PathLength(path);
-            for (double d = 0; d < length * backedAt; d += 0.25) rig.Fix();
-            Assume.That(rig.Last.YouTurn?.IsExecuting, Is.True, "still in the turn");
-            int made = rig.Turns.Count;
-            rig.Reverse(7);
-            Assert.That(rig.Last.YouTurn?.IsExecuting, Is.True, "backing up does not drop the turn");
-            Assert.That(rig.DriveUntil(_ => rig.Turns.Count > made || !rig.AutoSteerOn, 3000), Is.True);
-            Assert.That(rig.AutoSteerOn, Is.True);
-            Assert.That(rig.Turns, Has.Count.EqualTo(made + 1), "driven to its end");
-            Assert.That(rig.Turns[^1].To, Is.EqualTo(target));
-            Assert.That(rig.Notices, Is.Empty);
-            return;
-        }
-        Assert.Inconclusive("no turn over its own line in 20 turns");
+        Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting == true || !rig.AutoSteerOn, 20000), Is.True);
+        Assert.That(rig.AutoSteerOn, Is.True);
+        var path = rig.Last!.YouTurn!.TurnPath!.ToList();
+        int target = rig.Last.YouTurn.ReturnPassTargetPath!.Value;
+        double length = PathLength(path);
+        Assert.That(length, Is.GreaterThan(20), "a turn long enough to back up in");
+        for (double d = 0; d < length * backedAt; d += 0.25) rig.Fix();
+        Assert.That(rig.Last.YouTurn?.IsExecuting, Is.True, "still in the turn");
+        int made = rig.Turns.Count;
+        rig.Reverse(7);
+        Assert.That(rig.Last.YouTurn?.IsExecuting, Is.True, "backing up does not drop the turn");
+        Assert.That(rig.DriveUntil(_ => rig.Turns.Count > made || !rig.AutoSteerOn, 3000), Is.True);
+        Assert.That(rig.AutoSteerOn, Is.True);
+        Assert.That(rig.Turns, Has.Count.EqualTo(made + 1), "driven to its end");
+        Assert.That(rig.Turns[^1].To, Is.EqualTo(target));
+        Assert.That(rig.Notices, Is.Empty);
     }
 
     private static double PathLength(IReadOnlyList<Vec3> path)
@@ -91,19 +83,5 @@ public class PlannedTurnFollowingTests
             l += Math.Sqrt((path[i].Easting - path[i - 1].Easting) * (path[i].Easting - path[i - 1].Easting)
                 + (path[i].Northing - path[i - 1].Northing) * (path[i].Northing - path[i - 1].Northing));
         return l;
-    }
-
-    /// <summary>Whether two segments of the path that are not neighbours cross.</summary>
-    private static bool Crosses(IReadOnlyList<Vec3> p)
-    {
-        static double Cross(Vec3 o, Vec3 a, Vec3 b) => (a.Easting - o.Easting) * (b.Northing - o.Northing) - (a.Northing - o.Northing) * (b.Easting - o.Easting);
-        for (int i = 0; i + 1 < p.Count; i++)
-            for (int j = i + 2; j + 1 < p.Count; j++)
-            {
-                double d1 = Cross(p[i], p[i + 1], p[j]), d2 = Cross(p[i], p[i + 1], p[j + 1]);
-                double d3 = Cross(p[j], p[j + 1], p[i]), d4 = Cross(p[j], p[j + 1], p[i + 1]);
-                if (d1 * d2 < 0 && d3 * d4 < 0) return true;
-            }
-        return false;
     }
 }

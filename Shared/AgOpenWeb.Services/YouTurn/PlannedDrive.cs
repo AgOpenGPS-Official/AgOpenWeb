@@ -294,14 +294,14 @@ internal sealed class PlannedDrive
 
     /// <summary>
     /// The guidance ran off the end of the turn's path before <see cref="Tick"/> completed it. Reversing off it
-    /// (not in a K-turn, which reverses as part of it), the operator backed out: the turn did not happen, and the
+    /// (a planner turn is forward only, whatever turn style the profile holds), the operator backed out: the turn did not happen, and the
     /// tractor stays on its pass (#588).
     /// </summary>
     public YouTurnEffects CompleteFromGuidance(in YouTurnStateMachine.TickContext ctx, GuidanceWorkingState guidance, YouTurnWorkingState turn)
     {
         var effects = new YouTurnEffects();
         if (_turn is not { Driven: true } driven) return effects;
-        if (guidance.IsReverse && _config.Guidance.UTurnStyle != 1)
+        if (guidance.IsReverse)
         {
             _logger.LogDebug("[YouTurn] Left the turn path in reverse - turn cancelled, staying on path {Cur}", guidance.HowManyPathsAway);
             _turn = null;
