@@ -42,6 +42,28 @@ public class PlannerWalkTests
     }
 
     [Test]
+    public void A_bay_is_worked_in_one_visit_once_the_work_has_turned_back()
+    {
+        // The maintainer's drive of 2026-12-11 (8 m, radius 6): from pass -1 down to the edge at pass -19, back to
+        // pass 0 and up. With the work still held to the lower side, pass 3 was followed by a 108 m turn into the
+        // bay (pass 2's second stretch) with pass 4 unworked 10 m away; the bay was worked down to pass -2 and up
+        // to pass 5, left for pass 4, and come back to from pass 7 for pass 6. The work goes on to the side of the
+        // last turn, and the bay in one visit. (Since a far turn is found in the time allowed, pass -19 is followed
+        // by the turn into the bay at pass -2 and not by pass 0: the bay is worked up to pass 6, the field up from
+        // pass 7 and then down from pass 6. The bay's last stretch, on pass -3, is left to the end: the order of
+        // the passes is a rule of its own, and not this test's.)
+        var inputs = TurnSearchTests.Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var planner = TurnPlanner.Make(inputs);
+        var walk = PlainWalk.Run(planner, new StretchId(-1, 0), Along.WithTrack, new TurnMode(TurnOrder.Normal, 0), across: -1, byHand: true);
+        var order = walk.Steps.Where(s => s.To != null).Select(s => s.To!.Value).ToList();
+        Assert.That(Math.Abs(order.IndexOf(new StretchId(3, 0)) - order.IndexOf(new StretchId(4, 0))), Is.EqualTo(1), "pass 3 and the pass beside it are worked one after the other");
+        var bay = order.Select((id, at) => (id, at)).Where(x => x.id.Index == 1 && x.id.Pass >= -2).Select(x => x.at).ToList();
+        Assert.That(bay.Count, Is.GreaterThanOrEqualTo(9), "the bay's stretches of passes -2 to 6");
+        Assert.That(bay[^1] - bay[0], Is.EqualTo(bay.Count - 1), "one after another, with no pass outside the bay between them");
+    }
+
+    [Test]
     public void Fields_of_the_corpus_are_worked_and_every_turn_keeps_every_rule() => Report(Walk(every: 119), atLeast: 40);
 
     [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]

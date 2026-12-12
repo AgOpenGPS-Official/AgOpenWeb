@@ -129,7 +129,8 @@ public class PlannedTurnTests
         rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
         int ahead = 0, onThePass = 0, notices = 0;
         bool toldInTurn = false;
-        for (int i = 0; i < 200_000 && rig.Turns.Count < 40 && onThePass == 0; i++)
+        // The first end with no turn is after 143 turns (it was within 40 until a far turn was found in the time allowed).
+        for (int i = 0; i < 400_000 && rig.Turns.Count < 200 && onThePass == 0; i++)
         {
             int turns = rig.Turns.Count;
             var r = rig.Fix();

@@ -244,6 +244,59 @@ public class TurnSearchTests
         Assert.That(SwingOut(asked.Answer.Path), Is.LessThan(plainSwing + inputs.Search.MostSwingOut + 0.02));
     }
 
+    /// <summary>How many times a path goes from bending one way to bending the other (a straight between the two or
+    /// not): a plain turn onto the next pass does once or not at all, a wave at every crest.</summary>
+    private static int ChangesOfHand(IReadOnlyList<Vec3> path)
+    {
+        int hand = 0, changes = 0;
+        for (int i = 1; i < path.Count; i++)
+        {
+            double bend = Math.IEEERemainder(path[i].Heading - path[i - 1].Heading, 2 * Math.PI);
+            if (Math.Abs(bend) < 1e-6) continue;
+            if (hand != 0 && Math.Sign(bend) != hand) changes++;
+            hand = Math.Sign(bend);
+        }
+        return changes;
+    }
+
+    [Test]
+    public void A_turn_that_goes_along_a_fence_goes_straight_along_it()
+    {
+        // The maintainer's drive of 2026-12-11 on this field, radius 6: "The turn to reach the other bay has a
+        // strange wave in it on one but straight on the other leg." The turn from pass 3 goes right, along the
+        // fence to the corner, left round it, up the other bay and right onto pass 2. The leg along the fence was
+        // the search's own steps (1.5 m, each straight or at the tightest bend): eight bends of 14 degrees, left
+        // and right in turn, where a driver goes straight; the other leg was one direct curve. A driver changes
+        // hand twice on this turn.
+        var inputs = Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var asked = Ask(inputs, new StretchId(3, 0), Along.WithTrack, new StretchId(2, 1), Along.AgainstTrack);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(ChangesOfHand(asked.Answer.Path!), Is.EqualTo(2));
+        // Right off the pass and left round the corner, a quarter turn each at the most, and round onto the pass:
+        // 328 degrees. The wave turned 446. A turn this far (206 m) is found by the weighted way
+        // (SearchOptions.FarWayWeight) and is not the cheapest to the metre: 207 m, turning 340 degrees.
+        Assert.That(Turning(asked.Answer.Path!) * 180 / Math.PI, Is.LessThan(360));
+    }
+
+    [Test]
+    public void A_turn_leaves_the_pass_where_its_line_does()
+    {
+        // A pass 3 m from the next at a radius of 6: the turn is a loop, begun where it fits before the fence. The
+        // search's steps made it a bend of 14 degrees left 12 m before the end, 32 right and 274 round; straightened,
+        // the first 8 m of that are a straight run along the pass, and the turn is the loop: 255 degrees left and
+        // 77 right onto the pass. It leaves the pass where the loop begins (the pass is worked to there, 8 m
+        // further), and its length is the loop's.
+        var inputs = PlannerCorpus.AllCases().First(c => c.Id.StartsWith("I13 blob|AB 127 deg|3m-r6|soft")).Inputs;
+        var asked = Ask(inputs, new StretchId(33, 0), Along.WithTrack, new StretchId(32, 0), Along.AgainstTrack);
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Assert.That(ChangesOfHand(asked.Answer.Path!), Is.EqualTo(1));
+        Assert.That(asked.Table.Stretches(33)[0].Exit(Along.WithTrack) - asked.Answer.LeavesAt, Is.InRange(0, 5), "left 12 m before the end, with the run along the pass counted as turn");
+        var first = asked.Answer.Path![0]; var on = asked.Table.PointOn(33, asked.Answer.LeavesAt, Along.WithTrack);
+        Assert.That(GeometryMath.Distance(first, on), Is.LessThan(0.3), "the turn begins on the pass where it says it leaves it");
+        Assert.That(Math.Abs(asked.Answer.Length - asked.Verdict.Length), Is.LessThan(1), "and is as long as the judge measures it");
+    }
+
     [Test]
     public void The_end_of_a_wide_boom_keeps_the_distance_set_from_an_obstacle_between_the_poses_of_a_turn()
     {
@@ -518,5 +571,25 @@ public class TurnSearchTests
                         if (a.Path != null && Environment.GetEnvironmentVariable("PLANNER_DUMP") is { } dir)
                             File.WriteAllLines(Path.Combine(dir, F($"{field.Replace(' ', '_')}_{k}.{from.Id.Index}_{(int)way}_{step}.csv")), a.Path.Select(p => F($"{p.Easting:F2},{p.Northing:F2}")));
                     }
+    }
+
+    [Test]
+    public void A_turn_the_long_way_round_out_of_a_bay_is_found_in_the_time_allowed()
+    {
+        // The maintainer's drive of 2026-12-11 (G04 sidebay, an 8 m tool at a radius of 6): the side bay worked to
+        // its last pass, and the passes left were across the field, 330 m round the corner. Every search spent its
+        // budget ("No turn was found in the time allowed") and the drive ended there; the turn is there, and was
+        // found at six times the budget.
+        var inputs = Harness("G04 sidebay", 0);
+        inputs = inputs with { Settings = inputs.Settings with { Radius = 6 } };
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var bay = table.Stretches(-2)[1];
+        foreach (int onto in new[] { -4, -5, -6, -8 })
+        {
+            var a = new TurnSearch(table).Find(bay, Along.WithTrack, null, table.Stretches(onto)[0], Along.WithTrack);
+            Assert.That(a.Path, Is.Not.Null, $"onto pass {onto}: {a.Refusal?.Reason}, {a.Report.Poses} poses");
+            // The cheapest turn onto pass -4 is 338 m (found with no budget): the one taken is not much longer.
+            Assert.That(a.Length, Is.LessThan(355), $"onto pass {onto}");
+        }
     }
 }
