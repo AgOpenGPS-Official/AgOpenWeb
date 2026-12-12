@@ -512,13 +512,18 @@ The settings sweep against the one before (2,307 cases, 46,140 walks): no turn b
 the side bay worked to its last pass, the passes left across the field, 330 m round the corner; every search
 spent its 5,000 poses, "No turn was found in the time allowed", and the drive ended). The turn is there: with no
 budget it is found after 30,000 poses. A search far from its landing orders its poses by the way priced over the
-ground, and at its metres it looks at every pose that might yet be part of the cheapest turn. The priced way now
-counts for 1.25 times its metres (`SearchOptions.FarWayWeight`): the turn onto each of the five passes tried is
-found in 2,300 to 2,900 poses, 5 m longer than the cheapest onto the first (343 for 338 m, 1.5 %). Only a search
-with no turn after 100 poses has a priced way, so a turn found sooner is as it was. The sweep (46,140 drives,
-against develop): turns 2,283,365 to 2,288,754 (+5,389, +0.24 %), by hand 280,235 to 274,846 (-5,389, -1.92 %;
-10.93 to 10.72 per 100 asked), refusals -55,690 (-4.16 %), turn driven 88,637 to 90,909 km (+2,273 km, +2.56 %),
-pass driven +17 km (+0.00 %), no rule broken, the same 6 faults. Test:
+ground, and at its metres it looks at every pose that might yet be part of the cheapest turn. The priced way
+beyond 40 m of a landing now counts for 1.25 times its metres (`SearchOptions.FarWayWeight`, `FarWayFrom`): the
+turn onto each of the four passes tried is found in 2,300 to 2,900 poses, 325 to 347 m. Nearer than 40 m the way
+counts for its metres: weighted all the way, a loop onto the next pass (I13 blob, 3 m passes) came out 39.2 m for
+34.7 m with a second change of hand, and all the far poses lose the same from their price, so a far turn is found
+after the same poses. A far turn is not the cheapest to the metre: the 206 m turn along the fence is 207 m and
+turns 340 degrees for 328. Only a search with no turn after 100 poses has a priced way, so a turn found sooner is
+as it was. The sweep (46,140 drives, against develop with the straightened turn and the working side): turns
+2,285,172 to 2,288,173 (+3,001, +0.13 %), by hand 278,428 to 275,427 (-3,001, -1.08 %; 10.86 to 10.74 per 100
+asked), refusals -31,803 (-2.48 %), turn driven 88,437 to 90,004 km (+1,567 km, +1.77 %), pass driven +33 km
+(+0.01 %), no rule broken, the same 6 faults. On G04 sidebay the walk now turns from pass -19 into the bay, and
+the bay's last stretch (pass -3) is left to the end: the order of the passes, not looked at here. Test:
 `A_turn_the_long_way_round_out_of_a_bay_is_found_in_the_time_allowed`. Not explained: a landing on those passes
 driven the other way is not found at 200,000 poses either, with the swing and curl rules off.
 
