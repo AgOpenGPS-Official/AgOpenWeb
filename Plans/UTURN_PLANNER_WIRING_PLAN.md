@@ -527,6 +527,16 @@ the bay's last stretch (pass -3) is left to the end: the order of the passes, no
 `A_turn_the_long_way_round_out_of_a_bay_is_found_in_the_time_allowed`. Not explained: a landing on those passes
 driven the other way is not found at 200,000 poses either, with the swing and curl rules off.
 
+**Coverage cleared, nothing is worked** (the maintainer's drive of 2026-12-11: the whole field driven, the
+coverage cleared, the simulator put back at the start to drive it again with left turns). `WorkedStretches`
+kept every stretch it had seen worked (a worked stretch is not looked at again, and its own driving counts with
+no coverage), so the order had no pass to offer and every end said "No U-turn: the next pass in this mode is not
+in the field - take over manually at the end of this pass", with the sound, each time AutoSteer went on. The
+coverage service counts its clears (`ICoverageMapService.TimesCleared`, `ClearAll` only: not a reload or a
+change of the display's resolution); the cycle's link reads the count each fix and has `WorkedStretches` forget
+when it changes. Tests: `In_the_cycle_a_field_whose_coverage_is_cleared_is_unworked`,
+`Forgotten_nothing_is_worked_and_the_coverage_tells_again`.
+
 **A wide implement is looked at between two poses** (`RigFit.FitsInTurn` with the pose before;
 2026-12-10, from a sweep of the corpus over Distance from boundary and Extension: 2,307 cases, 46,140
 walks). A path is looked at every half metre, and half a metre of path on a 10 m radius moves the end

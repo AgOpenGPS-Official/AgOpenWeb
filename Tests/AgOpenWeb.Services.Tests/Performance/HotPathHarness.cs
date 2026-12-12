@@ -180,6 +180,9 @@ public sealed class HotPathHarness : IDisposable
 
     /// <summary>The pass driven: mid-field, with passes either side.</summary>
     public const int Pass = 8;
+    /// <summary>The coverage map the cycle paints and reads.</summary>
+    public CoverageMapService Coverage => _coverage;
+
     public static double PassEasting => TrackEasting + Pass * ToolWidth + ToolWidth / 2;
 
     // The field's outline inset by `inset`, a point every metre.

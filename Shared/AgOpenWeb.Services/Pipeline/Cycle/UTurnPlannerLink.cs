@@ -35,17 +35,23 @@ internal sealed class UTurnPlannerLink : IPlannerView
     private readonly TurnPlannerService _service;
     private readonly ConfigurationStore _config;
     private readonly Func<double, double, bool>? _isCovered;
+    // How many times the coverage has been cleared, and the count last seen: a clear and nothing is worked.
+    private readonly Func<int>? _timesCleared;
+    private int _cleared;
     private readonly WorkedStretches _worked = new();
     private InputsKey _key;
     private bool _hasKey;
     // The questions put to the planner and still wanted: an end's candidates, all at once.
     private readonly List<PlannerQuestion> _questions = new();
 
-    public UTurnPlannerLink(TurnPlannerService service, ConfigurationStore config, Func<double, double, bool>? isCovered = null)
+    public UTurnPlannerLink(TurnPlannerService service, ConfigurationStore config, Func<double, double, bool>? isCovered = null,
+        Func<int>? timesCleared = null)
     {
         _service = service;
         _config = config;
         _isCovered = isCovered;
+        _timesCleared = timesCleared;
+        _cleared = timesCleared?.Invoke() ?? 0;
     }
 
     /// <summary>The stretches worked, of <see cref="Planner"/>: the drive's state (<see cref="WorkedStretches"/>).</summary>
@@ -107,6 +113,11 @@ internal sealed class UTurnPlannerLink : IPlannerView
             : null;
 
         _worked.Use(_service.Planner);
+        if (_timesCleared?.Invoke() is { } cleared && cleared != _cleared)
+        {
+            _cleared = cleared;
+            _worked.Forget();
+        }
         _worked.Drove(Here, working && locate);
         _worked.Look(_isCovered);
     }

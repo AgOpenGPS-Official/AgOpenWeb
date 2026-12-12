@@ -167,6 +167,20 @@ public class WorkedStretchesTests
         Assert.That(w.Worked, Is.Empty);
     }
 
+    [Test]
+    public void Forgotten_nothing_is_worked_and_the_coverage_tells_again()
+    {
+        var p = Box();
+        var w = LookedAt(p, (_, _) => true);
+        Assert.That(w.Worked, Has.Count.EqualTo(StretchCount(p)));
+        w.Forget();
+        Assert.That(w.Worked, Is.Empty);
+        for (int i = 0; i < 200; i++) w.Look((_, _) => false);
+        Assert.That(w.Worked, Is.Empty, "cleared, it is not covered");
+        for (int i = 0; i < 200; i++) w.Look((_, _) => true);
+        Assert.That(w.Worked, Has.Count.EqualTo(StretchCount(p)), "worked again, it is seen again");
+    }
+
     // ── In the cycle ────────────────────────────────────────────────────────────────────────────
 
     [Test, NonParallelizable] // the harness sets the ConfigurationStore singleton
@@ -192,5 +206,25 @@ public class WorkedStretchesTests
                 Assert.That(link.Worked, Is.Empty);
             }
         }
+    }
+
+    [Test, NonParallelizable] // the harness sets the ConfigurationStore singleton
+    public void In_the_cycle_a_field_whose_coverage_is_cleared_is_unworked()
+    {
+        // The maintainer's drive of 2026-12-11: the whole field driven, the coverage cleared and the tractor put
+        // back at the start to drive it again. Every stretch was still held as worked, and at every end: "No
+        // U-turn: the next pass in this mode is not in the field - take over manually at the end of this pass."
+        var planner = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        using var h = new HotPathHarness(PassTrack.ABLine, Skip.Normal, fieldWorked: true, planner: planner);
+        h.Drive(-200, -199);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (planner.Planner == null && clock.Elapsed < TimeSpan.FromSeconds(60)) Thread.Sleep(10);
+        h.Drive(-199, -150);
+        var link = h.Pipeline.PlannerLink!;
+        Assert.That(link.Worked, Has.Count.EqualTo(StretchCount(planner.Planner!)));
+
+        h.Coverage.ClearAll();
+        h.Drive(-150, -140);
+        Assert.That(link.Worked, Is.Empty);
     }
 }
