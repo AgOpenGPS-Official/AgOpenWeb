@@ -2,6 +2,7 @@
 # Made by BusyFieldLifecycleTests (AGOPENWEB_UPDATE_FIELD_LIFECYCLE=1); do not edit by hand.
 left behind: coverage.ActiveSectionCount
 left behind: coverage.IsAnyZoneMapping
+left behind: coverage.TimesCleared
 left behind: sections.SectionStates[0].CoveragePercent
 left behind: sections.SectionStates[0].IsInBoundary
 left behind: sections.SectionStates[0].IsMappingOn
@@ -92,6 +93,7 @@ left behind: vm.TramDisplayLabel
 left behind: vm.TripDistanceMeters
 showing through: coverage.ActiveSectionCount
 showing through: coverage.IsAnyZoneMapping
+showing through: coverage.TimesCleared
 showing through: sections.SectionStates[0].CoveragePercent
 showing through: sections.SectionStates[0].IsInBoundary
 showing through: sections.SectionStates[0].IsMappingOn
