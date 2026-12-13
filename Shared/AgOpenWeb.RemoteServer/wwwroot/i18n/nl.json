@@ -503,7 +503,6 @@
   "Drive AB": "Rij AB",
   "Drive around field to record boundary": "Rij rond het veld om grens te noteren",
   "Drive around obstacle (inner boundary)": "Rij rond obstakel (binnenste veldgrens)",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Rij op >2 km/h met autosteer ingeschakeld. Houd de foutmarge tussen sporen binnen ±0.5 m. Klik als de betrouwbaarheid 40%+ bereikt op Toepassen.",
   "Drive from A to B": "Rij van A naar B",
   "Drive In": "Rij in perceel",
   "Drive the curve to B, then Set Point B": "Rij de curve naar B, Stel dan Punt B in",
