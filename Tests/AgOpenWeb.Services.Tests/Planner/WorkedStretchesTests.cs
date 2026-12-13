@@ -70,6 +70,36 @@ public class WorkedStretchesTests
         Assert.That(w.LookAt(s.Id, (e, n) => Gap(n, 30)), Is.False, "30 m left: taken over part-way");
     }
 
+    /// <summary>The field job harness, J1 (2026-12-12; Olival, a 16 m headland, the turn line 2 m from the fence): a pass
+    /// runs to the turn line and the sections are off in the headland, so 14 m at each end of every pass is never
+    /// covered, more than the landing room, and no pass was ever worked by the map. With the passes driven forgotten
+    /// (a planner made again) the job turned back onto ground it had sprayed. With a headland, the worked ground is what
+    /// lies inside it.</summary>
+    [Test]
+    public void With_a_headland_a_pass_covered_inside_it_is_worked()
+    {
+        var headland = new List<Vec2> { new(16, 16), new(284, 16), new(284, 284), new(16, 284) };
+        var p = TurnPlanner.Make(new PlannerInputs(
+            new PlannerField(Square, false, Array.Empty<IReadOnlyList<Vec2>>(), headland),
+            new PlannerTrack(new List<Vec3> { new(20, 50, 0), new(20, 150, 0) }),
+            new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, 0, -1, 0, 0, 0), 6),
+            new TurnSettings(6, 2, TurnSettings.DefaultMaxTurnLength)));
+        var s = p.Stretches(10)[0];
+        Assert.That(s.Length, Is.GreaterThan(290), "the pass runs to the turn line, through the headland");
+        bool InHeadland(double e, double n) => e > 16 && e < 284 && n > 16 && n < 284;
+
+        var w = new WorkedStretches();
+        w.Use(p);
+        Assert.That(w.LookAt(s.Id, InHeadland), Is.True, "sprayed everywhere inside the headland line");
+        w.Use(null); w.Use(p);
+        Assert.That(w.LookAt(s.Id, (e, n) => InHeadland(e, n) && n < 250), Is.False, "34 m inside the headland left");
+        // A pass with none of it inside the headland (along the edge) is judged whole, as with no headland.
+        var edge = p.Stretches(p.PassRange!.Value.Lowest)[0];
+        w.Use(null); w.Use(p);
+        Assert.That(w.LookAt(edge.Id, (_, _) => false), Is.False);
+        Assert.That(w.LookAt(edge.Id, (_, _) => true), Is.True);
+    }
+
     [Test]
     public void Driven_on_AutoSteer_counts_with_no_coverage_map_and_part_way_does_not()
     {

@@ -286,6 +286,9 @@ internal sealed class UTurnStep
         return cleared;
     }
 
+    /// <summary>The turn being driven is the planner's.</summary>
+    public bool PlannerTurning => _drive is { Turning: true };
+
     /// <summary>The guidance ran off the end of the turn before the state machine's checks completed it.</summary>
     public YouTurnEffects CompleteFromGuidance(in YouTurnStateMachine.TickContext tickCtx, GuidanceWorkingState guidance) =>
         _drive is { Turning: true }

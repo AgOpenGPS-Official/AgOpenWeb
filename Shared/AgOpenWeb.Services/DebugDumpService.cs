@@ -390,6 +390,10 @@ public class DebugDumpService
         sb.AppendLine(inv, $"Machine: {Environment.MachineName}");
         sb.AppendLine(inv, $"Processors: {Environment.ProcessorCount}");
         sb.AppendLine(inv, $"Working Set: {Environment.WorkingSet / 1024 / 1024}MB");
+        // Which method made the turns of this report: the two have different rules and different faults.
+        sb.AppendLine(FeatureSwitches.UTurnPlanner
+            ? "U-turn method: search planner"
+            : "U-turn method: the one before the planner (AGOPENWEB_FEATURES=oldturn)");
         if (!string.IsNullOrEmpty(ntripSummary)) sb.AppendLine(inv, $"NTRIP: {ntripSummary}");
         // How the modules' data arrived (gaps, bursts): a faulty link is told apart from a slow
         // app at a glance.

@@ -51,6 +51,10 @@ public sealed class TurnPlannerService : IDisposable
     // The worker's: the last planner made, so that a new one keeps what the field's shape alone decides.
     private TurnPlanner? _lastMade;
 
+    /// <summary>The planner made last, which the next is made from (the field's distances are kept where its shape
+    /// has not changed): none once the planner is let go.</summary>
+    internal TurnPlanner? KeptForTheNext => Volatile.Read(ref _lastMade);
+
     public TurnPlannerService(ILogger<TurnPlannerService> logger) => _logger = logger;
 
     /// <summary>Tests that walk a field through the pipeline: every piece of work is done on the
@@ -134,6 +138,9 @@ public sealed class TurnPlannerService : IDisposable
             Volatile.Write(ref _current, next);
         }
         if (inputs != null) Post(() => Make(next));
+        // Let go (the field closed, no track): the planner kept to make the next from goes too, on the worker
+        // whose it is, unless a field came meanwhile.
+        else Post(() => { if (IsCurrent(next)) _lastMade = null; });
     }
 
     /// <summary>A turn from one stretch onto another: answered at once when the planner's table of turns has it,

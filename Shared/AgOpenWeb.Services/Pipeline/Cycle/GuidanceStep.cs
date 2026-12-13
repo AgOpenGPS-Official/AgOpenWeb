@@ -360,7 +360,7 @@ internal sealed class GuidanceStep
                 // YouTurn guidance — steer along turn path
                 // Use drifted local coordinates (not pos which has raw E=0,N=0)
                 var ytPos = pos with { Easting = driftedEasting, Northing = driftedNorthing };
-                var ytResult = CalculateYouTurnGuidance(ytPos, youTurnPath, isReverse);
+                var ytResult = CalculateYouTurnGuidance(ytPos, youTurnPath, isReverse, uTurn.PlannerTurning);
                 if (ytResult != null)
                 {
                     steerAngle = ytResult.Value.steerAngle;
@@ -962,7 +962,7 @@ internal sealed class GuidanceStep
     /// </summary>
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
              int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired)?
-        CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse)
+        CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse, bool plannerTurn)
     {
         if (turnPath.Count == 0) return null;
         // Another turn's path: followed from its start.
@@ -998,7 +998,9 @@ internal sealed class GuidanceStep
             FixHeading = headingRad,
             AvgSpeed = speedKmh,
             IsReverse = isReverse,
-            UTurnStyle = config.Guidance.UTurnStyle,
+            // The style is the present method's: a planner turn has none (a K-turn ends when the tractor reverses),
+            // whatever the profile still holds.
+            UTurnStyle = plannerTurn ? 0 : config.Guidance.UTurnStyle,
             Progress = _turnProgress
         };
 

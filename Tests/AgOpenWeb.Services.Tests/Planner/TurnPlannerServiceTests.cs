@@ -405,6 +405,22 @@ public class TurnPlannerServiceTests
         Assert.That(question.IsDropped, Is.True);
     }
 
+    /// <summary>The working day harness (2026-12-12): with no field open the heap still held the last field's
+    /// distances to its fence (`AllowedArea`). The service kept the planner it made last, to make the next one of the
+    /// same field from, after the field was closed.</summary>
+    [Test]
+    public void The_field_closed_nothing_of_its_planner_is_kept()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        Until(() => service.Planner);
+        Assert.That(service.KeptForTheNext, Is.Not.Null, "kept while the field is open: the next planner is made from it");
+
+        service.Use(null);
+        service.WaitIdle();
+        Assert.That(service.KeptForTheNext, Is.Null);
+    }
+
     [Test]
     public void Inputs_no_planner_can_be_made_for_are_reported_and_answer_nothing()
     {
@@ -492,5 +508,11 @@ public class TurnPlannerServiceTests
                     }
         Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
         Assert.That(withSoft, Is.GreaterThan(0));
+        // The working day harness (2026-12-12): parked with a field open the heap grew 6.7 MB. The planners with one
+        // setting changed each worked out the field's distances to its fence again, three more copies of the largest
+        // thing a planner has. The field is the same: they share the planner's.
+        Assert.That(planner.Turns.ChangedPlanners, Is.Not.Empty);
+        Assert.That(planner.Turns.ChangedPlanners.All(p => p.Area.FenceKept && p.Area.ObstaclesKept), Is.True,
+            "the planners with a setting changed keep the field's distances");
     }
 }

@@ -482,7 +482,9 @@ const transport = RemoteTransport.create({
     document.body.classList.toggle('fs-no-vt', !(features & 1));
     document.body.classList.toggle('fs-no-webcards', !(features & 2));
     document.body.classList.toggle('fs-no-agshare', !(features & 4));
-    document.body.classList.toggle('fs-no-planner', !(features & 8)); // the U-turn planner's settings
+    // The U-turn planner is the method unless the host runs the one before it (bit 8): each has settings of its own.
+    document.body.classList.toggle('fs-no-oldturn', !(features & 8));
+    document.body.classList.toggle('fs-no-planner', !!(features & 8));
     if (features & 2) WebCards.enable();
     myClientId = id; updateControlUi(); claimSeatIfFree(); Vt.render(); WebCards.render();
   },

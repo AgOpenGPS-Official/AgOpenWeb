@@ -68,6 +68,9 @@ public sealed class PlannedTurnRig : IDisposable
     public CorpusCase Case { get; }
     /// <summary>The planner the app made for the field, once made (the first fix).</summary>
     public ITurnPlanner? Planner => _service.Planner;
+
+    /// <summary>The stretches the cycle counts as worked.</summary>
+    public IReadOnlySet<StretchId> Worked => _pipeline.PlannerLink!.Worked;
     public GpsCycleResult? Last { get; private set; }
     public List<DrivenTurn> Turns { get; } = new();
     /// <summary>Every notice the operator was given, in English, with the pass the guidance was on.</summary>
@@ -92,6 +95,12 @@ public sealed class PlannedTurnRig : IDisposable
     internal GpsPipelineService Pipeline => _pipeline;
     /// <summary>The planner's service: on its own worker when the rig was made with <c>inline: false</c>.</summary>
     internal TurnPlannerService Service => _service;
+
+    private readonly List<Vec3>? _headland;
+
+    /// <summary>The host loop gives the cycle the field's headland line again, unchanged, as the app does with every
+    /// sync of the guidance state (a turn completed, AutoSteer switched).</summary>
+    public void HostSendsTheHeadlandAgain() => _pipeline.SetHeadlandLine(_headland);
 
     /// <param name="inline">The planner answers on the cycle's thread, as asked (the default: a run is the same every
     /// time); false, on its own worker, as in the app, and its answers come on a later fix.</param>
@@ -151,7 +160,8 @@ public sealed class PlannedTurnRig : IDisposable
             InnerBoundaries = c.Field.Obstacles.Select(o => new BoundaryPolygon { Points = o.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() }).ToList(),
         });
         var head = offset.CreateInwardOffset(fence, Headland);
-        _pipeline.SetHeadlandLine(head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null);
+        _headland = head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null;
+        _pipeline.SetHeadlandLine(_headland);
         _pipeline.SetHeadlandOn(true);
         var m = c.Mode;
         _pipeline.SetYouTurnConfig(m.Order == TurnOrder.Normal ? m.SkipRows : Math.Max(1, m.SkipRows), m.Order == TurnOrder.Snake, Headland, Headland,

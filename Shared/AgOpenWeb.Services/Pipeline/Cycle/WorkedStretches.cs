@@ -16,6 +16,9 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <see cref="LeftOver"/>: ground worked by hand and in an earlier session counts, and a rig with no
 /// sections still has its driving. A stretch taken over part-way is not worked, and stays in the
 /// order; the planner has it driven whole, from one end.
+/// With a headland the ground worked is what lies inside it: a pass runs on to the turn line, through the
+/// headland, where the sections are off, so only the part of a stretch inside the headland line is asked of the
+/// map (<see cref="ITurnPlanner.WorkedPart"/>, found as the planner is made).
 /// When the operator clears the coverage nothing is worked any more (<see cref="Forget"/>;
 /// <see cref="UTurnPlannerLink"/> sees the clear by <c>ICoverageMapService.TimesCleared</c>).
 /// <para><b>Thread.</b> The GPS cycle's worker only (<see cref="UTurnPlannerLink"/>); its state is its own.</para>
@@ -41,7 +44,6 @@ internal sealed class WorkedStretches
     private readonly Dictionary<StretchId, (double Lo, double Hi)> _driven = new();
     private readonly List<Stretch> _toLook = new();
     private int _next;
-
     /// <summary>The stretches worked, of the planner <see cref="Use"/> was given.</summary>
     public IReadOnlySet<StretchId> Worked => _worked;
 
@@ -157,23 +159,31 @@ internal sealed class WorkedStretches
         bool hasDriven = _driven.TryGetValue(s.Id, out var driven);
         int samples = (int)(s.Length / SampleSpacing) + 1;
         double step = samples > 1 ? s.Length / (samples - 1) : 0;
-        double allowed = LeftOver(s, inputs.Settings.LandingRoom), left = 0;
+        var work = planner.WorkedPart(s);
+        double allowed = Math.Min(inputs.Settings.LandingRoom, (work.To - work.From) / 2), left = 0;
         for (int i = 0; i < samples; i++)
         {
             double at = s.From + i * step;
+            if (at < work.From - 1e-6 || at > work.To + 1e-6) continue;
             if (hasDriven && at >= driven.Lo - SampleSpacing / 2 && at <= driven.Hi + SampleSpacing / 2) continue;
             bool covered = false;
             if (isCovered != null)
             {
-                var p = planner.PointOn(s.Id.Pass, at, way);
-                // Right of A to B: right of the heading driving with the track, left of it against.
-                double side = way == Along.WithTrack ? 1 : -1;
-                double e = p.Easting + side * Math.Cos(p.Heading) * shift, n = p.Northing - side * Math.Sin(p.Heading) * shift;
+                var (e, n) = ToolPoint(planner, s, at, way, shift);
                 covered = isCovered(e, n);
                 lookups++;
             }
             if (!covered && (left += samples > 1 ? step : s.Length) > allowed) return false;
         }
         return true;
+    }
+
+    // The tool's point at a place along a stretch: the pass's own line, right of A to B (right of the heading driving
+    // with the track, left of it against).
+    private static (double E, double N) ToolPoint(ITurnPlanner planner, Stretch s, double at, Along way, double shift)
+    {
+        var p = planner.PointOn(s.Id.Pass, at, way);
+        double side = way == Along.WithTrack ? 1 : -1;
+        return (p.Easting + side * Math.Cos(p.Heading) * shift, p.Northing - side * Math.Sin(p.Heading) * shift);
     }
 }

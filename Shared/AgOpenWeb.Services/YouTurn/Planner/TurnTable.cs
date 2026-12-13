@@ -242,6 +242,9 @@ public sealed class TurnTable
     // The planner with one setting changed, made when first wanted; null where the change is none (a fence already soft).
     private TurnPlanner?[]? _changed;
 
+    /// <summary>The planners made with one setting changed, for <see cref="HelpFor"/> (none until an end has no turn).</summary>
+    internal IEnumerable<TurnPlanner> ChangedPlanners => (_changed ?? Array.Empty<TurnPlanner?>()).Where(p => p != null)!;
+
     /// <summary>For an end left with no turn: whether a planner with one setting changed has one there. True when
     /// something was searched.</summary>
     private bool Help(End end, CancellationToken cancel, out int poses)
@@ -252,9 +255,11 @@ public sealed class TurnTable
         var inputs = _planner.Inputs;
         _changed ??= new[]
         {
-            inputs.Field.FenceIsHard ? TurnPlanner.Make(inputs with { Field = inputs.Field with { FenceIsHard = false } }) : null,
-            inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }) : null,
-            inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }) : null,
+            // Each made from this planner: the field is the same, so its distances to the fence and the obstacles
+            // (the largest thing a planner has) are shared, not worked out and kept three times more.
+            inputs.Field.FenceIsHard ? TurnPlanner.Make(inputs with { Field = inputs.Field with { FenceIsHard = false } }, _planner) : null,
+            inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }, _planner) : null,
+            inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }, _planner) : null,
         };
         var help = TurnHelp.None;
         var only = new HashSet<StretchId>();

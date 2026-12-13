@@ -289,10 +289,22 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
     }
 
+    private static bool SameLine(IReadOnlyList<Vec3> a, List<Vec3> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < b.Count; i++)
+            if (a[i].Easting != b[i].Easting || a[i].Northing != b[i].Northing || a[i].Heading != b[i].Heading) return false;
+        return true;
+    }
+
     public void SetHeadlandLine(IReadOnlyList<Vec3>? headlandLine)
     {
         lock (_stateLock)
         {
+            // The same line given again (the host loop gives it with every sync of the guidance state, so after
+            // every turn) keeps the list the cycle has: the planner's link takes another list for another headland
+            // and makes the planner again, forgetting what was driven.
+            if (headlandLine != null && _headlandLine != null && SameLine(headlandLine, _headlandLine)) return;
             // Copy to our own list so caller can mutate theirs safely
             _headlandLine = headlandLine != null ? new List<Vec3>(headlandLine) : null;
         }

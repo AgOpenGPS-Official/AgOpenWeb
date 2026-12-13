@@ -1804,6 +1804,7 @@ uturn.distanceFromBoundary
 uturn.extension
   writes   GuidanceConfig.UTurnExtension
   app      PlannerInputsFromApp.Build
+  app      UTurnPlannerLink.KeyOf
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnStateMachine.EndKey
@@ -1866,7 +1867,6 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      PlannedDrive.CompleteFromGuidance
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnStateMachine.CompleteFromGuidance
