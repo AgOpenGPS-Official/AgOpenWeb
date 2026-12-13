@@ -797,7 +797,6 @@
   "{n} s ago": "{n} s ago",
   "Download": "Download",
   "Direction reset. Drive forward above 1.5 kph.": "Redefinição de direção. Dirigir para frente acima de 1,5 Km/h.",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Dirija a uma velocidade superior a 2 km/h com o sistema de piloto automático ativado. Mantenha o erro de trajetória dentro de ±0,5 m. Clique em \"Aplicar\" assim que o nível de confiança atingir 40% ou mais.",
   "Autosteer and sections are off.": "Piloto automático e seções estão desligadas",
   "GPS data lost": "Dados de GPS perdidos",
   "Reconnect the GPS module, or start the simulator.": "Reconecte o módulo GPS, ou inicie o simulador.",
