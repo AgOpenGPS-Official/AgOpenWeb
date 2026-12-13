@@ -191,7 +191,6 @@
   "Distance from boundary": "Etäisyys rajasta",
   "Download": "Ladataan",
   "Direction reset. Drive forward above 1.5 kph.": "Suunta nollattu. Aja eteenpäin yli 1,5 km/h",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Aja yli 2 km/h automaattiohjauksen ollessa päällä. Pidä ajolinjapoikkeama ±0,5 metrin rajoissa. Valitse ”Käytä” kun luotettavuus on vähintään 40 %.",
   "# Sats": "# Satl",
   "Elev": "Kork",
   "Actual remaining": "Todellista jäljellä",
