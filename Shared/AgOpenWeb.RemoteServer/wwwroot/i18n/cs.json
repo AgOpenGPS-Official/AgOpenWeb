@@ -575,7 +575,6 @@
   "Satellites": "Satelity",
   "Download": "Stáhnout",
   "Direction reset. Drive forward above 1.5 kph.": "Reset směru. Jeďte vpřed rychlostí vyšší než 1,5 km/h.",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Jízda na >2 km/h s autosteer zapnuto. Udržujte křížovou chybu v ±0,5 m. Klepněte na tlačítko Použijte jednou důvěru dosáhne 40%+.",
   "Autosteer and sections are off.": "Automatické řízení a sekce jsou vypnuté.",
   "GPS data lost": "GPS data ztracená",
   "Reconnect the GPS module, or start the simulator.": "Připojte modul GPS nebo spusťte simulátor.",
