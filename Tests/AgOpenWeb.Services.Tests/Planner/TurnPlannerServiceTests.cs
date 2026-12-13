@@ -67,6 +67,7 @@ public class TurnPlannerServiceTests
     // ── The builder ─────────────────────────────────────────────────────────────────────────────
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_app_gives_the_planner_the_same_passes_as_the_corpus_has()
     {
         // One case in forty of the corpus: every family of field, AB lines and curves, every rig, hard and soft.
@@ -291,6 +292,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_table_is_filled_ahead_and_answers_as_the_search_does()
     {
         // As the pipeline walk has it: the worker with nothing asked fills the table, some poses a fix.
@@ -447,6 +449,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void An_end_refused_for_want_of_poses_is_searched_deeper_by_the_filling()
     {
         // The answer time allowed is for a tractor waiting on its answer; nothing waits on the filling. Asked, the
@@ -477,6 +480,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void An_end_with_no_turn_is_asked_again_with_each_of_the_operators_settings_changed()
     {
         // The operator is told what would give the end a turn (the maintainer, 2026-12-09). The big sprayer at a hard

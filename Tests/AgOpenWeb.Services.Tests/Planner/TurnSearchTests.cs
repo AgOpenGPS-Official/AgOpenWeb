@@ -505,7 +505,7 @@ public class TurnSearchTests
         return all.OrderBy(s => s.Id, StringComparer.Ordinal).ToList();
     }
 
-    [Test]
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
     public void Every_turn_found_on_the_corpus_keeps_every_rule() => Judged(Sweep(every: 200), atLeast: 1200);
 
     [Test, Explicit("eight minutes of processor time: one question in twenty, for the figures")]

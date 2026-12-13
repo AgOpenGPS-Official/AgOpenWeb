@@ -63,7 +63,7 @@ public class PlannerWalkTests
         Assert.That(bay[^1] - bay[0], Is.EqualTo(bay.Count - 1), "one after another, with no pass outside the bay between them");
     }
 
-    [Test]
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
     public void Fields_of_the_corpus_are_worked_and_every_turn_keeps_every_rule() => Report(Walk(every: 119), atLeast: 40);
 
     [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]
@@ -78,6 +78,7 @@ public class PlannerWalkTests
     [TestCase("Baetas|1 Principal AB 8 deg|3m-r6|soft|normal")]
     [TestCase("G18 slant|Curve wave|21m-r8|soft|normal")]
     [TestCase("G18 slant|Curve wave|21m-r8|soft|skip1")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void A_turn_does_not_run_along_the_pass_it_lands_on_before_the_stretch(string id)
     {
         var c = PlannerCorpus.Cases().First(x => x.Id == id);
