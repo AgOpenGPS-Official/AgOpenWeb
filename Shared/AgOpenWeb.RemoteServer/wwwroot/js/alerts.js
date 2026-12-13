@@ -166,11 +166,15 @@ const Sounds = (() => {
       a.muted = true;
       a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; });
     }
-    window.removeEventListener('pointerdown', unlock);
-    window.removeEventListener('keydown', unlock);
+    window.removeEventListener('pointerdown', unlock, true);
+    window.removeEventListener('keydown', unlock, true);
   }
-  window.addEventListener('pointerdown', unlock, { passive: true });
-  window.addEventListener('keydown', unlock);
+  // Heard on the way down (capture), before any handler can stop the event: the AutoSteer,
+  // section and U-turn buttons (rnRoot), the menus and the host prompt stop pointerdown so the
+  // map does not pan, so a first tap there never reached the window, and the alerts stayed
+  // silent until the map itself was tapped or a key pressed.
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  window.addEventListener('keydown', unlock, true);
 
   return {
     play(id) {
