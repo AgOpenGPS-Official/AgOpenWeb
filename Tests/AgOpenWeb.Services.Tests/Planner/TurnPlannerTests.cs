@@ -165,7 +165,7 @@ public class TurnPlannerTests
         Assert.That(planner.ManualTurn(new ManualTurnRequest(planner.PointOn(5, 213, Along.AgainstTrack), 5, Along.AgainstTrack, 1, 1, TurnAsk.Ahead)).Path, Is.Not.Null);
     }
 
-    [Test]
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
     public void Manual_turns_on_the_corpus_keep_every_rule()
     {
         var cases = (from field in PlannerCorpus.Fields

@@ -63,7 +63,7 @@ public class PlannerWalkTests
         Assert.That(bay[^1] - bay[0], Is.EqualTo(bay.Count - 1), "one after another, with no pass outside the bay between them");
     }
 
-    [Test]
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
     public void Fields_of_the_corpus_are_worked_and_every_turn_keeps_every_rule() => Report(Walk(every: 119), atLeast: 40);
 
     [Test, Explicit("some ten minutes of processor time: one case in thirteen, for the figures")]

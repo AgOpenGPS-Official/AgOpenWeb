@@ -284,7 +284,7 @@ public class PassTableTests
     /// stretch held against the fence and the obstacles themselves (the judge's geometry, edge by edge), and the line
     /// the table gives against the line the app would steer.
     /// </summary>
-    [Test]
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
     public void On_the_corpus_every_stretch_is_ground_that_may_be_worked()
     {
         int tables = 0, stretches = 0, curves = 0; double worstLine = 0; string whereLine = "";
