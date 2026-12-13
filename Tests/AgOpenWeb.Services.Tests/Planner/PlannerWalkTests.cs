@@ -78,6 +78,7 @@ public class PlannerWalkTests
     [TestCase("Baetas|1 Principal AB 8 deg|3m-r6|soft|normal")]
     [TestCase("G18 slant|Curve wave|21m-r8|soft|normal")]
     [TestCase("G18 slant|Curve wave|21m-r8|soft|skip1")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void A_turn_does_not_run_along_the_pass_it_lands_on_before_the_stretch(string id)
     {
         var c = PlannerCorpus.Cases().First(x => x.Id == id);

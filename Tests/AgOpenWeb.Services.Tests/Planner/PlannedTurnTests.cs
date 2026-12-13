@@ -66,6 +66,7 @@ public class PlannedTurnTests
     [TestCase("G08 endbay|Curve wave|3m-r6|hard|alt1")]
     [TestCase("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1")]
     [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void A_planner_turn_ends_with_the_tractor_on_its_new_pass_driving_the_way_the_turn_landed(string id)
     {
         using var rig = new PlannedTurnRig(Case(id));
@@ -96,6 +97,7 @@ public class PlannedTurnTests
     /// </summary>
     [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
     [TestCase("Olival|AB 159 deg|6m-r6|soft|skip1")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_end_a_turn_leads_to_has_its_answer_when_the_turn_lands(string id)
     {
         using var rig = new PlannedTurnRig(Case(id), fixesToAnswer: 15, fillPosesPerFix: 800);

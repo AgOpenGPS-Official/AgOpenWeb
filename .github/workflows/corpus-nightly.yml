@@ -1,8 +1,9 @@
 name: U-turn Planner Corpus
 
 # The U-turn planner's whole-corpus sweeps (Tests/AgOpenWeb.Services.Tests, Category "Corpus"): the corpus's fields
-# worked with the plain walk, a sample of every turn and every manual turn judged against every rule, and every
-# stretch held against the fence and the obstacles. Some 7 minutes, so they run nightly on develop and not in PR CI
+# worked with the plain walk, a sample of every turn and every manual turn judged against every rule, every stretch
+# held against the fence and the obstacles, and the tests that build a planner on a whole field of the corpus and drive
+# or fill it. Some 20 minutes on GitHub, so they run nightly on develop and not in PR CI
 # (build-and-release.yml leaves them out): a PR that changes the planner runs them before it is merged, and this
 # run holds what was merged.
 #

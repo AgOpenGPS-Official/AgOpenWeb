@@ -38,8 +38,9 @@ GitHub Actions workflows, split by purpose:
   freeze, when `develop` has no commits and the nightly must keep running on it. Delete it afterwards
   (`gh variable delete NIGHTLY_ALWAYS`); it needs no commit either way.
 - **The U-turn planner's corpus, nightly** — `corpus-nightly.yml`: the whole-corpus sweeps of the Services tests
-  (`Category("Corpus")`: the corpus's fields walked, a sample of its turns and manual turns judged, every stretch checked;
-  some 7 minutes, a third of the Services tests' time). PR CI leaves them out (`TestCategory!=Corpus`): a PR that
+  (`Category("Corpus")`: the corpus's fields walked, a sample of its turns and manual turns judged, every stretch checked,
+  and the tests that build a planner on a whole field of the corpus and drive or fill it; about 20 minutes on GitHub,
+  four fifths of the Services tests' time). PR CI leaves them out (`TestCategory!=Corpus`): a PR that
   changes the planner runs them before it is merged, and the nightly run holds what was merged. Started by the Worker with
   the harnesses, the same 25-hour check.
 

@@ -222,6 +222,7 @@ public class TurnPlannerTests
     /// </summary>
     [TestCase("Quinta Torta|AB 0°|6m-r6|soft|alt1", -5, 0, Along.AgainstTrack, -2, 1, Along.WithTrack, 2 * SearchOptions.DefaultMaxPoses)]
     [TestCase("G03 neck|AB 12 deg|3m-r6|soft|snake", -17, 0, Along.WithTrack, -20, 1, Along.WithTrack, null)]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_turn_at_an_end_is_the_same_from_wherever_before_it_the_tractor_is(string id, int pass, int index, Along way, int toPass, int toIndex, Along landWay, int? poses)
     {
         var planner = TurnPlanner.Make(PlannerCorpus.Cases().Single(c => c.Id == id).Inputs);
