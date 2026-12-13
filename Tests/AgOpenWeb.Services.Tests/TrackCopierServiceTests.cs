@@ -165,6 +165,21 @@ public class TrackCopierServiceTests
     }
 
     [Test]
+    public void ConvertTracks_KeepsThePassWidthAndTheNudgeKept()
+    {
+        // pass 1 and +4 m with an 8 m boom: 12 m, which alone reads as pass 2 and -4 m (TrackPassPosition)
+        var plane = MakePlane(40.0, -100.0);
+        var src = TrackModel.FromABLine("AB", new Vec3(0, 0, 0), new Vec3(10, 10, 0));
+        (src.NudgeDistance, src.PassWidth, src.Nudge) = TrackPassPosition.Keep(1, 4.0, 8);
+
+        var converted = new TrackCopierService().ConvertTracks(new[] { src }, plane, plane)[0];
+
+        Assert.That(converted.NudgeDistance, Is.EqualTo(12).Within(1e-9));
+        Assert.That(converted.PassWidth, Is.EqualTo(8));
+        Assert.That(converted.Nudge, Is.EqualTo(4));
+    }
+
+    [Test]
     public void CopyTracksToField_AppendsToExistingTargetTracks()
     {
         // Set up two field directories with Field.txt origins, plus an
