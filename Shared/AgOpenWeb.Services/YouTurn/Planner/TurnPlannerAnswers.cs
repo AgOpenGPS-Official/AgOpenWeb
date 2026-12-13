@@ -2,7 +2,7 @@
 // Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
+using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 
 namespace AgOpenWeb.Services.YouTurn.Planner;
@@ -144,9 +144,9 @@ public enum OrderEnd
 {
     /// <summary>There is more: <see cref="NextAnswer.Candidates"/> is not empty.</summary>
     None,
-    /// <summary>Every stretch the mode works is worked.</summary>
+    /// <summary>The order has no stretch more to turn onto.</summary>
     FieldDone,
-    /// <summary>The mode's next pass is not in the field, and the mode goes to no other.</summary>
+    /// <summary>The stretch asked from is not one of the planner's.</summary>
     NoPassThatWay,
 }
 
@@ -162,21 +162,26 @@ public sealed record FirstSide(int Across, double GroundHigher, double GroundLow
 
 // ── Question 4: a turn ──────────────────────────────────────────────────────────────────────────
 
-/// <summary>A turn asked for: from the tractor on one stretch onto another.</summary>
-/// <param name="Pose">Where the tractor is (heading in radians, clockwise from north).</param>
-/// <param name="From">The stretch it is on.</param>
-/// <param name="Way">The way it drives it.</param>
+/// <summary>A turn asked for: from the end of one stretch onto another. The turn belongs to the end, not to
+/// where the tractor is: the same end has the same turn whoever asks and from where
+/// (<see cref="TurnPlanner.Turn"/>).</summary>
+/// <param name="From">The stretch driven.</param>
+/// <param name="Way">The way it is driven.</param>
 /// <param name="To">The stretch to land on.</param>
 /// <param name="LandWay">The way that stretch is then driven. The same pass and the same way is a
 /// turn round an obstacle.</param>
+/// <param name="NotBefore">The turn leaves the pass no earlier than this many metres along it: ahead of the
+/// tractor by what it needs. Null: anywhere on the stretch.</param>
 /// <param name="MaxPoses">This question's budget, when not <see cref="SearchOptions.MaxPoses"/>.</param>
-public sealed record TurnRequest(Vec3 Pose, StretchId From, Along Way, StretchId To, Along LandWay, int? MaxPoses = null);
+public sealed record TurnRequest(StretchId From, Along Way, StretchId To, Along LandWay, double? NotBefore = null, int? MaxPoses = null);
 
 /// <summary>A manual turn asked for: from where the tractor is now, to one side.</summary>
 /// <param name="Pass">The pass the tractor is on.</param>
 /// <param name="Across">+1 to turn towards higher pass numbers, -1 towards lower.</param>
 /// <param name="PassesOver">How many passes over the turn lands (the skip + 1).</param>
-public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, int? MaxPoses = null);
+/// <param name="Ahead">How far ahead of the tractor the turn leaves the pass, metres: what the tractor drives in
+/// the answer time allowed (<see cref="SearchOptions.DrivenInAnswerTime"/>).</param>
+public sealed record ManualTurnRequest(Vec3 Pose, int Pass, Along Way, int Across, int PassesOver, double Ahead, int? MaxPoses = null);
 
 /// <summary>Why there is no turn.</summary>
 public enum RefusalReason
@@ -191,6 +196,9 @@ public enum RefusalReason
     LongerThanMaxTurnLength,
     /// <summary>Every turn tried leaves the allowed ground or is tighter than the radius.</summary>
     NoTurnFits,
+    /// <summary>The only turns that fit are ones no driver makes: they come round over the pass left, the pass
+    /// landed on or themselves, or swing far out one way and back the other.</summary>
+    NoTurnADriverMakes,
     /// <summary>The turn would have to begin behind the tractor.</summary>
     TooLateToStart,
     /// <summary>A manual turn asked for where the rig may not be in a turn: nearer the fence or an
@@ -207,21 +215,25 @@ public enum RefusalReason
 public sealed record TurnRefusal(RefusalReason Reason, double Have = 0, double Needed = 0)
 {
     /// <summary>The reason as a whole sentence for the operator, in English.</summary>
-    public string Sentence() => Reason switch
-    {
-        RefusalReason.NoRoomToLand => Inv($"The next pass has only {Have:F0} m in the field at this end; {Needed:F0} m is needed to turn onto it."),
-        RefusalReason.PassNotInField => "The next pass is not in the field.",
-        RefusalReason.NotReachable => "The next pass cannot be reached from here.",
-        RefusalReason.LongerThanMaxTurnLength => Inv($"The turn would be {Needed:F0} m long; Max Turn Length is {Have:F0} m."),
-        RefusalReason.NoTurnFits => "No turn fits between here and the next pass.",
-        RefusalReason.TooLateToStart => "The tractor is too near the end of the pass to start the turn.",
-        RefusalReason.NoRoomToTurnHere => "There is no room to turn here: the tractor is too near the boundary or an obstacle.",
-        RefusalReason.BudgetSpent => "No turn was found in the time allowed.",
-        RefusalReason.Cancelled => "The turn was no longer needed.",
-        _ => "No turn.",
-    };
+    public string Sentence() => Text().ToString();
 
-    private static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+    /// <summary>The reason as a sentence for the operator, translated by the page (each template a key of en.json).</summary>
+    public OperatorText Text() => Reason switch
+    {
+        RefusalReason.NoRoomToLand => OperatorText.Say("The next pass has only {have} in the field at this end; {needed} is needed to turn onto it.",
+            OperatorText.Metres("have", Have), OperatorText.Metres("needed", Needed)),
+        RefusalReason.PassNotInField => OperatorText.Say("The next pass is not in the field."),
+        RefusalReason.NotReachable => OperatorText.Say("The next pass cannot be reached from here."),
+        RefusalReason.LongerThanMaxTurnLength => OperatorText.Say("The turn would be {needed} long; Max Turn Length is {have}.",
+            OperatorText.Metres("needed", Needed), OperatorText.Metres("have", Have)),
+        RefusalReason.NoTurnFits => OperatorText.Say("No turn fits between here and the next pass."),
+        RefusalReason.NoTurnADriverMakes => OperatorText.Say("The only turn onto the next pass here swings far out and back or loops over the pass. Skipping passes gives room to turn."),
+        RefusalReason.TooLateToStart => OperatorText.Say("The tractor is too near the end of the pass to start the turn."),
+        RefusalReason.NoRoomToTurnHere => OperatorText.Say("There is no room to turn here: the tractor is too near the boundary or an obstacle."),
+        RefusalReason.BudgetSpent => OperatorText.Say("No turn was found in the time allowed."),
+        RefusalReason.Cancelled => OperatorText.Say("The turn was no longer needed."),
+        _ => OperatorText.Say("No turn."),
+    };
 }
 
 /// <summary>What ended a search.</summary>

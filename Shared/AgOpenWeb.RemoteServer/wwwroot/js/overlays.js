@@ -776,6 +776,7 @@ function renderUTurnIndicator() {
   UTI.root.classList.toggle('none', !planned);
   UTI.dist.textContent = planned ? fmtUnit(op.distToTrigger, 'm', 0) : '—';
   UTI.arrow.classList.toggle('left', !!op.turnLeft);
-  const style = (config && config.uturn && config.uturn.style) || 0;
+  // The turn style is the method's before the planner; a planner turn has none, whatever a profile still holds.
+  const style = document.body.classList.contains('fs-no-oldturn') ? 0 : (config && config.uturn && config.uturn.style) || 0;
   UTI.typePath.setAttribute('d', UTURN_GLYPH[style] || UTURN_GLYPH[0]);
 }

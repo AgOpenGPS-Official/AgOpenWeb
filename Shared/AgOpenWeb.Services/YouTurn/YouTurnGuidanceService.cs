@@ -81,32 +81,63 @@ namespace AgOpenWeb.Services.YouTurn
             return output;
         }
 
-        private void CalculateStanleyGuidance(YouTurnGuidanceInput input, YouTurnGuidanceOutput output, int ptCount)
+        /// <summary>How far each way along the path the tractor is looked for, metres of path: behind where it was
+        /// on the last fix (a tractor backed up in a turn), and past the nearest point found so far.</summary>
+        internal const double ProgressReach = 10.0;
+
+        /// <summary>
+        /// The two points of the path nearest the tractor, looked for round where it had come to on the last fix
+        /// (<see cref="YouTurnGuidanceInput.Progress"/>): from <see cref="ProgressReach"/> of path behind that, to no
+        /// further than as much past the nearest found so far. A turn's path may come back over itself (a loop in
+        /// a tight corner) and runs back beside its own start: the nearest point of the whole path is then on
+        /// another part of the turn, and the tractor was steered at it. A tractor follows a path in its order.
+        /// </summary>
+        private static void Nearest(YouTurnGuidanceInput input, Vec3 pivot, int ptCount, out int A, out int B, out double minDistA)
         {
-            Vec3 pivot = input.SteerPosition;
-
-            // Find the closest 2 points to current fix
-            double minDistA = double.MaxValue;
+            minDistA = double.MaxValue;
             double minDistB = double.MaxValue;
-            int A = 0, B = 0;
-
-            for (int t = 0; t < ptCount; t++)
+            bool known = input.Progress >= 0;
+            int from = Math.Clamp(input.Progress, 0, ptCount - 1);
+            for (double behind = 0; from > 0 && behind < ProgressReach; from--)
             {
-                double dist = ((pivot.Easting - input.TurnPath[t].Easting) * (pivot.Easting - input.TurnPath[t].Easting))
-                                + ((pivot.Northing - input.TurnPath[t].Northing) * (pivot.Northing - input.TurnPath[t].Northing));
+                double be = input.TurnPath[from].Easting - input.TurnPath[from - 1].Easting, bn = input.TurnPath[from].Northing - input.TurnPath[from - 1].Northing;
+                behind += Math.Sqrt(be * be + bn * bn);
+            }
+            A = from; B = from;
+            double past = 0;
+            for (int t = from; t < ptCount; t++)
+            {
+                double de = pivot.Easting - input.TurnPath[t].Easting, dn = pivot.Northing - input.TurnPath[t].Northing;
+                if (t > from)
+                {
+                    double se = input.TurnPath[t].Easting - input.TurnPath[t - 1].Easting, sn = input.TurnPath[t].Northing - input.TurnPath[t - 1].Northing;
+                    past += Math.Sqrt(se * se + sn * sn);
+                }
+                double dist = de * de + dn * dn;
                 if (dist < minDistA)
                 {
                     minDistB = minDistA;
                     B = A;
                     minDistA = dist;
                     A = t;
+                    past = 0;
                 }
                 else if (dist < minDistB)
                 {
                     minDistB = dist;
                     B = t;
                 }
+                if (known && past > ProgressReach) break;
             }
+        }
+
+        private void CalculateStanleyGuidance(YouTurnGuidanceInput input, YouTurnGuidanceOutput output, int ptCount)
+        {
+            Vec3 pivot = input.SteerPosition;
+
+            // The 2 points of the path nearest the tractor, from where it has come to on it
+            Nearest(input, pivot, ptCount, out int A, out int B, out double minDistA);
+            output.Progress = A;
 
             // Check if too far away - turn complete
             if (minDistA > 16)
@@ -210,28 +241,9 @@ namespace AgOpenWeb.Services.YouTurn
         {
             Vec3 pivot = input.PivotPosition;
 
-            // Find the closest 2 points to current fix
-            double minDistA = double.MaxValue;
-            double minDistB = double.MaxValue;
-            int A = 0, B = 0;
-
-            for (int t = 0; t < ptCount; t++)
-            {
-                double dist = ((pivot.Easting - input.TurnPath[t].Easting) * (pivot.Easting - input.TurnPath[t].Easting))
-                                + ((pivot.Northing - input.TurnPath[t].Northing) * (pivot.Northing - input.TurnPath[t].Northing));
-                if (dist < minDistA)
-                {
-                    minDistB = minDistA;
-                    B = A;
-                    minDistA = dist;
-                    A = t;
-                }
-                else if (dist < minDistB)
-                {
-                    minDistB = dist;
-                    B = t;
-                }
-            }
+            // The 2 points of the path nearest the tractor, from where it has come to on it
+            Nearest(input, pivot, ptCount, out int A, out int B, out double minDistA);
+            output.Progress = A;
 
             // Off-path safety net: tractor abandoned the path entirely.
             // Mirrors the Stanley check at line 85 (squared > 16 = > 4m off-path).

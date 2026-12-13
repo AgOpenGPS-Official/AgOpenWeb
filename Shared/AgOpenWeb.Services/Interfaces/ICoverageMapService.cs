@@ -225,6 +225,11 @@ public interface ICoverageMapService
     /// </summary>
     void ClearAll();
 
+    /// <summary>How many times all the coverage has been cleared (<see cref="ClearAll"/>). Read from any thread:
+    /// what keeps a record of its own of the ground worked (the U-turn planner's worked stretches) starts
+    /// again when it changes.</summary>
+    int TimesCleared { get; }
+
     /// <summary>
     /// Reset user area counter (total area remains)
     /// </summary>

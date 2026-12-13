@@ -360,7 +360,7 @@ internal sealed class GuidanceStep
                 // YouTurn guidance — steer along turn path
                 // Use drifted local coordinates (not pos which has raw E=0,N=0)
                 var ytPos = pos with { Easting = driftedEasting, Northing = driftedNorthing };
-                var ytResult = CalculateYouTurnGuidance(ytPos, youTurnPath, isReverse);
+                var ytResult = CalculateYouTurnGuidance(ytPos, youTurnPath, isReverse, uTurn.PlannerTurning);
                 if (ytResult != null)
                 {
                     steerAngle = ytResult.Value.steerAngle;
@@ -387,6 +387,8 @@ internal sealed class GuidanceStep
             }
             else
             {
+                // No turn followed: the next one is followed from its start.
+                _turnFollowed = null;
                 // Normal track guidance
                 var guidanceResult = CalculateTrackGuidance(
                     pos, track!, passNumber, nudgeOffset, driftedEasting, driftedNorthing, headingRad,
@@ -945,6 +947,12 @@ internal sealed class GuidanceStep
         return (nearestPass, resultTrack, xte, onReference);
     }
 
+    /// <summary>The turn path being followed and how far along it the tractor has come (the index of its nearest
+    /// point): the follower looks for the tractor from there on, as a path that comes back over itself needs.
+    /// The cycle's, as the rest of this step's state.</summary>
+    private List<Vec3>? _turnFollowed;
+    private int _turnProgress;
+
     /// <summary>
     /// Calculate YouTurn path-following guidance. Returns null if no path.
     /// Tuple includes diagnostic fields (anchor indices, anti-tangent guard
@@ -954,9 +962,11 @@ internal sealed class GuidanceStep
     /// </summary>
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
              int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired)?
-        CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse)
+        CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse, bool plannerTurn)
     {
         if (turnPath.Count == 0) return null;
+        // Another turn's path: followed from its start.
+        if (!ReferenceEquals(turnPath, _turnFollowed)) { _turnFollowed = turnPath; _turnProgress = 0; }
 
         var config = _configStore;
         double headingRad = currentPosition.Heading * Math.PI / 180.0;
@@ -988,10 +998,14 @@ internal sealed class GuidanceStep
             FixHeading = headingRad,
             AvgSpeed = speedKmh,
             IsReverse = isReverse,
-            UTurnStyle = config.Guidance.UTurnStyle
+            // The style is the present method's: a planner turn has none (a K-turn ends when the tractor reverses),
+            // whatever the profile still holds.
+            UTurnStyle = plannerTurn ? 0 : config.Guidance.UTurnStyle,
+            Progress = _turnProgress
         };
 
         var output = _youTurnGuidanceService.CalculateGuidance(input);
+        _turnProgress = output.Progress;
 
         if (output.IsTurnComplete)
             return (0, 0, 0, 0, true, 0, 0, 0, false);

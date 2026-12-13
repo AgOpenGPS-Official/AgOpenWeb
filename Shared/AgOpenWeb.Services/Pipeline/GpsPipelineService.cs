@@ -148,7 +148,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         IGpsHeadingFusionService headingFusion,
         ILogger<GpsPipelineService> logger,
         ConfigurationStore configStore,
-        IPositionEstimator? positionEstimator = null)
+        IPositionEstimator? positionEstimator = null,
+        TurnPlannerService? turnPlanner = null)
     {
         _gpsService = gpsService;
         _toolPositionService = toolPositionService;
@@ -157,7 +158,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _isPointCovered = coverageMapService.IsPointCovered;
         _autoSteerService = autoSteerService;
         _guidance = new GuidanceStep(configStore, trackGuidanceService, youTurnGuidanceService, autoSteerService, logger);
-        _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger);
+        // The search planner is given only when it is switched on (BackendServices registers it then).
+        _uTurnStep = new UTurnStep(youTurnStateMachine, audioService, configStore, _isPointCovered, logger,
+            turnPlanner is null ? null : new UTurnPlannerLink(turnPlanner, configStore, _isPointCovered, () => coverageMapService.TimesCleared));
         _audioService = audioService;
         _contourStep = new ContourStep(configStore, sectionControlService, _isPointCovered, audioService);
         _autoSteerRules = new AutoSteerRules(configStore, audioService);
@@ -286,10 +289,22 @@ public sealed class GpsPipelineService : IGpsPipelineService
         }
     }
 
+    private static bool SameLine(IReadOnlyList<Vec3> a, List<Vec3> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < b.Count; i++)
+            if (a[i].Easting != b[i].Easting || a[i].Northing != b[i].Northing || a[i].Heading != b[i].Heading) return false;
+        return true;
+    }
+
     public void SetHeadlandLine(IReadOnlyList<Vec3>? headlandLine)
     {
         lock (_stateLock)
         {
+            // The same line given again (the host loop gives it with every sync of the guidance state, so after
+            // every turn) keeps the list the cycle has: the planner's link takes another list for another headland
+            // and makes the planner again, forgetting what was driven.
+            if (headlandLine != null && _headlandLine != null && SameLine(headlandLine, _headlandLine)) return;
             // Copy to our own list so caller can mutate theirs safely
             _headlandLine = headlandLine != null ? new List<Vec3>(headlandLine) : null;
         }
@@ -385,6 +400,11 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // ══════════════════════════════════════════════════════════════════════
 
     public bool IsAutoSteerEngaged { get { lock (_stateLock) return _autoSteerEngaged; } }
+    /// <summary>The search planner's link (UTurnStep); null with the planner switched off.</summary>
+    internal UTurnPlannerLink? PlannerLink => _uTurnStep.Planner;
+    /// <summary>The drive with the search planner (UTurnStep), for tests that read its state; null with the planner off.</summary>
+    internal YouTurn.PlannedDrive? PlannerDrive => _uTurnStep.Drive;
+
     /// <summary>The U-turn's working state, for tests that set a turn up (UTurnStep).</summary>
     internal YouTurnWorkingState YouTurnWorking => _uTurnStep.Working;
     /// <summary>The guidance step, for tests that read its working state or steering memory.</summary>
@@ -882,7 +902,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
             // Status
             StatusMessage = jumpNotice ?? statusMessage ?? youTurnTickEffects?.StatusMessage ?? fixRejectionReason,
-            YouTurnNotice = youTurnTickEffects is { TellOperator: true } ? youTurnTickEffects.StatusMessage : null,
+            YouTurnNotice = youTurnTickEffects is { TellOperator: true } ? youTurnTickEffects.StatusMessage : youTurnTickEffects?.OperatorNotice,
         };
 
         CycleCompleted?.Invoke(result);

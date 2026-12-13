@@ -78,6 +78,8 @@ public static class VehicleToolLimits
         ["uturn.radius"] = new(2, 100, Unit.Metre, "U-turn radius"),
         ["uturn.extension"] = new(3, 50, Unit.Metre, "U-turn extension"),
         ["uturn.distanceFromBoundary"] = new(0, 100, Unit.Metre, "Distance from boundary"),
+        // The shortest U-turn is half a circle at the smallest radius (2 m): some 6 m; 10 km is no turn at all.
+        ["uturn.maxTurnLength"] = new(10, 10000, Unit.Metre, "Max Turn Length"),
         // AutoSteer: the panel's and the wizard's boxes (config.set|autosteer.*).
         ["autosteer.wasOffset"] = new(-4000, 4000, Unit.None, "WAS offset"),
         ["autosteer.countsPerDegree"] = new(1, 255, Unit.None, "Counts per degree"),

@@ -37,5 +37,11 @@ GitHub Actions workflows, split by purpose:
   or `gh variable set NIGHTLY_ALWAYS --body true`), every harness runs every night whether or not anything changed: for a
   freeze, when `develop` has no commits and the nightly must keep running on it. Delete it afterwards
   (`gh variable delete NIGHTLY_ALWAYS`); it needs no commit either way.
+- **The U-turn planner's corpus, nightly** — `corpus-nightly.yml`: the whole-corpus sweeps of the Services tests
+  (`Category("Corpus")`: the corpus's fields walked, a sample of its turns and manual turns judged, every stretch checked,
+  and the tests that build a planner on a whole field of the corpus and drive or fill it; about 20 minutes on GitHub,
+  four fifths of the Services tests' time). PR CI leaves them out (`TestCategory!=Corpus`): a PR that
+  changes the planner runs them before it is merged, and the nightly run holds what was merged. Started by the Worker with
+  the harnesses, the same 25-hour check.
 
 To cut a release (about weekly, so each one stays small): bump `sys/version.h` and the three heads' display versions, then push a tag — `git tag v26.7.x && git push origin v26.7.x`. A summary on top of the generated list goes in with `gh release edit`.

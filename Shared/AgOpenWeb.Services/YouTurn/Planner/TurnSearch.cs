@@ -13,12 +13,19 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// <para><b>What is true.</b> The tractor drives forward and bends no tighter than the U-turn
 /// radius; at every pose the rig fits (<see cref="RigFit.FitsInTurn"/>: the tractor the U-turn
 /// distance from fence and obstacles, the implement too from every obstacle and from a hard fence,
-/// a trailed tool where this very path has swung it); the turn leaves the stretch driven ahead of
+/// a trailed tool where this very path has swung it, and between two poses where a wide implement's end moves
+/// further than the tractor); the turn leaves the stretch driven ahead of
 /// the tractor, and joins the other stretch along it with the landing room ahead; it is no longer
-/// than the operator's Max Turn Length.</para>
+/// than the operator's Max Turn Length; and it is a turn a driver makes: it does not come round over the pass
+/// it left or the pass it lands on beside where it left or landed, nor over itself, and it swings out no further
+/// than the plain turn does and <see cref="SearchOptions.MostSwingOut"/> more (where it is that tight the
+/// operator skips passes).</para>
 /// <para><b>The cost.</b> The turn's length, a metre in the body of the field counted
 /// <see cref="SearchOptions.BodyCost"/> times (a turn is made at the edge when it can be, across
-/// the crop when nothing else will do), and the pass left unworked at either end counted once.</para>
+/// the crop when nothing else will do), the pass left unworked at either end counted once, and turning
+/// beyond what the plain turn between the two passes turns at <see cref="SearchOptions.ExcessTurnCost"/> metres
+/// a radian (a turn is one a driver would make: the half circle or the loop, begun earlier where the end of the
+/// pass has no room for it, before a way round that works more of the pass and turns the tractor further).</para>
 /// <para><b>The search</b> is Hybrid A* (Dolgov, Thrun, Montemerlo and Diebel, 2008): poses are
 /// moved on by a short straight or the tightest bend either way, one kept per cell of ground and
 /// heading, and from each pose the direct curve onto the other stretch is tried
@@ -42,11 +49,9 @@ public sealed class TurnSearch
     /// <summary>A turn's poses are this far apart, metres.</summary>
     public const double PointSpacing = 0.5;
 
-    // A turn begins no more than this far before the end of its pass, and this far ahead of the tractor.
-    private const double StartBack = 80;
+    /// <summary>A turn begins no more than this far before the end of its pass, metres.</summary>
+    public const double StartBack = 80;
 
-    /// <summary>A turn begins at least this far ahead of the tractor, metres.</summary>
-    public const double AheadOfTractor = 2;
     // Where on the stretch a turn may land: this far in from the end it is entered at.
     private static readonly double[] LandBack = { 0, 2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 60 };
     // One pose is kept per cell of this size and this many headings.
@@ -55,6 +60,8 @@ public sealed class TurnSearch
     // The direct curve is tried from every pose on the pass and every fourth off it, to the nearest landings.
     private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8;
     private const double MostTurning = 2.5 * Math.PI;
+    // How many times over a turn found is straightened: the second time joins what the first left in two.
+    private const int StraightenRounds = 3;
     // A path is on a pass, driving along it, this near its line and this near its heading (the judge's own measure).
     private const double OnPassLine = 0.3, AlongPassLine = 3 * Math.PI / 180;
     // The ground in rooms, and the way to the landing priced, on cells of this size.
@@ -147,21 +154,38 @@ public sealed class TurnSearch
     {
         apart = Math.Abs(apart);
         if (apart >= 2 * radius) return Math.PI * radius + (apart - 2 * radius);
-        return radius * (Math.PI + 4 * PlannerMath.Acos((2 * radius + apart) / (4 * radius)));
+        return radius * PlainTurnTurning(radius, apart);
+    }
+
+    /// <summary>How far the plain turn between two passes <paramref name="apart"/> metres apart turns the tractor,
+    /// radians, either way counted alike: half a turn, or, nearer than twice the radius, what the loop of three
+    /// arcs turns (the swing out, the loop and the swing back).</summary>
+    public static double PlainTurnTurning(double radius, double apart)
+    {
+        apart = Math.Abs(apart);
+        return apart >= 2 * radius ? Math.PI : Math.PI + 4 * PlannerMath.Acos((2 * radius + apart) / (4 * radius));
     }
 
     /// <summary>
-    /// The turn from stretch <paramref name="from"/>, driven <paramref name="way"/> with the tractor
-    /// <paramref name="tractorAt"/> metres along its pass, onto stretch <paramref name="to"/>, to be
-    /// driven <paramref name="landWay"/>; or why there is none. The stretch is worked as far as the
-    /// turn allows: the turn begins near its end, and lands near the end the other is entered at.
+    /// The turn from the end of stretch <paramref name="from"/>, driven <paramref name="way"/>, onto stretch
+    /// <paramref name="to"/>, to be driven <paramref name="landWay"/>; or why there is none. The stretch is worked
+    /// as far as the turn allows: the turn begins near its end, and lands near the end the other is entered at.
     /// The path begins where it leaves the pass driven.
+    /// <para>The places the turn may leave the pass are counted back from the stretch's end: the end, a step
+    /// before it, two steps, as far back as <see cref="StartBack"/>, the stretch's beginning or
+    /// <paramref name="notBefore"/> (metres along the pass; null for none), and that furthest place itself. So
+    /// the same end has the same places whoever asks and from where.</para>
     /// </summary>
-    public TurnAnswer Find(Stretch from, Along way, double tractorAt, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
+    public TurnAnswer Find(Stretch from, Along way, double? notBefore, Stretch to, Along landWay, int? maxPoses = null, CancellationToken cancel = default)
     {
         double end = from.Exit(way);
-        double start = way == Along.WithTrack ? Math.Max(Math.Max(tractorAt + AheadOfTractor, end - StartBack), from.From)
-                                              : Math.Min(Math.Min(tractorAt - AheadOfTractor, end + StartBack), from.To);
+        double back = way == Along.WithTrack ? Math.Max(end - StartBack, from.From) : Math.Min(end + StartBack, from.To);
+        if (notBefore is { } nb) back = way == Along.WithTrack ? Math.Max(back, nb) : Math.Min(back, nb);
+        // Asked no earlier than a place: the end's places after it, then that place itself (past the end: too
+        // late, the search says so). Else the end's places only.
+        int dir = (int)way;
+        double step = _in.Search.StepLength;
+        double start = notBefore != null ? back : end - dir * Math.Floor((end - back) * dir / step + 1e-9) * step;
         return Answer(new Question(from.Id.Pass, way, start, end, to, landWay, null, from), maxPoses, cancel);
     }
 
@@ -193,7 +217,9 @@ public sealed class TurnSearch
             first.Answer.Report with { Poses = first.Answer.Report.Poses + again.Answer.Report.Poses }) with { PlainLength = again.Answer.PlainLength };
     }
 
-    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len, RigState Rig);
+    // Turned: how far the turn has turned the tractor since it left the pass, radians, either way counted alike.
+    // Th0: its heading where it left the pass; Lo and Hi: the least and the most its heading has been since.
+    private readonly record struct Node(double X, double Y, double Th, double G, bool OnPass, int Parent, double S, double Len, RigState Rig, double Turned = 0, double Th0 = 0, double Lo = 0, double Hi = 0);
 
     private readonly record struct Landing(double S, double Back, double X, double Y, double Th);
 
@@ -204,15 +230,24 @@ public sealed class TurnSearch
     }
 
     private bool Fits(double x, double y, double th, in RigState rig) => _rig.FitsInTurn(Pose(x, y, th), rig, Give);
+    // Come to from the pose before it on the path: what lies between the two fits as well.
+    private bool Fits(double fromX, double fromY, double fromTh, in RigState before, double x, double y, double th, in RigState rig) =>
+        _rig.FitsInTurn(Pose(fromX, fromY, fromTh), before, Pose(x, y, th), rig, Give);
 
     private (TurnAnswer Answer, bool HeldByLength) Run(in Question asked, double longest, int maxPoses, CancellationToken cancel)
     {
         var way = asked.Way; var landWay = asked.LandWay; var to = asked.To;
         int k = asked.Pass, k2 = to.Id.Pass, dir = (int)way, landDir = (int)landWay;
-        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost;
+        double r = _r, ds = _in.Search.StepLength, bodyCost = _in.Search.BodyCost, passCost = _in.Search.EarlyTurnCost;
         double across = Math.Abs(_in.SteerOffset(k2, landWay) - _in.SteerOffset(k, way));
         double plain = way != landWay ? PlainTurnLength(r, across) : 0;
         double end1 = asked.EndAt;
+        // Pass left unworked: a metre of it costs a metre of turn while the half of its stretch is still worked, and
+        // EarlyTurnCost beyond that (the plain turn's own depth is given up on every pass; a short stretch is not
+        // given up whole to it).
+        double freeLeave = asked.From is { } fromStretch ? fromStretch.Length / 2 : double.MaxValue, freeLand = to.Length / 2;
+        double LeaveCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLeave);
+        double LandCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLand);
         (TurnAnswer, bool) No(RefusalReason why, SearchStop stop, int poses = 0, int landings = 0, double have = 0, double needed = 0, bool held = false) =>
             (TurnAnswer.Refused(new TurnRefusal(why, have, needed), new SearchReport(poses, 0, landings, stop)) with { PlainLength = plain }, held);
 
@@ -282,6 +317,11 @@ public sealed class TurnSearch
         }
 
         double Rate(double x, double y) => _area.ToFence(x, y) > _band ? bodyCost : 1;
+        // Turning beyond what the plain turn turns: each radian of it costs ExcessTurnCost metres, whatever the
+        // radius. A turn onto a pass driven the same way has no plain turn, and no bend of it is counted.
+        double plainTurning = way != landWay ? PlainTurnTurning(r, across) : double.MaxValue;
+        double extraBend = _in.Search.ExcessTurnCost;
+        double Excess(double from, double to) => extraBend * (Math.Max(0, to - plainTurning) - Math.Max(0, from - plainTurning));
 
         Landing Nearest(double x, double y)
         {
@@ -354,6 +394,73 @@ public sealed class TurnSearch
 
         var nodes = new List<Node>();
         var open = new PriorityQueue<int, double>();
+
+        // A turn no driver makes is no turn: nobody drives one by hand, and where it is that tight the operator
+        // skips passes (the maintainer, 2026-12-11). Two things make one.
+        // A curl: it comes round over the pass it left or the pass it lands on within a loop's width (twice the
+        // radius) of where it left or landed, or over itself. (Further back a turn may cross the pass it left: the
+        // way to a pass that begins far behind.)
+        // A swing: the tractor is turned further away from where the turn takes it than the plain turn swings out
+        // and MostSwingOut more, at either end: thrown hard one way and then the other. A turn takes the tractor
+        // from its heading to the opposite one, by the left or by the right; its heading stays between the two,
+        // the swing out beyond each. A turn onto a pass driven the same way has no plain turn, and only the curl
+        // is asked of it.
+        var turnLine = new List<(double X, double Y, double Th)>();
+        var stretchLeft = asked.From;
+        double swing = way != landWay ? (PlainTurnTurning(r, across) - Math.PI) / 4 + _in.Search.MostSwingOut : double.MaxValue;
+        bool Swings(double th0, double lo, double hi) =>
+            !(lo >= th0 - swing && hi <= th0 + Math.PI + swing) && !(hi <= th0 + swing && lo >= th0 - Math.PI - swing);
+        bool NoDriversTurn(int from, List<(double X, double Y, double Th)> c, in Landing land)
+        {
+            double th = nodes[from].Th, lo = nodes[from].Lo, hi = nodes[from].Hi;
+            foreach (var q in c)
+            {
+                th += Math.IEEERemainder(q.Th - th, 2 * Math.PI);
+                lo = Math.Min(lo, th); hi = Math.Max(hi, th);
+            }
+            if (Swings(nodes[from].Th0, lo, hi)) return true;
+            if (_in.Search.Curls) return false;
+
+            turnLine.Clear();
+            int n = from;
+            for (; !nodes[n].OnPass; n = nodes[n].Parent) turnLine.Add((nodes[n].X, nodes[n].Y, 0));
+            turnLine.Add((nodes[n].X, nodes[n].Y, 0));
+            turnLine.Reverse();
+            double leftAt = nodes[n].S;
+            int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
+            for (int i = 0; i < c.Count; i++) if (i % every == every - 1 || i == c.Count - 1) turnLine.Add(c[i]);
+
+            return Curls(leftAt, land);
+        }
+        // The turn in turnLine comes round over itself, or over a pass within a loop's width of its end there.
+        bool Curls(double leftAt, in Landing land)
+        {
+            for (int i = 1; i < turnLine.Count; i++)
+                for (int j = i + 2; j < turnLine.Count; j++)
+                    if (Crosses(turnLine[i - 1], turnLine[i], turnLine[j - 1], turnLine[j])) return true;
+
+            double width = 2 * r;
+            double behind = stretchLeft is { } f ? Math.Min(width, (leftAt - f.Entry(way)) * dir) : width;
+            double ahead = Math.Min(width, (to.Exit(landWay) - land.S) * landDir);
+            return CrossesPass(true, leftAt, behind) || CrossesPass(false, land.S, ahead);
+        }
+        // The pass left, back from where the turn left it; or the pass landed on, on from the landing.
+        bool CrossesPass(bool left, double from, double far)
+        {
+            (double X, double Y, double Th) at(double m) => left ? On1(from - dir * m) : On2(from + landDir * m);
+            const double first = 1, apart = 4;   // clear of where the turn itself is on the pass
+            if (far <= first) return false;
+            var a = at(first);
+            for (double m = first; m < far;)
+            {
+                m = Math.Min(m + apart, far);
+                var b = at(m);
+                for (int i = 1; i < turnLine.Count; i++)
+                    if (Crosses(turnLine[i - 1], turnLine[i], a, b)) return true;
+                a = b;
+            }
+            return false;
+        }
         var seen = new Dictionary<long, double>();
         long Key(double x, double y, double th, bool on)
         {
@@ -362,15 +469,28 @@ public sealed class TurnSearch
             long bin = (long)(turn / (2 * Math.PI) * Bins) % Bins;
             return ((ix * 1_000_000 + iy) * Bins + bin) * 2 + (on ? 1 : 0);
         }
-        double Left(in Node nd) => Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), Way(nd.X, nd.Y));
+        // The priced way beyond FarWayFrom counts for more than its metres (SearchOptions.FarWayWeight): far from the
+        // landing the search goes there, and does not first look at every pose that might yet be cheaper. Nearer
+        // than that it counts for its metres, and the search is the one a near turn has.
+        double farOver = _in.Search.FarWayWeight - 1, farFrom = _in.Search.FarWayFrom;
+        double Left(in Node nd)
+        {
+            double way = Way(nd.X, nd.Y);
+            return Math.Max(nd.OnPass ? across : Direct(nd.X, nd.Y, nd.Th), way + farOver * Math.Max(0, way - farFrom));
+        }
+        // The least a turn through this pose costs: a place on the pass costs the pass left unworked from it.
+        double Least(in Node nd) => nd.G + (nd.OnPass ? LeaveCost((end1 - nd.S) * dir) : 0) + Left(nd);
         void Push(in Node nd)
         {
             long key = Key(nd.X, nd.Y, nd.Th, nd.OnPass);
             if (seen.TryGetValue(key, out double g) && g <= nd.G) return;
             seen[key] = nd.G; nodes.Add(nd);
-            open.Enqueue(nodes.Count - 1, nd.G + Left(nd));
+            open.Enqueue(nodes.Count - 1, Least(nd));
         }
-        Push(new Node(start.X, start.Y, start.Th, 0, true, -1, sStart, 0, _rig.Start(Pose(start.X, start.Y, start.Th))));
+        // From the end of the pass back: the end is the first place a turn may leave it, and a place further back
+        // is looked at only when the pass it leaves unworked could still be made good by a shorter turn.
+        var last = On1(end1);
+        Push(new Node(last.X, last.Y, last.Th, 0, true, -1, end1, 0, _rig.Start(Pose(last.X, last.Y, last.Th)), 0, last.Th, last.Th, last.Th));
 
         // Asked the other way round: from the landings driven backwards (straight and the tightest bend either way, the
         // rig fitting at every step), where could the tractor have come from? Where the loop of a turn does not fit
@@ -392,6 +512,7 @@ public sealed class TurnSearch
                     for (int sub = 0; sub < 3 && ok; sub++)
                     {
                         double step = ds / 3;
+                        var was = Pose(x, y, th);
                         if (bend == 0) { x -= PlannerMath.Cos(th) * step; y -= PlannerMath.Sin(th) * step; }
                         else
                         {
@@ -399,7 +520,7 @@ public sealed class TurnSearch
                             th -= bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                         }
                         var pose = Pose(x, y, th);
-                        ok = _trailed ? _rig.TractorFitsInTurn(pose, Give) : _rig.FitsInTurn(pose, _rig.Start(pose), Give);
+                        ok = _trailed ? _rig.TractorFitsInTurn(pose, Give) : _rig.FitsInTurn(was, _rig.Start(was), pose, _rig.Start(pose), Give);
                     }
                     if (ok && bseen.Add(Key(x, y, th, false))) bopen.Push((x, y, th));
                 }
@@ -412,7 +533,7 @@ public sealed class TurnSearch
         var curve = new List<(double X, double Y, double Th)>();
         var shots = new List<(double Cost, DubinsCurve.Parts Parts, Landing To)>();
         var near = new Landing[NearLandings]; var nearAt = new double[NearLandings];
-        int poses = 0; bool held = false;
+        int poses = 0; bool held = false, undriven = false;
         var stop = SearchStop.NothingLeft;
         while (open.TryDequeue(out int idx, out double fCost))
         {
@@ -430,11 +551,11 @@ public sealed class TurnSearch
                 foreach (var w in open.UnorderedItems) waiting.Add(w.Element);
                 waiting.Sort();   // the order they were made in: the queue's own order is not kept
                 open.Clear();
-                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, w.G + Left(w)); }
+                foreach (int i in waiting) { var w = nodes[i]; open.Enqueue(i, Least(w)); }
             }
             if (bestCurve == null && poses == AskArrivalAt && !ArrivalPossible()) { stop = SearchStop.NothingArrives; break; }
 
-            double leave = nd.OnPass ? (end1 - nd.S) * dir : 0;   // pass left unworked when the turn begins here
+            double leave = nd.OnPass ? LeaveCost((end1 - nd.S) * dir) : 0;   // pass left unworked when the turn begins here
             double lenSoFar = nd.OnPass ? 0 : nd.Len;
             // A turn leaves the pass only from where the rig fits as a turn needs it (a stretch is driven through
             // between the turn line and the fence, and no turn begins there).
@@ -466,7 +587,7 @@ public sealed class TurnSearch
                         if (!DubinsCurve.TryMake((DubinsCurve.Kind)kind, nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, out var parts)) continue;
                         if (parts.Turning > MostTurning) continue;
                         if (lenSoFar + parts.Radii * r > longest) { held = true; continue; }
-                        double c = nd.G + leave + parts.Radii * r + g.Back;
+                        double c = nd.G + leave + parts.Radii * r + LandCost(g.Back) + Excess(nd.Turned, nd.Turned + parts.Turning);
                         if (c < bestCost) shots.Add((c, parts, g));
                     }
                 }
@@ -476,20 +597,22 @@ public sealed class TurnSearch
                     var sh = shots[si];
                     curve.Clear();
                     if (!DubinsCurve.Walk(sh.Parts, nd.X, nd.Y, nd.Th, sh.To.X, sh.To.Y, sh.To.Th, r, PointSpacing, curve)) continue;
-                    double cost = nd.G + leave + sh.To.Back, px = nd.X, py = nd.Y; bool ok = true;
-                    var rig = nd.Rig;
+                    double cost = nd.G + leave + LandCost(sh.To.Back) + Excess(nd.Turned, nd.Turned + sh.Parts.Turning), px = nd.X, py = nd.Y; bool ok = true;
+                    var rig = nd.Rig; double pth = nd.Th;
                     for (int i = 0; i < curve.Count && ok; i++)
                     {
                         var q = curve[i];
+                        var was = rig;
                         rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
-                        ok = Fits(q.X, q.Y, q.Th, rig);
+                        ok = Fits(px, py, pth, was, q.X, q.Y, q.Th, rig);
                         cost += Math.Sqrt(Sq(q.X - px) + Sq(q.Y - py)) * Rate(q.X, q.Y);
-                        px = q.X; py = q.Y;
+                        px = q.X; py = q.Y; pth = q.Th;
                     }
                     if (!ok) continue;
                     // The tractor is on the pass from where the curve joins it, not where the curve ends: a curve whose
                     // last metres run along the pass before the stretch begins lands where the stretch is not.
                     if (JoinsBefore(curve, sh.To.S)) continue;
+                    if (NoDriversTurn(idx, curve, sh.To)) { undriven = true; continue; }
                     if (cost < bestCost)
                     {
                         bestCost = cost; bestNode = idx; bestLanding = sh.To; bestAt = poses;
@@ -499,13 +622,16 @@ public sealed class TurnSearch
                 }
             }
 
-            // On along the pass: wherever the stretch goes, to its end.
-            if (nd.OnPass && nd.S != end1)
+            // The place before this one on the pass: a whole number of steps before the end, or the first place.
+            if (nd.OnPass && nd.S != sStart)
             {
-                double sOn = nd.S + dir * ds;
-                if ((end1 - sOn) * dir < 0) sOn = end1;
+                double sOn = nd.S - dir * ds;
+                if ((sOn - sStart) * dir < 1e-9) sOn = sStart;
                 var on = On1(sOn);
-                Push(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th))));
+                // Each place is come to once, from the one after it: not a pose to be seen twice (and a first place
+                // under a cell from the next is still looked at).
+                nodes.Add(new Node(on.X, on.Y, on.Th, nd.G, true, idx, sOn, 0, _rig.Start(Pose(on.X, on.Y, on.Th)), 0, on.Th, on.Th, on.Th));
+                open.Enqueue(nodes.Count - 1, Least(nodes[^1]));
             }
             if (!mayTurn) continue;
             // Off it, or on from here: straight, or the tightest bend either way.
@@ -517,18 +643,21 @@ public sealed class TurnSearch
                 var rig = nd.Rig;
                 for (int sub = 0; sub < 3 && ok; sub++)
                 {
-                    double step = ds / 3;
+                    double step = ds / 3, wasX = x, wasY = y, wasTh = th;
                     if (bend == 0) { x += PlannerMath.Cos(th) * step; y += PlannerMath.Sin(th) * step; }
                     else
                     {
                         double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
                         th += bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                     }
+                    var was = rig;
                     rig = _rig.Step(rig, Pose(x, y, th));
-                    ok = Fits(x, y, th, rig);
+                    ok = Fits(wasX, wasY, wasTh, was, x, y, th, rig);
                     g += step * Rate(x, y);
                 }
-                if (ok) Push(new Node(x, y, th, g, false, idx, 0, lenSoFar + ds, rig));
+                double turned = nd.Turned + (bend == 0 ? 0 : ds / r);
+                double lo = Math.Min(nd.Lo, th), hi = Math.Max(nd.Hi, th);
+                if (ok && !Swings(nd.Th0, lo, hi)) Push(new Node(x, y, th, g + Excess(nd.Turned, turned), false, idx, 0, lenSoFar + ds, rig, turned, nd.Th0, lo, hi));
             }
         }
 
@@ -538,6 +667,7 @@ public sealed class TurnSearch
             {
                 SearchStop.Budget => RefusalReason.BudgetSpent,
                 SearchStop.Cancelled => RefusalReason.Cancelled,
+                _ when undriven => RefusalReason.NoTurnADriverMakes,
                 _ => RefusalReason.NoTurnFits,
             };
             return No(why, stop, poses, landings.Count, held: held);
@@ -548,8 +678,7 @@ public sealed class TurnSearch
         for (int i = bestNode; i >= 0 && !nodes[i].OnPass; i = nodes[i].Parent) chain.Add(i);
         chain.Reverse();
         var leaves = nodes[chain.Count > 0 ? nodes[chain[0]].Parent : bestNode];
-        var path = new List<Vec3> { Pose(leaves.X, leaves.Y, leaves.Th) };
-        double length = 0;
+        var line = new List<(double X, double Y, double Th)> { (leaves.X, leaves.Y, leaves.Th) };
         foreach (int c in chain)
         {
             var nd = nodes[c]; var pr = nodes[nd.Parent];
@@ -565,19 +694,142 @@ public sealed class TurnSearch
                     double cx = x - bend * r * PlannerMath.Sin(th), cy = y + bend * r * PlannerMath.Cos(th);
                     th += bend * step / r; x = cx + bend * r * PlannerMath.Sin(th); y = cy - bend * r * PlannerMath.Cos(th);
                 }
-                path.Add(Pose(x, y, th));
-                length += step;
+                line.Add((x, y, th));
             }
         }
-        double lx = path[^1].Easting, ly = path[^1].Northing;
-        foreach (var q in bestCurve)
+        line.AddRange(bestCurve);
+
+        // The search goes by steps of one length, each straight or at the tightest bend, so along a fence that is
+        // not at one of its headings it weaves: a wave of bends a driver would not make (the maintainer's drive of
+        // 2026-12-11, "a strange wave in it on one but straight on the other leg"), and where its steps end it
+        // bends to the pose the curve onto the pass was made from. The steps are a way through, not the line to
+        // drive: between two places on the turn the direct curve is driven instead wherever the rig fits on it and
+        // it costs no more and turns no further than what it stands for. From each place the furthest is tried
+        // first, then half as far, and so on. A line straightened is asked all the rules again (a trailed tool is
+        // elsewhere on it than the search had it), and is straightened once more while that shortens it; one that
+        // fails a rule is not driven, and the line before it is.
+        if (chain.Count > 0)
         {
-            length += Math.Sqrt(Sq(q.X - lx) + Sq(q.Y - ly));
-            path.Add(Pose(q.X, q.Y, q.Th));
-            lx = q.X; ly = q.Y;
+            var straight = new List<(double X, double Y, double Th)>();
+            var scratch = new List<(double X, double Y, double Th)>();
+            var priced = new List<double>(); var turned = new List<double>();
+            for (int round = 0; round < StraightenRounds; round++)
+            {
+                if (!Straighten() || !Drivable()) break;
+                (line, straight) = (straight, line);
+            }
+
+            // The line straightened, in straight: false when no part of it was.
+            bool Straighten()
+            {
+                int every = Math.Max(1, (int)Math.Round(ds / PointSpacing)), last = line.Count - 1;
+                priced.Clear(); turned.Clear(); priced.Add(0); turned.Add(0);
+                for (int i = 1; i <= last; i++)
+                {
+                    priced.Add(priced[i - 1] + Math.Sqrt(Sq(line[i].X - line[i - 1].X) + Sq(line[i].Y - line[i - 1].Y)) * Rate(line[i].X, line[i].Y));
+                    turned.Add(turned[i - 1] + Math.Abs(Math.IEEERemainder(line[i].Th - line[i - 1].Th, 2 * Math.PI)));
+                }
+                straight.Clear(); straight.Add(line[0]);
+                bool any = false;
+                for (int i = 0; i < last;)
+                {
+                    int took = 0;
+                    for (int span = last - i; span >= 2 * every && took == 0; span = span / 2 / every * every)
+                        if (Shortcut(line[i], line[i + span], priced[i + span] - priced[i], turned[i + span] - turned[i])) took = span;
+                    if (took > 0) { straight.AddRange(scratch); any = true; }
+                    else { took = Math.Min(every, last - i); for (int j = 1; j <= took; j++) straight.Add(line[i + j]); }
+                    i += took;
+                }
+                return any;
+            }
+            // The shortest direct curve from one pose to another that the rig fits on, costing no more and turning
+            // no further than what it stands for (and shorter by a centimetre or turning less: a line drawn again
+            // as it is, is no gain). Left in scratch.
+            bool Shortcut((double X, double Y, double Th) a, (double X, double Y, double Th) b, double costs, double turns)
+            {
+                Span<DubinsCurve.Parts> kinds = stackalloc DubinsCurve.Parts[DubinsCurve.Kinds];
+                int n = 0;
+                for (int kind = 0; kind < DubinsCurve.Kinds; kind++)
+                    if (DubinsCurve.TryMake((DubinsCurve.Kind)kind, a.X, a.Y, a.Th, b.X, b.Y, b.Th, r, out var parts) && parts.Turning <= turns + 1e-9
+                        && parts.Radii * r <= costs + 1e-6 && (parts.Radii * r <= costs - 0.01 || parts.Turning <= turns - 1e-3))
+                    {
+                        int at = n++;
+                        for (; at > 0 && kinds[at - 1].Radii > parts.Radii; at--) kinds[at] = kinds[at - 1];
+                        kinds[at] = parts;
+                    }
+                for (int ki = 0; ki < n; ki++)
+                {
+                    scratch.Clear();
+                    if (!DubinsCurve.Walk(kinds[ki], a.X, a.Y, a.Th, b.X, b.Y, b.Th, r, PointSpacing, scratch)) continue;
+                    double cost = 0, px = a.X, py = a.Y, pth = a.Th; bool ok = true;
+                    var rig = _rig.Start(Pose(a.X, a.Y, a.Th));
+                    foreach (var q in scratch)
+                    {
+                        var was = rig;
+                        rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
+                        cost += Math.Sqrt(Sq(q.X - px) + Sq(q.Y - py)) * Rate(q.X, q.Y);
+                        if (cost > costs + 1e-6 || !Fits(px, py, pth, was, q.X, q.Y, q.Th, rig)) { ok = false; break; }
+                        px = q.X; py = q.Y; pth = q.Th;
+                    }
+                    if (ok) return true;
+                }
+                return false;
+            }
+            // The rig fits all the way along the line straightened, it lands on the stretch, and it is a turn a
+            // driver makes.
+            bool Drivable()
+            {
+                var rig = leaves.Rig; double th = leaves.Th, lo = leaves.Th, hi = leaves.Th;
+                for (int i = 1; i < straight.Count; i++)
+                {
+                    var p = straight[i - 1]; var q = straight[i];
+                    var was = rig;
+                    rig = _rig.Step(rig, Pose(q.X, q.Y, q.Th));
+                    if (!Fits(p.X, p.Y, p.Th, was, q.X, q.Y, q.Th, rig)) return false;
+                    th += Math.IEEERemainder(q.Th - th, 2 * Math.PI);
+                    lo = Math.Min(lo, th); hi = Math.Max(hi, th);
+                }
+                if (JoinsBefore(straight, bestLanding.S) || Swings(leaves.Th, lo, hi)) return false;
+                if (_in.Search.Curls) return true;
+                int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
+                turnLine.Clear();
+                for (int i = 0; i < straight.Count; i++) if (i % every == 0 || i == straight.Count - 1) turnLine.Add(straight[i]);
+                return !Curls(leaves.S, bestLanding);
+            }
         }
-        return (new TurnAnswer(path, null, to.Id, leaves.S, bestLanding.S, length, plain, new SearchReport(poses, bestAt, landings.Count, stop)), held);
+
+        // A direct curve may begin with a straight run along the pass (its first bend of no length, or of a degree):
+        // the turn leaves the pass where that run ends, and the pass is worked to there. On the pass as JoinsBefore
+        // has it; the bend that leaves the pass is the turn's from its first point.
+        int lead = 0; double leavesAt = leaves.S, run = 0;
+        var runTo = new List<double> { leaves.S };
+        while (lead + 1 < line.Count)
+        {
+            var q = line[lead + 1];
+            double along = run + Math.Sqrt(Sq(q.X - line[lead].X) + Sq(q.Y - line[lead].Y)), s = leaves.S + dir * along;
+            if ((end1 - s) * dir < 0) break;
+            var on = On1(s);
+            if (Sq(q.X - on.X) + Sq(q.Y - on.Y) > OnPassLine * OnPassLine || Math.Abs(Math.IEEERemainder(q.Th - on.Th, 2 * Math.PI)) > AlongPassLine) break;
+            lead++; run = along; runTo.Add(s);
+        }
+        while (lead > 0 && Math.Abs(line[lead].Th - line[lead - 1].Th) > 1e-9) lead--;
+        leavesAt = runTo[lead];
+        var path = new List<Vec3>(line.Count - lead);
+        double length = 0;
+        for (int i = lead; i < line.Count; i++)
+        {
+            if (i > lead) length += Math.Sqrt(Sq(line[i].X - line[i - 1].X) + Sq(line[i].Y - line[i - 1].Y));
+            path.Add(Pose(line[i].X, line[i].Y, line[i].Th));
+        }
+        return (new TurnAnswer(path, null, to.Id, leavesAt, bestLanding.S, length, plain, new SearchReport(poses, bestAt, landings.Count, stop)), held);
     }
 
     private static double Sq(double v) => v * v;
+
+    // Two pieces of line cross: each has the other's ends on either side of it (touching is not crossing).
+    private static bool Crosses((double X, double Y, double Th) a, (double X, double Y, double Th) b, (double X, double Y, double Th) c, (double X, double Y, double Th) d)
+    {
+        static double Side((double X, double Y, double Th) p, (double X, double Y, double Th) q, (double X, double Y, double Th) at) => (q.X - p.X) * (at.Y - p.Y) - (q.Y - p.Y) * (at.X - p.X);
+        return Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
+    }
 }

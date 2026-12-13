@@ -40,7 +40,8 @@ function showDrivePick(fields) {
   for (const f of fields) {
     const row = document.createElement('div');
     row.className = 'dp-row';
-    row.innerHTML = '<span class="dp-name"></span><span class="dp-num"></span><span class="dp-num"></span>';
+    // A field's name is the operator's words: never translated (translate="no", Docs/TRANSLATIONS.md).
+    row.innerHTML = '<span class="dp-name" translate="no"></span><span class="dp-num"></span><span class="dp-num"></span>';
     row.querySelector('.dp-name').textContent = f.name;
     const nums = row.querySelectorAll('.dp-num');
     nums[0].textContent = fmtUnit(f.distanceKm * 1000, 'm', 0);
@@ -69,7 +70,7 @@ function renderFieldsAndJobs() {
   for (const f of (fieldOps ? fieldOps.fields : [])) {
     const row = document.createElement('div');
     row.className = 'fj-frow' + (f.name === fjSelField ? ' sel' : '');
-    row.innerHTML = '<span class="fj-fname"></span><span class="fj-fnum"></span><span class="fj-fnum"></span>';
+    row.innerHTML = '<span class="fj-fname" translate="no"></span><span class="fj-fnum"></span><span class="fj-fnum"></span>';
     row.querySelector('.fj-fname').textContent = f.name;
     const nums = row.querySelectorAll('.fj-fnum');
     nums[0].textContent = f.hasDistance ? toDisplayUnit(f.distanceKm, 'km').toFixed(1) : '—';
@@ -154,7 +155,8 @@ document.getElementById('nf-create').addEventListener('pointerdown', e => {
 function fillSelect(sel, items) {
   const prev = sel.value;
   sel.innerHTML = '';
-  for (const it of items) { const o = document.createElement('option'); o.value = it; o.textContent = it; sel.appendChild(o); }
+  // field and file names, the operator's words: never translated (translate="no")
+  for (const it of items) { const o = document.createElement('option'); o.value = it; o.textContent = it; o.translate = false; sel.appendChild(o); }
   if (items.includes(prev)) sel.value = prev;
 }
 
@@ -212,7 +214,7 @@ function renderResumeJob() {
   for (const j of jobs) {
     const row = document.createElement('div');
     row.className = 'fj-jrow';
-    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span><span class="fj-jst"></span></div><div class="fj-jsub"></div>';
+    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt" translate="no"></span><span class="fj-jst"></span></div><div class="fj-jsub"></div>';
     row.querySelector('.fj-jname').textContent = j.taskName;
     row.querySelector('.fj-jwt').textContent = j.fieldName;
     row.querySelector('.fj-jst').textContent = JOB_STATUS[j.status] || '';
@@ -261,7 +263,7 @@ function renderAgUpload() {
     const row = document.createElement('label'); row.className = 'agu-row';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = aguSel.has(f.name);
     cb.addEventListener('change', () => { if (cb.checked) aguSel.add(f.name); else aguSel.delete(f.name); });
-    const nm = document.createElement('span'); nm.className = 'agu-name'; nm.textContent = f.name;
+    const nm = document.createElement('span'); nm.className = 'agu-name'; nm.translate = false; nm.textContent = f.name;
     const bd = document.createElement('span'); bd.className = 'agu-bd ' + (f.hasBoundary ? 'ok' : 'no'); bd.textContent = f.hasBoundary ? tr('Has boundary') : tr('No boundary');
     row.appendChild(cb); row.appendChild(nm); row.appendChild(bd); list.appendChild(row);
   }
@@ -287,7 +289,7 @@ function renderAgDownload() {
   if (!cf.length) list.innerHTML = '<div class="fj-empty">No cloud fields (Refresh to load).</div>';
   for (const f of cf) {
     const row = document.createElement('div'); row.className = 'fj-jrow' + (f.id === agdSel ? ' sel' : '');
-    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname"></span><span class="fj-jwt"></span></div>';
+    row.innerHTML = '<div class="fj-jtop"><span class="fj-jname" translate="no"></span><span class="fj-jwt"></span></div>';
     row.querySelector('.fj-jname').textContent = f.name;
     row.querySelector('.fj-jwt').textContent = fmtUnit(f.areaHa, 'ha');
     row.addEventListener('pointerdown', ev => { ev.stopPropagation(); agdSel = f.id; renderAgDownload(); });

@@ -49,6 +49,31 @@ public class YouTurnApproachAlarmTests
         Assert.That(sm.Tick(Ctx(0, 16), new GuidanceWorkingState(), turn).ApproachAlarmSound, Is.False);
     }
 
+    [Test]
+    public void ComingToTheTurnTooFast_TheOperatorIsToldTheSpeedToSlowTo_WithTheAlarm()
+    {
+        double radius = ConfigurationStore.Instance.Guidance.UTurnRadius;
+        double comfortable = TurnSpeed.Comfortable(radius);
+        YouTurnStateMachine.TickContext At(double n, double speed)
+        {
+            var ctx = Ctx(0, n);
+            return ctx with { CurrentPosition = new Position { Easting = 0, Northing = n, Heading = 0, Speed = speed } };
+        }
+
+        var fast = BuildStateMachine();
+        var turn = new YouTurnWorkingState { TurnPath = TurnPath(0, 30) };
+        Assert.That(fast.Tick(At(6, comfortable * 1.5), new GuidanceWorkingState(), turn).OperatorNotice, Is.Null, "24 m out: not yet");
+        var told = fast.Tick(At(14, comfortable * 1.5), new GuidanceWorkingState(), turn);
+        Assert.That(told.ApproachAlarmSound, Is.True);
+        Assert.That(OperatorText.English(told.OperatorNotice!), Is.EqualTo(FormattableString.Invariant($"Slow to {comfortable * 3.6:F0} km/h for the turn.")));
+        Assert.That(fast.Tick(At(16, comfortable * 1.5), new GuidanceWorkingState(), turn).OperatorNotice, Is.Null, "once a turn");
+
+        var slow = BuildStateMachine();
+        var b = slow.Tick(At(14, comfortable * 0.9), new GuidanceWorkingState(), new YouTurnWorkingState { TurnPath = TurnPath(0, 30) });
+        Assert.That(b.ApproachAlarmSound, Is.True);
+        Assert.That(b.OperatorNotice, Is.Null, "a comfortable speed: the alarm alone");
+    }
+
     private static YouTurnStateMachine BuildStateMachine()
     {
         var polygonOffset = Substitute.For<Services.Geometry.IPolygonOffsetService>();

@@ -158,7 +158,7 @@ public class PassOrderTests
         var done = planner.Next(new StretchId(5, 1), Along.WithTrack, mode, new DriveState(new HashSet<StretchId> { new(5, 0), new(5, 1) }, +1));
         Assert.That(done.Candidates[0].Stretch.Pass, Is.Not.EqualTo(5));
         // And the turn itself is there to be had.
-        var turn = planner.Turn(new TurnRequest(planner.PointOn(5, 40, Along.WithTrack), new StretchId(5, 0), Along.WithTrack, first.Candidates[0].Stretch, first.Candidates[0].Way));
+        var turn = planner.Turn(TurnAsk.From(planner, planner.PointOn(5, 40, Along.WithTrack), new StretchId(5, 0), Along.WithTrack, first.Candidates[0].Stretch, first.Candidates[0].Way));
         Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
     }
 
@@ -207,5 +207,25 @@ public class PassOrderTests
         Assert.That(onEdge.Across, Is.EqualTo(1));
         // Without the work area both sides count, and from there the lower side is the edge: the round's finding.
         Assert.That(Box().FirstTurnSide(new StretchId(1, 0), Along.WithTrack, normal).GroundLower, Is.GreaterThan(200));
+    }
+
+    [Test]
+    public void With_nothing_to_turn_onto_the_field_is_done()
+    {
+        // The job harness, 2026-12-12: at the end of some twenty fields the operator was told to take over, with
+        // ground "left": pieces of a pass too short to land on, or further off than they are long. The order has
+        // nothing more: the field ends as it always does (the maintainer: talk of little pieces only confuses).
+        var c = PlannerCorpus.AllCases().First(x => x.Id == "Olival|AB 159 deg|6m-r6|soft|normal");
+        var planner = TurnPlanner.Make(c.Inputs);
+        var (lo, hi) = planner.PassRange!.Value;
+        var all = Enumerable.Range(lo, hi - lo + 1).SelectMany(k => planner.Stretches(k)).ToList();
+        var sliver = all.Where(q => q.Low.Cause != EndCause.NoEnd).OrderBy(q => q.Length).First();
+        Assert.That(sliver.Length, Is.LessThan(5));
+        // From the pass furthest from it: the piece is further off than it is long.
+        var from = all.Where(q => q.Low.Cause != EndCause.NoEnd).OrderByDescending(q => Math.Abs(q.Id.Pass - sliver.Id.Pass)).First();
+        var worked = all.Select(q => q.Id).Where(id => id != sliver.Id).ToHashSet();
+        var next = planner.Next(from.Id, Along.WithTrack, c.Mode, new DriveState(worked, -1, 5));
+        Assert.That(next.Candidates, Is.Empty);
+        Assert.That(next.End, Is.EqualTo(OrderEnd.FieldDone));
     }
 }

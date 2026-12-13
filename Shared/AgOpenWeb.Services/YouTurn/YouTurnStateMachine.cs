@@ -25,7 +25,7 @@ namespace AgOpenWeb.Services.YouTurn;
 /// <see cref="YouTurnEffects"/> describing the side-effects the caller must apply
 /// (map updates, guidance state reset, status message).
 /// </summary>
-public sealed class YouTurnStateMachine
+public sealed partial class YouTurnStateMachine
 {
     // Turn-creation window: only consider creating a turn when the tractor is this far
     // from the headland (raycast distance to the turn line).
@@ -376,6 +376,7 @@ public sealed class YouTurnStateMachine
             {
                 _approachAlarmed = true;
                 effects.ApproachAlarmSound = true;
+                effects.OperatorNotice = TurnSpeed.Notice(currentPosition.Speed, _configStore.Guidance.UTurnRadius)?.Wire;
             }
 
             if (IsOnPath(turn.TurnPath, currentPosition, headingRadians))
@@ -687,7 +688,7 @@ public sealed class YouTurnStateMachine
     }
 
     /// <summary>Heading of a curve track at its point nearest <paramref name="position"/>, radians.</summary>
-    private static double LocalCurveHeading(Models.Track.Track track, Position position)
+    internal static double LocalCurveHeading(Models.Track.Track track, Position position)
     {
         double minDistSq = double.MaxValue;
         int nearestIdx = 0;
@@ -2007,4 +2008,8 @@ public sealed class YouTurnEffects
     /// screen and a turn that failed only sounded.
     /// </summary>
     public bool TellOperator { get; set; }
+
+    /// <summary>Something the operator is told beside the status (a toast), or null: coming to the turn faster
+    /// than it is comfortable to sit through (<see cref="TurnSpeed.Notice"/>), with the approach alarm.</summary>
+    public string? OperatorNotice { get; set; }
 }

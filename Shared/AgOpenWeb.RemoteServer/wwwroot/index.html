@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/tool-panels.css">
 </head>
-<body class="fs-no-vt fs-no-webcards fs-no-agshare"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
+<body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-oldturn"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
   <!-- Contents, top to bottom (each panel's look is in css/, its code in js/):
        - the map (#ck) and what sits on it: status bar, light bar (#hud-top), Ref Nudge,
          map-tap hints, draw toolbar, on-screen buttons, U-turn indicator;
@@ -90,7 +90,7 @@
       <!-- Field data card (#321): toggled by the rotating field line. AgOpenGPS FormFieldData.
            The fc-bnd rows need a boundary. -->
       <div id="sb-fieldcard">
-        <div class="gc-ll" id="fc-name">—</div>
+        <div class="gc-ll" id="fc-name" translate="no">—</div>
         <div class="gc-rule"></div>
         <div class="gc-row fc-bnd"><span class="gc-k">Total:</span><span class="gc-v" id="fc-total">—</span></div>
         <div class="gc-row"><span class="gc-k">Worked:</span><span class="gc-v" id="fc-worked">—</span></div>
@@ -605,18 +605,26 @@
     </div>
     <!-- ===== U-TURN ===== -->
     <div id="tc-uturn" class="cfg-body" data-strip="tc-top" hidden>
-      <div class="cfg-label">Turn style</div>
-      <div class="ln-seg cfg-seg-full">
+      <!-- The turn style and Smoothing are the U-turn method's before the planner (fs-oldturn): hidden unless the host runs it. -->
+      <div class="cfg-label fs-oldturn">Turn style</div>
+      <div class="ln-seg cfg-seg-full fs-oldturn">
         <button class="cfg-typebtn" data-key="uturn.style" data-val="0">Sagitta</button>
         <button class="cfg-typebtn" data-key="uturn.style" data-val="1">K-turn</button>
         <button class="cfg-typebtn" data-key="uturn.style" data-val="2">Keyhole</button>
       </div>
       <div class="cfg-diaggrid">
         <div class="vc-diagrow"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Extension (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.extension" type="number" step="0.1"></div></div>
-        <div class="vc-diagrow"><img src="/icons/ConU_UturnSmooth.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Smoothing</label><input class="cfg-num" data-key="uturn.smoothing" type="number" step="1"></div></div>
+        <div class="vc-diagrow fs-oldturn"><img src="/icons/ConU_UturnSmooth.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Smoothing</label><input class="cfg-num" data-key="uturn.smoothing" type="number" step="1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnRadius.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Radius (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.radius" type="number" step="0.1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnDistance.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Distance from boundary (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.distanceFromBoundary" type="number" min="0" step="0.1"></div></div>
+        <div class="vc-diagrow fs-planner"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Max Turn Length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.maxTurnLength" type="number" min="10" step="10"></div></div>
       </div>
+      <!-- What each setting does to the automatic turns (the planner's: Plans/UTURN_PLANNER_WIRING_PLAN.md, step 6). -->
+      <div class="sa-hint">Distance from boundary: how near the boundary the tractor may turn. Smaller gives a turn more room, so more pass ends get an automatic U-turn; larger gives fewer.</div>
+      <div class="sa-hint fs-planner">Extension: the straight run a turn needs on the next pass. Shorter lets a turn land on short passes; longer hands more short passes back to you.</div>
+      <div class="sa-hint fs-planner">Radius: the tightest the tractor turns. Larger needs more room at every pass end.</div>
+      <div class="sa-hint cfg-turnspeed"></div>
+      <div class="sa-hint fs-planner">A Hard boundary (Boundary menu) keeps the implement inside it in a turn. With a wide implement, far fewer pass ends then get an automatic U-turn than with a Soft one.</div>
     </div>
     <!-- ===== MACHINE ===== -->
     <div id="tc-machine" class="cfg-body" data-strip="tc-top" hidden>
@@ -1499,6 +1507,7 @@
     </div>
     <div class="bm-lhdr"><span>Boundary</span><span>Area</span><span>Drive Thru</span><span>Hard</span></div>
     <div id="bm-list" class="bm-list"></div>
+    <div class="sa-hint fs-planner">Hard: the implement stays inside the boundary in a U-turn (a wall, a ditch). Soft: it may swing over it. A wide implement gets far fewer automatic U-turns at a Hard boundary.</div>
   </div>
   <!-- Boundary Player — GPS drive-around recording. The title says what is recorded, the field's
        outer boundary or an obstacle (renderBoundaryPlayer, from the host): both said "Stop Record
@@ -2006,6 +2015,7 @@
   <!-- Binary-WebSocket transport — no external client lib (works offline in-cab). -->
   <script src="/transport.js"></script>
   <script src="/i18n.js"></script>
+  <script src="/js/operator-text.js"></script>
   <script src="/js/core.js"></script>
   <script src="/js/alerts.js"></script>
   <script src="/js/skia-setup.js"></script>

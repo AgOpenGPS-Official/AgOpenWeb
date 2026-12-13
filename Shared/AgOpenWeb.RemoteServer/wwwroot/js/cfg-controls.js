@@ -137,7 +137,15 @@ function wireSliderNudge(s, ro) {
     input.addEventListener('blur', () => close(true));
   });
 }
+// The speed a U-turn of this radius is comfortable up to, km/h: the sideways acceleration the host takes as
+// comfortable (TurnSpeed.ComfortAcceleration, 1.5 m/s²) at that radius. The host tells the operator who comes
+// to a turn faster; here it is shown beside the radius, so a change of radius shows what it does to the speed.
+function turnComfortKmh(radiusM) { return Math.sqrt(1.5 * Math.max(0, radiusM)) * 3.6; }
 function populateCfgControls(panel, force) {
+  for (const el of panel.querySelectorAll('.cfg-turnspeed')) {
+    const r = cfgGet('uturn.radius');
+    el.textContent = typeof r === 'number' && r > 0 ? tr('At this radius a turn is comfortable up to {speed}. You are told when you come to one faster.', { speed: fmtUnit(turnComfortKmh(r), 'kmh', 0) }) : '';
+  }
   for (const inp of panel.querySelectorAll('.cfg-num')) {
     if (!force && document.activeElement === inp) continue;
     const val = cfgGet(inp.dataset.key);

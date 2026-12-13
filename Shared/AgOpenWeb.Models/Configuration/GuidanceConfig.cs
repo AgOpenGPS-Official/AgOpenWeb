@@ -164,6 +164,18 @@ public class GuidanceConfig : ObservableObject
         set => SetProperty(ref _uTurnCompensation, value);
     }
 
+    /// <summary>The longest U-turn the search planner makes, the whole turn in metres, as the operator sees it on
+    /// the map (Plans/UTURN_PLANNER_BUILD_PLAN.md: 400 m refuses nothing of the corpus's 181,000 turns; the
+    /// operator lowers it). A longer turn is refused with the length it needs and this setting. Read only with the
+    /// planner switched on. No number at all is the default.</summary>
+    public const double DefaultMaxTurnLength = 400.0;
+    private double _maxTurnLength = DefaultMaxTurnLength;
+    public double MaxTurnLength
+    {
+        get => _maxTurnLength;
+        set => SetProperty(ref _maxTurnLength, double.IsFinite(value) && value > 0 ? value : DefaultMaxTurnLength);
+    }
+
     private int _uTurnSmoothing = 14;
     public int UTurnSmoothing
     {

@@ -157,15 +157,19 @@ public sealed class TurnJudge
 
         // Where the turn itself is: after the leg on the pass driven, before the leg on the pass landed on. A point
         // is on a leg when it is on the line and the path runs along it there: the first metres of an arc out of a
-        // pass are still within reach of the line, and are the turn.
+        // pass are still within reach of the line, and are the turn. A step across a corner of the line runs between
+        // the line's headings either side of it (G06 slant: a lead-out of 1 m steps over a corner of 11 degrees).
         bool OnLeg(int i, PassLine line, Along way)
         {
             var at = line.Project(p[i].Easting, p[i].Northing);
             if (at.Off > OnLine) return false;
             int a = Math.Min(i, p.Count - 2);
             double h = Math.Atan2(p[a + 1].Easting - p[a].Easting, p[a + 1].Northing - p[a].Northing);
-            double want = at.Heading + (way == Along.WithTrack ? 0 : Math.PI);
-            return Math.Abs(Math.IEEERemainder(h - want, 2 * Math.PI)) < LegAngle;
+            double turn = way == Along.WithTrack ? 0 : Math.PI;
+            double w0 = line.Project(p[a].Easting, p[a].Northing).Heading + turn;
+            double w1 = line.Project(p[a + 1].Easting, p[a + 1].Northing).Heading + turn;
+            static double Off(double x, double y) => Math.Abs(Math.IEEERemainder(x - y, 2 * Math.PI));
+            return Off(h, w0) + Off(h, w1) < Off(w0, w1) + 2 * LegAngle;
         }
         int lead = 0;
         while (lead + 1 < p.Count && OnLeg(lead, from, turn.Way)) lead++;
@@ -261,16 +265,18 @@ public sealed class TurnJudge
         else if (v.MinImplementObstacle < d - Tolerance) Add("IMPLEMENT-NEAR-OBSTACLE", d - v.MinImplementObstacle, $"the implement comes {v.MinImplementObstacle:F1} m from an obstacle in the turn, {d:F1} m set");
 
         // The tightest bend: the heading's change over 4 m of path, a heading being a chord of 1 m or more, so
-        // that the points' own scatter and the small kink where two arcs join do not count.
+        // that the points' own scatter and the small kink where two arcs join do not count. The turn's own, from
+        // the leg on the pass left to the leg on the pass landed on: the legs follow the passes, whose shape is not
+        // the turn's (G12 slant: a lead-out round a bend of the pass tighter than the radius).
         double HeadAt(int i)
         {
-            int j = i; while (j + 1 < p.Count && cum[j] - cum[i] < 1) j++;
-            return j == i ? double.NaN : Math.Atan2(p[j].Easting - p[i].Easting, p[j].Northing - p[i].Northing);
+            int j = i; while (j + 1 <= join && cum[j] - cum[i] < 1) j++;
+            return j == i || cum[j] - cum[i] < 1 ? double.NaN : Math.Atan2(p[j].Easting - p[i].Easting, p[j].Northing - p[i].Northing);
         }
-        for (int i = 0, j = 0; i < p.Count; i++)
+        for (int i = lead, j = lead; i <= join; i++)
         {
-            while (j < p.Count && cum[j] - cum[i] < 4) j++;
-            if (j >= p.Count) break;
+            while (j <= join && cum[j] - cum[i] < 4) j++;
+            if (j > join) break;
             double h1 = HeadAt(i), h2 = HeadAt(j);
             if (double.IsNaN(h1) || double.IsNaN(h2)) break;
             double dh = Math.Abs(Math.IEEERemainder(h2 - h1, 2 * Math.PI));
@@ -280,8 +286,10 @@ public sealed class TurnJudge
             Add("TIGHTER-THAN-RADIUS", _in.Settings.Radius - v.MinRadius, $"a bend of {v.MinRadius:F1} m radius, {_in.Settings.Radius:F1} m set");
 
         // Where it starts.
+        // Beside the pass carried on past its end: a turn may be taken up just past the end of the pass's line (G27).
         var start = from.Project(p[0].Easting, p[0].Northing);
-        if (start.Off > OnLine) Add("STARTS-OFF-PASS", start.Off, $"the path starts {start.Off:F2} m beside pass {turn.FromPass}");
+        double startOff = from.Beside(p[0].Easting, p[0].Northing);
+        if (startOff > OnLine) Add("STARTS-OFF-PASS", startOff, $"the path starts {startOff:F2} m beside pass {turn.FromPass}");
         if (turn.Tractor is { } t)
         {
             double behind = (from.Project(t.Easting, t.Northing).S - start.S) * (int)turn.Way;
@@ -295,8 +303,13 @@ public sealed class TurnJudge
         int back = p.Count - 2;
         while (back > 0 && Dist(p[back], p[^1]) < 1) back--;
         double endH = Math.Atan2(p[^1].Easting - p[back].Easting, p[^1].Northing - p[back].Northing);
-        double wantH = end.Heading + (turn.LandWay == Along.WithTrack ? 0 : Math.PI);
-        v.LandAcrossDeg = Math.Abs(Math.IEEERemainder(endH - wantH, 2 * Math.PI)) * 180 / Math.PI;
+        // The pass's way at both ends of that last step: a step over a corner of the pass's line runs between the two,
+        // as the pass itself does, and is across only by as much as it is outside them.
+        double landTurn = turn.LandWay == Along.WithTrack ? 0 : Math.PI;
+        double want0 = to.Project(p[back].Easting, p[back].Northing).Heading + landTurn, want1 = end.Heading + landTurn;
+        static double Apart(double x, double y) => Math.Abs(Math.IEEERemainder(x - y, 2 * Math.PI));
+        double across = Apart(endH, want0) + Apart(endH, want1) <= Apart(want0, want1) + 1e-9 ? 0 : Math.Min(Apart(endH, want0), Apart(endH, want1));
+        v.LandAcrossDeg = across * 180 / Math.PI;
         if (v.LandAcrossDeg > 10) Add("LANDS-ACROSS", v.LandAcrossDeg, $"the path ends {v.LandAcrossDeg:F0} degrees off the way pass {turn.ToPass} is driven");
         double s0 = to.Project(p[join].Easting, p[join].Northing).S, room = 0;
         for (; room < 10 * _in.Settings.LandingRoom; room += 0.5)
@@ -395,6 +408,22 @@ public sealed class PassLine
             h = Math.Atan2(_pts[i + 1].Easting - _pts[i].Easting, _pts[i + 1].Northing - _pts[i].Northing);
         }
         return (s, Math.Sqrt(best), h);
+    }
+
+    /// <summary>How far beside the line a point lies, the line carried on straight past its ends: a point ahead of
+    /// an end, along the line's way there, is beside it by as much as it is off that way, not by its distance from
+    /// the end.</summary>
+    public double Beside(double e, double n)
+    {
+        var at = Project(e, n);
+        if (_pts.Count < 2) return at.Off;
+        foreach (var (a, b, past) in new[] { (_pts[0], _pts[1], at.S <= 0), (_pts[^1], _pts[^2], at.S >= Length) })
+        {
+            double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, len = Math.Sqrt(de * de + dn * dn);
+            if (!past || len == 0 || (e - a.Easting) * de + (n - a.Northing) * dn >= 0) continue;
+            return Math.Abs((e - a.Easting) * dn - (n - a.Northing) * de) / len;
+        }
+        return at.Off;
     }
 
     /// <summary>The point <paramref name="s"/> metres along, with the line's heading there.</summary>
