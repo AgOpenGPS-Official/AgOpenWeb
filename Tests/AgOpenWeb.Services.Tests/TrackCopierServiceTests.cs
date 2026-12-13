@@ -140,6 +140,22 @@ public class TrackCopierServiceTests
     }
 
     [Test]
+    public void ConvertTracks_ATrackDrivenOnItsLine_IsDrivenOnItsLineInTheCopy()
+    {
+        // noPassOffset is one of the track settings a field file carries (Docs/FIELD_FILE_FORMATS.md);
+        // AgOpenGPS copies a field's TrackLines.txt whole, every track setting with it.
+        var plane = MakePlane(40.0, -100.0);
+        var src = TrackModel.FromABLine("Fence", new Vec3(0, 0, 0), new Vec3(0, 100, 0));
+        src.NoPassOffset = true;
+
+        var converted = new TrackCopierService().ConvertTracks(new[] { src }, plane, plane)[0];
+
+        Assert.That(converted.NoPassOffset, Is.True);
+        Assert.That(PassGeometry.Offset(converted, 0, 8), Is.EqualTo(PassGeometry.Offset(src, 0, 8)),
+            "pass 0 on the line, as in the field it came from (not 4 m off it)");
+    }
+
+    [Test]
     public void ConvertTracks_EmptyInput_ReturnsEmpty()
     {
         var plane = MakePlane(40.0, -100.0);
