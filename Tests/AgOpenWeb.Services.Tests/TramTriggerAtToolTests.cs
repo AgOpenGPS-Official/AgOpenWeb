@@ -88,7 +88,7 @@ public class TramTriggerAtToolTests
     private byte TramStateAfterAFix()
     {
         _autoSteer.ProcessSimulatedPosition(43.7, -74.0, 0, headingDegrees: 0, speedMps: 1,
-            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0);
+            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0, measuredBy: true);
         return _autoSteer.LatestSnapshot!.Value.TramState;
     }
 

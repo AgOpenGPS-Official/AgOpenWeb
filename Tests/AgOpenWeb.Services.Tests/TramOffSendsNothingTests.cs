@@ -92,7 +92,7 @@ public class TramOffSendsNothingTests
     private byte[] MachineFrameAfterAFix()
     {
         _autoSteer.ProcessSimulatedPosition(43.7, -74.0, 0, headingDegrees: 0, speedMps: SpeedMps,
-            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0);
+            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0, measuredBy: true);
         _sent.Clear();
         _autoSteer.SendPgnsForControlTick();
         var frames = _sent.Where(f => f.Length > 3 && f[3] == PgnBuilder.PGN_MACHINE).ToList();
@@ -211,7 +211,7 @@ public class TramOffSendsNothingTests
     public void Pgn229_goes_with_every_239_whatever_the_section_count()
     {
         _autoSteer.ProcessSimulatedPosition(43.7, -74.0, 0, headingDegrees: 0, speedMps: SpeedMps,
-            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0);
+            fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0, measuredBy: true);
         _sent.Clear();
         _autoSteer.SendPgnsForControlTick();
         Assert.That(_sent.Count(f => f.Length > 3 && f[3] == PgnBuilder.PGN_MACHINE), Is.EqualTo(1));

@@ -689,6 +689,12 @@ public static class PgnBuilder
         return calculated == data[checksumPos];
     }
 
+    /// <summary>The counts per degree PGN 252 carries for a setting: a whole number from 1 to 255. Rounded, not
+    /// truncated: the CPD test can give 110.9, which must go out as 111 (#112). The module turns its counts into
+    /// degrees by this one, so an angle it measured is turned back into counts by it too (Smart WAS's Apply).</summary>
+    public static int SentCountsPerDegree(double countsPerDegree) =>
+        Math.Clamp((int)Math.Round(countsPerDegree, MidpointRounding.AwayFromZero), 1, 255);
+
     /// <summary>
     /// Build PGN 252 (Steer Settings) from AutoSteerConfig.
     /// Format: [0x80, 0x81, 0x7F, 0xFC, 8, gainP, highPWM, lowPWM, minPWM, countsPerDeg, offsetLo, offsetHi, ackerman, CRC]
@@ -729,8 +735,7 @@ public static class PgnBuilder
         buf[8] = (byte)Math.Clamp(config.MinPwm, 1, 200);
 
         // Counts per degree (1-255, sent as-is)
-        // Round, not truncate: the CPD test can give 110.9, which must go out as 111 (#112).
-        buf[9] = (byte)Math.Clamp((int)Math.Round(config.CountsPerDegree, MidpointRounding.AwayFromZero), 1, 255);
+        buf[9] = (byte)SentCountsPerDegree(config.CountsPerDegree);
 
         // WAS offset (signed 16-bit, little-endian: low byte first)
         short wasOffset = (short)Math.Clamp(config.WasOffset, -32768, 32767);
