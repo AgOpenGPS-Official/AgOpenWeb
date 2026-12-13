@@ -834,7 +834,6 @@
   "Pitch": "Pochylenie podłużne",
   "Position": "Pozycja",
   "Speed": "Prędkość",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Jedź z prędkością >2 km/h z włączonym autoprowadzeniem. Utrzymuj błąd poprzeczny w granicach ±0,5 m. Kliknij Zatwierdź, gdy poziom wiarygodności osiągnie co najmniej 40%.",
   "ISOBUS: no implement": "ISOBUS: brak maszyny",
   "By Coordinates": "Według współrzędnych",
   "Lat/Lon + Heading": "Szer./Dł. + Kierunek",
