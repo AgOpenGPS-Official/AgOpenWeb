@@ -22,6 +22,9 @@ public enum TurnHelp
     NoExtension = 4,
 }
 
+/// <summary>The settings that would give one turn asked for (<see cref="TurnTable.HelpFor(TurnRequest, CancellationToken)"/>).</summary>
+public sealed record TurnHelpFound(TurnHelp Would);
+
 /// <summary>What the table of turns is filled for: the mode driven, and the pass the tractor is on (the ends
 /// nearest it are filled first).</summary>
 public sealed record FillHint(TurnMode Mode, int Pass);
@@ -245,15 +248,12 @@ public sealed class TurnTable
     /// <summary>The planners made with one setting changed, for <see cref="HelpFor"/> (none until an end has no turn).</summary>
     internal IEnumerable<TurnPlanner> ChangedPlanners => (_changed ?? Array.Empty<TurnPlanner?>()).Where(p => p != null)!;
 
-    /// <summary>For an end left with no turn: whether a planner with one setting changed has one there. True when
-    /// something was searched.</summary>
-    private bool Help(End end, CancellationToken cancel, out int poses)
+    /// <summary>The planners with one setting changed, made when first wanted (the searching thread's), in the order
+    /// of <see cref="TurnHelp"/>'s bits.</summary>
+    private TurnPlanner?[] MakeChanged()
     {
-        poses = 0;
-        foreach (var key in end.Candidates)
-            if (_turns.TryGetValue(key, out var entry) && entry.OfTheEnd.Path != null) { Done(); return false; }
         var inputs = _planner.Inputs;
-        _changed ??= new[]
+        return _changed ??= new[]
         {
             // Each made from this planner: the field is the same, so its distances to the fence and the obstacles
             // (the largest thing a planner has) are shared, not worked out and kept three times more.
@@ -261,6 +261,50 @@ public sealed class TurnTable
             inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }, _planner) : null,
             inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }, _planner) : null,
         };
+    }
+
+    /// <summary>
+    /// For one turn that was asked and refused: which of the operator's settings, each changed alone, would give it
+    /// (#1084). The same turn is asked of each changed planner, leaving no earlier than the one refused. Not kept:
+    /// the turn depends on where it had to leave (a landing behind an obstacle), which no end of the table has.
+    /// On the thread that searches, as <see cref="Search"/>.
+    /// </summary>
+    public TurnHelpFound HelpFor(TurnRequest request, CancellationToken cancel)
+    {
+        var help = TurnHelp.None;
+        var changed = MakeChanged();
+        for (int i = 0; i < changed.Length && !cancel.IsCancellationRequested; i++)
+        {
+            if (changed[i] is not { } planner) continue;
+            if (Same(planner, request.From, request.Way) is not { } from || Same(planner, request.To, request.LandWay) is not { } to) continue;
+            if (planner.Turn(request with { From = from.Id, To = to.Id }, cancel).Path != null) help |= (TurnHelp)(1 << i);
+        }
+        return new TurnHelpFound(help);
+    }
+
+    /// <summary>A stretch of this planner in one with a setting changed: with another turn line it is longer or
+    /// shorter, and may be numbered otherwise. The one that overlaps it and ends nearest where it ends.</summary>
+    private Stretch? Same(TurnPlanner changed, StretchId id, Along way)
+    {
+        Stretch? mine = null;
+        foreach (var s in _planner.Stretches(id.Pass))
+            if (s.Id == id) mine = s;
+        if (mine == null || changed.PassRange is not { } range || id.Pass < range.Lowest || id.Pass > range.Highest) return null;
+        Stretch? same = null;
+        foreach (var s in changed.Stretches(id.Pass))
+            if (s.Allows(way) && s.From < mine.To && s.To > mine.From && (same == null
+                || Math.Abs(s.Exit(way) - mine.Exit(way)) < Math.Abs(same.Exit(way) - mine.Exit(way)))) same = s;
+        return same;
+    }
+
+    /// <summary>For an end left with no turn: whether a planner with one setting changed has one there. True when
+    /// something was searched.</summary>
+    private bool Help(End end, CancellationToken cancel, out int poses)
+    {
+        poses = 0;
+        foreach (var key in end.Candidates)
+            if (_turns.TryGetValue(key, out var entry) && entry.OfTheEnd.Path != null) { Done(); return false; }
+        MakeChanged();
         var help = TurnHelp.None;
         var only = new HashSet<StretchId>();
         for (int i = 0; i < _changed.Length; i++)

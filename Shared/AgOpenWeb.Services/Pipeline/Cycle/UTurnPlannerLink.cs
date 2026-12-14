@@ -138,6 +138,9 @@ internal sealed class UTurnPlannerLink : IPlannerView
     /// <inheritdoc/>
     public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) => _service.HelpFor(from, way, to, landWay);
 
+    /// <inheritdoc/>
+    public PlannerQuestion<TurnHelpFound> AskHelp(TurnRequest request) => _service.AskHelp(request);
+
     /// <summary>The first turn's side, asked of the planner's worker (it walks the work area).</summary>
     public PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode) => _service.AskFirstSide(on, way, mode);
 

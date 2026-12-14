@@ -42,6 +42,9 @@ internal interface IPlannerView
     /// <summary>For an end with no turn (asked by its first candidate): which of the operator's settings would give it
     /// one, when the planner has worked that out (<see cref="TurnTable.HelpFor"/>).</summary>
     TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay);
+    /// <summary>For one turn asked and refused: which of the operator's settings would give it, asked of the
+    /// planner's worker (<see cref="TurnTable.HelpFor(TurnRequest, CancellationToken)"/>).</summary>
+    PlannerQuestion<TurnHelpFound> AskHelp(TurnRequest request);
     void CallOff();
 }
 
@@ -229,6 +232,9 @@ internal sealed class PlannedDrive
     private (StretchId From, Along Way, NextStretch Onto)? _drove;
     // Asked as a turn was taken, of the end it leads to: each question, for that end to take when it is asked.
     private readonly List<(TurnRequest Request, PlannerQuestion Question)> _early = new();
+    // A pass passed over for one further on (#1084): why its turn was refused, and the question of which setting
+    // would have given it. The operator is told when that is answered.
+    private (TurnRefusal? Why, PlannerQuestion<TurnHelpFound> Help)? _passedOver;
 
     public PlannedDrive(ConfigurationStore config, ILogger logger)
     {
@@ -262,6 +268,7 @@ internal sealed class PlannedDrive
     {
         CallOffManual();
         DropEarly();
+        DropPassedOver();
         _end?.CallOff();
         _end = null;
         _turn = null;
@@ -288,6 +295,7 @@ internal sealed class PlannedDrive
     public void SwitchedOff()
     {
         DropEarly();
+        DropPassedOver();
         _end?.CallOff();
         _end = null;
     }
@@ -351,7 +359,7 @@ internal sealed class PlannedDrive
         // The operator drives, or there is no track: where the tractor is is read again.
         if (!engaged || !tickable) _landed = null;
         // What was asked early was for a landing on AutoSteer with U-turns on.
-        if (!engaged || !tickable || !automatic) DropEarly();
+        if (!engaged || !tickable || !automatic) { DropEarly(); DropPassedOver(); }
 
         if (!tickable) State = PlannedDriveState.Off;
         else if (!engaged) State = PlannedDriveState.ByHand;
@@ -359,6 +367,7 @@ internal sealed class PlannedDrive
         {
             turn.YouTurnCounter++;
             State = Automatic(in ctx, guidance, turn, view, effects ??= new YouTurnEffects());
+            TellPassedOver(effects);
         }
         else if (Turning || _manual != null)
         {
@@ -688,6 +697,7 @@ internal sealed class PlannedDrive
             if (question.Answer is { Path: { Count: > 2 } path } answer)
             {
                 end.CallOffFrom(end.Index + 1);
+                PassedOver(end, view, notBefore);
                 Accept(track, abHeading, guidance, turn, effects, end, end.Candidates[end.Index], answer, path);
                 return;
             }
@@ -791,6 +801,39 @@ internal sealed class PlannedDrive
     {
         foreach (var early in _early) early.Question.CallOff();
         _early.Clear();
+    }
+
+    /// <summary>
+    /// The turn taken goes to a pass further on than the one the order asked first, because the turn onto that one
+    /// was refused (#1084: behind a pond, the next pass skipped and nothing said). The operator is told, and what
+    /// would have given the turn: asked of the planner here (the turn left from a landing, so the table of turns
+    /// has no such answer), and told when it is answered (<see cref="TellPassedOver"/>). Not for the rest of the
+    /// pass driven, beyond an obstacle: that is a stretch of this pass, not a pass left out.
+    /// </summary>
+    private void PassedOver(EndAhead end, IPlannerView view, double notBefore)
+    {
+        if (end.Index == 0 || end.Candidates is not { } candidates) return;
+        var first = candidates[0];
+        if (first.Stretch.Pass == end.From.Pass || candidates[end.Index].Stretch.Pass == first.Stretch.Pass) return;
+        DropPassedOver();
+        _passedOver = (end.FirstRefusal, view.AskHelp(new TurnRequest(end.From, end.Way, first.Stretch, first.Way, notBefore)));
+    }
+
+    /// <summary>The pass passed over is told once the planner has said which setting would have given its turn; with
+    /// no such answer (the planner replaced meanwhile) it is told without. Never over another notice of this fix.</summary>
+    private void TellPassedOver(YouTurnEffects effects)
+    {
+        if (_passedOver is not { Help.IsDone: true } over || effects.TellOperator) return;
+        _passedOver = null;
+        Tell(effects, WouldHelp(OperatorText.Say("No U-turn onto the next pass:").Then(over.Why?.Text() ?? OperatorText.Say("No turn was found.")),
+                over.Help.Answer?.Would)
+            .ThenSay("The turn goes to a pass further on."));
+    }
+
+    private void DropPassedOver()
+    {
+        _passedOver?.Help.CallOff();
+        _passedOver = null;
     }
 
     /// <summary>No turn at the end of this pass, and why.</summary>
