@@ -29,21 +29,27 @@ public class PaintedAreaEdgeTests
     [Test]
     public void The_page_cuts_the_painted_area_where_the_host_says_a_cell_is_half_painted()
     {
-        var store = new ConfigurationStore();
-        ConfigurationStore.SetInstance(store);
-        store.Display.DisplayResolutionMultiplier = 2.0; // 0.2 m cells: two by two detection cells each
-        store.Tool.CoverageMargin = 0;                   // cm: the strip's edges as given
-        var svc = new CoverageMapService(store);
-        svc.SetFieldBounds(-200, 200, -200, 200); // the strip far from its edges: the grid does not grow
+        var previous = ConfigurationStore.Instance; // put back after: other fixtures read the singleton
+        IReadOnlyList<(int X, int Y, AgOpenWeb.Models.Coverage.CoverageColor Color, int Alpha)> cells;
+        try
+        {
+            var store = new ConfigurationStore();
+            ConfigurationStore.SetInstance(store);
+            store.Display.DisplayResolutionMultiplier = 2.0; // 0.2 m cells: two by two detection cells each
+            store.Tool.CoverageMargin = 0;                   // cm: the strip's edges as given
+            var svc = new CoverageMapService(store);
+            svc.SetFieldBounds(-200, 200, -200, 200); // the strip far from its edges: the grid does not grow
 
-        // A strip whose left edge runs through the middle of a column of cells (10.0 to 10.2 m): each of them is
-        // half painted, its right detection cell in, its left one out.
-        svc.StartMapping(0, new Vec2(10.1, 0), new Vec2(20, 0));
-        for (double n = 0.5; n <= 10; n += 0.5) svc.AddCoveragePoint(0, new Vec2(10.1, n), new Vec2(20, n));
-        svc.StopMapping(0);
-        Assume.That(svc.DisplayDimensions!.Value.CellSize, Is.EqualTo(0.2).Within(1e-9));
+            // A strip whose left edge runs through the middle of a column of cells (10.0 to 10.2 m): each of them
+            // is half painted, its right detection cell in, its left one out.
+            svc.StartMapping(0, new Vec2(10.1, 0), new Vec2(20, 0));
+            for (double n = 0.5; n <= 10; n += 0.5) svc.AddCoveragePoint(0, new Vec2(10.1, n), new Vec2(20, n));
+            svc.StopMapping(0);
+            Assume.That(svc.DisplayDimensions!.Value.CellSize, Is.EqualTo(0.2).Within(1e-9));
+            cells = svc.GetPaintedDisplayCells();
+        }
+        finally { ConfigurationStore.SetInstance(previous); }
 
-        var cells = svc.GetPaintedDisplayCells();
         int leftColumn = cells.Min(c => c.X);
         var edge = cells.Where(c => c.X == leftColumn).Select(c => c.Alpha).Distinct().ToList();
         var inside = cells.Where(c => c.X == leftColumn + 2).Select(c => c.Alpha).Distinct().ToList();
@@ -118,11 +124,25 @@ public class PaintedAreaEdgeTests
         Assert.That(Run("noShader = true; draw(); report();"), Does.StartWith("sharp=false ").And.Contain(" bilinear=1 "));
     }
 
+    /// <summary>
+    /// A draw that throws must not end the frame: renderSkia's own save would stay on the canvas, and skFrame draws
+    /// the next frame on it. The canvas and the shaders are put back, the frame gets the bilinear image, and the
+    /// failure is said once.
+    /// </summary>
     [Test]
-    public void A_draw_that_throws_puts_the_canvas_and_the_shaders_back()
+    public void A_draw_that_throws_puts_everything_back_and_draws_the_bilinear_image()
     {
-        Assert.That(Run("failDraw = true; try { draw(); } catch (e) { out('threw '); } report();"), Is.EqualTo(
-            "threw sharp=false coverage=decal,decal,linear,none uniforms=0.1250 children=cov rect=0,0,300,200 bilinear=0 saves=1 alive=0 paint=none"));
+        Assert.That(Run("failDraw = true; draw(); report(); draw(); out(' warned=' + warned);"), Is.EqualTo(
+            "sharp=false coverage=decal,decal,linear,none uniforms=0.1250 children=cov rect=0,0,300,200 bilinear=1 saves=1 alive=0 paint=none warned=1"));
+    }
+
+    [TestCase("nullShader = true;", TestName = "A_shader_not_made_this_frame_leaves_the_bilinear_image")]
+    [TestCase("failShader = true;", TestName = "A_shader_that_throws_leaves_the_bilinear_image")]
+    public void A_shader_that_fails_leaves_the_bilinear_image(string failure)
+    {
+        // Drawn without its shader, the paint would fill the whole coverage image with one colour.
+        var r = Run(failure + " draw(); report();");
+        Assert.That(r, Does.StartWith("sharp=false ").And.Contain(" rect= bilinear=1 saves=1 alive=0 paint=none"));
     }
 
     [TestCase("SwiftShader Device (Subzero)", "webgl2", true, true, TestName = "SwiftShader_draws_on_the_cpu")]
@@ -171,6 +191,8 @@ public class PaintedAreaEdgeTests
         var script = new StringBuilder("""
             const RENDER_DELAY = 130;
             let pxPerM = 20, dpr = 1, camE = 0, camN = 0, cpu = false, noShader = false, failDraw = false;
+            let nullShader = false, failShader = false, warned = 0;
+            console.warn = () => { warned++; };
             const perspM = [1, 0, 0, 0, 1, 0, 0, 0, 1];
             const log = { coverage: '', uniforms: '', children: '', rect: '', bilinear: 0, sharp: '' };
             let alive = 0;
@@ -184,7 +206,8 @@ public class PaintedAreaEdgeTests
                 makeShaderWithChildren(u, ch) {
                   log.uniforms = u.map(x => x.toFixed(4)).join(',');
                   log.children = ch.map(c => c.name).join(',');
-                  return shader('sharp');
+                  if (failShader) throw new Error('shader');
+                  return nullShader ? null : shader('sharp');
                 } }; } },
               Paint: class { constructor() { lastPaint = this; this.shader = null; } setAntiAlias() {} setShader(s) { this.shader = s; } },
               LTRBRect: (l, t, r, b) => [l, t, r, b],

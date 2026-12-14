@@ -327,7 +327,7 @@ half4 main(float2 p) {
   half a = smoothstep(half(${COV_HALF}) - s, half(${COV_HALF}) + s, c.a);
   return half4(c.rgb / c.a * a, a);
 }`;
-let covSharpFx, covSharpPaint = null;
+let covSharpFx, covSharpPaint = null, covSharpFailed = false;
 // The shader, made once (null when this CanvasKit can't make it: the painted area is then drawn as before).
 function covSharpEffect() {
   if (covSharpFx === undefined) {
@@ -336,33 +336,40 @@ function covSharpEffect() {
   }
   return covSharpFx;
 }
-// The painted area cut sharp. False when the screen draws on the CPU or the shader is not there:
-// then the image is drawn with bilinear sampling, as before.
+// The painted area cut sharp. False when the screen draws on the CPU, the shader is not there, or
+// making or drawing it fails this frame: then the image is drawn with bilinear sampling, as before.
 function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
   if (drawnByCpu() || !covSharpEffect()) return false;
   const img = cov.skImg, w = img.width(), h = img.height();
   if (!covSharpPaint) { covSharpPaint = new CK.Paint(); covSharpPaint.setAntiAlias(false); }
-  // The canvas, the paint and the shaders are put back whatever happens: skFrame catches a throw
-  // and draws the next frame on the same canvas (as drawCoverageEdgeSk), and a shader not deleted
-  // stays in CanvasKit's memory.
+  // The canvas, the paint and the shaders are put back whatever happens: a throw that left this
+  // draw would end the frame with renderSkia's own save still on the canvas, and skFrame draws the
+  // next frame on the same canvas; a shader not deleted stays in CanvasKit's memory.
   const saves = canvas.getSaveCount();
   let covSh = null, sh = null;
   try {
     covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
-    sh = covSharpFx.makeShaderWithChildren([covEdgeSoftness()], [covSh]);
+    sh = covSh && covSharpFx.makeShaderWithChildren([covEdgeSoftness()], [covSh]);
+    if (!sh) return false; // no shader this frame: a paint without one would fill the whole image
     covSharpPaint.setShader(sh);
     canvas.save();
     canvas.concat(perspM);
     // Image px to camera-relative world, as drawImageWorldSk.
     canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
     canvas.drawRect(CK.LTRBRect(0, 0, w, h), covSharpPaint);
+    return true;
+  } catch (e) {
+    if (!covSharpFailed) {
+      covSharpFailed = true; // said once: a failure that stays would say it every frame
+      console.warn('painted area: the sharp edge failed, drawn as before: ' + (e && e.message || e));
+    }
+    return false;
   } finally {
     canvas.restoreToCount(saves);
     covSharpPaint.setShader(null);
     if (sh) sh.delete();
     if (covSh) covSh.delete();
   }
-  return true;
 }
 
 // Crisp worked-area edge — the server-fed vector perimeter (only segments that don't adjoin

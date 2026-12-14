@@ -147,7 +147,9 @@ public interface ICoverageMapService
 
     /// <summary>
     /// The full-coverage snapshot for a server re-init / new-client seed: ONLY the painted
-    /// display cells (display-cell coords) with their edge-feather alpha (0..255). Walks just the
+    /// display cells (display-cell coords) with their coverage alpha (0..255, as
+    /// <see cref="GetDisplayCellAlpha255"/>: the client cuts the painted area where it says half
+    /// painted; a screen that draws on the CPU feathers it). Walks just the
     /// tracked painted bounding box of the RGB565 display buffer, so cost is O(painted area) — it
     /// never scans the empty field the way <see cref="GetCoverageBitmapCells"/> does. The coverage
     /// lock is held only to copy a short band of pixels at a time (the 100 Hz control tick paints
