@@ -186,7 +186,7 @@ public class CoverageMapService : ICoverageMapService
     // GetCoveragePerimeter() walks these and keeps only vertices whose OUTWARD side is
     // unworked — the true worked-area boundary — which self-prunes as adjacent passes fill
     // in, so it stays bounded by perimeter length, not worked area. Live-only: a reloaded
-    // field's coverage has no ribbons and falls back to the alpha-AA feather until re-driven.
+    // field's coverage has no ribbons; the client's cut of the painted area keeps its edge sharp.
     // All of this is mutated/read under _coverageLock.
     private sealed class EdgeRun { public readonly List<Vec2> Left = new(); public readonly List<Vec2> Right = new(); }
     private readonly Dictionary<int, EdgeRun> _edgeRunByZone = new();
@@ -840,8 +840,9 @@ public class CoverageMapService : ICoverageMapService
     /// <summary>
     /// Coverage fraction (0..255) of a display cell: the share of its underlying 0.1 m
     /// detection cells that are covered. 255 = fully covered (interior, opaque); a partial
-    /// value is an edge cell the client draws with that alpha, so the boundary feathers
-    /// instead of stair-stepping. Reads detection bits lock-free (same as the emit scans);
+    /// value is an edge cell: the client cuts the painted area where this alpha says half
+    /// painted (COV_HALF in js/map-layers.js, which follows FULL below), so the boundary is
+    /// sharp instead of stair-stepped. Reads detection bits lock-free (same as the emit scans);
     /// a race only yields a slightly stale fraction, which is harmless.
     /// </summary>
     public int GetDisplayCellAlpha255(int displayX, int displayY)
