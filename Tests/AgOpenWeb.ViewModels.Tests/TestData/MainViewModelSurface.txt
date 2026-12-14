@@ -45,7 +45,7 @@ method ReconnectNtripIfConnectedAsync(AgOpenWeb.Models.Ntrip.NtripProfile, AgOpe
 method RefreshBoundaryList(System.Boolean) : System.Void
 method RemoteAddTramSystem() : System.Void
 method RemoteCreateBoundaryCurveSegment(System.Double, System.Double, System.Double, System.Double, AgOpenWeb.Models.Base.Vec2?) : System.Void
-method RemoteCreateBoundaryFromMapPoints(System.Collections.Generic.IReadOnlyList<System.ValueTuple<System.Double, System.Double>>) : System.Void
+method RemoteCreateBoundaryFromMapPoints(System.Collections.Generic.IReadOnlyList<System.ValueTuple<System.Double, System.Double>>, System.Boolean) : System.Void
 method RemoteCreateFromExisting(System.String, System.String, System.Boolean, System.Boolean, System.Boolean, System.Boolean) : System.Void
 method RemoteCreateFromIsoXml(System.String, System.String) : System.Void
 method RemoteCreateFromKml(System.String, System.String) : System.Void

@@ -50,7 +50,7 @@
 .rp-del { background: none; border: 0; color: #c97c7c; font-size: 15px; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
 .rp-del:hover { background: rgba(220,60,60,0.25); color: var(--text); }
 /* Boundary recording menu. */
-.bm-panel { width: 470px; }
+.bm-panel { width: 530px; }   /* nine buttons of about 55 px, as eight had at 470 */
 .bm-toolbar { display: flex; gap: 4px; justify-content: space-between; margin-bottom: 10px; }
 /* Icon over its words: a tablet shows no title (tooltip), so the words are always there. */
 .bm-tbtn { position: relative; flex: 1 1 0; min-width: 0; min-height: 70px; padding: 5px 2px 4px;
