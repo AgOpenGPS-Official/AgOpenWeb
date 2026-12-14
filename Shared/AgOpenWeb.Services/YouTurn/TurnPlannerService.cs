@@ -162,6 +162,11 @@ public sealed class TurnPlannerService : IDisposable
     public TurnHelp? HelpFor(StretchId from, Along way, StretchId to, Along landWay) =>
         Volatile.Read(ref _current).Planner?.Turns.HelpFor(from, way, to, landWay);
 
+    /// <summary>For one turn asked and refused: which of the operator's settings would give it, searched on the
+    /// worker (<see cref="TurnTable.HelpFor(TurnRequest, CancellationToken)"/>).</summary>
+    public PlannerQuestion<TurnHelpFound> AskHelp(TurnRequest request) =>
+        Ask((n, c) => new PlannerQuestion<TurnHelpFound>(n, c), (planner, cancel) => planner.Turns.HelpFor(request, cancel));
+
     private FillHint? _fill;
     // The fill's search under way, for a question to stop.
     private CancellationTokenSource? _fillStop;

@@ -704,6 +704,15 @@ So most refusals are true, most of the rest hang on the operator's own settings,
   (`TurnHelp`, `TurnTable.HelpFor`). The notice says which would give a turn there ("With a Soft boundary
   a turn would fit here."). Worked out for the ends of a field with nothing worked; an end asked of other
   candidates has no such line.
+- **A pass passed over is told** (#1084, 2026-12-14). When the turn onto the pass the order asked first is
+  refused and a turn onto a pass further on is taken, the operator is told: "No U-turn onto the next pass:
+  (why). The turn goes to a pass further on." Before, only an end with no turn at all was told, and the
+  refusals of a pass passed over were in the log only (a pond: the path round it landed on the short stretch
+  behind, and from that landing no turn onto the next pass was found with the Extension at 20 m). What would
+  help is asked of the planner for that one turn, leaving no earlier than the one refused
+  (`TurnPlannerService.AskHelp`): the table has no such answer, since the turn leaves from a landing and
+  not as an end's own turn does. The notice comes when that is answered, a fix or more after the turn is
+  taken. Not told: the rest of the pass driven, beyond an obstacle, left for later.
 - **Hints at the settings** (the U-turn settings and the boundary list): what the distance from the
   boundary, the Extension, the radius and a hard boundary do to the number of automatic turns.
 
