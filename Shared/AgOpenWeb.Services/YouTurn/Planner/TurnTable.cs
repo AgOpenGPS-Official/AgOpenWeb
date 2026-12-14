@@ -18,7 +18,7 @@ public enum TurnHelp
     SoftBoundary = 1,
     /// <summary>Half the U-turn distance from the boundary.</summary>
     HalfDistance = 2,
-    /// <summary>No Extension: no straight run asked for on the pass landed on.</summary>
+    /// <summary>No Settling distance (the setting <c>UTurnExtension</c>): no straight run asked for on the pass landed on.</summary>
     NoExtension = 4,
 }
 

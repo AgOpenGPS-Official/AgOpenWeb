@@ -846,7 +846,7 @@ internal sealed class PlannedDrive
     private static OperatorText WouldHelp(OperatorText text, TurnHelp? help)
     {
         if (help is not { } would) return text;
-        if ((would & TurnHelp.NoExtension) != 0) text = text.ThenSay("With no Extension a turn would fit here.");
+        if ((would & TurnHelp.NoExtension) != 0) text = text.ThenSay("With no Settling distance a turn would fit here.");
         if ((would & TurnHelp.HalfDistance) != 0) text = text.ThenSay("With half the distance from boundary a turn would fit here.");
         if ((would & TurnHelp.SoftBoundary) != 0) text = text.ThenSay("With a Soft boundary a turn would fit here.");
         return text;

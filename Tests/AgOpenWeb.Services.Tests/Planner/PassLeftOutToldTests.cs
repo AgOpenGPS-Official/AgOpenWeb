@@ -77,7 +77,7 @@ public class PassLeftOutToldTests
             + string.Join(", ", rig.Turns.Select(t => $"{t.From} to {t.To}")) + "; told: " + told);
         // A turn onto pass -25 leaves nothing to tell.
         if (afterThePond!.To == -25) return;
-        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.StartsWith("No U-turn onto the next pass").And.Contains("Extension"),
+        Assert.That(rig.Notices.Select(n => n.Text), Has.Some.StartsWith("No U-turn onto the next pass").And.Contains("Settling distance"),
             $"the turn went from pass -24 to pass {afterThePond.To}, pass -25 left out, and the operator was told: {(told.Length > 0 ? told : "nothing")}");
     }
 }
