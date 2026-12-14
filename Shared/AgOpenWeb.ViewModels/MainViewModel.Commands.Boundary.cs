@@ -462,32 +462,31 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Create an outer boundary from points drawn on the satellite imagery (remote/web
-    /// "Draw on map"). Points are field-local E/N (already unprojected by the client via
-    /// s2w), so no WGS84 conversion is needed here — unlike the native BoundaryMapDialog,
-    /// which captures lat/lon. Mirrors ConfirmBoundaryMapDialog's save path.
+    /// The field's outer boundary, or with <paramref name="obstacle"/> an inner one, from points
+    /// drawn on the imagery (web "Draw on Map", field E/N). An obstacle needs the outer first and
+    /// leaves it as it is, as AgOpenGPS's draw-on-map adds every shape after the first (#1082).
     /// </summary>
-    public void RemoteCreateBoundaryFromMapPoints(System.Collections.Generic.IReadOnlyList<(double E, double N)> points)
+    public void RemoteCreateBoundaryFromMapPoints(System.Collections.Generic.IReadOnlyList<(double E, double N)> points, bool obstacle = false)
     {
         if (points.Count < 3 || !IsFieldOpen || string.IsNullOrEmpty(CurrentFieldName))
             return;
+        if (obstacle && !OuterBoundaryForInner()) return;
         try
         {
             var fieldPath = Path.Combine(_settingsService.Settings.FieldsDirectory, CurrentFieldName);
             var boundary = LoadFieldBoundary(fieldPath) ?? new Boundary();
 
-            var outer = new BoundaryPolygon();
+            var drawn = new BoundaryPolygon();
             foreach (var (e, n) in points)
-                outer.Points.Add(new BoundaryPoint(e, n, 0));
-            SetOuterBoundary(boundary, outer, "a drawing on the map");
+                drawn.Points.Add(new BoundaryPoint(e, n, 0));
+            if (obstacle) boundary.InnerBoundaries.Add(drawn);
+            else SetOuterBoundary(boundary, drawn, "a drawing on the map");
 
             SaveFieldBoundary(boundary, fieldPath);
             SetCurrentBoundary(boundary);
             RefreshBoundaryList();
-            string done = OuterBoundaryChanged();
-            StatusMessage = $"Boundary created with {points.Count} points" + (done.Length > 0 ? $"; {done}" : "");
-            // The Bing aerial covering this boundary is captured + saved as the field
-            // background by the host after this returns (see boundary.fromMapPoints).
+            string done = obstacle ? "" : OuterBoundaryChanged();
+            StatusMessage = $"{(obstacle ? "Obstacle" : "Boundary")} created with {points.Count} points" + (done.Length > 0 ? $"; {done}" : "");
         }
         catch (Exception ex)
         {

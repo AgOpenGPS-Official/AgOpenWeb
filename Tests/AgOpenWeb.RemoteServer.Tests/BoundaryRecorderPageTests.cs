@@ -39,7 +39,7 @@ public class BoundaryRecorderPageTests
         var recorder = Between(html, "<div id=\"boundaryplayer\"", "<!-- Import KML boundary picker");
         var buttons = Regex.Matches(menu + recorder, "<button ([^>]*)>(.*?)</button>", RegexOptions.Singleline)
             .Where(m => m.Groups[2].Value.Contains("<img", StringComparison.Ordinal)).ToList();
-        Assert.That(buttons, Has.Count.EqualTo(16), "8 in the menu's toolbar, 8 in the recorder");
+        Assert.That(buttons, Has.Count.EqualTo(17), "9 in the menu's toolbar, 8 in the recorder");
         foreach (Match b in buttons)
         {
             var id = Regex.Match(b.Groups[1].Value, "id=\"([^\"]+)\"").Groups[1].Value;
@@ -54,6 +54,7 @@ public class BoundaryRecorderPageTests
         var html = Html();
         Assert.That(Words(html, "bm-drivearound"), Does.Contain("field"));
         Assert.That(Words(html, "bm-driveinner"), Does.Contain("obstacle"));
+        Assert.That(Words(html, "bm-drawinner"), Does.Contain("obstacle"));
     }
 
     [Test]

@@ -499,26 +499,33 @@ function drawCurveMarksSk(canvas) {
 // Shows a Bing aerial underlay (satEnabled) and captures the boundary polygon by tapping
 // the imagery (s2w → field E/N). On finish the host builds the boundary AND assembles the
 // covered Bing tiles into the field-background PNG (boundary.fromMapPoints). Client-side
-// point buffer for the live preview; no geometry in JS.
+// point buffer for the live preview; no geometry in JS. An obstacle is drawn the same way and
+// saved as an inner boundary, the field's outer boundary and imagery left as they are (#1082).
 let satBnd = false;      // drawing a boundary on the satellite underlay
+let satObstacle = false; // ... and it is an obstacle, not the field's outer boundary
 let satPts = [];         // [{e,n}] polygon vertices (preview only)
-function startSatBoundary() {
-  satEnabled = true; satBnd = true; satPts = [];
+function startSatBoundary(obstacle) {
+  satEnabled = true; satBnd = true; satObstacle = obstacle === true; satPts = [];
   lnCloseAll();                           // close the boundary menu
   showAbBar(false, true, true);           // Undo + Finish + Cancel
-  startMapTap({ hint: tr('Tap the field corners on the imagery — Finish when done'), onTap: satTap });
+  startMapTap({ hint: satObstacle ? tr('Tap round the obstacle on the imagery — Finish when done') : tr('Tap the field corners on the imagery — Finish when done'), onTap: satTap });
 }
 function satTap(e, n) { satPts.push({ e, n }); setSatHint(); }
-function setSatHint() { hintEl.textContent = satPts.length === 1 ? tr('Boundary: 1 point — Finish when done') : tr('Boundary: {n} points — Finish when done', { n: satPts.length }); }
+function setSatHint() {
+  const n = satPts.length;
+  hintEl.textContent = satObstacle
+    ? (n === 1 ? tr('Obstacle: 1 point — Finish when done') : tr('Obstacle: {n} points — Finish when done', { n }))
+    : (n === 1 ? tr('Boundary: 1 point — Finish when done') : tr('Boundary: {n} points — Finish when done', { n }));
+}
 function satUndo() { if (satPts.length) { satPts.pop(); setSatHint(); } }
 function satFinish() {
   if (satPts.length >= 3)
-    transport.send('boundary.fromMapPoints|' + satPts.map(p => p.e.toFixed(3) + ',' + p.n.toFixed(3)).join(';'));
+    transport.send((satObstacle ? 'boundary.obstacleFromMapPoints|' : 'boundary.fromMapPoints|') + satPts.map(p => p.e.toFixed(3) + ',' + p.n.toFixed(3)).join(';'));
   endSatBoundary();
 }
 function satCancel() { endSatBoundary(); }
 function endSatBoundary() {
-  satBnd = false; satEnabled = false; satPts = [];
+  satBnd = false; satObstacle = false; satEnabled = false; satPts = [];
   drawBar.classList.remove('show'); endMapTap(); hintEl.classList.remove('show');
 }
 
