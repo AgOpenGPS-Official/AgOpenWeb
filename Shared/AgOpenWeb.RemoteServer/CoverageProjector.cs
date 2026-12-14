@@ -95,7 +95,9 @@ public sealed class CoverageProjector
     public void ResetSent() => _sent = null;
 
     // Pack alpha into the high byte: the client reads (a<<24)|(r<<16)|(g<<8)|b. Alpha is the
-    // display cell's coverage fraction (255 = full/interior) so edge cells render feathered.
+    // display cell's coverage fraction (255 = full/interior): the page cuts the painted area where
+    // it is half painted (COV_HALF in js/map-layers.js, a sharp edge), and a screen that draws on
+    // the CPU fades the edge cells instead.
     private static void Add(List<int> flat, int x, int y, CoverageColor c, int a)
     {
         flat.Add(x);
