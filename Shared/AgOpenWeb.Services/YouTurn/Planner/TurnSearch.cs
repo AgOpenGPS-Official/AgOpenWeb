@@ -58,7 +58,7 @@ public sealed class TurnSearch
     private const double CellXy = 0.75;
     private const int Bins = 72;
     // The direct curve is tried from every pose on the pass and every fourth off it, to the nearest landings.
-    private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8;
+    private const int ShootEvery = 4, NearLandings = 5, CurvesTried = 8, SpareCurvesTried = 16, SpareEvery = 16;
     private const double MostTurning = 2.5 * Math.PI;
     // How many times over a turn found is straightened: the second time joins what the first left in two.
     private const int StraightenRounds = 3;
@@ -245,7 +245,11 @@ public sealed class TurnSearch
         // Pass left unworked: a metre of it costs a metre of turn while the half of its stretch is still worked, and
         // EarlyTurnCost beyond that (the plain turn's own depth is given up on every pass; a short stretch is not
         // given up whole to it).
+        // Round an obstacle onto the rest of the same pass, no other pass works what is given up, and the way round
+        // is in the body of the field at BodyCost a metre: at a metre for a metre it cut the corner over 36 m of a
+        // 50 m stretch (a bug report of 14 Dec 2026). No metre of it is cheap: every one costs what a body metre does.
         double freeLeave = asked.From is { } fromStretch ? fromStretch.Length / 2 : double.MaxValue, freeLand = to.Length / 2;
+        if (k == k2 && way == landWay) freeLeave = freeLand = 0;
         double LeaveCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLeave);
         double LandCost(double metres) => metres + (passCost - 1) * Math.Max(0, metres - freeLand);
         (TurnAnswer, bool) No(RefusalReason why, SearchStop stop, int poses = 0, int landings = 0, double have = 0, double needed = 0, bool held = false) =>
@@ -316,10 +320,13 @@ public sealed class TurnSearch
             if (nearest > longest) return No(RefusalReason.LongerThanMaxTurnLength, SearchStop.NotSearched, landings: landings.Count, have: longest, needed: nearest);
         }
 
+        bool roundObstacle = k == k2 && way == landWay;
         double Rate(double x, double y) => _area.ToFence(x, y) > _band ? bodyCost : 1;
         // Turning beyond what the plain turn turns: each radian of it costs ExcessTurnCost metres, whatever the
-        // radius. A turn onto a pass driven the same way has no plain turn, and no bend of it is counted.
-        double plainTurning = way != landWay ? PlainTurnTurning(r, across) : double.MaxValue;
+        // radius. A turn onto a pass driven the same way (the way round an obstacle) has no plain turn: out beside the
+        // obstacle, along it and back is four quarter bends at the most, and what it turns beyond a whole turn is
+        // counted (uncounted, it came down onto the pass by a loop, 505 degrees; a bug report of 14 Dec 2026).
+        double plainTurning = way != landWay ? PlainTurnTurning(r, across) : 2 * Math.PI;
         double extraBend = _in.Search.ExcessTurnCost;
         double Excess(double from, double to) => extraBend * (Math.Max(0, to - plainTurning) - Math.Max(0, from - plainTurning));
 
@@ -530,6 +537,8 @@ public sealed class TurnSearch
 
         double bestCost = double.MaxValue; int bestNode = -1, bestAt = 0; Landing bestLanding = default;
         List<(double X, double Y, double Th)>? bestCurve = null;
+        double spareCost = double.MaxValue; int spareNode = -1; Landing spareLanding = default;
+        List<(double X, double Y, double Th)>? spareCurve = null;
         var curve = new List<(double X, double Y, double Th)>();
         var shots = new List<(double Cost, DubinsCurve.Parts Parts, Landing To)>();
         var near = new Landing[NearLandings]; var nearAt = new double[NearLandings];
@@ -566,7 +575,11 @@ public sealed class TurnSearch
             {
                 shots.Clear();
                 int count = landings.Count;
-                if (!nd.OnPass && count > NearLandings)
+                // Round an obstacle the nearest landings are the ones against it, where the bend back onto the pass
+                // has no room: aimed only at those, a search went past the landing it could make and came back to it
+                // by a loop (a bug report of 14 Dec 2026). Every landing is aimed at.
+                bool nearOnly = !nd.OnPass && count > NearLandings && !roundObstacle;
+                if (nearOnly)
                 {
                     // The landings nearest this pose.
                     count = 0;
@@ -581,7 +594,7 @@ public sealed class TurnSearch
                 }
                 for (int gi = 0; gi < count; gi++)
                 {
-                    var g = !nd.OnPass && landings.Count > NearLandings ? near[gi] : landings[gi];
+                    var g = nearOnly ? near[gi] : landings[gi];
                     for (int kind = 0; kind < DubinsCurve.Kinds; kind++)
                     {
                         if (!DubinsCurve.TryMake((DubinsCurve.Kind)kind, nd.X, nd.Y, nd.Th, g.X, g.Y, g.Th, r, out var parts)) continue;
@@ -592,9 +605,17 @@ public sealed class TurnSearch
                     }
                 }
                 shots.Sort(static (p, q) => p.Cost.CompareTo(q.Cost));
-                for (int si = 0; si < shots.Count && si < CurvesTried; si++)
+                for (int si = 0; si < shots.Count && si < CurvesTried + (roundObstacle && (nd.OnPass || poses % SpareEvery == 0) ? SpareCurvesTried : 0); si++)
                 {
                     var sh = shots[si];
+                    // Round an obstacle, with no turn found yet, the curves after the cheapest are tried too and the
+                    // best of them kept as a spare: it is the turn only when the search ends with no other (one way
+                    // round in thirty of the corpus's has no other). They land further into the stretch: taken as a
+                    // turn found, one in nine of the ways round came out another turn, more often worse than better.
+                    // Off the pass only every SpareEvery poses: tried from every pose that aims, a search that found
+                    // nothing took nearly three times as long, for one more way round in 170.
+                    bool spare = si >= CurvesTried;
+                    if (spare && (bestCurve != null || sh.Cost >= spareCost)) break;
                     curve.Clear();
                     if (!DubinsCurve.Walk(sh.Parts, nd.X, nd.Y, nd.Th, sh.To.X, sh.To.Y, sh.To.Th, r, PointSpacing, curve)) continue;
                     double cost = nd.G + leave + LandCost(sh.To.Back) + Excess(nd.Turned, nd.Turned + sh.Parts.Turning), px = nd.X, py = nd.Y; bool ok = true;
@@ -613,7 +634,11 @@ public sealed class TurnSearch
                     // last metres run along the pass before the stretch begins lands where the stretch is not.
                     if (JoinsBefore(curve, sh.To.S)) continue;
                     if (NoDriversTurn(idx, curve, sh.To)) { undriven = true; continue; }
-                    if (cost < bestCost)
+                    if (spare)
+                    {
+                        if (cost < spareCost) { spareCost = cost; spareNode = idx; spareLanding = sh.To; spareCurve = new List<(double X, double Y, double Th)>(curve); }
+                    }
+                    else if (cost < bestCost)
                     {
                         bestCost = cost; bestNode = idx; bestLanding = sh.To; bestAt = poses;
                         bestCurve = new List<(double X, double Y, double Th)>(curve);
@@ -661,6 +686,7 @@ public sealed class TurnSearch
             }
         }
 
+        if (bestCurve == null && spareCurve != null) { bestCost = spareCost; bestNode = spareNode; bestLanding = spareLanding; bestCurve = spareCurve; }
         if (bestCurve == null)
         {
             var why = stop switch

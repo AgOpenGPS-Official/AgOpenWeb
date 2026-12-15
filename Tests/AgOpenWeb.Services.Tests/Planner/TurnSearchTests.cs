@@ -106,6 +106,71 @@ public class TurnSearchTests
         Assert.That(asked.Answer.LandsAt, Is.GreaterThan(155 - 50), "beyond the obstacle (an AB line is measured from abreast of A, 50 m north)");
     }
 
+    // ── Round an obstacle ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>A test field of 6 ha with an obstacle of 0.23 ha near its north-west corner (a bug report of 14 Dec
+    /// 2026): the passes run west and nine of them meet the obstacle, with 44 to 50 m of each left west of it. A 4 m
+    /// mounted tool, radius 8 m, 2 m from the boundary, a settling distance of 20 m.</summary>
+    private static PlannerInputs ObstacleByTheCorner() => new(
+        new PlannerField(Ring(
+                (-241.58300000052466, 182.91599999963788),
+                (-298.0569999996606, 89.33799999986378),
+                (-305.6820000001906, -19.05799999993806),
+                (39.01900000003203, -7.6850000001329235),
+                (60.317000000267385, 156.51499999984287)), false,
+            new[] { Ring(
+                (-213.66600000054513, 153.1380000002834),
+                (-219.00100000002908, 123.66499999991706),
+                (-189.14300000059546, 108.62700000015414),
+                (-149.58199999979612, 116.05299999993981),
+                (-165.3599999997865, 152.61299999998414)) }),
+        new PlannerTrack(new List<Vec3> {
+            new(110.12690429624266, 152.1591494425225, 4.79961656350262),
+            new(-291.39290429541956, 187.27185055695824, 4.79961656350262) }),
+        new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 4, 0, -1.8, 2.5, 0, 3), PassSpacing: 4),
+        new TurnSettings(8, 2, 400, 20));
+
+    private static double TurnedDegrees(IReadOnlyList<Vec3> path)
+    {
+        double turned = 0;
+        for (int i = 1; i < path.Count; i++) turned += Math.Abs(Math.IEEERemainder(path[i].Heading - path[i - 1].Heading, 2 * Math.PI));
+        return turned * 180 / Math.PI;
+    }
+
+    [Test]
+    public void The_way_round_an_obstacle_has_no_loop_in_it([Range(-18, -6)] int pass, [Values] Along way)
+    {
+        // Up beside the obstacle, along it and down again is four bends of a quarter turn at the most. The way round
+        // for passes -10 and -9 driven west came down onto the pass by a loop: 505 and 477 degrees, where the same
+        // passes driven east turn 290 and 277.
+        var inputs = ObstacleByTheCorner();
+        var from = new StretchId(pass, way == Along.WithTrack ? 0 : 1); var to = new StretchId(pass, way == Along.WithTrack ? 1 : 0);
+        var asked = Ask(inputs, from, way, to, way);
+        Assert.That(asked.Answer.Refusal, Is.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+        Console.WriteLine(F($"pass {pass} {way}: {asked.Answer.Length:F0} m, turns {TurnedDegrees(asked.Answer.Path!):F0} degrees"));
+        Assert.That(TurnedDegrees(asked.Answer.Path!), Is.LessThanOrEqualTo(360), "four quarter bends at the most");
+    }
+
+    [Test]
+    public void The_way_round_an_obstacle_works_the_stretch_up_to_it([Range(-18, -7)] int pass, [Values] Along way)
+    {
+        // The way round left the 47 to 50 m stretches west of the obstacle 33 to 36 m before their end on passes -14,
+        // -13 and -12 driven east, on a diagonal to the north of the obstacle: seven tenths of each unworked, and no
+        // other pass works that ground. The room a bend needs is given up, twice the radius, and no more where it
+        // leaves; it lands within the settling distance.
+        // (Pass -6 only meets the obstacle's corner, 11 m of it: stepping round that takes 25 m of one stretch or the other.)
+        var inputs = ObstacleByTheCorner();
+        var from = new StretchId(pass, way == Along.WithTrack ? 0 : 1); var to = new StretchId(pass, way == Along.WithTrack ? 1 : 0);
+        var asked = Ask(inputs, from, way, to, way);
+        Assert.That(asked.Answer.Refusal, Is.Null, asked.Answer.Refusal?.Sentence());
+        var a = asked.Table.Stretches(pass)[from.Index]; var b = asked.Table.Stretches(pass)[to.Index];
+        double left = Math.Abs(a.Exit(way) - asked.Answer.LeavesAt), landed = Math.Abs(asked.Answer.LandsAt - b.Entry(way));
+        Console.WriteLine(F($"pass {pass} {way}: leaves {left:F1} m before the end of its stretch, lands {landed:F1} m into the next"));
+        Assert.That(left, Is.LessThanOrEqualTo(16), "of the stretch left");
+        Assert.That(landed, Is.LessThanOrEqualTo(20), "of the stretch landed on: the settling distance");
+    }
+
     // ── The same question, the same answer ──────────────────────────────────────────────────────
 
     [Test]
