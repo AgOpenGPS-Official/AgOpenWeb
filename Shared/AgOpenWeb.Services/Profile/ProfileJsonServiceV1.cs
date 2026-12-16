@@ -245,7 +245,8 @@ public static class ProfileJsonServiceV1
         // Tool config
         store.Tool.Width = dto.Tool?.Width ?? 6.0;
         store.Tool.Overlap = dto.Tool?.Overlap ?? 0.0;
-        store.Tool.Offset = dto.Tool?.Offset ?? 0.0;
+        // Held to the settings page's range; a value that is no number is 0 (a file edited by hand).
+        store.Tool.Offset = VehicleToolLimits.Hold("tool.offset", dto.Tool?.Offset ?? 0.0, 0.0);
         // v1 stored one hitch length under Tool: the tractor's hitch, and a fixed tool's working
         // point at it. It is the vehicle's drawbar and 3-point; the tool's distance is converted
         // after its type (below).

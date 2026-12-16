@@ -134,4 +134,46 @@ public class ToolOffsetGuidanceTests
     {
         Assert.That(Xte(NorthLine(lineX, curve), headingDeg), Is.EqualTo(0).Within(0.05));
     }
+
+    // A tool profile edited by hand may hold NaN or an infinity for the offset (the reader takes the
+    // named literals). Read as it was, every GPS cycle on a curve failed: the offset line's bend test
+    // (CurveProcessing.SharpInsideBend) calls Math.Sign on the offset, which throws for NaN, so no
+    // cycle completed and the guidance stopped. The offset is read as 0, as no offset.
+    [TestCase("NaN")]
+    [TestCase("Infinity")]
+    [TestCase("-Infinity")]
+    public void A_tool_profile_with_an_offset_that_is_no_number_still_guides_on_a_curve(string written)
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aow-tooloffset-" + System.Guid.NewGuid().ToString("N"));
+        try
+        {
+            var config = ConfigurationStore.Instance;
+            AgOpenWeb.Services.Profile.ToolProfileJsonService.Save(dir, "Drill", config);
+            var path = System.IO.Path.Combine(dir, "Drill.json");
+            var node = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(path))!.AsObject();
+            node["tool"]!.AsObject()["offset"] = written; // the named literal, as a string
+            System.IO.File.WriteAllText(path, node.ToJsonString());
+            Assert.That(AgOpenWeb.Services.Profile.ToolProfileJsonService.Load(dir, "Drill", config), Is.True);
+
+            // Pass 0's centre is 3 m right of a line at -3: on the origin with no offset.
+            var track = new Models.Track.Track { Name = "T", Points = NorthLine(-3, curve: true), Type = Models.Track.TrackType.Curve };
+            _pipeline.SetActiveTrack(track, passNumber: 0, nudgeOffset: 0);
+            _pipeline.SetAutoSteerEngaged(true);
+            for (int i = 0; i < 3; i++)
+                _gpsService.UpdateGpsData(new GpsData
+                {
+                    CurrentPosition = new Position { Latitude = 43.7128, Longitude = -74.006, Heading = 0, Speed = 3 },
+                    FixQuality = 4,
+                    IsValid = true,
+                });
+
+            Assert.That(_results, Has.Count.EqualTo(3), "every GPS cycle completed");
+            Assert.That(_results[^1].Guidance!.CrossTrackError, Is.EqualTo(0).Within(0.05), "the tractor is on pass 0");
+            Assert.That(config.Tool.Offset, Is.EqualTo(0), "no number is no offset");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, true); } catch { }
+        }
+    }
 }

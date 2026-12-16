@@ -92,7 +92,8 @@ public static class AgOpenGpsSettings
         // Tool config
         store.Tool.Width = GetDouble(settings, "setVehicle_toolWidth", 6.0);
         store.Tool.Overlap = GetDouble(settings, "setVehicle_toolOverlap", 0.0);
-        store.Tool.Offset = GetDouble(settings, "setVehicle_toolOffset", 0.0);
+        // Held to the settings page's range; a value that is no number is 0.
+        store.Tool.Offset = VehicleToolLimits.Hold("tool.offset", GetDouble(settings, "setVehicle_toolOffset", 0.0), 0.0);
         // AgOpenGPS's one setVehicle_hitchLength, kept per implement: a trailed implement's is the
         // tractor's drawbar pin, a fixed implement's is its working point from the rear axle (CTool:
         // the working point is at the hitch). AgOpenWeb keeps the tractor's hitch points with the

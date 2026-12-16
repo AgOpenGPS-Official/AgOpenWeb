@@ -53,7 +53,7 @@ public static class VehicleToolLimits
         ["tool.tankTrailingHitchLength"] = new(0.1, 30, Unit.Metre, "Tank trailing hitch"),
         ["tool.trailingToolToPivotLength"] = new(-20, 20, Unit.Metre, "Pivot distance"),
         ["tool.length"] = new(0, 50, Unit.Metre, "Implement length"),
-        ["tool.offset"] = new(-25, 25, Unit.Metre, "Tool offset"),
+        ["tool.offset"] = new(-ToolConfig.MaxOffset, ToolConfig.MaxOffset, Unit.Metre, "Tool offset"),
         ["tool.overlap"] = new(-10, 10, Unit.Metre, "Overlap / gap"),
         ["tool.lookAheadOn"] = new(0, 22, Unit.Second, "Look ahead on"),
         ["tool.lookAheadOff"] = new(0, 20, Unit.Second, "Look ahead off"),
