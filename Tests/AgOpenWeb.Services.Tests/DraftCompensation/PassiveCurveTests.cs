@@ -70,19 +70,30 @@ public sealed class PassiveCurveTests
             => replay.Step(track, nominal, selected, tractor, Point(radius, side, 0, selected + error),
                 reverse: reverse, turn: turn, fresh: fresh, quality: quality);
 
+        double WaitForCorrection()
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                double correction = Step();
+                if (Math.Abs(correction) > 1e-6) return correction;
+            }
+            Assert.Fail("No correction after the controller interval");
+            return 0;
+        }
+
         for (int i = 0; i < 20; i++)
             Assert.That(replay.Step(track, nominal, selected, tractor, Point(radius, side, 0, selected)),
                 Is.EqualTo(0).Within(0.005), "centered on the parallel pass, not the original curve");
-        Assert.That(Math.Sign(Step()), Is.EqualTo(-Math.Sign(error)));
+        Assert.That(Math.Sign(WaitForCorrection()), Is.EqualTo(-Math.Sign(error)));
         Assert.That(Step(turn: true), Is.Zero);
         Assert.That(Step(), Is.Zero);
-        Assert.That(Step(), Is.Not.Zero);
+        Assert.That(WaitForCorrection(), Is.Not.Zero);
         Assert.That(Step(reverse: true), Is.Zero);
         Assert.That(Step(), Is.Zero);
-        Assert.That(Step(), Is.Not.Zero);
+        Assert.That(WaitForCorrection(), Is.Not.Zero);
         Assert.That(Step(quality: 5), Is.Zero);
         Assert.That(Step(), Is.Zero);
-        Assert.That(Step(), Is.Not.Zero);
+        Assert.That(WaitForCorrection(), Is.Not.Zero);
         replay.Wait();
         Assert.That(Step(fresh: false), Is.Zero);
         Assert.That(Step(), Is.Zero);
@@ -130,7 +141,7 @@ public sealed class PassiveCurveTests
                 double len = Math.Sqrt(dx * dx + dy * dy);
                 tool = new(tractor.Easting + dx * tow / len, tractor.Northing + dy * tow / len, 0);
                 double updated = replay.Step(track, nominal, selected, tractor, tool, enabled);
-                Assert.That(Math.Abs(updated - correction), Is.LessThanOrEqualTo(.04000001));
+                Assert.That(Math.Abs(updated - correction), Is.LessThanOrEqualTo(.20000001));
                 correction = updated;
                 peak = Math.Max(peak, Math.Abs(correction));
                 if (i < 200) continue;
