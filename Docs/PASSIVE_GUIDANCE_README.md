@@ -1,8 +1,8 @@
 # Passive Implement Guidance
 
-**Last updated: December 11, 2026**
+**Last updated: December 16, 2026**
 
-Experimental continuous implement draft correction for AgOpenWeb. This document describes
+Experimental passive implement draft correction for AgOpenWeb. This document describes
 the current branch implementation, its GPS connection, settings, operating gates, tests, and
 known limits.
 
@@ -88,7 +88,7 @@ Open **Tool Config → Passive**:
 
 | Setting | Meaning | Default / range |
 |---|---|---|
-| Continuous draft correction | Master enable | Off by default |
+| Passive implement guidance | Master enable | Off by default |
 | Antenna forward / rearward | Signed distance from implement working point to antenna; forward is positive | −20 m to +20 m |
 | Antenna right / left | Signed distance; right is positive | −10 m to +10 m |
 | Height above working point | Vertical distance from working point to antenna; set to zero to disable tilt projection | 0 m to 10 m; default 0 |
@@ -130,11 +130,12 @@ when passive correction is unavailable.
 
 ## Controller behavior
 
-The controller filters implement cross-track error and its rate, learns a persistent
-counter-draft bias, and adds proportional and rate damping. It attenuates small errors near
-the GNSS noise floor. The final line offset is clamped to the configured maximum and slews
-at no more than 0.20 m/s. Response time scales with the measured tractor-to-implement
-distance and tractor speed, clamped from 1 to 12 seconds.
+The controller adapts Twol's filtered-error and interval-based feedback. It normally waits
+up to four seconds between corrections, but can correct sooner when the implement crosses,
+moves away from, or stops improving relative to the pass. Predicted overshoot releases an
+existing offset at a bounded rate. The adaptation uses Twol's default tuning: zero preview,
+four-second interval, unity tracking/motion/acquire/strength gains, and early correction on.
+The configured maximum line offset remains adjustable in Tool Config.
 
 The implement GPS is projected from antenna position to the working point using the
 heading-based forward/right lever arm. If antenna height is nonzero, roll also projects that
@@ -150,11 +151,13 @@ dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
   --filter 'FullyQualifiedName~DraftCompensation'
 ```
 
-The focused suite passed **29 tests on December 11, 2026**. Coverage includes controller
-behavior, GPS freshness and quality gates, lever-arm and tilt projection, AiO decoding,
-UM982 `$KSXT`, UM982 `GGA`/`VTG`/`HPR` assembly, a real loopback UDP receive test, and the
-built-in simulated implement GPS.
-Simulation comparisons are documented in [PASSIVE_STRAIGHT_EXPERIMENT.md](PASSIVE_STRAIGHT_EXPERIMENT.md).
+The December 11 test report and simulation comparison describe the previous controller and
+do not validate this Twol-based adaptation. On December 16, the focused DraftCompensation
+suite passed 37 tests locally. Models passed 558 tests, ViewModels 776, and RemoteServer 82.
+The scenario harness projects built and the guidance runner passed. The full service suite
+had no recorded final result when the workspace went offline. The settings-reader check
+was blocked by the workspace's named-pipe restriction. See the pull request for CI status.
+The simulator and receiver checks cover generated implement fixes and do not prove field performance.
 
 These checks use generated fixes, captured field definitions, and simulated paths. They do
 not verify your specific UM982 configuration, bridge/Teensy wiring, radio/network delivery,
@@ -163,7 +166,13 @@ reported for this implementation.
 
 ## Licensing notes
 
-The AgOpenWeb repository's [LICENSE.md](../LICENSE.md) is Apache-2.0. The rewritten passive
-controller, implement GPS receiver, working-point projection, and curve projection files also
-carry Apache-2.0 SPDX headers. This is the independent rewrite; the Twol passive
-implementation was not carried into these files.
+The AgOpenWeb repository's [LICENSE.md](../LICENSE.md) is Apache-2.0, which GitHub uses to
+display the repository license. The passive feedback controller is adapted from Brian
+Tischler's Twol project, commit
+[`cce4944`](https://github.com/D-T25/Twol/commit/cce4944fd60676525e8b802750510c757520c188),
+under Apache-2.0, as confirmed by Brian. Attribution and the source-license discrepancy are
+recorded in the repository [NOTICE](../NOTICE). The controller source also keeps its
+attribution. The implement GPS receiver,
+working-point projection, curve handling, and AgOpenWeb integration are maintained in this
+repository under its Apache-2.0 license. Renato's separate firmware remains separately licensed
+and is not copied into this repository.

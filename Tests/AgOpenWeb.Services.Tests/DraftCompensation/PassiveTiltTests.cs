@@ -92,10 +92,21 @@ public sealed class PassiveTiltTests
         string value = roll.ToString(CultureInfo.InvariantCulture);
         Feed(value);
         Assert.That(Update(), Is.Zero);
-        now = now.AddMilliseconds(200);
-        Feed(value);
+        double WaitForCorrection()
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                now = now.AddMilliseconds(200);
+                Feed(value);
+                double correction = Update();
+                if (Math.Abs(correction) > 1e-6) return correction;
+            }
+            Assert.Fail("No correction after the controller interval");
+            return 0;
+        }
+
         // The test antenna is on the line, so removing right roll shifts the inferred bar left.
-        Assert.That(Math.Sign(Update()), Is.EqualTo(-expectedSign));
+        Assert.That(Math.Sign(WaitForCorrection()), Is.EqualTo(-expectedSign));
         now = now.AddMilliseconds(200);
         Feed("");
         Assert.That(receiver.LatestFix!.RollDegrees, Is.Null);
@@ -103,9 +114,7 @@ public sealed class PassiveTiltTests
         now = now.AddMilliseconds(200);
         Feed(value);
         Assert.That(Update(), Is.Zero, "prior bias must not survive invalid roll");
-        now = now.AddMilliseconds(200);
-        Feed(value);
-        Assert.That(Update(), Is.Not.Zero);
+        Assert.That(WaitForCorrection(), Is.Not.Zero);
         now = now.AddSeconds(2);
         Assert.That(Update(), Is.Zero);
     }

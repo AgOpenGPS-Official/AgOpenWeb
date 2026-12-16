@@ -46,19 +46,22 @@ public sealed class ImplementPaogiAttitudeReplayTests
         }
 
         double applied = 0;
-        for (int i = 0; i < 10; i++) applied = Send(i, ",W1,D1", "0.00", "3.00");
+        for (int i = 0; i < 60; i++) applied = Send(i, ",W1,D1", "0.00", "3.00");
         Assert.That(applied, Is.LessThan(-.02));
-        Assert.That(Send(10, suffix, badHeading, badRoll), Is.Zero);
+        Assert.That(Send(60, suffix, badHeading, badRoll), Is.Zero);
         Assert.That(receiver.LatestFix!.HeadingDegrees, Is.Null);
         Assert.That(receiver.LatestFix.RollDegrees, Is.Null);
         Assert.That(guidance.HasValidImplementError, Is.False);
         Assert.That(guidance.ImplementDualAttitudeUnavailable, Is.True);
-        Assert.That(Send(11, suffix, badHeading, badRoll), Is.Zero);
-        Assert.That(Send(12, ",W0,D1", "0.00", "0.00"), Is.Zero, "starts clean");
+        Assert.That(Send(61, suffix, badHeading, badRoll), Is.Zero);
+        Assert.That(Send(62, ",W0,D1", "0.00", "0.00"), Is.Zero, "starts clean");
         Assert.That(receiver.LatestFix!.RollDegrees, Is.Zero, "real zero roll remains valid");
         Assert.That(guidance.HasValidImplementError, Is.True);
         Assert.That(guidance.ImplementDualAttitudeUnavailable, Is.False);
-        Assert.That(Send(13, ",W0,D1", "0.00", "0.00"), Is.Negative);
+        double recovered = 0;
+        for (int i = 63; i < 123; i++)
+            recovered = Send(i, ",W0,D1", "0.00", "0.00");
+        Assert.That(recovered, Is.Negative);
         Assert.That(pass.Points.Select(p => p.Easting), Is.EqualTo(new[] { 0d, 0d }));
     }
 }
