@@ -5,6 +5,8 @@
 using System;
 using System.Threading;
 using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Sections;
+using AgOpenWeb.Models.Timing;
 using AgOpenWeb.Services.Interfaces;
 
 namespace AgOpenWeb.Services.Pipeline;
@@ -45,7 +47,9 @@ namespace AgOpenWeb.Services.Pipeline;
 /// <para><b>What other threads read of what it writes:</b> the tool position (the host loop's
 /// render pull, the GPS cycle, the web projector) behind a seqlock; the section states and bits
 /// (the host loop, the GPS cycle's snapshot, the web projector) as they are; the coverage map
-/// (the web broadcaster, the save, the projector) under the coverage lock.</para>
+/// (the web broadcaster, the save, the projector) under the coverage lock; the implement's tips'
+/// speeds for PGN 229 (the GPS cycle's loopback copy) as one packed value in one volatile write
+/// (<see cref="IAutoSteerService.SetToolTipSpeeds"/>).</para>
 ///
 /// <para><b>For a real-time loop</b> (Linux PREEMPT_RT, a later change): what the tick waits on,
 /// allocates or calls into, as of this move. A real-time thread that takes a lock a normal thread
@@ -79,6 +83,8 @@ public sealed class ControlTick
     private readonly ISectionControlService _sectionControlService;
     private readonly IAutoSteerService _autoSteerService;
     private readonly IPositionEstimator? _positionEstimator;
+    // The implement's two tips' speed for PGN 229: the tick's own, one tick at a time.
+    private readonly ToolTipSpeeds _tipSpeeds = new();
 
     public ControlTick(
         IToolPositionService toolPositionService,
@@ -133,11 +139,36 @@ public sealed class ControlTick
                 _toolPositionService.ToolHeading,
                 p.Heading,
                 p.SpeedMps);
+            SampleTipSpeeds(_toolPositionService.ToolPosition, _toolPositionService.ToolHeading, p.SpeedMps,
+                timestampTicks);
+        }
+        else
+        {
+            // No pose: no tips, so the speeds measured before are not sent on.
+            _tipSpeeds.Reset();
         }
         // Hand this tick's section bits to the sender (#311). The GPS cycle writes them
         // too, but only once per fix; an edge decided here, or a section button tapped
         // between fixes, must not wait for the next one.
         _autoSteerService.SetSectionBits(_sectionControlService.GetSectionBits64());
+        _autoSteerService.SetToolTipSpeeds(_tipSpeeds.LeftMps, _tipSpeeds.RightMps);
         _autoSteerService.SendPgnsForControlTick();
+    }
+
+    // The implement's left and right tips' speed (PGN 229 bytes 13 and 14, as AgOpenGPS): the left edge of section 1
+    // and the right edge of the last section where this tick put the sections (the tool offset in), timed on the clock
+    // the tick runs on. No sections: none.
+    private void SampleTipSpeeds(Vec3 toolPosition, double toolHeading, double speedMps, long timestampTicks)
+    {
+        var sections = _sectionControlService.SectionStates;
+        int last = Math.Min(_sectionControlService.NumSections, sections?.Count ?? 0) - 1;
+        if (sections is null || last < 0)
+        {
+            _tipSpeeds.Reset();
+            return;
+        }
+        _tipSpeeds.Sample(new Vec2(toolPosition.Easting, toolPosition.Northing), toolHeading,
+            sections[0].PositionLeft, sections[last].PositionRight, speedMps,
+            _sectionControlService.IsReversing, timestampTicks / (double)Clock.Current.Frequency);
     }
 }
