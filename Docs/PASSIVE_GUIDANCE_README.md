@@ -152,9 +152,12 @@ dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
 ```
 
 The December 11 test report and simulation comparison describe the previous controller and
-do not validate this Twol-based adaptation. Current validation is reported by the CI checks
-for the pull request that carries this change. The simulator and receiver checks cover
-generated implement fixes; they do not prove field performance.
+do not validate this Twol-based adaptation. On December 16, the focused DraftCompensation
+suite passed 37 tests locally. Models passed 558 tests, ViewModels 776, and RemoteServer 82.
+The scenario harness projects built and the guidance runner passed. The full service suite
+had no recorded final result when the workspace went offline. The settings-reader check
+was blocked by the workspace's named-pipe restriction. See the pull request for CI status.
+The simulator and receiver checks cover generated implement fixes and do not prove field performance.
 
 These checks use generated fixes, captured field definitions, and simulated paths. They do
 not verify your specific UM982 configuration, bridge/Teensy wiring, radio/network delivery,
