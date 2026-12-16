@@ -148,7 +148,7 @@ public sealed class TurnPlanner : ITurnPlanner
         if (request.NotBefore is { } past && (from.Exit(request.Way) - past) * (int)request.Way < 0)
             return _search.Find(from, request.Way, past, to, request.LandWay, request.MaxPoses, cancel);
         bool known = ofTheEnd != null;
-        ofTheEnd ??= _search.Find(from, request.Way, null, to, request.LandWay, request.MaxPoses, cancel);
+        ofTheEnd ??= _search.Find(from, request.Way, null, to, request.LandWay, request.MaxPoses, cancel, request.KnownLinesOnly);
         if (request.NotBefore is not { } notBefore || ofTheEnd.Path == null || (ofTheEnd.LeavesAt - notBefore) * (int)request.Way >= 0)
             return ofTheEnd;
         var later = _search.Find(from, request.Way, notBefore, to, request.LandWay, request.MaxPoses, cancel);
@@ -165,6 +165,11 @@ public sealed class TurnPlanner : ITurnPlanner
         if ((from.Exit(request.Way) - notBefore) * (int)request.Way < 0) return null;
         return ofTheEnd.Path == null || (ofTheEnd.LeavesAt - notBefore) * (int)request.Way >= 0 ? ofTheEnd : null;
     }
+
+    /// <summary>Whether the end's own turn of <paramref name="request"/> is the one every asker is given
+    /// (<see cref="TurnSearch.Settled"/>).</summary>
+    public bool Settled(TurnRequest request) =>
+        Find(request.From) is not { } from || Find(request.To) is not { } to || _search.Settled(from, request.Way, to, request.LandWay, request.MaxPoses);
 
     private TurnTable? _turns;
 

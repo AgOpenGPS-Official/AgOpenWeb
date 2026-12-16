@@ -133,9 +133,11 @@ public sealed class TurnTable
         if (request.MaxPoses != null) return _planner.Turn(request, cancel);
         var key = KeyOf(request);
         if (_turns.TryGetValue(key, out var entry) && entry.Final) return _planner.Turn(request, entry.OfTheEnd, cancel);
-        var ofTheEnd = _planner.Turn(request with { NotBefore = null }, cancel);
+        // The tractor waits on this one: a way round follows the line of the pass beside it only where that is known
+        // already, and is the end's own only then. The filling settles the rest.
+        var ofTheEnd = _planner.Turn(request with { NotBefore = null, KnownLinesOnly = true }, cancel);
         if (ofTheEnd.Report.Stop == SearchStop.Cancelled) return ofTheEnd;
-        Keep(key, ofTheEnd, Whole);
+        Keep(key, ofTheEnd, Whole, _planner.Settled(request));
         var answer = _planner.Turn(request, ofTheEnd, cancel);
         return ReferenceEquals(answer, ofTheEnd) ? answer
             : answer with { Report = answer.Report with { Poses = answer.Report.Poses + ofTheEnd.Report.Poses } };
@@ -145,10 +147,11 @@ public sealed class TurnTable
 
     /// <summary>An answer is replaced only by one of a later round; one that did not run out of its poses is the
     /// answer of every round.</summary>
-    private void Keep(Key key, TurnAnswer ofTheEnd, int round)
+    private void Keep(Key key, TurnAnswer ofTheEnd, int round, bool settled = true)
     {
-        var entry = new Entry(ofTheEnd, ofTheEnd.Report.Stop == SearchStop.Budget ? round : Deep);
-        _turns.AddOrUpdate(key, entry, (_, had) => had.Round >= entry.Round ? had : entry);
+        // A way round not yet settled is a turn that fits, as a quick one is: the whole round asks it again.
+        var entry = new Entry(ofTheEnd, !settled ? Quick : ofTheEnd.Report.Stop == SearchStop.Budget ? round : Deep);
+        _turns.AddOrUpdate(key, entry, (_, had) => had.Round > entry.Round || (had.Round == entry.Round && settled) ? had : entry);
     }
 
     // ── Filled ahead (the searching thread only) ─────────────────────────────────────────────────

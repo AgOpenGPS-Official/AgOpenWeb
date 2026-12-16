@@ -128,7 +128,8 @@ public sealed record SearchOptions(
     double MostSwingOut = Math.PI / 6,
     bool Curls = false,
     double FarWayWeight = 1.25,
-    double FarWayFrom = 40.0)
+    double FarWayFrom = 40.0,
+    bool KeptLines = true)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported
