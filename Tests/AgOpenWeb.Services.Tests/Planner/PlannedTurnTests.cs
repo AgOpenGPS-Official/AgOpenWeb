@@ -61,7 +61,9 @@ public class PlannedTurnTests
     /// The planner's path ends where it joins the next pass. The follower cuts its last bend, and the way the new pass
     /// is driven is read from the tractor's heading on the next fix: completed too early, the tractor drove its new
     /// pass the wrong way (G08, a 3 m rig on a curve, in the first walks). And nothing is said in the fix a turn
-    /// completes (J6): the end of the pass just left is not judged there.
+    /// completes of the pass just left (J6): its end is not judged there. What lies ahead may be told there: that
+    /// the turn went to a pass further on than the next (#1085, told when the planner has said what would have given
+    /// that turn), and that the planner has answered that the end the turn leads to has none.
     /// </summary>
     [TestCase("G08 endbay|Curve wave|3m-r6|hard|alt1")]
     [TestCase("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1")]
@@ -85,7 +87,8 @@ public class PlannedTurnTests
         foreach (var t in rig.Turns.Where(t => t.PassHeadingAfter != null))
             Assert.That(PlannedTurnRig.AngleBetween(t.PathEndHeading, t.PassHeadingAfter!.Value) * 180 / Math.PI, Is.LessThan(30),
                 $"pass {t.From} to {t.To}: the path ends one way, the guidance drives the pass another");
-        Assert.That(rig.Turns.Select(t => t.NoticeAtCompletion).Where(n => n != null), Is.Empty, "nothing said as a turn completes");
+        Assert.That(rig.Turns.Where(t => t.NoticeAtCompletion is { } said && !said.StartsWith("No U-turn onto the next pass:", StringComparison.Ordinal) && !t.NoTurnAheadAtCompletion)
+            .Select(t => $"pass {t.From} to {t.To}: {t.NoticeAtCompletion}"), Is.Empty, "nothing said of the pass just left as a turn completes");
     }
 
     /// <summary>

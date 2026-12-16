@@ -37,6 +37,8 @@ public sealed record DrivenTurn(int From, int To, double PathEndHeading)
     public string? NoticeAtCompletion { get; init; }
     /// <summary>Whether, in the fix the turn completed, the end it led to had its answer: a turn planned, or none and why.</summary>
     public bool EndAnsweredAtCompletion { get; init; }
+    /// <summary>Whether, in the fix the turn completed, the planner had answered that the end it led to has no turn.</summary>
+    public bool NoTurnAheadAtCompletion { get; init; }
 }
 
 /// <summary>
@@ -229,7 +231,7 @@ public sealed class PlannedTurnRig : IDisposable
         {
             var a = _drivenPath[^2]; var b = _drivenPath[^1];
             Turns.Add(new DrivenTurn(_fromPass, r.Guidance?.HowManyPathsAway ?? _fromPass, Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing))
-                { NoticeAtCompletion = r.YouTurnNotice, EndAnsweredAtCompletion = _pipeline.PlannerDrive?.End is { } end && end != EndOutcome.Asking });
+                { NoticeAtCompletion = r.YouTurnNotice, EndAnsweredAtCompletion = _pipeline.PlannerDrive?.End is { } end && end != EndOutcome.Asking, NoTurnAheadAtCompletion = _pipeline.PlannerDrive?.End == EndOutcome.NoTurn });
             _drivenPath = null;
             _sinceCompleted = 0;
         }
