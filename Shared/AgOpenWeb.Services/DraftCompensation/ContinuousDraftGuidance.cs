@@ -13,7 +13,7 @@ namespace AgOpenWeb.Services.DraftCompensation;
 public sealed class ContinuousDraftGuidance : IDisposable
 {
     private readonly object _gate = new();
-    private readonly ContinuousDraftController _controller = new();
+    private readonly TwolPassiveController _controller = new();
     private readonly ImplementGpsUdpReceiver _receiver;
     private readonly Func<DateTime> _utcNow;
     private DateTime _lastFixProcessedUtc;
@@ -111,7 +111,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 _contextReady = true;
             }
 
-            if (fix!.ReceivedUtc <= _lastFixProcessedUtc) return _controller.AppliedOffsetMeters;
+            if (fix!.ReceivedUtc <= _lastFixProcessedUtc) return _controller.OffsetMeters;
 
             double workEast, workNorth;
             if (fix.LocalEastingMeters is double simulatedEast && fix.LocalNorthingMeters is double simulatedNorth)
@@ -154,8 +154,6 @@ public sealed class ContinuousDraftGuidance : IDisposable
             }
 
             double targetError = isCurve ? signedError : signedError - selectedLineOffset;
-            double responseSeconds = Math.Clamp(distanceToTractor
-                / Math.Max(0.7, tractorSpeedMetersPerSecond), 1.0, 12.0);
             if (!double.IsFinite(targetError))
             {
                 ResetCore();
@@ -166,8 +164,11 @@ public sealed class ContinuousDraftGuidance : IDisposable
             ImplementCrossTrackErrorMeters = targetError;
             HasValidImplementError = true;
             ImplementDualAttitudeUnavailable = false;
-            return _controller.Update(fix.ReceivedUtc, targetError, responseSeconds,
-                maximumOffsetMeters, eligible: true);
+            // Use Twol's manual controller with its default tuning: no preview, four-second
+            // correction interval, unity gains and early correction enabled.
+            return _controller.Update(fix.ReceivedUtc, targetError,
+                previewSeconds: 0, intervalSeconds: 4, tracking: 100, motion: 100,
+                acquire: 100, strength: 100, maximumOffsetMeters, earlyCorrection: true);
         }
     }
 

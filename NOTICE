@@ -1,0 +1,10 @@
+Passive implement feedback controller
+
+The passive feedback controller is adapted from the Twol project by Brian
+Tischler, source commit cce4944fd60676525e8b802750510c757520c188:
+https://github.com/D-T25/Twol/commit/cce4944fd60676525e8b802750510c757520c188
+
+The Twol repository's root LICENSE identifies the project as Apache-2.0.
+Brian Tischler has confirmed that the Twol work used here is Apache-2.0.
+The nested SourceCode/Twol/License.txt in that source revision contains an
+outdated GPL-3.0 notice; it is not included or relied on by this adaptation.

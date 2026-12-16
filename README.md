@@ -59,7 +59,7 @@ WebKitGTK on Linux).
 
 ## Experimental passive implement guidance
 
-This branch includes continuous implement draft correction for straight AB and supported
+This branch includes passive implement draft correction for straight AB and supported
 saved curved passes. Implement GPS has a separate UDP 9990 listener. Set the
 drill-side AiO to **Module role → Implement**; Renato's v4.5 Teensy firmware sends its GPS
 stream there. The tractor GPS ports remain dedicated to tractor guidance. This follows the
