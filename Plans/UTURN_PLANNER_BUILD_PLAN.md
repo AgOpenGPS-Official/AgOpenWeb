@@ -210,6 +210,9 @@ What changed from the spike, each for a reason:
   spike took the shorter of the landing room and what the pass driven had.
 - *A reading may be 0.1 m short of the U-turn distance* (`TurnSearch.Give`, the spike's margin):
   a turn begins and lands on the turn line itself, and the grid reads centimetres either side.
+- *Round an obstacle every metre of the turn costs alike*: a metre near the fence is the cheap one
+  for a turn at the end of a pass, and an obstacle with one side near the fence was gone round by
+  that side, 151 m where the other is 96 m (the same bug report).
 
 **The two long turns of the round, run again as unit tests on their fields.**
 - *Olival, pass 3 onto 4* (the round: 133 m, "16 m the wrong way, then 85 m across worked
