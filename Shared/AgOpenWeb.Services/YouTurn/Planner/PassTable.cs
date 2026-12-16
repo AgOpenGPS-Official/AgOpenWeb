@@ -50,6 +50,19 @@ public sealed class PassTable
     /// that cuts a corner of the fence by centimetres between two looks is then still seen.</summary>
     public const double InsideFence = 0.5;
 
+    /// <summary>A pass that runs along the turn line is on it, and so inside it, where it reads this far outside,
+    /// metres: half of what a turn's own readings are given (<see cref="TurnSearch.Give"/>), so a turn may begin and
+    /// land there. Along the line: within this of it <see cref="AlongFor"/> on as well, or before. A pass that
+    /// crosses the line ends where it crosses, as it did. A track made of an edge of the field with a tool twice the
+    /// U-turn distance wide has its first pass along the turn line itself, read a centimetre or two either side of
+    /// it: counted out, 0.8 m of 300 m was a stretch and the pass along the edge was never turned onto (a bug report
+    /// of 15 Dec 2026).</summary>
+    public const double OnTurnLine = TurnSearch.Give / 2;
+
+    /// <summary>How far on a pass is still by the turn line for it to run along it, metres (a pass that crosses at
+    /// 3 degrees or more is further from it by then).</summary>
+    public const double AlongFor = 1.0;
+
     private const double RunOn = 10.0;        // an AB line is carried this far past the fence
 
     private readonly int _first;
@@ -253,6 +266,18 @@ public sealed class PassTable
             block[i] = b;
             anyBlocked |= b != Block.None;
         }
+
+        // A pass along the turn line is on it (OnTurnLine): where it reads just outside, and is by the line a metre on
+        // or before as well, it is inside.
+        int along = (int)Math.Round(AlongFor / step);
+        bool[]? onLine = null;
+        for (int i = 0; i < count; i++)
+        {
+            if (margin[i] >= 0 || margin[i] < -OnTurnLine) continue;
+            if ((i >= along && Math.Abs(margin[i - along]) <= OnTurnLine) || (i + along < count && Math.Abs(margin[i + along]) <= OnTurnLine))
+                (onLine ??= new bool[count])[i] = true;
+        }
+        if (onLine != null) for (int i = 0; i < count; i++) if (onLine[i]) margin[i] = 0;
 
         // A ring that can be driven all the way round has no end. One that cannot is cut where it
         // cannot, and walked from there: no stretch then lies over the place the ring is counted from.

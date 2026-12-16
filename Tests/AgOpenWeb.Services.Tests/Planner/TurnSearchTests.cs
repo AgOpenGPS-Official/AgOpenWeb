@@ -188,6 +188,22 @@ public class TurnSearchTests
         if (pass == -15) Assert.That(west.Answer.Length, Is.LessThan(110), "round the south corner");
     }
 
+    [Test]
+    public void A_pass_along_the_turn_line_is_in_the_field_and_is_turned_onto([Values] Along way)
+    {
+        // The track is an edge of the field and the tool 4 m: pass -1 is 2 m in from the fence, and so is the turn
+        // line. The pass read a centimetre or two outside it nearly all its length: 0.8 m of 300 m was a stretch,
+        // "the next pass has only 1 m in the field at this end", and the pass along the edge was left unworked for
+        // the pass 19 further on (a bug report of 15 Dec 2026).
+        var inputs = ObstacleByTheCorner();
+        var asked = Ask(inputs, new StretchId(-2, 0), way, new StretchId(-1, 0), way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack);
+        var edge = asked.Table.Stretches(-1);
+        Assert.That(edge, Has.Count.EqualTo(1));
+        Assert.That(edge[0].Length, Is.GreaterThan(290), "the pass along the edge, from one end of the field to the other");
+        Assert.That(asked.Answer.Refusal, Is.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+    }
+
     // ── The same question, the same answer ──────────────────────────────────────────────────────
 
     [Test]

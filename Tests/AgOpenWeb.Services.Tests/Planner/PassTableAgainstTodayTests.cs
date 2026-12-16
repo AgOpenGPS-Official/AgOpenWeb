@@ -89,6 +89,8 @@ public class PassTableAgainstTodayTests
                                     bool todayFurther = (today - st.Exit(way)) * (int)way > 0;
                                     why = least < 0 ? (todayFurther ? "C today drives on over the fence" : "D the table drives on over the fence")
                                         : least <= PassTable.InsideFence ? (todayFurther ? "E today drives on within half a metre of the fence" : "F the table drives on within half a metre of the fence")
+                                        // A pass that leaves the turn line at under 3 degrees is on it a metre or two more.
+                                        : !todayFurther && least >= rig.FromBoundary - PassTable.OnTurnLine - 0.01 ? "K the table drives on along the turn line, on it"
                                         : longest < 20 ? (todayFurther ? "G today drives on to a run under 20 m" : "H the table drives on to a run under 20 m")
                                         : todayFurther ? "I today drives on, the table stops" : "J the table drives on, today stops";
                                     why += FormattableString.Invariant($" (nearest the fence {least:F2} m, longest run between {longest:F1} m)");
