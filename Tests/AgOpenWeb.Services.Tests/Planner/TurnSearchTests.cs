@@ -171,6 +171,39 @@ public class TurnSearchTests
         Assert.That(landed, Is.LessThanOrEqualTo(20), "of the stretch landed on: the settling distance");
     }
 
+    [Test]
+    public void The_way_round_an_obstacle_is_the_short_one_whichever_way_the_pass_is_driven([Range(-18, -6)] int pass)
+    {
+        // A metre of turn near the fence costs a third of one in the body of the field, so a turn is made at the
+        // edge. The north side of this obstacle is within that band of the fence: pass -15 driven west went 151 m
+        // round the north of it where the same pass driven east goes 96 m round its south corner, and passes -14 and
+        // -13 went north too, 136 and 133 m (a bug report of 15 Dec 2026). Round an obstacle every metre costs alike.
+        var inputs = ObstacleByTheCorner();
+        var west = Ask(inputs, new StretchId(pass, 0), Along.WithTrack, new StretchId(pass, 1), Along.WithTrack);
+        var east = Ask(inputs, new StretchId(pass, 1), Along.AgainstTrack, new StretchId(pass, 0), Along.AgainstTrack);
+        Assert.That(west.Answer.Refusal, Is.Null, west.Answer.Refusal?.Sentence());
+        Assert.That(east.Answer.Refusal, Is.Null, east.Answer.Refusal?.Sentence());
+        Console.WriteLine(F($"pass {pass}: {west.Answer.Length:F0} m driven west, {east.Answer.Length:F0} m driven east"));
+        Assert.That(west.Answer.Length, Is.EqualTo(east.Answer.Length).Within(10).Percent, "the same obstacle, the same way round");
+        if (pass == -15) Assert.That(west.Answer.Length, Is.LessThan(110), "round the south corner");
+    }
+
+    [Test]
+    public void A_pass_along_the_turn_line_is_in_the_field_and_is_turned_onto([Values] Along way)
+    {
+        // The track is an edge of the field and the tool 4 m: pass -1 is 2 m in from the fence, and so is the turn
+        // line. The pass read a centimetre or two outside it nearly all its length: 0.8 m of 300 m was a stretch,
+        // "the next pass has only 1 m in the field at this end", and the pass along the edge was left unworked for
+        // the pass 19 further on (a bug report of 15 Dec 2026).
+        var inputs = ObstacleByTheCorner();
+        var asked = Ask(inputs, new StretchId(-2, 0), way, new StretchId(-1, 0), way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack);
+        var edge = asked.Table.Stretches(-1);
+        Assert.That(edge, Has.Count.EqualTo(1));
+        Assert.That(edge[0].Length, Is.GreaterThan(290), "the pass along the edge, from one end of the field to the other");
+        Assert.That(asked.Answer.Refusal, Is.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+    }
+
     // ── The same question, the same answer ──────────────────────────────────────────────────────
 
     [Test]

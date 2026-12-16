@@ -321,7 +321,10 @@ public sealed class TurnSearch
         }
 
         bool roundObstacle = k == k2 && way == landWay;
-        double Rate(double x, double y) => _area.ToFence(x, y) > _band ? bodyCost : 1;
+        // A metre near the fence is the cheap one, so a turn is made at the edge. Round an obstacle every metre costs
+        // alike: the way round is the short one, wherever the fence is (an obstacle with its north side near the
+        // fence was gone round by the north, 151 m, where the south corner is 96 m; a bug report of 15 Dec 2026).
+        double Rate(double x, double y) => roundObstacle || _area.ToFence(x, y) > _band ? bodyCost : 1;
         // Turning beyond what the plain turn turns: each radian of it costs ExcessTurnCost metres, whatever the
         // radius. A turn onto a pass driven the same way (the way round an obstacle) has no plain turn: out beside the
         // obstacle, along it and back is four quarter bends at the most, and what it turns beyond a whole turn is
@@ -353,7 +356,7 @@ public sealed class TurnSearch
         {
             way2 = new float[_room.Length]; Array.Fill(way2, float.MaxValue);
             var pq = new PriorityQueue<int, float>();
-            float RateOf(int c) => _area.ToFence(_e0 + (c % _cnx + 0.5) * Coarse, _n0 + (c / _cnx + 0.5) * Coarse) - Coarse * 0.71 > _band ? (float)bodyCost : 1f;
+            float RateOf(int c) => _area.ToFence(_e0 + (c % _cnx + 0.5) * Coarse, _n0 + (c / _cnx + 0.5) * Coarse) - Coarse * 0.71 > _band || roundObstacle ? (float)bodyCost : 1f;
             foreach (var g in landings) { int c = CoarseCell(g.X, g.Y); if (c >= 0 && way2[c] > 0) { way2[c] = 0; pq.Enqueue(c, 0); } }
             float stopAt = float.MaxValue;
             while (pq.TryDequeue(out int c, out float d))
