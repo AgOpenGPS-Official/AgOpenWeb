@@ -242,25 +242,38 @@ public sealed class TurnTable
         return false;
     }
 
-    // The planner with one setting changed, made when first wanted; null where the change is none (a fence already soft).
+    // The planners with one setting changed, each made when first wanted, in the order of TurnHelp's bits; null where
+    // the change is none (a fence already soft) and until it is made.
     private TurnPlanner?[]? _changed;
+    private readonly bool[] _changedMade = new bool[3];
 
     /// <summary>The planners made with one setting changed, for <see cref="HelpFor"/> (none until an end has no turn).</summary>
     internal IEnumerable<TurnPlanner> ChangedPlanners => (_changed ?? Array.Empty<TurnPlanner?>()).Where(p => p != null)!;
 
-    /// <summary>The planners with one setting changed, made when first wanted (the searching thread's), in the order
-    /// of <see cref="TurnHelp"/>'s bits.</summary>
+    /// <summary>The planner with the setting of <see cref="TurnHelp"/>'s bit <paramref name="i"/> changed, made when
+    /// first wanted (the searching thread's); null where the change is none.</summary>
+    private TurnPlanner? Changed(int i)
+    {
+        _changed ??= new TurnPlanner?[_changedMade.Length];
+        if (_changedMade[i]) return _changed[i];
+        var inputs = _planner.Inputs;
+        // Made from this planner: the field is the same, so its distances to the fence and the obstacles (the
+        // largest thing a planner has) are shared, not worked out and kept three times more.
+        _changed[i] = i switch
+        {
+            0 => inputs.Field.FenceIsHard ? TurnPlanner.Make(inputs with { Field = inputs.Field with { FenceIsHard = false } }, _planner) : null,
+            1 => inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }, _planner) : null,
+            _ => inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }, _planner) : null,
+        };
+        _changedMade[i] = true;
+        return _changed[i];
+    }
+
+    /// <summary>Every planner with one setting changed, made.</summary>
     private TurnPlanner?[] MakeChanged()
     {
-        var inputs = _planner.Inputs;
-        return _changed ??= new[]
-        {
-            // Each made from this planner: the field is the same, so its distances to the fence and the obstacles
-            // (the largest thing a planner has) are shared, not worked out and kept three times more.
-            inputs.Field.FenceIsHard ? TurnPlanner.Make(inputs with { Field = inputs.Field with { FenceIsHard = false } }, _planner) : null,
-            inputs.Settings.DistanceFromBoundary > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { DistanceFromBoundary = inputs.Settings.DistanceFromBoundary / 2 } }, _planner) : null,
-            inputs.Settings.LandingRoom > 0 ? TurnPlanner.Make(inputs with { Settings = inputs.Settings with { LandingRoom = 0 } }, _planner) : null,
-        };
+        for (int i = 0; i < _changedMade.Length; i++) Changed(i);
+        return _changed!;
     }
 
     /// <summary>
@@ -272,10 +285,10 @@ public sealed class TurnTable
     public TurnHelpFound HelpFor(TurnRequest request, CancellationToken cancel)
     {
         var help = TurnHelp.None;
-        var changed = MakeChanged();
-        for (int i = 0; i < changed.Length && !cancel.IsCancellationRequested; i++)
+        // Each planner made as its turn comes: asked to stop, the search is not kept waiting for three of them.
+        for (int i = 0; i < _changedMade.Length && !cancel.IsCancellationRequested; i++)
         {
-            if (changed[i] is not { } planner) continue;
+            if (Changed(i) is not { } planner) continue;
             if (Same(planner, request.From, request.Way) is not { } from || Same(planner, request.To, request.LandWay) is not { } to) continue;
             if (planner.Turn(request with { From = from.Id, To = to.Id }, cancel).Path != null) help |= (TurnHelp)(1 << i);
         }
