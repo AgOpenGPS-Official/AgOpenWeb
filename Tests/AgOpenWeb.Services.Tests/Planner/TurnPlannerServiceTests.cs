@@ -235,6 +235,108 @@ public class TurnPlannerServiceTests
         Assert.That(Until(() => again.Answer).Path, Is.Not.Null);
     }
 
+    // The help question for a pass passed over (#1085: which setting would have given the turn refused) is advice
+    // for the operator, asked the moment the turn to a pass further on is chosen. On the one worker, in the order
+    // asked, it was searched before the questions for the end that turn leads to: three searches and three planners
+    // made, about as long as that end's own questions. On a farm job walked at a hundred times real time the
+    // tractor was past the end of its pass before the end was answered, and the job stopped at 8.5 % sown where
+    // it had done 92 %.
+
+    [Test]
+    public void A_help_question_waits_for_the_turns_asked()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        var planner = Until(() => service.Planner);
+
+        service.HoldWorker();
+        PlannerQuestion? turn = null; bool? turnAnsweredFirst = null;
+        var help = service.AskHelp((_, _) => { turnAnsweredFirst = turn!.IsDone; return new TurnHelpFound(TurnHelp.None); });
+        turn = service.AskTurn(Request(planner));
+        service.ReleaseWorker();
+
+        Until(() => help.IsDone && turn.IsDone);
+        Assert.That(turn.Answer, Is.Not.Null);
+        Assert.That(help.Answer, Is.Not.Null);
+        Assert.That(turnAnsweredFirst, Is.True, "the turn asked after the help question is answered before it is searched");
+    }
+
+    [Test]
+    public void A_help_question_under_way_gives_way_to_a_turn_asked_and_is_searched_again_after_it()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        var planner = Until(() => service.Planner);
+
+        using var begun = new ManualResetEventSlim();
+        PlannerQuestion? turn = null; int searches = 0; bool stopped = false, turnAnsweredFirst = false;
+        var help = service.AskHelp((_, cancel) =>
+        {
+            if (++searches == 1)
+            {
+                // Under way when the turn is asked: it is told to stop, and what it had by then is not the answer.
+                begun.Set();
+                stopped = cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(2));
+                return new TurnHelpFound(TurnHelp.SoftBoundary);
+            }
+            turnAnsweredFirst = turn!.IsDone;
+            return new TurnHelpFound(TurnHelp.HalfDistance);
+        });
+        Assert.That(begun.Wait(TimeSpan.FromSeconds(10)), Is.True, "the help question is searched while nothing else is asked");
+        turn = service.AskTurn(Request(planner));
+
+        Until(() => help.IsDone && turn.IsDone);
+        Assert.That(stopped, Is.True, "the search under way was stopped for the turn");
+        Assert.That(turn.Answer, Is.Not.Null);
+        Assert.That(turnAnsweredFirst, Is.True);
+        Assert.That(searches, Is.EqualTo(2));
+        Assert.That(help.Answer?.Would, Is.EqualTo(TurnHelp.HalfDistance), "the whole search's answer, not the stopped one's");
+    }
+
+    [Test]
+    public void A_help_question_called_off_or_of_inputs_replaced_is_dropped()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open("6m-r6")));
+        Until(() => service.Planner);
+
+        service.HoldWorker();
+        var calledOff = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        calledOff.CallOff();
+        var replaced = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        service.Use(FromApp(Open("12m-r8")));
+        service.ReleaseWorker();
+
+        Until(() => calledOff.IsDone && replaced.IsDone);
+        Assert.That(calledOff.IsDropped && replaced.IsDropped, Is.True);
+        var made = Until(() => service.Planner);
+        var asked = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.NoExtension));
+        Assert.That(Until(() => asked.Answer).Would, Is.EqualTo(TurnHelp.NoExtension), "and the worker goes on");
+        Assert.That(made, Is.Not.Null);
+    }
+
+    [Test]
+    public void Inline_a_help_question_waits_for_the_turns_asked_and_gives_way_to_one_asked_while_it_is_searched()
+    {
+        // The pipeline walk's worker, as the real one: each answer three fixes.
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 3 };
+        service.Use(FromApp(Open()));
+        var planner = service.Planner!;
+        var help = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        var turn = service.AskTurn(Request(planner));
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(turn.Answer, Is.Not.Null, "the turn first, three fixes on");
+        Assert.That(help.IsDone, Is.False);
+        // The help question is now searched; a turn asked a fix into it is answered three fixes from then.
+        service.NextFix();
+        var other = service.AskTurn(Request(planner) with { Way = Along.AgainstTrack, LandWay = Along.WithTrack, NotBefore = null });
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(other.Answer, Is.Not.Null, "the second turn three fixes after it was asked");
+        Assert.That(help.IsDone, Is.False);
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(help.Answer, Is.Not.Null, "and the help question three fixes after that");
+    }
+
     [Test]
     public void Inline_an_answer_comes_the_fixes_it_is_given_and_never_on_the_fix_it_was_asked()
     {
