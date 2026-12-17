@@ -253,6 +253,15 @@ public sealed class RemoteServerHost
     }
     private Func<IReadOnlyList<DataStreamDto>?>? _dataQualityProvider;
 
+    /// <summary>The control loop's delivered rate, its target and its worst gap in the last
+    /// second (Hz, Hz, ms): the dev overlay's TICK readout and the bug report dump.</summary>
+    public Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? ControlLoopProvider
+    {
+        get => _broadcaster?.Projector.ControlLoopProvider;
+        set { _controlLoopProvider = value; if (_broadcaster is not null) _broadcaster.Projector.ControlLoopProvider = value; }
+    }
+    private Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? _controlLoopProvider;
+
     public Func<IReadOnlyList<HeadlandSegInfoDto>>? HeadlandSegsProvider
     {
         get => _broadcaster?.Projector.HeadlandSegsProvider;
@@ -355,6 +364,7 @@ public sealed class RemoteServerHost
         _broadcaster.Projector.FieldDataProvider = _fieldDataProvider;
         _broadcaster.Projector.SystemDataProvider = _systemDataProvider;
         _broadcaster.Projector.DataQualityProvider = _dataQualityProvider;
+        _broadcaster.Projector.ControlLoopProvider = _controlLoopProvider;
         _broadcaster.Projector.TramLinesProvider = _tramLinesProvider;
 
         // Control authority → broadcast state to clients + drive the native banner;

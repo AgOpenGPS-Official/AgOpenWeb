@@ -22,6 +22,14 @@ public sealed class ManualSteerMachineLoop : ISteerMachineLoopService
 
     public double FrequencyHz { get; }
 
+    // A hand-driven loop has no timer, so it has no delivered rate to report, and it cannot stall:
+    // it ticks exactly when a test says so.
+    public double MeasuredHz => 0;
+
+    public double WorstTickMs => 0;
+
+    public bool IsStalled => false;
+
     public event Action<long>? Ticked;
 
     public void Start() => IsRunning = true;
