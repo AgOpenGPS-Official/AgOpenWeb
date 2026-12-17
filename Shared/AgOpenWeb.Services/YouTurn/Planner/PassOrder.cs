@@ -20,7 +20,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// of that pass, the same way, in every mode: the tractor drives round the obstacle.</item>
 /// <item><see cref="TurnOrder.Normal"/>: the pass the rows skipped plus one over, on the side the
 /// work goes, then the ones after it at the same step, then those on the other side. Never a
-/// pass the skip leaves out.</item>
+/// pass the skip leaves out. The side is the caller's: the drive takes it from the first turn or the
+/// operator's arrow, and then from each turn it drives (<c>PlannedDrive.SideFollows</c>), so an order
+/// that has turned back goes on that way.</item>
 /// <item><see cref="TurnOrder.Alternate"/>: out by the step, back by one less to fill in, as
 /// AgOpenGPS (with a step of 2: 0, 2, 1, 3, 5, 4, 6). Read from what is worked: the pass one less
 /// than the step behind is next when it is unworked and lies between worked passes; otherwise
@@ -123,11 +125,9 @@ internal sealed class PassOrder
         if (list.Count > MostCandidates) list.RemoveRange(MostCandidates, list.Count - MostCandidates);
         if (list.Count > 0) return new NextAnswer(list);
 
-        // Nothing to offer: is there still ground the mode works?
-        int step = Step(mode);
-        for (int k = range.Lowest; k <= range.Highest; k++)
-            if ((mode.Order != TurnOrder.Normal || (k - fromId.Pass) % step == 0) && Unworked(k, drive.Worked))
-                return new NextAnswer(Array.Empty<NextStretch>(), OrderEnd.NoPassThatWay);
+        // Nothing to offer: the field is done. What may be left is pieces of a pass further off than they are
+        // long, or another stretch of this pass; the operator is not told of them (the maintainer, 2026-12-12:
+        // the planner ends as it always does, talk of little pieces only confuses).
         return new NextAnswer(Array.Empty<NextStretch>(), OrderEnd.FieldDone);
     }
 

@@ -16,13 +16,32 @@ public class FeatureSwitchesTests
     public void Vt_web_cards_and_agshare_are_off_by_default()
         => Assert.That(FeatureSwitches.Default, Is.EqualTo(SwitchedFeature.None));
 
+    /// <summary>The search planner makes the U-turns unless the method before it is turned on by name; <c>all</c>
+    /// (the hidden features) does not turn the old method on.</summary>
+    [Test]
+    public void The_planner_is_the_u_turn_method_unless_the_old_one_is_turned_on()
+    {
+        var before = FeatureSwitches.Enabled;
+        try
+        {
+            FeatureSwitches.Enabled = FeatureSwitches.Default;
+            Assert.That(FeatureSwitches.UTurnPlanner, Is.True, "by default");
+            FeatureSwitches.Enabled = FeatureSwitches.Parse("all");
+            Assert.That(FeatureSwitches.UTurnPlanner, Is.True, "with the hidden features on");
+            FeatureSwitches.Enabled = FeatureSwitches.Parse("oldturn");
+            Assert.That(FeatureSwitches.UTurnPlanner, Is.False, "the old method turned on");
+        }
+        finally { FeatureSwitches.Enabled = before; }
+    }
+
     [TestCase(null, SwitchedFeature.None)]
     [TestCase("", SwitchedFeature.None)]
     [TestCase("vt", SwitchedFeature.VirtualTerminal)]
     [TestCase(" WebCards , agshare ", SwitchedFeature.WebCards | SwitchedFeature.AgShare)]
     [TestCase("all", SwitchedFeature.All)]
-    [TestCase("planner", SwitchedFeature.UTurnPlanner)]
-    [TestCase("all,planner", SwitchedFeature.All | SwitchedFeature.UTurnPlanner)]
+    [TestCase("oldturn", SwitchedFeature.OldUTurn)]
+    [TestCase("all,oldturn", SwitchedFeature.All | SwitchedFeature.OldUTurn)]
+    [TestCase("planner", SwitchedFeature.None)] // the name it was turned on by before it was the default: nothing to do
     [TestCase("vt,nonsense", SwitchedFeature.VirtualTerminal)]
     public void The_environment_list_turns_features_on(string? list, SwitchedFeature expected)
         => Assert.That(FeatureSwitches.Parse(list), Is.EqualTo(expected));

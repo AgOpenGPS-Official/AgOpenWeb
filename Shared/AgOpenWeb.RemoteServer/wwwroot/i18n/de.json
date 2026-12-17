@@ -701,7 +701,6 @@
   "Caster": "Caster",
   "Drag the two endpoints (snap to boundary), then Save": "*Ziehe die beiden Endpunkte (Auf die Feldgrenze einrasten), dann speichern",
   "Draw on Map — one line per edge; where they cross encloses the headland": "*Zeichne auf der Karte — eine Linie pro Grenzelinie; Dort wo sich die Linien kreuzen, wird das Vorgewende umschlossen",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Fahren Sie mit >2 km/h mit aktivierter autom. Lenkung. Halten Sie die Spurabweichung innerhalb eines Bereichs von ±0,5 m. Klicken Sie auf „Anwenden“, sobald der Bestimmtheits-Wert 40 % oder mehr erreicht.",
   "Engage above this speed": "Autom. Lenkung ausgeschaltet unter dieser Geschwindigkeit",
   "Field Builder": "Feld Builder",
   "File / Application Menu": "Einstellungen (Engl. ändern)",

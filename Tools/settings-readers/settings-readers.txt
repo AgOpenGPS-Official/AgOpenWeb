@@ -10,6 +10,7 @@ autosteer.ackermann
   app      AckermannTestStepViewModel.OnEntering
   app      AckermannTestStepViewModel.StartRecording
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasCalibrationService.SetupNow
   page     SceneProjector.BuildAutoSteer -> Ackermann
   page     SceneProjector.ConfigFingerprint
   js       ackermann: wizards.js; shown in index.html
@@ -46,6 +47,7 @@ autosteer.countsPerDegree
   app      CpdCircleTestStepViewModel.ProcessGpsUpdate
   app      CpdCircleTestStepViewModel.ReloadFromStore
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasCalibrationService.SetupNow
   app      SmartWasViewModel.Apply
   app      SmartWasViewModel.RecommendedOffsetCounts
   app      WasCalibrationStepViewModel.ZeroWas
@@ -163,6 +165,8 @@ autosteer.invertWas
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasCalibrationService.SetupNow
+  app      SmartWasViewModel.Apply
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
   app      WasCalibrationStepViewModel.ZeroWas
@@ -448,6 +452,8 @@ autosteer.wasOffset
   writes   AutoSteerConfig.WasOffset
   app      AutoSteerConfigViewModel.InitializeTab2Commands
   app      PgnBuilder.BuildSteerSettingsPgn
+  app      SmartWasCalibrationService.SetupNow
+  app      SmartWasViewModel.Apply
   app      WasCalibrationStepViewModel.OnEntering
   app      WasCalibrationStepViewModel.OnStoreChanged
   app      WasCalibrationStepViewModel.ZeroWas
@@ -1857,6 +1863,7 @@ uturn.distanceFromBoundary
 uturn.extension
   writes   GuidanceConfig.UTurnExtension
   app      PlannerInputsFromApp.Build
+  app      UTurnPlannerLink.KeyOf
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnCreationService.SimpleFallback
   app      YouTurnStateMachine.EndKey
@@ -1920,7 +1927,6 @@ uturn.smoothing
 uturn.style
   writes   GuidanceConfig.UTurnStyle
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      PlannedDrive.CompleteFromGuidance
   app      YouTurnCreationService (initializer)
   app      YouTurnCreationService.BuildCreationInput
   app      YouTurnStateMachine.CompleteFromGuidance

@@ -166,11 +166,15 @@ const Sounds = (() => {
       a.muted = true;
       a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; });
     }
-    window.removeEventListener('pointerdown', unlock);
-    window.removeEventListener('keydown', unlock);
+    window.removeEventListener('pointerdown', unlock, true);
+    window.removeEventListener('keydown', unlock, true);
   }
-  window.addEventListener('pointerdown', unlock, { passive: true });
-  window.addEventListener('keydown', unlock);
+  // Heard on the way down (capture), before any handler can stop the event: the AutoSteer,
+  // section and U-turn buttons (rnRoot), the menus and the host prompt stop pointerdown so the
+  // map does not pan, so a first tap there never reached the window, and the alerts stayed
+  // silent until the map itself was tapped or a key pressed.
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  window.addEventListener('keydown', unlock, true);
 
   return {
     play(id) {
@@ -308,6 +312,19 @@ function glInfo() {
     version: gl.getParameter(gl.VERSION),
     maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
   };
+}
+// Whether this browser draws the map on the CPU: CanvasKit with no WebGL context, or a renderer
+// that is a CPU (the same names as ClientDiagnostics.Software on the host). Asked once. Such a
+// screen keeps the painted area's bilinear edge (map-layers.js, drawCoverageSharpSk): a shader
+// over every painted pixel is nothing on a GPU and costs a CPU frames.
+let _drawnByCpu;
+function drawnByCpu() {
+  if (_drawnByCpu !== undefined) return _drawnByCpu;
+  if (!grCtx) return true; // CanvasKit not up yet, or on a CPU surface: asked again next time
+  let g;
+  try { g = glInfo(); } catch (e) { g = { kind: 'error' }; }
+  _drawnByCpu = g.kind === 'none' || g.kind === 'error' || /llvmpipe|softpipe|swiftshader|software|basic render/i.test(g.renderer || '');
+  return _drawnByCpu;
 }
 function clientDiagReport() {
   const f = [];

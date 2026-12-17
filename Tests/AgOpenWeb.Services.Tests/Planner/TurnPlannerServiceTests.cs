@@ -67,6 +67,7 @@ public class TurnPlannerServiceTests
     // ── The builder ─────────────────────────────────────────────────────────────────────────────
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_app_gives_the_planner_the_same_passes_as_the_corpus_has()
     {
         // One case in forty of the corpus: every family of field, AB lines and curves, every rig, hard and soft.
@@ -234,6 +235,108 @@ public class TurnPlannerServiceTests
         Assert.That(Until(() => again.Answer).Path, Is.Not.Null);
     }
 
+    // The help question for a pass passed over (#1085: which setting would have given the turn refused) is advice
+    // for the operator, asked the moment the turn to a pass further on is chosen. On the one worker, in the order
+    // asked, it was searched before the questions for the end that turn leads to: three searches and three planners
+    // made, about as long as that end's own questions. On a farm job walked at a hundred times real time the
+    // tractor was past the end of its pass before the end was answered, and the job stopped at 8.5 % sown where
+    // it had done 92 %.
+
+    [Test]
+    public void A_help_question_waits_for_the_turns_asked()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        var planner = Until(() => service.Planner);
+
+        service.HoldWorker();
+        PlannerQuestion? turn = null; bool? turnAnsweredFirst = null;
+        var help = service.AskHelp((_, _) => { turnAnsweredFirst = turn!.IsDone; return new TurnHelpFound(TurnHelp.None); });
+        turn = service.AskTurn(Request(planner));
+        service.ReleaseWorker();
+
+        Until(() => help.IsDone && turn.IsDone);
+        Assert.That(turn.Answer, Is.Not.Null);
+        Assert.That(help.Answer, Is.Not.Null);
+        Assert.That(turnAnsweredFirst, Is.True, "the turn asked after the help question is answered before it is searched");
+    }
+
+    [Test]
+    public void A_help_question_under_way_gives_way_to_a_turn_asked_and_is_searched_again_after_it()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        var planner = Until(() => service.Planner);
+
+        using var begun = new ManualResetEventSlim();
+        PlannerQuestion? turn = null; int searches = 0; bool stopped = false, turnAnsweredFirst = false;
+        var help = service.AskHelp((_, cancel) =>
+        {
+            if (++searches == 1)
+            {
+                // Under way when the turn is asked: it is told to stop, and what it had by then is not the answer.
+                begun.Set();
+                stopped = cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(2));
+                return new TurnHelpFound(TurnHelp.SoftBoundary);
+            }
+            turnAnsweredFirst = turn!.IsDone;
+            return new TurnHelpFound(TurnHelp.HalfDistance);
+        });
+        Assert.That(begun.Wait(TimeSpan.FromSeconds(10)), Is.True, "the help question is searched while nothing else is asked");
+        turn = service.AskTurn(Request(planner));
+
+        Until(() => help.IsDone && turn.IsDone);
+        Assert.That(stopped, Is.True, "the search under way was stopped for the turn");
+        Assert.That(turn.Answer, Is.Not.Null);
+        Assert.That(turnAnsweredFirst, Is.True);
+        Assert.That(searches, Is.EqualTo(2));
+        Assert.That(help.Answer?.Would, Is.EqualTo(TurnHelp.HalfDistance), "the whole search's answer, not the stopped one's");
+    }
+
+    [Test]
+    public void A_help_question_called_off_or_of_inputs_replaced_is_dropped()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open("6m-r6")));
+        Until(() => service.Planner);
+
+        service.HoldWorker();
+        var calledOff = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        calledOff.CallOff();
+        var replaced = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        service.Use(FromApp(Open("12m-r8")));
+        service.ReleaseWorker();
+
+        Until(() => calledOff.IsDone && replaced.IsDone);
+        Assert.That(calledOff.IsDropped && replaced.IsDropped, Is.True);
+        var made = Until(() => service.Planner);
+        var asked = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.NoExtension));
+        Assert.That(Until(() => asked.Answer).Would, Is.EqualTo(TurnHelp.NoExtension), "and the worker goes on");
+        Assert.That(made, Is.Not.Null);
+    }
+
+    [Test]
+    public void Inline_a_help_question_waits_for_the_turns_asked_and_gives_way_to_one_asked_while_it_is_searched()
+    {
+        // The pipeline walk's worker, as the real one: each answer three fixes.
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true) { FixesToAnswer = _ => 3 };
+        service.Use(FromApp(Open()));
+        var planner = service.Planner!;
+        var help = service.AskHelp((_, _) => new TurnHelpFound(TurnHelp.None));
+        var turn = service.AskTurn(Request(planner));
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(turn.Answer, Is.Not.Null, "the turn first, three fixes on");
+        Assert.That(help.IsDone, Is.False);
+        // The help question is now searched; a turn asked a fix into it is answered three fixes from then.
+        service.NextFix();
+        var other = service.AskTurn(Request(planner) with { Way = Along.AgainstTrack, LandWay = Along.WithTrack, NotBefore = null });
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(other.Answer, Is.Not.Null, "the second turn three fixes after it was asked");
+        Assert.That(help.IsDone, Is.False);
+        for (int i = 0; i < 3; i++) service.NextFix();
+        Assert.That(help.Answer, Is.Not.Null, "and the help question three fixes after that");
+    }
+
     [Test]
     public void Inline_an_answer_comes_the_fixes_it_is_given_and_never_on_the_fix_it_was_asked()
     {
@@ -291,6 +394,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_table_is_filled_ahead_and_answers_as_the_search_does()
     {
         // As the pipeline walk has it: the worker with nothing asked fills the table, some poses a fix.
@@ -405,6 +509,22 @@ public class TurnPlannerServiceTests
         Assert.That(question.IsDropped, Is.True);
     }
 
+    /// <summary>The working day harness (2026-12-12): with no field open the heap still held the last field's
+    /// distances to its fence (`AllowedArea`). The service kept the planner it made last, to make the next one of the
+    /// same field from, after the field was closed.</summary>
+    [Test]
+    public void The_field_closed_nothing_of_its_planner_is_kept()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        service.Use(FromApp(Open()));
+        Until(() => service.Planner);
+        Assert.That(service.KeptForTheNext, Is.Not.Null, "kept while the field is open: the next planner is made from it");
+
+        service.Use(null);
+        service.WaitIdle();
+        Assert.That(service.KeptForTheNext, Is.Null);
+    }
+
     [Test]
     public void Inputs_no_planner_can_be_made_for_are_reported_and_answer_nothing()
     {
@@ -431,6 +551,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void An_end_refused_for_want_of_poses_is_searched_deeper_by_the_filling()
     {
         // The answer time allowed is for a tractor waiting on its answer; nothing waits on the filling. Asked, the
@@ -461,6 +582,7 @@ public class TurnPlannerServiceTests
     }
 
     [Test]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void An_end_with_no_turn_is_asked_again_with_each_of_the_operators_settings_changed()
     {
         // The operator is told what would give the end a turn (the maintainer, 2026-12-09). The big sprayer at a hard
@@ -492,5 +614,11 @@ public class TurnPlannerServiceTests
                     }
         Console.WriteLine($"{none} ends with no turn, {withSoft} with one at a soft fence");
         Assert.That(withSoft, Is.GreaterThan(0));
+        // The working day harness (2026-12-12): parked with a field open the heap grew 6.7 MB. The planners with one
+        // setting changed each worked out the field's distances to its fence again, three more copies of the largest
+        // thing a planner has. The field is the same: they share the planner's.
+        Assert.That(planner.Turns.ChangedPlanners, Is.Not.Empty);
+        Assert.That(planner.Turns.ChangedPlanners.All(p => p.Area.FenceKept && p.Area.ObstaclesKept), Is.True,
+            "the planners with a setting changed keep the field's distances");
     }
 }

@@ -98,6 +98,42 @@ public class OuterBoundaryReplacedLogTests
         });
     }
 
+    // An obstacle drawn on the imagery is an inner boundary, as AgOpenGPS's draw-on-map makes
+    // every shape after the first (#1082): only driving round one made an obstacle.
+    [Test]
+    public void An_obstacle_drawn_on_the_map_is_added_inside_and_leaves_the_outer_boundary()
+    {
+        var (vm, _, log, boundary) = Field(withOuter: true);
+        var outer = boundary.OuterBoundary;
+
+        vm.RemoteCreateBoundaryFromMapPoints(new[] { (100.0, 100.0), (120.0, 100.0), (120.0, 120.0), (100.0, 120.0) }, obstacle: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(boundary.OuterBoundary, Is.SameAs(outer));
+            Assert.That(boundary.InnerBoundaries, Has.Count.EqualTo(1));
+            Assert.That(boundary.InnerBoundaries[0].Points, Has.Count.EqualTo(4));
+            Assert.That(log.Lines, Has.None.StartsWith("[Boundary] Outer boundary"));
+        });
+    }
+
+    [Test]
+    public void An_obstacle_drawn_on_the_map_with_no_outer_boundary_is_refused()
+    {
+        var (vm, _, _, boundary) = Field(withOuter: false);
+        string? failure = null;
+        vm.FailureReported += m => failure = m;
+
+        vm.RemoteCreateBoundaryFromMapPoints(new[] { (0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0) }, obstacle: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure, Does.Contain("field boundary first"));
+            Assert.That(boundary.OuterBoundary, Is.Null);
+            Assert.That(boundary.InnerBoundaries, Is.Empty);
+        });
+    }
+
     private sealed class ListLogger : ILogger<MainViewModel>
     {
         public List<string> Lines { get; } = new();

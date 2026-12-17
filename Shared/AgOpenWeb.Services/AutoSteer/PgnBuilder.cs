@@ -257,12 +257,14 @@ public static class PgnBuilder
     /// Byte 10: SC41to48
     /// Byte 11: SC49to56
     /// Byte 12: SC57to64
-    /// Byte 13: Lspeed (speed * 10, clamped 0–255)
-    /// Byte 14: Rspeed (speed * 10, clamped 0–255)
+    /// Byte 13: Lspeed (the implement's left tip, m/s * 10, clamped 0–255)
+    /// Byte 14: Rspeed (the implement's right tip, m/s * 10, clamped 0–255)
     /// Byte 15: CRC
     /// </summary>
+    /// <param name="toolTipSpeedTenths">The implement's tips' speed in tenths of m/s, the left tip in the low byte and
+    /// the right in the high one, as AutoSteer keeps them (<c>SetToolTipSpeeds</c>).</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static byte[] BuildSection64Pgn(ref VehicleState state)
+    public static byte[] BuildSection64Pgn(ref VehicleState state, ushort toolTipSpeedTenths)
     {
         _sections64Buffer ??= new byte[SECTIONS_64_PGN_SIZE];
         var buf = _sections64Buffer;
@@ -279,13 +281,20 @@ public static class PgnBuilder
         for (int i = 0; i < 8; i++)
             buf[5 + i] = (byte)((sections >> (8 * i)) & 0xFF);
 
-        // L/R speed mirror PGN 239's speed byte (speed * 10, clamped to a byte)
-        byte speed = (byte)Math.Clamp((int)(state.SpeedKmh * 10), 0, 255);
-        buf[13] = speed;
-        buf[14] = speed;
+        // The implement's left and right tips' speed in m/s * 10, as AgOpenGPS (Sections.Designer.cs: tool.farLeftSpeed,
+        // farRightSpeed, set by the control tick's ToolTipSpeeds), for a rate controller's turn compensation. They were the
+        // tractor's speed in km/h * 10 in both, PGN 239's byte: the same on both sides in a bend, and 3.6 times AgOpenGPS's
+        // figure (#1094). The pair the tick wrote in one go: the left tip in the low byte, the right in the high one.
+        buf[13] = (byte)(toolTipSpeedTenths & 0xFF);
+        buf[14] = (byte)(toolTipSpeedTenths >> 8);
 
         return WithCrc(buf);
     }
+
+    /// <summary>A tip's speed in m/s as PGN 229 carries it: tenths of m/s, cut to the tenth below as AgOpenGPS's cast,
+    /// held to a byte; 0 for a speed that is no number.</summary>
+    public static byte TipSpeedTenths(double mps)
+        => double.IsFinite(mps) ? (byte)Math.Clamp((int)(mps * 10), 0, 255) : (byte)0;
 
     /// <summary>
     /// Build PGN 100 (0x64) — corrected position, AgOpenGPS's 24-byte layout
@@ -689,6 +698,12 @@ public static class PgnBuilder
         return calculated == data[checksumPos];
     }
 
+    /// <summary>The counts per degree PGN 252 carries for a setting: a whole number from 1 to 255. Rounded, not
+    /// truncated: the CPD test can give 110.9, which must go out as 111 (#112). The module turns its counts into
+    /// degrees by this one, so an angle it measured is turned back into counts by it too (Smart WAS's Apply).</summary>
+    public static int SentCountsPerDegree(double countsPerDegree) =>
+        Math.Clamp((int)Math.Round(countsPerDegree, MidpointRounding.AwayFromZero), 1, 255);
+
     /// <summary>
     /// Build PGN 252 (Steer Settings) from AutoSteerConfig.
     /// Format: [0x80, 0x81, 0x7F, 0xFC, 8, gainP, highPWM, lowPWM, minPWM, countsPerDeg, offsetLo, offsetHi, ackerman, CRC]
@@ -729,8 +744,7 @@ public static class PgnBuilder
         buf[8] = (byte)Math.Clamp(config.MinPwm, 1, 200);
 
         // Counts per degree (1-255, sent as-is)
-        // Round, not truncate: the CPD test can give 110.9, which must go out as 111 (#112).
-        buf[9] = (byte)Math.Clamp((int)Math.Round(config.CountsPerDegree, MidpointRounding.AwayFromZero), 1, 255);
+        buf[9] = (byte)SentCountsPerDegree(config.CountsPerDegree);
 
         // WAS offset (signed 16-bit, little-endian: low byte first)
         short wasOffset = (short)Math.Clamp(config.WasOffset, -32768, 32767);

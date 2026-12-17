@@ -140,6 +140,22 @@ public class TrackCopierServiceTests
     }
 
     [Test]
+    public void ConvertTracks_ATrackDrivenOnItsLine_IsDrivenOnItsLineInTheCopy()
+    {
+        // noPassOffset is one of the track settings a field file carries (Docs/FIELD_FILE_FORMATS.md);
+        // AgOpenGPS copies a field's TrackLines.txt whole, every track setting with it.
+        var plane = MakePlane(40.0, -100.0);
+        var src = TrackModel.FromABLine("Fence", new Vec3(0, 0, 0), new Vec3(0, 100, 0));
+        src.NoPassOffset = true;
+
+        var converted = new TrackCopierService().ConvertTracks(new[] { src }, plane, plane)[0];
+
+        Assert.That(converted.NoPassOffset, Is.True);
+        Assert.That(PassGeometry.Offset(converted, 0, 8), Is.EqualTo(PassGeometry.Offset(src, 0, 8)),
+            "pass 0 on the line, as in the field it came from (not 4 m off it)");
+    }
+
+    [Test]
     public void ConvertTracks_EmptyInput_ReturnsEmpty()
     {
         var plane = MakePlane(40.0, -100.0);
@@ -162,6 +178,21 @@ public class TrackCopierServiceTests
         Assert.That(ab.Points[0].Easting, Is.EqualTo(originalA.Easting));
         Assert.That(ab.Points[0].Northing, Is.EqualTo(originalA.Northing));
         Assert.That(ab.Points[0].Heading, Is.EqualTo(originalA.Heading));
+    }
+
+    [Test]
+    public void ConvertTracks_KeepsThePassWidthAndTheNudgeKept()
+    {
+        // pass 1 and +4 m with an 8 m boom: 12 m, which alone reads as pass 2 and -4 m (TrackPassPosition)
+        var plane = MakePlane(40.0, -100.0);
+        var src = TrackModel.FromABLine("AB", new Vec3(0, 0, 0), new Vec3(10, 10, 0));
+        (src.NudgeDistance, src.PassWidth, src.Nudge) = TrackPassPosition.Keep(1, 4.0, 8);
+
+        var converted = new TrackCopierService().ConvertTracks(new[] { src }, plane, plane)[0];
+
+        Assert.That(converted.NudgeDistance, Is.EqualTo(12).Within(1e-9));
+        Assert.That(converted.PassWidth, Is.EqualTo(8));
+        Assert.That(converted.Nudge, Is.EqualTo(4));
     }
 
     [Test]

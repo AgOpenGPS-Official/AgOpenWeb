@@ -144,9 +144,9 @@ public enum OrderEnd
 {
     /// <summary>There is more: <see cref="NextAnswer.Candidates"/> is not empty.</summary>
     None,
-    /// <summary>Every stretch the mode works is worked.</summary>
+    /// <summary>The order has no stretch more to turn onto.</summary>
     FieldDone,
-    /// <summary>The mode's next pass is not in the field, and the mode goes to no other.</summary>
+    /// <summary>The stretch asked from is not one of the planner's.</summary>
     NoPassThatWay,
 }
 
@@ -173,7 +173,9 @@ public sealed record FirstSide(int Across, double GroundHigher, double GroundLow
 /// <param name="NotBefore">The turn leaves the pass no earlier than this many metres along it: ahead of the
 /// tractor by what it needs. Null: anywhere on the stretch.</param>
 /// <param name="MaxPoses">This question's budget, when not <see cref="SearchOptions.MaxPoses"/>.</param>
-public sealed record TurnRequest(StretchId From, Along Way, StretchId To, Along LandWay, double? NotBefore = null, int? MaxPoses = null);
+/// <param name="KnownLinesOnly">A tractor waits on the answer: a way round an obstacle follows the line of the
+/// pass beside it only where that line is known already, and no other pass is searched for it.</param>
+public sealed record TurnRequest(StretchId From, Along Way, StretchId To, Along LandWay, double? NotBefore = null, int? MaxPoses = null, bool KnownLinesOnly = false);
 
 /// <summary>A manual turn asked for: from where the tractor is now, to one side.</summary>
 /// <param name="Pass">The pass the tractor is on.</param>

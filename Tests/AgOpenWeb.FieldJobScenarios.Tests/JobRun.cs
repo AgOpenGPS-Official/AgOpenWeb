@@ -365,7 +365,23 @@ public sealed class JobRun : IAsyncDisposable
 
     public static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
 
-    public Task SendAsync(string cmd, string arg = "") => Rig.SendAsync(cmd, arg);
+    public Task SendAsync(string cmd, string arg = "")
+    {
+        // A manual U-turn is searched when its button is tapped, on the planner's worker, in the clock's time: a
+        // tractor gives it 0.8 s before it is past where the turn leaves the pass. At the harness's pace that is
+        // 16 ms at 2 ms a fix, and the answer came too late ("the tractor passed where the turn would start before
+        // it was found - press again", T11 and T12, 2026-12-12; none refused at 100 ms a fix). The three seconds
+        // after the tap are driven in real time.
+        if (cmd.StartsWith("youturn.manual", StringComparison.Ordinal)) _realTimeUntilFix = Fix + 30;
+        return Rig.SendAsync(cmd, arg);
+    }
+
+    private int _realTimeUntilFix = -1;
+    private TurnRecord? _exitToMeasure;
+
+    /// <summary>The wait before the next fix: the harness's pace, or a fix's own 100 ms while a search made at the
+    /// operator's tap runs.</summary>
+    private int PaceNow => Fix < _realTimeUntilFix ? Math.Max(PaceMs, 100) : PaceMs;
 
     /// <summary>What the operator did, with the job's clock, in the timeline and the trace.</summary>
     public void Did(string what)
@@ -821,8 +837,11 @@ public sealed class JobRun : IAsyncDisposable
                         turn.EndHeadingOffDeg = dh * 180 / Math.PI;
                         double uq = U((tce.E, tce.N)) / Spacing - 0.5;
                         turn.EndOffPassM = Math.Abs(uq - Math.Round(uq)) * Spacing;
-                        turn.EndU = U((tce.E, tce.N));
                         turn.Spacing = Spacing;
+                        // Where the implement is beside its pass is taken as it comes into the cultivated area
+                        // (below), not here: a turn that ends where it lands on the pass hands back with the
+                        // tractor still coming straight, and the implement behind it still swinging round.
+                        _exitToMeasure = turn;
                     }
                     InTurn = false;
                     afterTurnUntil = Fix + 200;
@@ -953,12 +972,21 @@ public sealed class JobRun : IAsyncDisposable
                     // warning is AgOpenGPS behaviour too (leaving the field does not switch AutoSteer
                     // off, #494); RAN-OFF is for a run-off with no such warning. The ground left from
                     // there is the consequence (EndedEarly), reported once through the warning's own finding.
-                    if (TookOverAt < 0 && _takeOverAtEnd == null && !noRoomHere && e.Contains("take over manually", StringComparison.OrdinalIgnoreCase))
+                    // The planner tells an end with no turn twice: early, while the turn onto that pass is driven
+                    // ("No U-turn at the end of the next pass: ... Take over manually at the end of the next pass."),
+                    // and again on the pass ("... Take over manually at the end of this pass."). The first asks
+                    // nothing yet: the operator drives on. At the second the operator drives the pass to its end
+                    // and takes over there, as told.
+                    bool early = e.Contains("at the end of the next pass", StringComparison.OrdinalIgnoreCase);
+                    if (early && TookOverAt < 0)
+                        Did(F($"AgOpenWeb told early that the next pass has no U-turn at its end (\"{e}\"): the operator drives on"));
+                    if (TookOverAt < 0 && _takeOverAtEnd == null && !noRoomHere && !early && e.Contains("take over manually", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (e.Contains("at the end of the field", StringComparison.OrdinalIgnoreCase))
+                        if (e.Contains("at the end of the field", StringComparison.OrdinalIgnoreCase)
+                            || e.Contains("at the end of this pass", StringComparison.OrdinalIgnoreCase))
                         {
                             _takeOverAtEnd = (Seconds, e, Pass);
-                            Did(F($"AgOpenWeb asked the operator to take over at the end of the field (\"{e}\"): the operator drives pass {Pass} to its end"));
+                            Did(F($"AgOpenWeb asked the operator to take over at the end of the pass (\"{e}\"): the operator drives pass {Pass} to its end"));
                         }
                         else TakeOver(e, Seconds, Pass, atEnd: false);
                     }
@@ -966,6 +994,14 @@ public sealed class JobRun : IAsyncDisposable
             }
             var tc = ToolCentre();
             bool inWork = Ring.Inside((tc.E, tc.N), Work ?? Outer);
+            // The turn's exit: the implement beside the pass it then works, as it enters the cultivated area (or 15 s
+            // after the turn, on a pass that starts outside it).
+            if (_exitToMeasure is { } ended && (inWork || Seconds - ended.EndSeconds >= 15))
+            {
+                var tce = Truth.ToolCentre;
+                ended.EndU = U((tce.E, tce.N));
+                _exitToMeasure = null;
+            }
             if (_takeOverAtEnd is { } nrg && IsNoRoom(nrg.Text) && !InTurn)
             {
                 if (!inWork) _noRoomLeftWork = true;
@@ -1005,7 +1041,7 @@ public sealed class JobRun : IAsyncDisposable
             // evenly apart. Ten sent together, then a pause of ten, read a bend to AgOpenWeb's pose
             // estimator (heading change over the time between arrivals) as many times faster than it
             // is, and the implement was turned off the tractor's heading between fixes (#971).
-            await Task.Delay(PaceMs);
+            await Task.Delay(PaceNow);
         }
         CyclesAtEnd = Rig.CycleCount; FixesAtEnd = Fix;
         if (Fix >= maxFixes) Problems.Add(F($"stopped after {Seconds / 60:0} simulated minutes without AgOpenWeb reporting the end of the field"));

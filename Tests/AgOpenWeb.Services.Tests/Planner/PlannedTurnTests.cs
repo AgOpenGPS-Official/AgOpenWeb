@@ -61,11 +61,14 @@ public class PlannedTurnTests
     /// The planner's path ends where it joins the next pass. The follower cuts its last bend, and the way the new pass
     /// is driven is read from the tractor's heading on the next fix: completed too early, the tractor drove its new
     /// pass the wrong way (G08, a 3 m rig on a curve, in the first walks). And nothing is said in the fix a turn
-    /// completes (J6): the end of the pass just left is not judged there.
+    /// completes of the pass just left (J6): its end is not judged there. What lies ahead may be told there: that
+    /// the turn went to a pass further on than the next (#1085, told when the planner has said what would have given
+    /// that turn), and that the planner has answered that the end the turn leads to has none.
     /// </summary>
     [TestCase("G08 endbay|Curve wave|3m-r6|hard|alt1")]
     [TestCase("Tapada da Casa|3 Nordeste AB 66 deg|3m-r6|hard|skip1")]
     [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void A_planner_turn_ends_with_the_tractor_on_its_new_pass_driving_the_way_the_turn_landed(string id)
     {
         using var rig = new PlannedTurnRig(Case(id));
@@ -84,7 +87,8 @@ public class PlannedTurnTests
         foreach (var t in rig.Turns.Where(t => t.PassHeadingAfter != null))
             Assert.That(PlannedTurnRig.AngleBetween(t.PathEndHeading, t.PassHeadingAfter!.Value) * 180 / Math.PI, Is.LessThan(30),
                 $"pass {t.From} to {t.To}: the path ends one way, the guidance drives the pass another");
-        Assert.That(rig.Turns.Select(t => t.NoticeAtCompletion).Where(n => n != null), Is.Empty, "nothing said as a turn completes");
+        Assert.That(rig.Turns.Where(t => t.NoticeAtCompletion is { } said && !said.StartsWith("No U-turn onto the next pass:", StringComparison.Ordinal) && !t.NoTurnAheadAtCompletion)
+            .Select(t => $"pass {t.From} to {t.To}: {t.NoticeAtCompletion}"), Is.Empty, "nothing said of the pass just left as a turn completes");
     }
 
     /// <summary>
@@ -96,6 +100,7 @@ public class PlannedTurnTests
     /// </summary>
     [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
     [TestCase("Olival|AB 159 deg|6m-r6|soft|skip1")]
+    [Category("Corpus")] // a whole field of the corpus: nightly, not in PR CI (Docs/CI.md)
     public void The_end_a_turn_leads_to_has_its_answer_when_the_turn_lands(string id)
     {
         using var rig = new PlannedTurnRig(Case(id), fixesToAnswer: 15, fillPosesPerFix: 800);
@@ -129,7 +134,8 @@ public class PlannedTurnTests
         rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
         int ahead = 0, onThePass = 0, notices = 0;
         bool toldInTurn = false;
-        for (int i = 0; i < 200_000 && rig.Turns.Count < 40 && onThePass == 0; i++)
+        // The first end with no turn is after 143 turns (it was within 40 until a far turn was found in the time allowed).
+        for (int i = 0; i < 400_000 && rig.Turns.Count < 200 && onThePass == 0; i++)
         {
             int turns = rig.Turns.Count;
             var r = rig.Fix();

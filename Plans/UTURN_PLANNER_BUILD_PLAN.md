@@ -210,6 +210,30 @@ What changed from the spike, each for a reason:
   spike took the shorter of the landing room and what the pass driven had.
 - *A reading may be 0.1 m short of the U-turn distance* (`TurnSearch.Give`, the spike's margin):
   a turn begins and lands on the turn line itself, and the grid reads centimetres either side.
+- *A pass that runs along the turn line is on it* (`PassTable.OnTurnLine`, half of that give): a track
+  made of an edge of the field with a tool twice the U-turn distance wide has its first pass on the
+  turn line itself. Read a centimetre or two outside it, 0.8 m of 300 m was a stretch and the pass
+  along the edge was never turned onto (a bug report of 15 Dec 2026). A pass that crosses the line
+  ends where it crosses; one that leaves it at under 3 degrees is on it a metre or two more (4 of
+  the corpus's 7,228 ends).
+- *Round an obstacle every metre of the turn costs alike*: a metre near the fence is the cheap one
+  for a turn at the end of a pass, and an obstacle with one side near the fence was gone round by
+  that side, 151 m where the other is 96 m (the same bug report).
+- *The ways round one obstacle are on one line* (`TurnSearch.Round`): each pass an obstacle cuts was
+  searched on its own, and beside the obstacle the lines lay metres apart, one cutting back sooner
+  than the next (the same bug report). A pass follows the way round of the pass beside it whose gap
+  at the obstacle is wider (`WiderBeside`), with its own short curves onto that line and off it; the
+  widest has the search's own. The search's own is kept too where it is the better by more than a
+  tenth (`KeptLineWorth`: the other side of the obstacle, where the next line begins) or leaves 2 m
+  less of the pass unworked (`KeptLineGivesUp`). Which pass follows which is the field's, so the
+  answer does not depend on what was asked before; each way of driving has its line (one driven
+  backwards did not fit). `SearchOptions.KeptLines` off gives each pass its own search, for a sweep.
+  A pass's answer needs the way round of the pass it follows, and that one the next: asked all at
+  once, one ask in a hundred of the corpus's 39,662 waited over 2 s and the longest 35 s (4 s
+  before). So a turn the tractor waits on (`TurnTable.Search`, `TurnRequest.KnownLinesOnly`) follows
+  a line only where it is known already, and is kept as a quick turn is; the filling of the table
+  settles the lines with nothing waiting on it. The longest wait is then 4 s as before, and the
+  turns settled are the same.
 
 **The two long turns of the round, run again as unit tests on their fields.**
 - *Olival, pass 3 onto 4* (the round: 133 m, "16 m the wrong way, then 85 m across worked
@@ -669,6 +693,55 @@ over on the wrong stretch, a stretch turned off within 5 m left unworked), none 
 the present builder removed (`YouTurnCreationService`, `PassEnds`, `PassSeatWall`, `TurnLanding`,
 the landing checks in the pathing service) with the tests listed in 1.8; `Docs/UTURN.md` written
 again as the planner's rules.
+
+*The switch, built (2026-12-12; the maintainer: the planner is the default and the old turn system hidden).* The
+switch is turned round: the planner makes the turns, and `AGOPENWEB_FEATURES=oldturn` (`SwitchedFeature.OldUTurn`,
+not in `all`) is the way back until the present builder is removed; `planner` in the list is ignored. The page
+hides the old method's settings (turn style, Smoothing: `fs-oldturn`) and shows the planner's, and the U-turn
+indicator draws one glyph. `system_info.txt` of a bug report says which method runs. Found on the way: a profile
+that still held K-turn ended a planner turn when the tractor reversed in it (the follower's K-turn rule), and the
+test of backing up mid-turn had held nothing since turns are straightened (no turn crossed its own line, so it
+was inconclusive). A planner turn now has no style, and the test takes any turn, with each saved style.
+
+*The first harness round with the planner (2026-12-12).* The scenario rigs each list their own services and none
+had the planner: it is registered in all eleven as in `BackendServices`. The field jobs then found, each held by a
+test that failed before:
+- *The planner was made again after every turn.* The app gives the cycle the headland line with every sync of the
+  guidance state, the cycle kept a new copy each time, and the link compares the headland by reference. With the
+  planner went the passes driven; J1 (Olival, 17 passes) made 37 turns over the same ground until its time ran
+  out. The cycle keeps its list when the same line is given again.
+- *With a headland the map never said a pass was worked.* A stretch runs to the turn line, through the headland,
+  where the sections are off: 14 m at each end of every pass on a 16 m headland, more than the landing room. So
+  only this planner's own driving counted, against the rule of 2.3a (ground worked by hand and in an earlier
+  session counts). A stretch's worked part is what lies inside the headland line (`ITurnPlanner.WorkedPart`,
+  found as the planner is made, off the cycle), and what may be left is the landing room or half of that part.
+- *The Extension* (the landing room) was not among what the link compares: changed, the old room stayed until
+  something else changed.
+- *The planner was kept after the field closed* (the working day: the heap). The service kept the last planner
+  made, to hand its distances to the next; with no inputs there is no next.
+- *The planners with one setting changed* (for the hints at an end with no turn) each worked out the field's
+  distances again: they share the planner's.
+
+*Rounds 2 to 6 (2026-12-12), and what was settled with the maintainer.* The last round, the planner against
+`develop`: 15 new findings, all in the job harnesses; the eleven harnesses with no U-turn unchanged; the old
+method's "field left" at the end of a job (6.3 to 63.8 % of the field) gone in four.
+- *With nothing to turn onto, the field is done.* The order ended with "ground left" where what was left was
+  pieces of a pass further off than they are long, or too short to land on, at the end of some twenty jobs. The
+  planner ends as it always does, "End of field reached"; the operator is not told of the pieces (talk of little
+  pieces only confuses). On Baetas with a 7.98 m drill that is 4 % of the field.
+- *A turn that lands inside the cultivated area is a limit, not a fault.* At a slanted or stepped end the turn
+  leaves its pass early and lands further along the next one; with a headland that can be inside the worked
+  ground, and the implement is still coming onto its line for the first metres (Olival, one or two turns in a
+  field; up to 4.9 m beside the pass at the hand-back with a trailed mower). How fast it settles is the
+  steering's, not the turn's. Not changed: perfect is not to be the enemy of good. It goes on the limits page.
+- *The heap over the day was not growth.* The coverage map keeps its arrays after a field is closed; the reading
+  is the size of the field closed last, and the two sides of the round ended in different fields. The table of
+  turns fills while the tractor stands, to an end (15.6 MB on Tapada da Casa at 3 m), and goes with the field.
+- *What is left is the harness's model* (issue #1077): its operator stops the job at the first turn refused,
+  where the planner's rule is that the field gets worked; it runs 50 times faster than the planner's clock; and
+  some of its measures fit the method before (a turn's late end, the exit at the hand-back).
+- *Open:* AutoSteer off and on half way round a turn (the tractor goes back onto the pass it left and drives it
+  again), and the one spot of double spraying on four Olival jobs, which the harness does not place.
 
 **Phase 2 is done when**
 - a full harness round, the planner on against `develop`, has no new finding, and the findings of
