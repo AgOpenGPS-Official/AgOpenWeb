@@ -85,9 +85,15 @@ public static partial class RemoteServerWiring
                         });
                     }
 
+                    var commandStore = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
+                            // Whatever a command writes to the store is held to the settings' rules
+                            // (SettingRules, #1098): a value refused is said to the operator, and the
+                            // setting keeps its value. config.set answers for its own (below).
+                            using var sent = AgOpenWeb.Models.Configuration.SettingSource.Command(commandStore, cmd,
+                                refused => vm.ReportFailure(string.Join(". ", refused.Select(r => r.Reason))));
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
@@ -650,12 +656,15 @@ public static partial class RemoteServerWiring
                                     wizardActive = false;
                                     return;
                                 case "wizard.hw": // arg = hardware level 0/1/2
-                                    SetWizardProp(vm.SteerWizardViewModel, "HardwareLevel", arg);
+                                    SetWizardProp(services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+                                        vm.SteerWizardViewModel, "HardwareLevel", arg);
                                     return;
                                 case "wizard.set": // arg = "Property:value" on the current step
                                 {
                                     var wi = arg.IndexOf(':');
-                                    if (wi > 0) SetWizardProp(vm.SteerWizardViewModel, arg[..wi], arg[(wi + 1)..]);
+                                    if (wi > 0 && SetWizardProp(services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+                                            vm.SteerWizardViewModel, arg[..wi], arg[(wi + 1)..]) is { } wizardRefused)
+                                        vm.ReportFailure(wizardRefused); // the field keeps its value
                                     return;
                                 }
                                 case "wizard.action": // arg = command base name on the current step
@@ -929,6 +938,9 @@ public static partial class RemoteServerWiring
 
                     // Refusals and failures (#109): shown as a short notification on the web.
                     vm.FailureReported += msg => server.ShowToast(msg);
+                    // A file's settings the store refused (a profile, appsettings.json): told once,
+                    // to the first screen when none is connected yet (#1098).
+                    services.GetRequiredService<AgOpenWeb.Services.SettingRefusalReporter>().Tell(server.ShowToastOrHold);
                     vm.NtripNoticeReported += msg => server.ShowToast(msg);
 
                     // AiO board messages (PGN 221), when "AiO Board Msgs" is on (#110).

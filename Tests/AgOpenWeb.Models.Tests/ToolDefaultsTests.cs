@@ -40,29 +40,35 @@ public class ToolDefaultsTests
     public void A_section_width_that_is_no_number_is_not_taken()
     {
         // The implement's width, the pass spacing and each section's place are sums of these.
-        // The default width takes its place: a profile loaded with "NaN" for a section does not
-        // keep the last tool's width there.
-        var tool = new ToolConfig { DefaultSectionWidth = 250 };
+        var store = new ConfigurationStore();
+        var tool = store.Tool;
         tool.SetSectionWidth(0, 300);
         tool.SetSectionWidth(1, 300);
 
-        tool.SetSectionWidth(0, double.NaN);
-        tool.SetSectionWidth(1, double.PositiveInfinity);
+        using (var file = SettingSource.File(store, "test"))
+        {
+            tool.SetSectionWidth(0, double.NaN);
+            tool.SetSectionWidth(1, double.PositiveInfinity);
+            tool.SetAllSectionWidths(double.NaN);
+            Assert.That(file.Refused, Has.Count.EqualTo(3));
+        }
 
-        Assert.That(tool.GetSectionWidth(0), Is.EqualTo(250));
-        Assert.That(tool.GetSectionWidth(1), Is.EqualTo(250));
+        Assert.That(tool.GetSectionWidth(0), Is.EqualTo(300));
+        Assert.That(tool.GetSectionWidth(1), Is.EqualTo(300));
+        Assert.That(tool.GetSectionWidth(2), Is.EqualTo(ToolConfig.InitialSectionWidthCm));
     }
 
     [Test]
-    public void A_default_section_width_that_is_no_number_is_the_initial_one()
+    public void A_default_section_width_that_is_no_number_is_not_taken()
     {
-        var tool = new ToolConfig { DefaultSectionWidth = 250 };
+        var store = new ConfigurationStore();
+        store.Tool.DefaultSectionWidth = 250;
 
-        tool.DefaultSectionWidth = double.NaN;
-        Assert.That(tool.DefaultSectionWidth, Is.EqualTo(ToolConfig.InitialSectionWidthCm), "not the last tool's 250");
-
-        tool.SetAllSectionWidths(double.NaN);
-        Assert.That(tool.GetSectionWidth(0), Is.EqualTo(ToolConfig.InitialSectionWidthCm));
-        Assert.That(tool.GetSectionWidth(ToolConfig.MaxSections - 1), Is.EqualTo(ToolConfig.InitialSectionWidthCm));
+        using (var file = SettingSource.File(store, "test"))
+        {
+            store.Tool.DefaultSectionWidth = double.NaN;
+            Assert.That(file.Refused, Has.Count.EqualTo(1));
+        }
+        Assert.That(store.Tool.DefaultSectionWidth, Is.EqualTo(250));
     }
 }

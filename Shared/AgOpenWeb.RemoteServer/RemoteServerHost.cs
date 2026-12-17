@@ -64,6 +64,23 @@ public sealed class RemoteServerHost
     public void ShowToast(string message)
         => _ = _ws?.BroadcastAsync(WireCodec.EncodeToast(message));
 
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _heldToasts = new();
+
+    /// <summary>As <see cref="ShowToast"/>, but kept for the first screen that connects when none
+    /// is (a profile with a refused setting read at startup, #1098): the operator is told once.</summary>
+    public void ShowToastOrHold(string message)
+    {
+        if (ClientCount > 0) ShowToast(message);
+        else _heldToasts.Enqueue(message);
+    }
+
+    private IReadOnlyList<byte[]> TakeHeldToasts()
+    {
+        var frames = new List<byte[]>();
+        while (_heldToasts.TryDequeue(out var message)) frames.Add(WireCodec.EncodeToast(message));
+        return frames;
+    }
+
     /// <summary>List the Import folder for the pickers, in the background (<c>import.scan</c>);
     /// a new listing goes out in the next FieldOps frame.</summary>
     public void RequestImportScan() => _broadcaster?.Projector.ImportScan.Request();
@@ -352,6 +369,7 @@ public sealed class RemoteServerHost
         _broadcaster.WizardProvider = _wizardProvider;
         _broadcaster.PromptProvider = _promptProvider;
         _broadcaster.VtSeedProvider = _vtSeedProvider;
+        _broadcaster.HeldToastsProvider = TakeHeldToasts;
         _broadcaster.VtFramesProvider = _vtFramesProvider;
         _broadcaster.RecordedPathProvider = _recordedPathProvider;
         _broadcaster.BoundaryProvider = _boundaryProvider;

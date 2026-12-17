@@ -57,7 +57,8 @@ public static class AgOpenGpsProfileImport
     /// <param name="vehiclesDirectory">Where vehicle profiles are written.</param>
     /// <param name="tools">The tool profile service the implements are saved with.</param>
     /// <param name="saveAutoSteer">Writes a vehicle's AutoSteer settings beside its profile.</param>
-    public static AgOpenGpsImport Run(string dataRoot, string vehiclesDirectory, IToolProfileService tools, Action<string, AutoSteerConfig> saveAutoSteer)
+    public static AgOpenGpsImport Run(string dataRoot, string vehiclesDirectory, IToolProfileService tools,
+        Action<string, AutoSteerConfig> saveAutoSteer, ConfigurationStore? reportTo = null)
     {
         var vehicleFiles = XmlFilesNewestFirst(Path.Combine(dataRoot, VehicleProfilesFolder));
         var toolFiles = XmlFilesNewestFirst(Path.Combine(dataRoot, ToolProfilesFolder));
@@ -99,6 +100,7 @@ public static class AgOpenGpsProfileImport
             try
             {
                 var store = new ConfigurationStore();
+                reportTo?.ReportRefusalsOf(store); // a refused value keeps the default
                 AgOpenGpsSettings.ApplyToStore(Merge(environment, fromImplements, own), name, file, store);
                 VehicleProfileJsonService.Save(vehiclesDirectory, name, store);
                 saveAutoSteer(name, store.AutoSteer);
@@ -129,6 +131,7 @@ public static class AgOpenGpsProfileImport
                 var tractorHitches = new Dictionary<string, string>();
                 foreach (var key in new[] { AgOpenGpsSettings.ThreePointHitchKey, AgOpenGpsSettings.FrontHitchKey })
                     if (hitches.TryGetValue(key, out var h)) tractorHitches[key] = h;
+                reportTo?.ReportRefusalsOf(store);
                 AgOpenGpsSettings.ApplyToStore(Merge(environment, tractorHitches, own), name, file, store);
                 tools.Save(name, store);
             }

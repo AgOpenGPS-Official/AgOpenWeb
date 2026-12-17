@@ -377,32 +377,23 @@ public class TramLineTests
     // ---------------------------------------------------------------
 
     [Test]
-    public void TramConfig_StartPass_ClampsToZero()
+    public void TramConfig_values_out_of_range_are_refused_and_the_ones_before_kept()
     {
-        var config = new TramConfig();
-        config.StartPass = -5;
+        // Held to their rules by the store, not clamped (SettingRules, #1098).
+        var store = new ConfigurationStore();
+        var config = store.Tram;
+        using (var sent = SettingSource.Command(store, "test"))
+        {
+            config.StartPass = -5;
+            config.Passes = 0;
+            config.Alpha = 1.5;
+            config.Alpha = -0.5;
+            Assert.That(sent.Refused, Has.Count.EqualTo(4));
+        }
 
         Assert.That(config.StartPass, Is.EqualTo(0));
-    }
-
-    [Test]
-    public void TramConfig_Passes_ClampsToOne()
-    {
-        var config = new TramConfig();
-        config.Passes = 0;
-
-        Assert.That(config.Passes, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void TramConfig_Alpha_ClampsToRange()
-    {
-        var config = new TramConfig();
-        config.Alpha = 1.5;
-        Assert.That(config.Alpha, Is.EqualTo(1.0));
-
-        config.Alpha = -0.5;
-        Assert.That(config.Alpha, Is.EqualTo(0.0));
+        Assert.That(config.Passes, Is.EqualTo(3));
+        Assert.That(config.Alpha, Is.EqualTo(0.8));
     }
 
     // ---------------------------------------------------------------

@@ -60,6 +60,9 @@ public sealed class MapBroadcaster : IAsyncDisposable
     /// <summary>The VT card's frames for a new client (see RemoteServerHost).</summary>
     public Func<IReadOnlyList<byte[]>>? VtSeedProvider { get; set; }
 
+    /// <summary>Toasts raised while no screen was connected, drained by the first that does (RemoteServerHost.ShowToastOrHold).</summary>
+    public Func<IReadOnlyList<byte[]>>? HeldToastsProvider { get; set; }
+
     /// <summary>The VT card's frames since the last tick, drained (see RemoteServerHost).</summary>
     public Func<IReadOnlyList<byte[]>?>? VtFramesProvider { get; set; }
     private PromptDto _lastPrompt = PromptDto.None;
@@ -118,6 +121,8 @@ public sealed class MapBroadcaster : IAsyncDisposable
         };
         if (VtSeedProvider?.Invoke() is { } vt)
             frames.AddRange(vt);
+        if (HeldToastsProvider?.Invoke() is { } held)
+            frames.AddRange(held);
         if (ViewPrefsProvider?.Invoke() is { } vp)
             frames.Add(WireCodec.EncodeViewPrefs(vp.Pitch, vp.Zoom, vp.CameraMode));
         // A screen that comes back (its link dropped) with the wizard on it: the host closed it.

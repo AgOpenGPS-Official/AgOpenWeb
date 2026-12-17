@@ -45,11 +45,12 @@ public static partial class RemoteServerWiring
         return true;
     }
 
-    // config.set as the web client sends it, with the Vehicle & Tool values no machine has
-    // refused (VehicleToolLimits: a negative wheelbase steers away from the line, an overlap as
-    // wide as the implement puts every pass on one line). Returns why a value was refused, or
-    // what the app changed on its own, for the operator; null when it was simply applied.
-    private static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
+    // config.set as the web client sends it, or any other sender: the store refuses a value no
+    // setting takes (SettingRules, #1098), and VehicleToolLimits first checks the rules between
+    // settings (an overlap as wide as the implement puts every pass on one line) and says why in
+    // the operator's units. Returns why a value was refused, or what the app changed on its own,
+    // for the operator; null when it was simply applied.
+    internal static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
         AgOpenWeb.Services.Interfaces.IConfigurationService cfg, string key, string val)
     {
         if (AgOpenWeb.Models.Configuration.VehicleToolLimits.Check(key, val, store) is { } refused)
@@ -59,7 +60,12 @@ public static partial class RemoteServerWiring
         bool harvester = store.Vehicle.Type == AgOpenWeb.Models.VehicleType.Harvester;
         bool wasFront = tool.IsToolFrontFixed;
 
-        ApplyConfigSet(store, cfg, key, val);
+        using (var sent = AgOpenWeb.Models.Configuration.SettingSource.Command(store, "config.set|" + key))
+        {
+            ApplyConfigSet(store, cfg, key, val);
+            if (sent.Refused.Count > 0)
+                return string.Join(". ", sent.Refused.Select(r => r.Reason));
+        }
 
         if (AgOpenWeb.Models.Configuration.VehicleToolLimits.ApplySectionTiming(key, store) is { } timing)
             return timing;
@@ -211,7 +217,7 @@ public static partial class RemoteServerWiring
             case "tram.passes": if (I(out var tp)) gd.TramPasses = tp; return;
             case "tram.display": gd.TramDisplay = B(); return;
             case "tram.line": if (I(out var tl)) gd.TramLine = tl; return;
-            case "tram.width": if (D(out var tw) && tw > 0) store.Tram.TramWidth = tw; return; // m (#110)
+            case "tram.width": if (D(out var tw)) store.Tram.TramWidth = tw; return; // m (#110)
             case "tram.outerInverted": store.Tram.IsOuterInverted = B(); return; // AgOpenGPS "Override" (#451)
             // --- Machine Control (ConfigStore.Machine) ---
             case "machine.hydraulicLiftEnabled": mch.HydraulicLiftEnabled = B(); return;
@@ -270,7 +276,7 @@ public static partial class RemoteServerWiring
             case "autosteer.deadzoneDelay": if (I(out var a10)) { ast.DeadzoneDelay = a10; store.MarkChanged(); } return;
             case "autosteer.speedFactor": if (D(out var a11)) { gd.GoalPointLookAheadMult = a11; store.MarkChanged(); } return;
             // Acquire factor lives with the other Pure Pursuit tuning (#99, #110).
-            case "autosteer.acquireFactor": if (D(out var a12)) { gd.GoalPointAcquireFactor = Math.Clamp(a12, 0.2, 3.0); store.MarkChanged(); } return;
+            case "autosteer.acquireFactor": if (D(out var a12)) { gd.GoalPointAcquireFactor = a12; store.MarkChanged(); } return;
             // Tab 4 — Gain / PWM
             case "autosteer.proportionalGain": if (I(out var a13)) { ast.ProportionalGain = a13; store.MarkChanged(); } return;
             case "autosteer.maxPwm": if (I(out var a14)) { ast.MaxPwm = a14; store.MarkChanged(); } return;
@@ -298,9 +304,9 @@ public static partial class RemoteServerWiring
             case "autosteer.steerInReverse": ast.SteerInReverse = B(); store.MarkChanged(); return;
             // Tab 8 — Speed Limits
             case "autosteer.manualTurnsEnabled": ast.ManualTurnsEnabled = B(); store.MarkChanged(); return;
-            case "autosteer.manualTurnsSpeed": if (D(out var a25)) { ast.ManualTurnsSpeed = Math.Clamp(a25, 0, 20); store.MarkChanged(); } return; // km/h, AgOpenGPS range (#112)
-            case "autosteer.minSteerSpeed": if (D(out var a26)) { ast.MinSteerSpeed = Math.Clamp(a26, 0, 10); store.MarkChanged(); } return; // km/h, AgOpenGPS range (#112)
-            case "autosteer.maxSteerSpeed": if (D(out var a27)) { ast.MaxSteerSpeed = Math.Clamp(a27, 0, 50); store.MarkChanged(); } return; // km/h, AgOpenGPS range (#112)
+            case "autosteer.manualTurnsSpeed": if (D(out var a25)) { ast.ManualTurnsSpeed = a25; store.MarkChanged(); } return; // km/h
+            case "autosteer.minSteerSpeed": if (D(out var a26)) { ast.MinSteerSpeed = a26; store.MarkChanged(); } return; // km/h
+            case "autosteer.maxSteerSpeed": if (D(out var a27)) { ast.MaxSteerSpeed = a27; store.MarkChanged(); } return; // km/h
             // Tab 9 — Display. Nothing here goes to the steer module, so each is saved at once,
             // as AgOpenGPS does; Send+Save is for the steering settings (#479).
             case "autosteer.lineWidth": if (I(out var a28)) { ast.LineWidth = a28; cfg.SaveAutoSteerDisplaySettings(); } return;
@@ -325,13 +331,16 @@ public static partial class RemoteServerWiring
     }
 
     // Set a property on the wizard's current step by name (generic — covers every
-    // step's editable fields without a per-step switch). Converts to the target type.
-    private static void SetWizardProp(
+    // step's editable fields without a per-step switch). Converts to the target type. A number
+    // is held to the rule of the setting the field goes to ([SettingOf], SettingRules) when it
+    // is typed, as config.set is, and a field of no setting takes only a finite number (#1098).
+    // Returns why a value was refused, for the operator; null when it was taken.
+    internal static string? SetWizardProp(AgOpenWeb.Models.Configuration.ConfigurationStore store,
         AgOpenWeb.ViewModels.Wizards.SteerWizard.SteerWizardViewModel? w, string name, string val)
     {
         var step = w?.CurrentStep;
         var p = step?.GetType().GetProperty(name);
-        if (step == null || p == null || !p.CanWrite) return;
+        if (step == null || p == null || !p.CanWrite) return null;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         var t = System.Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
         object? conv = null;
@@ -343,8 +352,20 @@ public static partial class RemoteServerWiring
             else if (t.IsEnum) { if (int.TryParse(val, out var e)) conv = System.Enum.ToObject(t, e); }
             else if (t == typeof(string)) conv = val;
         }
-        catch { return; }
+        catch { return null; }
+        if (conv is double or int)
+        {
+            double number = System.Convert.ToDouble(conv, inv);
+            var of = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<AgOpenWeb.Models.Configuration.SettingOfAttribute>(p);
+            if (of?.Rule is { } rule)
+            {
+                if (AgOpenWeb.Models.Configuration.SettingRules.Why(rule, number, store.IsMetric) is { } why) return why;
+            }
+            else if (!double.IsFinite(number))
+                return name + " must be a number";
+        }
         if (conv != null) p.SetValue(step, conv);
+        return null;
     }
 
     // Invoke a named command on the wizard's current step (e.g. "ZeroWas" → ZeroWasCommand).

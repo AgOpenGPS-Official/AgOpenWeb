@@ -218,7 +218,7 @@ public class YouTurnTriggerOnPathTests
     [Test]
     public void PlannerPathBeginningInsideTheHeadland_IsDrivenNotDropped()
     {
-        var (sm, ctxAt) = BuildPlannerBench(turnLineInset: 30.0, legLength: 2.0);
+        var (sm, ctxAt) = BuildPlannerBench(turnLineInset: 30.0, legLength: 3.0); // the shortest extension the setting takes
         var guidance = new GuidanceWorkingState();
         var turn = new YouTurnWorkingState { IsEnabled = true };
 

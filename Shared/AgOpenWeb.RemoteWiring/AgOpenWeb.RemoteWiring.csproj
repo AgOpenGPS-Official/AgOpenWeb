@@ -22,4 +22,9 @@
     <ProjectReference Include="..\AgOpenWeb.RemoteServer\AgOpenWeb.RemoteServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- config.set and the wizard's edits held to the settings' rules (SettingRefusalCommandTests) -->
+    <InternalsVisibleTo Include="AgOpenWeb.ViewModels.Tests" />
+  </ItemGroup>
+
 </Project>

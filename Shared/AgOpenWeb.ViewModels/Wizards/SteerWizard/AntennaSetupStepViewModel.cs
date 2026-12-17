@@ -10,6 +10,7 @@ using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -28,6 +29,7 @@ public class AntennaSetupStepViewModel : WizardStepViewModel
 
     private double _antennaPivot;
     /// <summary>Distance from antenna to rear axle. Positive = ahead of axle.</summary>
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.AntennaPivot))]
     public double AntennaPivot
     {
         get => _antennaPivot;
@@ -36,6 +38,7 @@ public class AntennaSetupStepViewModel : WizardStepViewModel
 
     private double _antennaHeight;
     /// <summary>Height of antenna above ground (meters).</summary>
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.AntennaHeight))]
     public double AntennaHeight
     {
         get => _antennaHeight;
@@ -44,6 +47,7 @@ public class AntennaSetupStepViewModel : WizardStepViewModel
 
     private double _antennaOffset;
     /// <summary>Lateral offset from centerline. Positive = right.</summary>
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.AntennaOffset))]
     public double AntennaOffset
     {
         get => _antennaOffset;

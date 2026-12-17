@@ -42,7 +42,7 @@ public enum PinFunction
 /// Machine module and relay configuration.
 /// Controls hydraulic lift timing and pin assignments.
 /// </summary>
-public class MachineConfig : ObservableObject
+public class MachineConfig : SettingsObject
 {
     // Hydraulic Lift Settings
     private bool _hydraulicLiftEnabled;
@@ -56,21 +56,21 @@ public class MachineConfig : ObservableObject
     public int RaiseTime
     {
         get => _raiseTime;
-        set => SetProperty(ref _raiseTime, value);
+        set => Set(ref _raiseTime, value);
     }
 
     private double _lookAhead = 2.0;
     public double LookAhead
     {
         get => _lookAhead;
-        set => SetProperty(ref _lookAhead, value);
+        set => Set(ref _lookAhead, value);
     }
 
     private int _lowerTime = 2;
     public int LowerTime
     {
         get => _lowerTime;
-        set => SetProperty(ref _lowerTime, value);
+        set => Set(ref _lowerTime, value);
     }
 
     private bool _invertRelay;
@@ -85,28 +85,28 @@ public class MachineConfig : ObservableObject
     public int User1Value
     {
         get => _user1Value;
-        set => SetProperty(ref _user1Value, value);
+        set => Set(ref _user1Value, value);
     }
 
     private int _user2Value = 2;
     public int User2Value
     {
         get => _user2Value;
-        set => SetProperty(ref _user2Value, value);
+        set => Set(ref _user2Value, value);
     }
 
     private int _user3Value = 3;
     public int User3Value
     {
         get => _user3Value;
-        set => SetProperty(ref _user3Value, value);
+        set => Set(ref _user3Value, value);
     }
 
     private int _user4Value = 4;
     public int User4Value
     {
         get => _user4Value;
-        set => SetProperty(ref _user4Value, value);
+        set => Set(ref _user4Value, value);
     }
 
     // Pin Assignments (24 pins)
@@ -125,7 +125,7 @@ public class MachineConfig : ObservableObject
     public PinFunction[] PinAssignments
     {
         get => _pinAssignments;
-        set => SetProperty(ref _pinAssignments, value);
+        set => Set(ref _pinAssignments, value);
     }
 
     /// <summary>
@@ -139,7 +139,7 @@ public class MachineConfig : ObservableObject
 
     public void SetPinAssignment(int pinIndex, PinFunction function)
     {
-        if (pinIndex < 0 || pinIndex >= 24) return;
+        if (pinIndex < 0 || pinIndex >= 24 || !Good(nameof(PinAssignments), (int)function)) return;
         var newAssignments = (PinFunction[])_pinAssignments.Clone();
         newAssignments[pinIndex] = function;
         PinAssignments = newAssignments;

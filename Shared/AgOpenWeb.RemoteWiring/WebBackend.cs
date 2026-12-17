@@ -159,6 +159,9 @@ public sealed class WebBackend
     /// here, where they are built, not by casts in the view model.</summary>
     public static void WireCrossServices(IServiceProvider sp)
     {
+        // Listening to the store before anything reads a file into it (the view model's start
+        // loads the profiles): a value refused at startup is logged and told (#1098).
+        sp.GetRequiredService<Services.SettingRefusalReporter>();
         var udp = sp.GetRequiredService<IUdpCommunicationService>() as UdpCommunicationService;
         udp?.SetAutoSteerService(sp.GetRequiredService<IAutoSteerService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetTramLineService(sp.GetRequiredService<ITramLineService>());

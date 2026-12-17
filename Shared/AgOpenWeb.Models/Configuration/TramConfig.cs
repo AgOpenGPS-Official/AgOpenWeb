@@ -12,7 +12,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Tram line configuration for controlled traffic farming (CTF).
 /// Tram lines are permanent wheel tracks to reduce soil compaction.
 /// </summary>
-public class TramConfig : ObservableObject
+public class TramConfig : SettingsObject
 {
     /// <summary>
     /// Width between tram passes in meters (typically 2x or 3x tool width)
@@ -21,7 +21,7 @@ public class TramConfig : ObservableObject
     public double TramWidth
     {
         get => _tramWidth;
-        set => SetProperty(ref _tramWidth, value);
+        set => Set(ref _tramWidth, value);
     }
 
     /// <summary>
@@ -31,7 +31,7 @@ public class TramConfig : ObservableObject
     public int Passes
     {
         get => _passes;
-        set => SetProperty(ref _passes, System.Math.Max(1, value));
+        set => Set(ref _passes, value);
     }
 
     /// <summary>
@@ -41,7 +41,7 @@ public class TramConfig : ObservableObject
     public TramDisplayMode DisplayMode
     {
         get => _displayMode;
-        set => SetProperty(ref _displayMode, value);
+        set => Set(ref _displayMode, value);
     }
 
     /// <summary>
@@ -51,7 +51,7 @@ public class TramConfig : ObservableObject
     public double Alpha
     {
         get => _alpha;
-        set => SetProperty(ref _alpha, System.Math.Clamp(value, 0.0, 1.0));
+        set => Set(ref _alpha, value);
     }
 
     /// <summary>
@@ -81,7 +81,7 @@ public class TramConfig : ObservableObject
     public int CurrentPass
     {
         get => _currentPass;
-        set => SetProperty(ref _currentPass, value);
+        set => Set(ref _currentPass, value);
     }
 
     /// <summary>
@@ -92,7 +92,7 @@ public class TramConfig : ObservableObject
     public int StartPass
     {
         get => _startPass;
-        set => SetProperty(ref _startPass, System.Math.Max(0, value));
+        set => Set(ref _startPass, value);
     }
 
     /// <summary>

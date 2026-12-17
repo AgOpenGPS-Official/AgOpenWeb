@@ -180,9 +180,6 @@ public class PassEndRigFitsTests
     // the implement's end 0.75 m to the right.
     [TestCase(1.5, 1.0, 1.9, true, 1.95, 0.75)]
     [TestCase(1.5, 1.0, 1.9, false, 0.95, 1.75)]
-    [TestCase(3.0, 0.0, double.NaN, true, 1.5, 1.5)]   // a measure that is no number counts as 0
-    [TestCase(3.0, double.NaN, 1.9, false, 1.5, 1.5)]
-    [TestCase(0.5, 0.0, -1.9, true, 0.25, 0.25)]       // a track below 0 counts for nothing
     public void How_far_the_rig_reaches_either_side_of_the_line(double toolWidth, double toolOffset, double trackWidth,
         bool onToolLine, double left, double right)
     {

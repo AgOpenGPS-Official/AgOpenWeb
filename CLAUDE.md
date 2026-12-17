@@ -293,6 +293,17 @@ It is a partial class split by domain:
 `ConfigurationStore` is a reactive singleton holding all runtime configuration (vehicle, tool, guidance, hotkeys, etc.). It syncs to/from `AppSettings` JSON via `ConfigurationService`.
 A new service takes it (and `ApplicationState`) by injection; `ConfigurationStore.Instance` is only for the code that already uses it.
 
+**The store checks every value it is given, whoever sends it** (#1098): the page is not a security
+boundary (a remixed UI, a hand-edited file or a bug can send anything). Each setting has one rule in
+`SettingRules` (finite, range, whole, choices); every setter calls `Set` (`SettingsObject`), and a value
+that is not good is refused: the setting keeps its value, nothing is clamped. Where it came from decides
+who is told (`SettingSource`): a file reader opens `SettingSource.File` (the operator gets one toast per
+file, `SettingRefusalReporter`, and the log), a web command is answered (every command runs in a
+`SettingSource.Command`), and the app's own code is a bug (logged; a debug build throws). A new setting
+needs its rule (`SettingRefusalTests` fails without one); a field edited before it reaches the store (a
+wizard step's) names its setting with `[SettingOf]`. Rules between two settings (overlap narrower than the
+implement) are `VehicleToolLimits`'s, for the operator's edits and before AutoSteer engages.
+
 ```csharp
 ConfigStore.Vehicle.AntennaHeight    // Vehicle config
 ConfigStore.Tool.ToolWidth           // Tool/implement config
