@@ -756,6 +756,18 @@ public class AutoSteerService : IAutoSteerService
 
     public void SetSectionBits(ulong sectionBits) => _state.SectionStates = sectionBits;
 
+    // How fast the implement's tips go, in tenths of m/s as PGN 229 carries them (bytes 13 and 14): the left
+    // tip (the left edge of section 1) in the low byte, the right tip (the right edge of the last section) in the high
+    // byte. Written by the control tick in one write and read once, so a PGN 229 built on another thread (the GPS
+    // cycle's loopback copy) never pairs one tick's left tip with another's right. Kept out of _state: a receiver's
+    // sentence parsed aside while the simulator is the source copies _state and puts the copy back whole, which put
+    // back the pair from before a tick written in between.
+    private volatile ushort _toolTipSpeedTenths;
+
+    /// <inheritdoc/>
+    public void SetToolTipSpeeds(double leftMps, double rightMps)
+        => _toolTipSpeedTenths = (ushort)(PgnBuilder.TipSpeedTenths(leftMps) | PgnBuilder.TipSpeedTenths(rightMps) << 8);
+
     /// <summary>
     /// Set the current track for guidance.
     /// Called by MainViewModel when active track changes.
@@ -1065,7 +1077,7 @@ public class AutoSteerService : IAutoSteerService
         // reads the sections from 229 only, so with 16 sections or fewer it got none and an
         // ISOBUS implement never followed AgOpenWeb (#696's harness). The AiO machine
         // firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254.
-        var sections64Pgn = PgnBuilder.BuildSection64Pgn(ref _state);
+        var sections64Pgn = PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths);
         _udpService.SendToModules(sections64Pgn);
     }
 
@@ -1122,7 +1134,7 @@ public class AutoSteerService : IAutoSteerService
         if (hasActiveField)
         {
             _udpService.SendToLoopback(BuildMachinePgn());
-            _udpService.SendToLoopback(PgnBuilder.BuildSection64Pgn(ref _state));
+            _udpService.SendToLoopback(PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths));
         }
     }
 
