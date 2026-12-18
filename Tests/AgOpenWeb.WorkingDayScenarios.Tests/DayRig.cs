@@ -127,6 +127,7 @@ public sealed class DayRig : IAsyncDisposable
         // the loop itself: the rig registers its capturing wrapper as IUiDispatcher, which
         // WebBackend's type test would not find.
         hostLoop.Logger = sp.GetService<ILoggerFactory>()?.CreateLogger("HostLoop");
+        sp.GetRequiredService<AgOpenWeb.Services.SettingRefusalReporter>(); // listening before the first file is read (#1098)
         sp.GetRequiredService<ISettingsService>().Load();
         var configService = sp.GetRequiredService<IConfigurationService>();
         configService.LoadAppSettings();
@@ -326,6 +327,7 @@ public sealed class DayRig : IAsyncDisposable
         services.AddSingleton<IToolProfileService, ToolProfileService>();
         services.AddSingleton<INtripProfileService, NtripProfileService>();
         services.AddSingleton<IConfigurationService, ConfigurationService>();
+        services.AddSingleton<AgOpenWeb.Services.SettingRefusalReporter>(); // what the store refuses (#1098)
         services.AddSingleton<IElevationLogService, ElevationLogService>();
         services.AddSingleton<AgOpenWeb.Models.Pipeline.IPipelineIntents, PipelineIntents>();
         services.AddSingleton<IGpsHeadingFusionService, GpsHeadingFusionService>();
