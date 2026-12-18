@@ -44,43 +44,46 @@ public class SteerWizardLiveValuesTests
 
     private static Task NextAsync(SteerWizardViewModel w) => ((IAsyncRelayCommand)w.NextCommand).ExecuteAsync(null);
 
+    // config.set as the web sends it: the store refuses a value no setting takes (#1098), whatever the step checks.
+    private static string? ConfigSet(Action write)
+    {
+        using var sent = SettingSource.Command(Store, "config.set");
+        write();
+        return sent.Refused.SingleOrDefault()?.Reason;
+    }
+
     [Test]
-    public async Task A_wheelbase_typed_in_as_0_is_refused()
+    public void A_wheelbase_typed_in_as_0_is_refused()
     {
         var w = Wizard();
-        var dims = GoTo<VehicleDimensionsStepViewModel>(w);
+        GoTo<VehicleDimensionsStepViewModel>(w);
 
-        Store.Vehicle.Wheelbase = 0; // config.set|vehicle.wheelbase:0
-        await NextAsync(w);
-
-        Assert.That(w.CurrentStep, Is.SameAs(dims));
-        Assert.That(dims.ValidationMessage, Does.Contain("Wheelbase"));
+        Assert.That(ConfigSet(() => Store.Vehicle.Wheelbase = 0), Is.EqualTo("Wheelbase must be 0.5 to 20 m (not 0 m)"));
+        Assert.That(Store.Vehicle.Wheelbase, Is.EqualTo(2.5), "the one before is kept");
     }
 
     [Test]
     public async Task The_right_wheelbase_typed_after_a_wrong_one_goes_on()
     {
-        Store.Vehicle.Wheelbase = 0;
         var w = Wizard();
-        var dims = GoTo<VehicleDimensionsStepViewModel>(w); // opens with 0
+        var dims = GoTo<VehicleDimensionsStepViewModel>(w);
 
+        ConfigSet(() => Store.Vehicle.Wheelbase = 0);
         Store.Vehicle.Wheelbase = 2.88;
         await NextAsync(w);
 
         Assert.That(w.CurrentStep, Is.Not.SameAs(dims), dims.ValidationMessage);
+        Assert.That(Store.Vehicle.Wheelbase, Is.EqualTo(2.88));
     }
 
     [Test]
-    public async Task A_proportional_gain_typed_in_as_0_is_refused()
+    public void A_proportional_gain_typed_in_as_0_is_refused()
     {
         var w = Wizard();
-        var gains = GoTo<SteeringGainsStepViewModel>(w);
+        GoTo<SteeringGainsStepViewModel>(w);
 
-        Store.AutoSteer.ProportionalGain = 0;
-        await NextAsync(w);
-
-        Assert.That(w.CurrentStep, Is.SameAs(gains));
-        Assert.That(gains.ValidationMessage, Does.Contain("Proportional Gain"));
+        Assert.That(ConfigSet(() => Store.AutoSteer.ProportionalGain = 0), Is.EqualTo("Proportional gain must be 1 to 200 (not 0)"));
+        Assert.That(Store.AutoSteer.ProportionalGain, Is.EqualTo(50));
     }
 
     [Test]
@@ -98,15 +101,12 @@ public class SteerWizardLiveValuesTests
     }
 
     [Test]
-    public async Task An_antenna_height_typed_in_as_minus_1_is_refused()
+    public void An_antenna_height_typed_in_as_minus_1_is_refused()
     {
         var w = Wizard();
-        var antenna = GoTo<AntennaSetupStepViewModel>(w);
+        GoTo<AntennaSetupStepViewModel>(w);
 
-        Store.Vehicle.AntennaHeight = -1;
-        await NextAsync(w);
-
-        Assert.That(w.CurrentStep, Is.SameAs(antenna));
-        Assert.That(antenna.ValidationMessage, Does.Contain("Antenna height"));
+        Assert.That(ConfigSet(() => Store.Vehicle.AntennaHeight = -1), Is.EqualTo("Antenna height must be 0 to 10 m (not -1 m)"));
+        Assert.That(Store.Vehicle.AntennaHeight, Is.EqualTo(3.0));
     }
 }

@@ -107,22 +107,6 @@ public class SmartWasApplyTests
         _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
     }
 
-    // Counts per degree in use that are no number or infinite (a profile file read in): nothing is taken, so the
-    // calibration is still there once the scale is put right, and nothing is written, sent or saved (NaN or infinity
-    // times the offset would go into the WAS zero).
-    [TestCase(double.NaN)]
-    [TestCase(double.PositiveInfinity)]
-    public void Apply_with_a_scale_in_use_that_is_no_number_takes_nothing_and_changes_nothing(double cpd)
-    {
-        _store.AutoSteer.CountsPerDegree = cpd;
-        _vm.ApplyCommand.Execute(null);
-
-        _smartWas.DidNotReceive().TakeForApply(out Arg.Any<SmartWasSnapshot>());
-        Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(3));
-        _udp.DidNotReceive().SendToModules(Arg.Any<byte[]>());
-        _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
-    }
-
     // The set-up handed over with a scale that is no number or infinite: the WAS zero is left as it was.
     [TestCase(double.NaN)]
     [TestCase(double.PositiveInfinity)]
@@ -141,10 +125,10 @@ public class SmartWasApplyTests
     }
 
     // The module measured the angles with the counts per degree PGN 252 carries, a whole number from 1 to 255, so the
-    // correction is turned into counts by that one: a setting of 110.6 goes out as 111, one of 300 as 255.
+    // correction is turned into counts by that one: a setting of 110.6 goes out as 111.
     [TestCase(110.6, 111)]
-    [TestCase(300.0, 255)]
-    [TestCase(0.4, 1)]
+    [TestCase(255.0, 255)]
+    [TestCase(1.0, 1)]
     public void Apply_turns_the_offset_into_counts_by_the_scale_pgn_252_carries(double cpd, int sent)
     {
         _store.AutoSteer.CountsPerDegree = cpd;
@@ -158,13 +142,14 @@ public class SmartWasApplyTests
         Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(3 + 2 * sent));
     }
 
-    // A set-up handed over whose scale takes the new zero past what PGN 252 carries (a signed 16-bit number), though
-    // the one in use did not: a guard, as the take hands over only the set-up in use. The WAS zero is left as it was.
+    // A set-up handed over whose scale takes the new zero past what the setting takes (the panel's ±4000, inside what
+    // PGN 252 carries), though the one in use did not: a guard, as the take hands over only the set-up in use. The WAS
+    // zero is left as it was.
     [Test]
-    public void Apply_of_a_set_up_whose_scale_takes_the_zero_past_what_pgn_252_carries_changes_nothing()
+    public void Apply_of_a_set_up_whose_scale_takes_the_zero_past_what_the_setting_takes_changes_nothing()
     {
         _store.AutoSteer.CountsPerDegree = 1;
-        _store.AutoSteer.WasOffset = 32750;
+        _store.AutoSteer.WasOffset = 3990;
         Offer(new SmartWasSnapshot
         {
             IsCollecting = true, SampleCount = 600, Median = -1.45, RecommendedOffset = 1.45, Confidence = 80,
@@ -172,17 +157,17 @@ public class SmartWasApplyTests
         });
         _vm.ApplyCommand.Execute(null);
 
-        Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(32750));
+        Assert.That(_store.AutoSteer.WasOffset, Is.EqualTo(3990));
         _udp.DidNotReceive().SendToModules(Arg.Any<byte[]>());
         _config.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
     }
 
-    // A WAS zero so near the end of what PGN 252 carries that a valid correction could take it past: refused before
+    // A WAS zero so near the end of what the setting takes that a valid correction could take it past: refused before
     // the calibration is taken, so it is still there once the zero is put right (taken, then refused, it would be lost
     // and have to be measured again).
-    [TestCase(32700)]
-    [TestCase(-32700)]
-    public void Apply_with_a_zero_a_correction_could_take_past_what_pgn_252_carries_takes_nothing(int wasOffset)
+    [TestCase(3995)]
+    [TestCase(-3995)]
+    public void Apply_with_a_zero_a_correction_could_take_past_what_the_setting_takes_takes_nothing(int wasOffset)
     {
         _store.AutoSteer.WasOffset = wasOffset;
         _vm.ApplyCommand.Execute(null);

@@ -46,6 +46,9 @@ public sealed class WebBackend
         // Slow-work reporting on the host loop (#169) once logging is available.
         if (sp.GetService<IUiDispatcher>() is AgOpenWeb.Services.Threading.HostLoopDispatcher hostLoop)
             hostLoop.Logger = sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("HostLoop");
+        // Listening to the store before the first file is read into it: a value appsettings.json
+        // holds that the store refuses is logged and told too (#1098).
+        sp.GetRequiredService<Services.SettingRefusalReporter>();
         sp.GetRequiredService<ISettingsService>().Load();
         var configService = sp.GetRequiredService<IConfigurationService>();
         configService.LoadAppSettings();
@@ -159,6 +162,9 @@ public sealed class WebBackend
     /// here, where they are built, not by casts in the view model.</summary>
     public static void WireCrossServices(IServiceProvider sp)
     {
+        // Listening to the store before the view model's start loads the profiles (StartAsync
+        // already has it, before appsettings.json): a value refused at startup is logged and told (#1098).
+        sp.GetRequiredService<Services.SettingRefusalReporter>();
         var udp = sp.GetRequiredService<IUdpCommunicationService>() as UdpCommunicationService;
         udp?.SetAutoSteerService(sp.GetRequiredService<IAutoSteerService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetTramLineService(sp.GetRequiredService<ITramLineService>());

@@ -36,14 +36,19 @@ public class AutoSteerUnsteerableSettingsTests
     [TestCase(0.0)]
     [TestCase(-2.88)]
     [TestCase(double.NaN)]
-    public void No_engage_without_a_wheelbase(double wheelbase)
+    public void A_wheelbase_no_machine_has_never_reaches_the_store_so_AutoSteer_steers_with_the_one_before(double wheelbase)
     {
-        ConfigurationStore.Instance.Vehicle.Wheelbase = wheelbase;
+        var store = ConfigurationStore.Instance;
+        using (var sent = SettingSource.Command(store, "config.set"))
+        {
+            store.Vehicle.Wheelbase = wheelbase;
+            Assert.That(sent.Refused.Single().Reason, Does.StartWith("Wheelbase must be"));
+        }
 
         _vm.ToggleAutoSteerCommand!.Execute(null);
 
-        Assert.That(_vm.IsAutoSteerEngaged, Is.False);
-        Assert.That(_said, Does.Contain("wheelbase"));
+        Assert.That(store.Vehicle.Wheelbase, Is.EqualTo(2.5));
+        Assert.That(_vm.IsAutoSteerEngaged, Is.True);
     }
 
     [Test]
@@ -65,7 +70,7 @@ public class AutoSteerUnsteerableSettingsTests
         Assert.That(_vm.IsAutoSteerEngaged, Is.True);
 
         // A setting going bad under it does not stop the button from turning it off.
-        ConfigurationStore.Instance.Vehicle.Wheelbase = 0;
+        ConfigurationStore.Instance.Tool.Overlap = ConfigurationStore.Instance.ActualToolWidth;
         _vm.ToggleAutoSteerCommand!.Execute(null);
         Assert.That(_vm.IsAutoSteerEngaged, Is.False);
     }

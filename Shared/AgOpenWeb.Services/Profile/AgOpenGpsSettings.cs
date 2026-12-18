@@ -54,6 +54,7 @@ public static class AgOpenGpsSettings
 
     public static void ApplyToStore(IReadOnlyDictionary<string, string> settings, string profileName, string filePath, ConfigurationStore store)
     {
+        using var source = SettingSource.File(store, $"AgOpenGPS file '{Path.GetFileName(filePath)}'");
         // Vehicle config
         store.Vehicle.Name = profileName;
         store.Vehicle.Type = (VehicleType)GetInt(settings, "setVehicle_vehicleType", 0);

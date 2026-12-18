@@ -12,7 +12,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Display and UI configuration.
 /// Replaces: display parts of AppSettings, DisplaySettingsService state
 /// </summary>
-public class DisplayConfig : ObservableObject
+public class DisplayConfig : SettingsObject
 {
     // Map display
     private bool _gridVisible = true;
@@ -101,14 +101,14 @@ public class DisplayConfig : ObservableObject
     public int DayStartHour
     {
         get => _dayStartHour;
-        set => SetProperty(ref _dayStartHour, Math.Clamp(value, 0, 23));
+        set => Set(ref _dayStartHour, value);
     }
 
     private int _nightStartHour = 20;
     public int NightStartHour
     {
         get => _nightStartHour;
-        set => SetProperty(ref _nightStartHour, Math.Clamp(value, 0, 23));
+        set => Set(ref _nightStartHour, value);
     }
 
     private bool _svennArrowVisible;
@@ -180,7 +180,7 @@ public class DisplayConfig : ObservableObject
     public int ExtraGuidelinesCount
     {
         get => _extraGuidelinesCount;
-        set => SetProperty(ref _extraGuidelinesCount, Math.Clamp(value, 1, 50));
+        set => Set(ref _extraGuidelinesCount, value);
     }
 
     /// <summary>Scale of the web client's buttons, bars and dialogs, in percent (the map
@@ -189,18 +189,10 @@ public class DisplayConfig : ObservableObject
     public int UiScale
     {
         get => _uiScale;
-        set => SetProperty(ref _uiScale, NearestUiScale(value));
+        set => Set(ref _uiScale, value);
     }
 
     public static readonly int[] UiScaleSteps = { 100, 115, 130, 150 };
-
-    private static int NearestUiScale(int value)
-    {
-        int best = UiScaleSteps[0];
-        foreach (int s in UiScaleSteps)
-            if (Math.Abs(s - value) < Math.Abs(best - value)) best = s;
-        return best;
-    }
 
     private bool _lineSmoothEnabled = true;
     public bool LineSmoothEnabled
@@ -282,7 +274,7 @@ public class DisplayConfig : ObservableObject
     public double DisplayResolutionMultiplier
     {
         get => _displayResolutionMultiplier;
-        set => SetProperty(ref _displayResolutionMultiplier, Math.Clamp(value, 1.0, 6.0));
+        set => Set(ref _displayResolutionMultiplier, value);
     }
 
     // Default High (1.5) on mobile, Ultra (1.0) on desktop. iPad Pro 2nd gen

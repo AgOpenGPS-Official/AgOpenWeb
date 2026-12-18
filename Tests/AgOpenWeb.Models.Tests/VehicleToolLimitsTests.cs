@@ -177,27 +177,19 @@ public class VehicleToolLimitsTests
     }
 
     [Test]
-    public void AutoSteer_cannot_steer_with_no_wheelbase_or_passes_on_top_of_each_other()
+    public void AutoSteer_cannot_steer_with_passes_on_top_of_each_other()
     {
+        // A wheelbase of 0 or a NaN antenna never reach the store (SettingRefusalTests); two
+        // settings each good alone can still break a rule between them.
         var s = Sprayer();
         s.Vehicle.Wheelbase = 2.88;
         Assert.That(VehicleToolLimits.WhyCannotSteer(s), Is.Null);
-
-        s.Vehicle.Wheelbase = 0;
-        Assert.That(VehicleToolLimits.WhyCannotSteer(s), Does.Contain("wheelbase"));
-        s.Vehicle.Wheelbase = -2.88;
-        Assert.That(VehicleToolLimits.WhyCannotSteer(s), Does.Contain("wheelbase"));
-        s.Vehicle.Wheelbase = 2.88;
 
         s.Tool.Overlap = 8;
         Assert.That(VehicleToolLimits.WhyCannotSteer(s), Does.Contain("overlap"));
         s.Tool.Overlap = 0;
 
-        s.Vehicle.AntennaOffset = double.NaN;
-        Assert.That(VehicleToolLimits.WhyCannotSteer(s), Does.Contain("antenna"));
-        s.Vehicle.AntennaOffset = 0;
-
-        s.AutoSteer.MinSteerSpeed = s.AutoSteer.MaxSteerSpeed;
+        s.AutoSteer.MaxSteerSpeed = s.AutoSteer.MinSteerSpeed;
         Assert.That(VehicleToolLimits.WhyCannotSteer(s), Does.Contain("min steer speed"));
     }
 

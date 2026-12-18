@@ -11,7 +11,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Simulator configuration - ONE place only.
 /// Replaces: simulator fields previously scattered across AppSettings and profile DTOs
 /// </summary>
-public class SimulatorConfig : ObservableObject
+public class SimulatorConfig : SettingsObject
 {
     private bool _enabled;
     public bool Enabled
@@ -28,6 +28,6 @@ public class SimulatorConfig : ObservableObject
     public double Heading
     {
         get => _heading;
-        set => SetProperty(ref _heading, value);
+        set => Set(ref _heading, value);
     }
 }

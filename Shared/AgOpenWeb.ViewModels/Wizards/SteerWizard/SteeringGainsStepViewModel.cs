@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -39,6 +40,7 @@ public class SteeringGainsStepViewModel : WizardStepViewModel
     }
 
     private double _steerResponseHold;
+    [SettingOf(typeof(GuidanceConfig), nameof(GuidanceConfig.GoalPointLookAheadHold))]
     public double SteerResponseHold
     {
         get => _steerResponseHold;
@@ -46,6 +48,7 @@ public class SteeringGainsStepViewModel : WizardStepViewModel
     }
 
     private double _stanleyAggressiveness;
+    [SettingOf(typeof(GuidanceConfig), nameof(GuidanceConfig.StanleyDistanceErrorGain))]
     public double StanleyAggressiveness
     {
         get => _stanleyAggressiveness;
@@ -53,6 +56,7 @@ public class SteeringGainsStepViewModel : WizardStepViewModel
     }
 
     private int _proportionalGain;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.ProportionalGain))]
     public int ProportionalGain
     {
         get => _proportionalGain;
@@ -60,6 +64,7 @@ public class SteeringGainsStepViewModel : WizardStepViewModel
     }
 
     private double _integralGain;
+    [SettingOf(typeof(GuidanceConfig), nameof(GuidanceConfig.PurePursuitIntegralGain))]
     public double IntegralGain
     {
         get => _integralGain;
@@ -68,6 +73,7 @@ public class SteeringGainsStepViewModel : WizardStepViewModel
 
     private double _sideHillCompensation;
     /// <summary>Degrees per degree of roll (0-1.0).</summary>
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.SideHillCompensation))]
     public double SideHillCompensation
     {
         get => _sideHillCompensation;

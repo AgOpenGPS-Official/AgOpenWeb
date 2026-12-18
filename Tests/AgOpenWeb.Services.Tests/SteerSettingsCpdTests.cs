@@ -15,8 +15,8 @@ public class SteerSettingsCpdTests
     [TestCase(110.9, 111)]
     [TestCase(110.4, 110)]
     [TestCase(110.5, 111)]
-    [TestCase(0.2, 1)]      // clamped to the firmware's 1..255
-    [TestCase(300.0, 255)]
+    [TestCase(1.0, 1)]      // the firmware's 1..255, the setting's range too
+    [TestCase(255.0, 255)]
     public void CountsPerDegree_IsRounded(double cpd, int expected)
     {
         var pgn = PgnBuilder.BuildSteerSettingsPgn(new AutoSteerConfig { CountsPerDegree = cpd });

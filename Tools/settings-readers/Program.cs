@@ -42,6 +42,9 @@ static class ReaderMap
     static readonly string[] Bookkeeping = { "ConfigurationStore.HasUnsavedChanges" };
     // The bug report dump lists the settings; it does not act on them.
     static readonly string[] ReportTypes = { "DebugDumpService" };
+    // The store's check of every value (#1098): it reads the units only to word a refusal, and
+    // every setter calls it, so followed it would make every setting's readers the units' readers.
+    static readonly string[] CheckTypes = { "SettingsObject", "SettingRules", "SettingSource" };
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -283,7 +286,7 @@ static class ReaderMap
                     if (InStore(type))
                     {
                         // Inside the store: whoever uses this member (its property, the method).
-                        if (member is INamedTypeSymbol) continue;
+                        if (member is INamedTypeSymbol || CheckTypes.Contains(type.Name)) continue;
                         var next = member is IMethodSymbol { AssociatedSymbol: IPropertySymbol p } ? p : member;
                         if (seen.Add(Id(next))) queue.Enqueue((next, via.Length == 0 ? Name(next) : via + " > " + Name(next)));
                         continue;

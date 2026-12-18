@@ -137,7 +137,7 @@ public class PgnFramesMatchAgOpenGpsTests
             foreach (int highPwm in new[] { 50, 120, 235, 255 })
                 foreach (int minPwm in new[] { 1, 5, 25, 50, 80, 100, 200 })
                     foreach (double cpd in new[] { 1, 50, 100, 110.9, 255 })
-                        foreach (int wasOffset in new[] { -32768, -1000, -1, 0, 1, 255, 256, 1000, 32767 })
+                        foreach (int wasOffset in new[] { -4000, -1000, -1, 0, 1, 255, 256, 1000, 4000 })
                             foreach (int ackermann in new[] { 0, 80, 100, 200 })
                             {
                                 var c = new AutoSteerConfig
@@ -168,7 +168,7 @@ public class PgnFramesMatchAgOpenGpsTests
             foreach (int s1 in set1s)
                 foreach (int counts in new[] { 0, 3, 12, 255 })
                     foreach (int sensorPct in new[] { 1, 40, 75, 99 })       // the panel's range
-                        foreach (double minSpeed in new[] { 0, 0.5, 2.0, 25.5 })
+                        foreach (double minSpeed in new[] { 0, 0.5, 2.0, 10.0 })
                         {
                             bool invertWas = (s0 & 1) != 0, invertRelays = (s0 & 2) != 0, invertMotor = (s0 & 4) != 0;
                             bool single = (s0 & 8) != 0, cytron = (s0 & 16) != 0, encoder = (s0 & 128) != 0;

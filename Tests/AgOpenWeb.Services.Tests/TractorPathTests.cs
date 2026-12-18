@@ -422,7 +422,7 @@ public class TractorPathTests
         config.Tool.IsToolRearFixed = fixedRear;
         config.Tool.IsToolFrontFixed = !trailing && !fixedRear;
         config.Tool.IsToolTBT = false;
-        config.Tool.TrailingHitchLength = trailing ? 2.0 : 0;
+        if (trailing) config.Tool.TrailingHitchLength = 2.0; // a fixed tool's is not read
 
         var toolPosition = new AgOpenWeb.Services.Tool.ToolPositionService(config);
 

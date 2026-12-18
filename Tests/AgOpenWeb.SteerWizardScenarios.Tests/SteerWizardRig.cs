@@ -119,6 +119,7 @@ public sealed class SteerWizardRig : IAsyncDisposable
         services.AddSingleton<IUiTimerFactory>(dispatcher);
         var sp = services.BuildServiceProvider();
 
+        sp.GetRequiredService<AgOpenWeb.Services.SettingRefusalReporter>(); // listening before the first file is read (#1098)
         sp.GetRequiredService<ISettingsService>().Load();
         var configService = sp.GetRequiredService<IConfigurationService>();
         configService.LoadAppSettings();
@@ -236,6 +237,7 @@ public sealed class SteerWizardRig : IAsyncDisposable
         services.AddSingleton<IToolProfileService, ToolProfileService>();
         services.AddSingleton<INtripProfileService, NtripProfileService>();
         services.AddSingleton<IConfigurationService, ConfigurationService>();
+        services.AddSingleton<AgOpenWeb.Services.SettingRefusalReporter>(); // what the store refuses (#1098)
         services.AddSingleton<IElevationLogService, ElevationLogService>();
         services.AddSingleton<AgOpenWeb.Models.Pipeline.IPipelineIntents, PipelineIntents>();
         services.AddSingleton<IGpsHeadingFusionService, GpsHeadingFusionService>();
