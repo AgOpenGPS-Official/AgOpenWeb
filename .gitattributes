@@ -3,3 +3,11 @@
 # checkout regardless of platform/core.autocrlf.
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+# The web client is served as it is on disk, so it is LF on every system: the same bytes
+# (and content hashes) wherever the host runs, and the tests that read its scripts match.
+Shared/AgOpenWeb.RemoteServer/wwwroot/**/*.js text eol=lf
+Shared/AgOpenWeb.RemoteServer/wwwroot/**/*.css text eol=lf
+Shared/AgOpenWeb.RemoteServer/wwwroot/**/*.html text eol=lf
+Shared/AgOpenWeb.RemoteServer/wwwroot/**/*.json text eol=lf
+Shared/AgOpenWeb.RemoteServer/wwwroot/**/*.webmanifest text eol=lf
