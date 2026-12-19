@@ -41,6 +41,11 @@ public class SteerResetMatchesAgOpenGpsTests
             Assert.That(g.IsPurePursuit, Is.True, $"{when}: setVehicle_isStanleyUsed false");
             Assert.That(g.UTurnCompensation, Is.EqualTo(1.0), $"{when}: setAS_uTurnCompensation");
             Assert.That(a.SideHillCompensation, Is.EqualTo(0.0), $"{when}: setAS_sideHillComp");
+            // setArdSteer_setting0 = 56: Cytron (0x10) and a single A/D input (0x08). Its steer switch (0x20) is left
+            // out on purpose: with no switch wired the module would never steer.
+            Assert.That(a.MotorDriver, Is.EqualTo(1), $"{when}: setArdSteer_setting0 Cytron");
+            Assert.That(a.AdConverter, Is.EqualTo(1), $"{when}: setArdSteer_setting0 single A/D input");
+            Assert.That(a.ExternalEnable, Is.EqualTo(0), $"{when}: no steer switch");
         });
     }
 
@@ -57,6 +62,7 @@ public class SteerResetMatchesAgOpenGpsTests
         store.Guidance.GoalPointLookAheadHold = 5; store.Guidance.GoalPointLookAheadMult = 2.2; store.Guidance.PurePursuitIntegralGain = 0.4;
         store.Guidance.StanleyHeadingErrorGain = 1.7; store.Guidance.StanleyDistanceErrorGain = 0.4; store.Guidance.IsPurePursuit = false;
         store.Guidance.UTurnCompensation = 1.3; store.AutoSteer.SideHillCompensation = 0.5;
+        store.AutoSteer.MotorDriver = 0; store.AutoSteer.AdConverter = 0; store.AutoSteer.ExternalEnable = 2;
         var cfg = Substitute.For<IConfigurationService>();
         cfg.Store.Returns(store);
         var panel = new AutoSteerConfigViewModel(cfg);
@@ -64,5 +70,19 @@ public class SteerResetMatchesAgOpenGpsTests
         panel.ConfirmResetCommand.Execute(null);
 
         AssertAgOpenGpsDefaults(store, "after Reset all");
+    }
+
+    // A vehicle profile with no AutoSteer file yet (a new one) is given the reset's values, and a file that names no
+    // motor driver or A/D input is read with AgOpenGPS's too.
+    [Test]
+    public void AnAutoSteerFileWithoutTheHardware_IsReadAsCytronAndASingleInput()
+    {
+        var dto = System.Text.Json.JsonSerializer.Deserialize<AutoSteerConfigDto>("{\"WasOffset\": 3}")!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(dto.MotorDriver, Is.EqualTo(1), "Cytron");
+            Assert.That(dto.AdConverter, Is.EqualTo(1), "single A/D input");
+            Assert.That(dto.ExternalEnable, Is.EqualTo(0), "no steer switch");
+        });
     }
 }
