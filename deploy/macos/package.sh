@@ -39,6 +39,8 @@ dotnet publish "$PROJ" -c Release -r "$RID" --self-contained true -p:DesktopOnly
 
 echo "[macos] assembling AgOpenWeb.app…"
 mkdir -p "$APP/Contents/Resources"
+# The Dock and Finder icon (Tools/app-icons.py makes it from the iOS icon); CFBundleIconFile names it.
+cp "$REPO_ROOT/Platforms/AgOpenWeb.Desktop/Assets/agopenweb.icns" "$APP/Contents/Resources/AgOpenWeb.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -49,6 +51,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.agopenweb.desktop</string>
   <key>CFBundleExecutable</key><string>AgOpenWeb.Desktop</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AgOpenWeb</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>

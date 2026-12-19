@@ -7,7 +7,8 @@ using Android.Runtime;
 
 namespace AgOpenWeb.Android;
 
-[global::Android.App.Application(UsesCleartextTraffic = true)]
+// Icon: the one Settings and the app list show (the launcher takes MainActivity's, the same).
+[global::Android.App.Application(UsesCleartextTraffic = true, Icon = "@mipmap/icon")]
 public class AndroidApp : global::Android.App.Application
 {
     // internal set: the foreground BackendService's AndroidBackendHost owns the DI provider and

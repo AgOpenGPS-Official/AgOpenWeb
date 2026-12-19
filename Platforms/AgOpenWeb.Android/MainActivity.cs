@@ -27,7 +27,8 @@ namespace AgOpenWeb.Android;
 [Activity(
     Label = "AgOpenWeb",
     Theme = "@style/MyTheme.NoActionBar",
-    Icon = "@drawable/icon",
+    // The launcher icon: the logo (mipmap-*/icon.png, and over white from Android 8: icon.xml).
+    Icon = "@mipmap/icon",
     MainLauncher = true,
     // One copy, however it's started (an adb or shortcut launch, Samsung split screen or
     // pop-up): a second would load its own page and contend for control.
