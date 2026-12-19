@@ -7,16 +7,19 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using NUnit.Framework;
 using SkiaSharp;
 
 namespace AgOpenWeb.RemoteServer.Tests;
 
 /// <summary>
-/// The app's icon on Android and macOS is the logo Windows (<c>agopenweb.ico</c>) and iOS
-/// (<c>appicon-1024.png</c>) show. Android had a placeholder of two green arrows
-/// (<c>drawable/icon.xml</c>, "Simple GPS/tractor icon placeholder") and the macOS bundle no icon at
-/// all, so the Dock showed the generic one. <c>Tools/app-icons.py</c> makes both from the iOS icon.
+/// The app's icon on Android, macOS, Linux and the web app is the logo Windows (<c>agopenweb.ico</c>)
+/// and iOS (<c>appicon-1024.png</c>) show. Android had a placeholder of two green arrows
+/// (<c>drawable/icon.xml</c>, "Simple GPS/tractor icon placeholder"), the macOS bundle no icon at all
+/// (the Dock showed the generic one), and the Linux launcher's menu entry and the web app the map's
+/// tractor (<c>TractorAoG.png</c>, from before the logo). <c>Tools/app-icons.py</c> makes them all from
+/// the iOS icon.
 /// </summary>
 [TestFixture]
 public class AppIconTests
@@ -47,6 +50,7 @@ public class AppIconTests
                 Assert.That((legacy.Width, legacy.Height), Is.EqualTo((48 * scale4 / 4, 48 * scale4 / 4)), $"{name} icon.png is 48 dp");
                 Assert.That(legacy.GetPixel(0, 0).Alpha, Is.EqualTo(0), $"{name} icon.png: the logo cut out of the white");
                 Assert.That(legacy.GetPixel(legacy.Width / 2, legacy.Height / 2).Alpha, Is.EqualTo(255), $"{name} icon.png: the logo itself");
+                AssertIsTheLogo(legacy, $"{name} icon.png");
             }
             using var fg = Decode(Path.Combine(folder, "icon_foreground.png"));
             int px = 108 * scale4 / 4;
@@ -60,6 +64,7 @@ public class AppIconTests
                         outside++;
             Assert.That(outside, Is.Zero, $"{name} icon_foreground.png: logo pixels outside the 66 dp safe circle");
             Assert.That(fg.GetPixel(px / 2, px / 2).Alpha, Is.EqualTo(255), $"{name} icon_foreground.png: the logo in the middle");
+            AssertIsTheLogo(fg, $"{name} icon_foreground.png");
         }
     }
 
@@ -92,6 +97,87 @@ public class AppIconTests
         Assert.That((image.Width, image.Height), Is.EqualTo((1024, 1024)));
         Assert.That(image.GetPixel(0, 0).Alpha, Is.EqualTo(0), "the logo cut out of the white");
         Assert.That(image.GetPixel(512, 512).Alpha, Is.EqualTo(255), "the logo itself");
+        AssertIsTheLogo(image, "agopenweb.icns");
+    }
+
+    [Test]
+    public void Linux_menu_entry_carries_the_logo()
+    {
+        var root = RepoRoot();
+        var script = File.ReadAllText(Path.Combine(root, "deploy", "linux", "launcher", "package.sh"));
+        Assert.That(script, Does.Contain("cp \"$REPO_ROOT/Platforms/AgOpenWeb.Desktop/Assets/agopenweb.png\" \"$STAGE/AgOpenWeb.png\""),
+            "the menu entry's icon (install.sh puts AgOpenWeb.png in the .desktop file)");
+        Assert.That(script, Does.Not.Contain("TractorAoG.png"), "not the map's tractor");
+        using var icon = Decode(Path.Combine(root, "Platforms", "AgOpenWeb.Desktop", "Assets", "agopenweb.png"));
+        Assert.That((icon.Width, icon.Height), Is.EqualTo((256, 256)));
+        Assert.That(icon.GetPixel(0, 0).Alpha, Is.EqualTo(0), "the logo cut out of the white");
+        Assert.That(icon.GetPixel(128, 128).Alpha, Is.EqualTo(255), "the logo itself");
+        AssertIsTheLogo(icon, "agopenweb.png");
+    }
+
+    [Test]
+    public void Web_app_icons_are_the_logo()
+    {
+        var www = Path.Combine(RepoRoot(), "Shared", "AgOpenWeb.RemoteServer", "wwwroot");
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(www, "manifest.webmanifest")));
+        var icons = manifest.RootElement.GetProperty("icons").EnumerateArray().ToList();
+        Assert.That(icons.Select(i => i.GetProperty("purpose").GetString()), Does.Contain("any").And.Contain("maskable"));
+        foreach (var entry in icons)
+        {
+            var src = entry.GetProperty("src").GetString()!;
+            var purpose = entry.GetProperty("purpose").GetString();
+            int size = int.Parse(entry.GetProperty("sizes").GetString()!.Split('x')[0]);
+            using var icon = Decode(Path.Combine(www, src.TrimStart('/')));
+            Assert.That((icon.Width, icon.Height), Is.EqualTo((size, size)), $"{src} is {size} px, as the manifest says");
+            AssertIsTheLogo(icon, src);
+            if (purpose == "maskable")
+            {
+                // A maskable icon is cut to the platform's shape: opaque all over, the logo within the
+                // circle of 40 % of its size that every mask keeps.
+                double c = size / 2.0, safe = 0.4 * size;
+                int seeThrough = 0, outside = 0;
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        var p = icon.GetPixel(x, y);
+                        if (p.Alpha < 255) seeThrough++;
+                        if (Math.Min(p.Red, Math.Min(p.Green, p.Blue)) < 250 && Math.Sqrt(Math.Pow(x + 0.5 - c, 2) + Math.Pow(y + 0.5 - c, 2)) > safe)
+                            outside++;
+                    }
+                Assert.That(seeThrough, Is.Zero, $"{src}: a maskable icon is opaque");
+                Assert.That(outside, Is.Zero, $"{src}: logo pixels outside the safe circle");
+            }
+            else
+            {
+                Assert.That(icon.GetPixel(0, 0).Alpha, Is.EqualTo(0), $"{src}: the logo cut out of the white");
+                Assert.That(icon.GetPixel(size / 2, size / 2).Alpha, Is.EqualTo(255), $"{src}: the logo itself");
+            }
+        }
+
+        // iOS's home screen takes the apple-touch-icon, and fills what is see-through with black.
+        var html = File.ReadAllText(Path.Combine(www, "index.html"));
+        Assert.That(html, Does.Contain("<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/icons/apple-touch-icon.png\">"));
+        using var touch = Decode(Path.Combine(www, "icons", "apple-touch-icon.png"));
+        Assert.That((touch.Width, touch.Height), Is.EqualTo((180, 180)));
+        Assert.That(touch.GetPixel(0, 0).Alpha, Is.EqualTo(255), "opaque, as the iOS app's own icon");
+        AssertIsTheLogo(touch, "apple-touch-icon.png");
+    }
+
+    /// <summary>The logo is green (its pin and fields); the map's tractor and the placeholder's arrows on
+    /// a picture are not: most of the coloured pixels (not white, not see-through) are green.</summary>
+    private static void AssertIsTheLogo(SKBitmap icon, string what)
+    {
+        int coloured = 0, green = 0;
+        for (int y = 0; y < icon.Height; y++)
+            for (int x = 0; x < icon.Width; x++)
+            {
+                var p = icon.GetPixel(x, y);
+                if (p.Alpha <= 200 || Math.Min(p.Red, Math.Min(p.Green, p.Blue)) >= 225) continue;
+                coloured++;
+                if (p.Green > p.Red + 30 && p.Green > p.Blue + 30) green++;
+            }
+        Assert.That(coloured, Is.GreaterThan(0), $"{what}: a picture");
+        Assert.That((double)green / coloured, Is.GreaterThan(0.6), $"{what}: the logo (green), not another picture");
     }
 
     private static SKBitmap Decode(string path)
