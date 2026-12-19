@@ -340,7 +340,9 @@ public class MainActivity : Activity
 
     // The root's padding: Android's bars and the camera cutout while the operator has the bars shown, none while they are
     // hidden (a bar swiped in for a moment lies over the page, as before). Edge to edge is the rule from Android 15, so
-    // the window no longer makes room for the bars itself.
+    // the window no longer makes room for the bars itself. The insets the padding takes are used up there: handed on,
+    // the web view gave them to the page as its safe-area insets too, and the page's bars moved in by as much again (a
+    // strip of map above the page's top bar on a tablet; the page also sets them to none, html.android-bars).
     private sealed class BarsInsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
         public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
@@ -349,8 +351,9 @@ public class MainActivity : Activity
             {
                 var i = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
                 v.SetPadding(i.Left, i.Top, i.Right, i.Bottom);
+                return WindowInsets.Consumed;
             }
-            else v.SetPadding(0, 0, 0, 0);
+            v.SetPadding(0, 0, 0, 0);
             return insets;
         }
     }
