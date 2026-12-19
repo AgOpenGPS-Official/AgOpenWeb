@@ -346,9 +346,13 @@ SB.bar.addEventListener('pointerdown', e => e.stopPropagation());
 // In the desktop launcher (Photino) the web view ignores the Fullscreen API: the button asks
 // the launcher over its message channel, which answers with the window's state (#498).
 const inLauncher = !!(window.external && typeof window.external.sendMessage === 'function');
+// In the Android app the app is full screen from the start, Android's bars hidden, and its web view
+// ignores the Fullscreen API: the button shows and hides Android's bars through the app
+// (window.agscreen, WebScreenBridge, from Android 11, where the app hides them).
+const inAndroidApp = !!(window.agscreen && typeof window.agscreen.showBars === 'function');
 document.addEventListener('click', function startFs() {
   document.removeEventListener('click', startFs, true);
-  if (inLauncher) return;
+  if (inLauncher || inAndroidApp) return;
   if (!(config && config.display && config.display.startFullscreen)) return;
   if (document.fullscreenElement || document.webkitFullscreenElement) return;
   const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -362,6 +366,7 @@ if (fsBtn) {
   // exitFullscreen needs no activation, so that always worked first tap.
   fsBtn.addEventListener('click', () => {
     if (inLauncher) { window.external.sendMessage('fullscreen|toggle'); return; }
+    if (inAndroidApp) { window.agscreen.showBars(!window.agscreen.barsShown()); androidBarsIcon(); return; }
     if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
     const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
     if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -384,6 +389,9 @@ if (fsBtn) {
     });
     window.external.sendMessage('fullscreen|state'); // Start Fullscreen may have opened it so
   }
+  // The Android app opens full screen: the icon to leave it (🗗) until the bars are shown.
+  function androidBarsIcon() { fsBtn.textContent = window.agscreen.barsShown() ? '⛶' : '🗗'; }
+  if (inAndroidApp) androidBarsIcon();
 }
 SB.modBtn.addEventListener('pointerdown', e => {
   e.stopPropagation();
