@@ -654,8 +654,11 @@ public class AutoSteerConfig : SettingsObject
         InvertWas = false;
         InvertMotor = false;
         InvertRelays = false;
-        MotorDriver = 0;
-        AdConverter = 0;
+        // AgOpenGPS's setArdSteer_setting0 = 56: Cytron and a single A/D input, as a fresh store starts. Its steer
+        // switch (0x20) is not taken: with no switch wired the module never steers, so a new steering starts with
+        // none, as a fresh store does.
+        MotorDriver = 1;
+        AdConverter = 1;
         ImuAxisSwap = 0;
         ExternalEnable = 0;
 
@@ -714,8 +717,8 @@ public record AutoSteerConfigDto
     public bool InvertWas { get; init; } = false;
     public bool InvertMotor { get; init; } = false;
     public bool InvertRelays { get; init; } = false;
-    public int MotorDriver { get; init; } = 0;
-    public int AdConverter { get; init; } = 0;
+    public int MotorDriver { get; init; } = 1;
+    public int AdConverter { get; init; } = 1;
     public int ImuAxisSwap { get; init; } = 0;
     public int ExternalEnable { get; init; } = 0;
 
