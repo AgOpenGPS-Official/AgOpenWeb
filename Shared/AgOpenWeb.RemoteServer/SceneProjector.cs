@@ -754,16 +754,9 @@ public sealed class SceneProjector : System.IDisposable
 
     public AppInfoDto BuildAppInfo()
     {
-        // Version + git hash from AssemblyInformationalVersion ("26.x.y+<hash>").
-        string version = "", git = "";
-        var info = System.Reflection.Assembly.GetEntryAssembly()?
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrEmpty(info))
-        {
-            var parts = info.Split('+', 2);
-            version = parts[0];
-            git = parts.Length > 1 ? parts[1] : "";
-        }
+        // Version + git hash from the head's AssemblyInformationalVersion ("26.x.y+<hash>"): AppBuild finds the
+        // head on Android too, which has no entry assembly.
+        var (version, git) = AppBuild.Read();
 
         var langs = _langCodes.Select(code =>
         {
