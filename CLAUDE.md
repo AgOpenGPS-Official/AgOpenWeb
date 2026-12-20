@@ -123,7 +123,8 @@ The map is drawn by the web client with CanvasKit (Skia compiled to WebAssembly,
 `wwwroot/vendor` for offline cab use). The host sends state over a WebSocket as compact binary
 frames (`WireCodec` on the host, `transport.js` on the client): a 10 Hz `Tick` (pose, cross-track,
 sections), the `Scene` (tracks, boundary, imagery extent), `Config`, `Status`, coverage as an
-init + incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
+init, a seed of runs along each row (one entry a cell made a 40 ha job one 77 MB frame, #1105) and
+incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
 Position between ticks is extrapolated client-side (`RENDER_DELAY`); the pose estimator on the
 host does the same for the 100 Hz control loop.
 Long lines cost the most to draw: Skia strokes a bent, anti-aliased path through a CPU mask the

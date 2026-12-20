@@ -205,8 +205,8 @@ function reanchorCoverage(init) {
 
   // Carry queued (not-yet-drained) delta batches, shifted into the new grid coords.
   for (const b of oldCov.pending) {
-    const c = b.cells;
-    for (let i = 0; i + 2 < c.length; i += 3) { c[i] += offX; c[i + 1] += offY; }
+    const c = b.cells, st = b.stride || 3;
+    for (let i = 0; i + st - 1 < c.length; i += st) { c[i] += offX; c[i + 1] += offY; }
     nc.pending.push(b);
   }
 
@@ -230,15 +230,15 @@ function drawCoverageSk(canvas) {
       let lastRgb = -1, drained = 0, budget = COV_DRAIN_BUDGET;
       for (const batch of cov.pending) {
         if (batch.t > cutoff) break;
-        const c = batch.cells;
+        const c = batch.cells, st = batch.stride || 3; // cells (x, y, argb) or runs (x, y, length, argb)
         let i = batch.off || 0; // resume a batch we ran out of budget on last frame
-        for (; i + 2 < c.length && budget > 0; i += 3) {
-          const x = c[i], y = c[i + 1], v = c[i + 2] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
+        for (; i + st - 1 < c.length && budget > 0; i += st) {
+          const x = c[i], y = c[i + 1], len = st === 4 ? c[i + 2] : 1, v = c[i + st - 1] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
           if (v !== lastRgb) { paint.setColor(CK.Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, ((v >>> 24) & 0xFF) / 255)); lastRgb = v; covEdgeRgb = v & 0xFFFFFF; }
-          sk.drawRect(CK.XYWHRect(x, H - 1 - y, 1, 1), paint); // flip: high northing at top
-          covCells++; budget--;
+          sk.drawRect(CK.XYWHRect(x, H - 1 - y, len, 1), paint); // flip: high northing at top
+          covCells += len; budget--;
         }
-        if (i + 2 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
+        if (i + st - 1 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
         drained++;
       }
       cov.pending.splice(0, drained);
@@ -258,21 +258,21 @@ function drawCoverageSk(canvas) {
       let lastRgb = -1, drained = 0, budget = COV_DRAIN_BUDGET;
       for (const batch of cov.pending) {
         if (batch.t > cutoff) break;
-        const c = batch.cells;
+        const c = batch.cells, st = batch.stride || 3; // cells (x, y, argb) or runs (x, y, length, argb)
         let i = batch.off || 0; // resume a batch we ran out of budget on last frame
-        for (; i + 2 < c.length && budget > 0; i += 3) {
-          const x = c[i], y = c[i + 1], v = c[i + 2] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
+        for (; i + st - 1 < c.length && budget > 0; i += st) {
+          const x = c[i], y = c[i + 1], len = st === 4 ? c[i + 2] : 1, v = c[i + st - 1] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
           if (v !== lastRgb) {
             cctx.fillStyle = 'rgba(' + ((v >> 16) & 0xFF) + ',' + ((v >> 8) & 0xFF) + ',' + (v & 0xFF) + ',' + (((v >>> 24) & 0xFF) / 255) + ')';
             lastRgb = v;
           }
           // clear+fill = replace (the 2D analogue of BlendMode.Src) so re-emitted edge
           // cells set their exact alpha instead of blending toward opaque.
-          cctx.clearRect(x, H - 1 - y, 1, 1);
-          cctx.fillRect(x, H - 1 - y, 1, 1); // flip: high northing at offscreen top
-          covCells++; budget--;
+          cctx.clearRect(x, H - 1 - y, len, 1);
+          cctx.fillRect(x, H - 1 - y, len, 1); // flip: high northing at offscreen top
+          covCells += len; budget--;
         }
-        if (i + 2 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
+        if (i + st - 1 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
         drained++;
       }
       cov.pending.splice(0, drained);

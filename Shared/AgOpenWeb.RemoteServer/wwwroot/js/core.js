@@ -78,7 +78,8 @@ const POSE_BUF_MAX = 12; // ~1.2 s @ 10 Hz — plenty of bracket for the delay +
 // drain the buffer are bridged by EXTRAPOLATION (sample(), below) rather than a freeze, so
 // we get smoothness without the lag. ~130 ms covers the pose interval + interpolation room.
 const RENDER_DELAY = 130; // ms
-// Max coverage cells rasterized per frame. A full-coverage snapshot (sent by the host on
+// Max coverage rects rasterized per frame: a cell of a delta, or a run of cells of the seed (#1105,
+// one rect whatever its length). A full-coverage snapshot (sent by the host on
 // grid bounds-expansion / reconnect / field reload) can be hundreds of thousands of cells;
 // draining it all in one frame is a multi-hundred-ms main-thread block that froze the map
 // then jumped the tractor forward (issue #34). We instead drain up to this many cells per
@@ -449,7 +450,12 @@ const transport = RemoteTransport.create({
     // front of the tool at speed (gap = speed × RENDER_DELAY; hidden under the tool below
     // ~5 km/h, visible above). arrival + RENDER_DELAY matches the host-timeline pose
     // playback exactly (same socket/latency), so the front now tracks the tool at any speed.
-    cov.pending.push({ cells: msg.cells, t: performance.now() });
+    cov.pending.push({ cells: msg.cells, stride: 3, t: performance.now() });
+  },
+  // The seed as runs along a row (x, y, length, argb): queued as the cells are, one rect a run.
+  onCoverageRuns(msg) {
+    if (!cov || !msg.runs) return;
+    cov.pending.push({ cells: msg.runs, stride: 4, t: performance.now() });
   },
   onCoverageEdge(polylines) { coverageEdges = polylines; }, // crisp worked-area perimeter (~2 Hz)
   onStatusBar(s) { statusBar = s; syncUnits(); if (typeof applySimBarVisible === 'function') applySimBarVisible(); syncUnsavedCov(); syncDualHeadingWarning(s); syncGpsLost(s); },
