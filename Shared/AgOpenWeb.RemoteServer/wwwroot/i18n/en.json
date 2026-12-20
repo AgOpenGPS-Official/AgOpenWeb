@@ -1064,6 +1064,7 @@
   "The turn goes to a pass further on.": "The turn goes to a pass further on.",
   "The turn was no longer needed.": "The turn was no longer needed.",
   "The turn would be {needed} long; Max Turn Length is {have}.": "The turn would be {needed} long; Max Turn Length is {have}.",
+  "The U-turn left pass {pass} early: {length} at its end is not worked.": "The U-turn left pass {pass} early: {length} at its end is not worked.",
   "There is no network connection.": "There is no network connection.",
   "There is no room to turn here: the tractor is too near the boundary or an obstacle.": "There is no room to turn here: the tractor is too near the boundary or an obstacle.",
   "This card connects when the other terminal lets it go.": "This card connects when the other terminal lets it go.",

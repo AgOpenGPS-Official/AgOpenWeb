@@ -102,6 +102,48 @@ internal sealed class WorkedStretches
         if (landedOn is { } onto && Find(onto.Stretch) is { } landed) Extend(onto.Stretch, landed.Entry(onto.Way));
     }
 
+    /// <summary>A turn that leaves its pass less than this before where the sections stop on their own (the headland
+    /// line, or the stretch's end where there is none) leaves nothing to tell, metres: the look-ahead and the turn's
+    /// own start.</summary>
+    public const double UntoldEnd = 5.0;
+
+    /// <summary>How far apart the end of a pass a turn left is looked at, metres.</summary>
+    public const double EndStep = 0.5;
+
+    /// <summary>
+    /// The end of a stretch a planner turn left unworked, metres (#1113): the ground between where the sections stop on
+    /// their own (the end of <see cref="ITurnPlanner.WorkedPart"/> ahead) and where the job's coverage of the pass
+    /// begins, when the turn left the pass, at <paramref name="leftAt"/>, more than <see cref="UntoldEnd"/> before that
+    /// end. A turn that lands past an obstacle at the end of the next pass begins in the crop: the tool works the pass
+    /// into the turn's first metres, and the headland laps stop at the headland line, so the ground between is never
+    /// worked. 0 when the turn left at the end, when there is no coverage map, or when the pass was not being worked
+    /// where it was left (the sections off). Looked at once, as the turn ends: some tens of coverage lookups.
+    /// </summary>
+    public double LeftUnworked(StretchId from, Along way, double leftAt, Func<double, double, bool>? isCovered)
+    {
+        if (isCovered == null || Find(from) is not { } s) return 0;
+        var planner = _planner!;
+        var work = planner.WorkedPart(s);
+        double dir = way == Along.WithTrack ? 1 : -1;
+        double end = way == Along.WithTrack ? work.To : work.From;
+        double early = (end - leftAt) * dir;
+        if (early <= UntoldEnd) return 0;
+        var inputs = planner.Inputs;
+        double shift = inputs.PassOffset(from.Pass) - inputs.SteerOffset(from.Pass, way);
+        bool Covered(double at)
+        {
+            var (e, n) = ToolPoint(planner, s, at, way, shift);
+            return isCovered(e, n);
+        }
+        // Worked where the turn left: else the sections were off, and the end is not the turn's.
+        if (!Covered(leftAt)) return 0;
+        // From the end back towards the turn: the first metre covered is where the work stopped. Half a step in from
+        // the end, which the headland laps may reach.
+        for (double back = EndStep / 2; back < early; back += EndStep)
+            if (Covered(end - dir * back)) return back > UntoldEnd ? back : 0;
+        return early;
+    }
+
     private Stretch? Find(StretchId id)
     {
         if (_planner == null || id.Index < 0) return null;

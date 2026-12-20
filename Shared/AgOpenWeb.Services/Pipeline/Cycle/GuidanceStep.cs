@@ -523,7 +523,7 @@ internal sealed class GuidanceStep
     }
 
     /// <summary>The pass as its label names it: pass 0 is 1R, pass −1 is 1L.</summary>
-    private static string PassName(int pass) => pass >= 0 ? $"{pass + 1}R" : $"{-pass}L";
+    internal static string PassName(int pass) => pass >= 0 ? $"{pass + 1}R" : $"{-pass}L";
 
     private static GuidanceSnapshot BuildGuidanceSnapshot(
         GuidanceWorkingState src,

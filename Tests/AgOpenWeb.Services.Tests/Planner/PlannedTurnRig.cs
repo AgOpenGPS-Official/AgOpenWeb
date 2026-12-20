@@ -7,6 +7,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.GPS;
 using AgOpenWeb.Models.Guidance;
+using AgOpenWeb.Models.Sections;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Coverage;
@@ -62,6 +63,9 @@ public sealed class PlannedTurnRig : IDisposable
     private readonly TrackModel _track;
     private readonly TurnPlannerService _service;
     private readonly TurnJudge _judge;
+    private readonly SectionControlService _sections;
+    private readonly CoverageMapService _coverage;
+    private readonly bool _paint;
     private double _e, _n, _h;
     private bool _executing, _reversing;
     private IReadOnlyList<Vec3>? _drivenPath;
@@ -110,11 +114,14 @@ public sealed class PlannedTurnRig : IDisposable
     /// <param name="configure">Settings of the operator's, set before the planner is made.</param>
     /// <param name="fixesToAnswer">With <paramref name="inline"/>: every answer comes this many fixes after its search
     /// began, one search at a time, as from the planner's worker on slow hardware.</param>
+    /// <param name="paint">The sections in Auto and one control tick a fix (as <c>ControlTick</c>): the coverage is
+    /// painted where the tool works, and section control is off in the headland.</param>
     /// <param name="fillPosesPerFix">With <paramref name="fixesToAnswer"/>: the poses of the table's filling the worker
     /// has time for in a fix with nothing asked; 0, the table is not filled ahead.</param>
-    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false, Action<ConfigurationStore>? configure = null, int fixesToAnswer = 0, double fillPosesPerFix = 0)
+    public PlannedTurnRig(CorpusCase c, bool inline = true, bool stanley = false, Action<ConfigurationStore>? configure = null, int fixesToAnswer = 0, double fillPosesPerFix = 0, bool paint = false)
     {
         Case = c;
+        _paint = paint;
         _service = inline
             ? new TurnPlannerService(NullLogger<TurnPlannerService>.Instance, inline: true)
             : new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
@@ -138,9 +145,9 @@ public sealed class PlannedTurnRig : IDisposable
         _plane = new LocalPlane(new Wgs84(39.5, -8.0), new SharedFieldProperties());
         _gps = new GpsService(); _gps.Start();
         _tool = new ToolPositionService(cfg);
-        var coverage = new CoverageMapService(cfg);
+        var coverage = _coverage = new CoverageMapService(cfg);
         coverage.SetFieldBounds(fence.Min(p => p.Easting) - 20, fence.Max(p => p.Easting) + 20, fence.Min(p => p.Northing) - 20, fence.Max(p => p.Northing) + 20);
-        var sections = new SectionControlService(_tool, coverage, cfg);
+        var sections = _sections = new SectionControlService(_tool, coverage, cfg);
         var autoSteer = new AutoSteerService(new TrackGuidanceService(), Substitute.For<IUdpCommunicationService>(), _gps, cfg);
         var offset = new PolygonOffsetService();
         _pipeline = new GpsPipelineService(_gps, _tool, new TrackGuidanceService(), sections, coverage, autoSteer,
@@ -156,15 +163,21 @@ public sealed class PlannedTurnRig : IDisposable
         _pipeline.Start();
         _pipeline.SetHasActiveField(true);
         _pipeline.SetSimulatorEnabled(true);
-        _pipeline.SetBoundary(new Boundary
+        var boundary = new Boundary
         {
             OuterBoundary = new BoundaryPolygon { Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(), IsHard = c.Hard },
             InnerBoundaries = c.Field.Obstacles.Select(o => new BoundaryPolygon { Points = o.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList() }).ToList(),
-        });
+        };
+        _pipeline.SetBoundary(boundary);
         var head = offset.CreateInwardOffset(fence, Headland);
         _headland = head is { Count: > 2 } ? offset.CalculatePointHeadings(head) : null;
         _pipeline.SetHeadlandLine(_headland);
         _pipeline.SetHeadlandOn(true);
+        if (paint)
+        {
+            sections.SetFieldContext(new SectionFieldContext(boundary, _headland, true, true));
+            sections.SetAllAuto();
+        }
         var m = c.Mode;
         _pipeline.SetYouTurnConfig(m.Order == TurnOrder.Normal ? m.SkipRows : Math.Max(1, m.SkipRows), m.Order == TurnOrder.Snake, Headland, Headland,
             isAlternateSkipMode: m.Order == TurnOrder.Alternate);
@@ -304,6 +317,8 @@ public sealed class PlannedTurnRig : IDisposable
     }
 
     public bool AutoSteerOn => _pipeline.IsAutoSteerEngaged;
+    /// <summary>Whether the job's coverage has the point (with <c>paint</c>).</summary>
+    public bool Covered(double e, double n) => _coverage.IsPointCovered(e, n);
     public double FenceDistance => _judge.FenceDistance(_e, _n);
     public double ObstacleDistance => _judge.ObstacleDistance(_e, _n);
     public Vec2 Position => new(_e, _n);
@@ -314,6 +329,7 @@ public sealed class PlannedTurnRig : IDisposable
     {
         if (_service.FixesToAnswer != null) _service.NextFix();
         _tool.Update(new Vec3(_e, _n, _h), _h);
+        if (_paint) _sections.Update(_tool.ToolPosition, _tool.ToolHeading, _h, SpeedKmh / 3.6);
         var w = _plane.ConvertGeoCoordToWgs84(new GeoCoord(_n, _e));
         double deg = _h * 180 / Math.PI % 360; if (deg < 0) deg += 360;
         _gps.UpdateGpsData(new GpsData
