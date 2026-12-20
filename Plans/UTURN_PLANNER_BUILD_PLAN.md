@@ -234,6 +234,17 @@ What changed from the spike, each for a reason:
   a line only where it is known already, and is kept as a quick turn is; the filling of the table
   settles the lines with nothing waiting on it. The longest wait is then 4 s as before, and the
   turns settled are the same.
+- *A turn that leaves its pass early says what it left* (#1113, a tester's drive of 2026-12-19): an
+  obstacle over the end of the next pass puts the landing past it, so the turn begins in the crop,
+  well before the headland line. The tool works the pass into the turn's first metres; the ground
+  between there and the headland line is never worked (the headland laps stop at the line), and the
+  stretch counts as worked (all but the landing room, `WorkedStretches.LeftOver`). The early turn is
+  the cost's trade and stays; the operator is now told, once, as the turn ends: which pass and how
+  many metres at its end are not worked (`WorkedStretches.LeftUnworked`: from the job's coverage,
+  between the end of `WorkedPart` and where the coverage begins, when the turn left over 5 m before
+  that end). The stretch is not offered again: a stretch is driven whole, from one end, and a
+  pass driven again for a few metres at its end is not what an operator does; that piece is worked
+  by hand.
 
 **The two long turns of the round, run again as unit tests on their fields.**
 - *Olival, pass 3 onto 4* (the round: 133 m, "16 m the wrong way, then 85 m across worked
