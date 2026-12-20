@@ -28,7 +28,6 @@
 /* Recorded Path panel. */
 .rp-tabs { margin-bottom: 8px; }
 .rp-tab { flex: 1; height: 32px; }
-.rp-tab.active { background: rgba(80,160,255,0.28); border-color: #4a90d9; color: var(--text); }
 .rp-tabbody { display: none; flex-direction: column; gap: 8px; }
 .rp-tabbody.active { display: flex; }
 .rp-iconrow { display: flex; gap: 10px; justify-content: center; }
