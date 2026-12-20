@@ -106,6 +106,8 @@
   color: var(--text); cursor: pointer; font: 600 12px system-ui, sans-serif; flex: 1; }
 .cfg-act:hover { background: rgba(var(--ov),0.18); }
 .cfg-act:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
+/* Joined into one control: square, as .ln-segbtn, or their rounded corners notch where they meet. */
+.ln-seg .cfg-act { border-radius: 0; }
 .ln-seg .cfg-act.active, .ln-seg .cfg-act.active:hover { background: #1f6fb2; color: #fff; }
 .cfg-actwide { width: 100%; flex: none; }
 .cfg-slider { width: 100%; accent-color: #4A90D9; }
@@ -578,10 +580,11 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
 .tc-pingrid select { height: 30px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg-input);
   color: var(--text); font: 600 11px system-ui, sans-serif; padding: 0 2px; }
 .ln-back { border: 0; background: rgba(var(--ov),0.10); color: var(--text-2); cursor: pointer;
-  border-radius: 6px; width: 26px; height: 26px; font: 700 15px system-ui; margin-right: 6px; }
+  border-radius: 6px; width: 26px; height: 26px; font: 700 15px system-ui; }
 /* Standard header for every panel/dialog: top-level = title + X (top-right);
-   sub-panel = ← Back (top-left) + title + X. One pattern → consistent navigation. */
-.ln-hdr { display: flex; align-items: center; margin-bottom: 12px; }
+   sub-panel = ← Back (top-left) + title + X. One pattern → consistent navigation. The gap keeps the
+   title off the ← whatever class the Back button has (most use .ln-x, which has no margin: #1115). */
+.ln-hdr { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ln-hdr-title { color: var(--text); font: 700 16px system-ui, sans-serif; flex: 1; }
 .ln-x { border: 0; background: rgba(var(--ov),0.10); color: var(--text-2); cursor: pointer;
   border-radius: 6px; width: 26px; height: 26px; font: 700 15px system-ui, sans-serif; flex: none; }
