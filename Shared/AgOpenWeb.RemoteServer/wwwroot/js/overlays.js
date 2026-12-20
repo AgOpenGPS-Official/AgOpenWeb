@@ -346,9 +346,13 @@ SB.bar.addEventListener('pointerdown', e => e.stopPropagation());
 // In the desktop launcher (Photino) the web view ignores the Fullscreen API: the button asks
 // the launcher over its message channel, which answers with the window's state (#498).
 const inLauncher = !!(window.external && typeof window.external.sendMessage === 'function');
+// In the Android app the app is full screen from the start, Android's bars hidden, and its web view
+// ignores the Fullscreen API: the button shows and hides Android's bars through the app
+// (window.agscreen, WebScreenBridge, from Android 11, where the app hides them).
+const inAndroidApp = !!(window.agscreen && typeof window.agscreen.showBars === 'function');
 document.addEventListener('click', function startFs() {
   document.removeEventListener('click', startFs, true);
-  if (inLauncher) return;
+  if (inLauncher || inAndroidApp) return;
   if (!(config && config.display && config.display.startFullscreen)) return;
   if (document.fullscreenElement || document.webkitFullscreenElement) return;
   const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -362,6 +366,7 @@ if (fsBtn) {
   // exitFullscreen needs no activation, so that always worked first tap.
   fsBtn.addEventListener('click', () => {
     if (inLauncher) { window.external.sendMessage('fullscreen|toggle'); return; }
+    if (inAndroidApp) { window.agscreen.showBars(!window.agscreen.barsShown()); androidBarsIcon(); return; }
     if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
     const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
     if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
@@ -384,6 +389,22 @@ if (fsBtn) {
     });
     window.external.sendMessage('fullscreen|state'); // Start Fullscreen may have opened it so
   }
+  // The Android app opens full screen. Its icons are drawn, four corners in to leave full screen and out to go back to
+  // it: Android's fonts have no 🗗, which showed as an empty box. While the bars show, the app keeps the page between
+  // them (MainActivity.BarsInsetsListener), so the page's own safe-area insets are none then (html.android-bars in
+  // css/base.css), or the bars' room was counted twice: a strip of map above the status bar.
+  const ANDROID_FS_ICONS = {
+    exit: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+    enter: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  };
+  function androidBarsIcon() {
+    const shown = window.agscreen.barsShown();
+    document.documentElement.classList.toggle('android-bars', shown);
+    fsBtn.innerHTML = ANDROID_FS_ICONS[shown ? 'enter' : 'exit'];
+  }
+  if (inAndroidApp) androidBarsIcon();
 }
 SB.modBtn.addEventListener('pointerdown', e => {
   e.stopPropagation();
