@@ -101,7 +101,7 @@ public class PassiveReplayTests
             TrackModel.FromCurve("curve",Enumerable.Range(-100,201).Select(i=>Point(i,0)).ToList(),false);
         track.NoPassOffset = true;
         var now = DateTime.UnixEpoch;
-        using var service = new PassiveGuidanceService(config, null, null, () => now);
+        using var service = new PassiveGuidanceService(config, () => now);
         var pos = new Position { Speed=2 };
         var results = new List<double>();
         for(int i=0;i<240;i++)

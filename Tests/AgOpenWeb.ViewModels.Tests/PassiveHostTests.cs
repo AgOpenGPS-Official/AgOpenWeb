@@ -1,0 +1,74 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.State;
+using NSubstitute;
+
+namespace AgOpenWeb.ViewModels.Tests;
+
+[TestFixture, NonParallelizable]
+public class PassiveHostTests
+{
+    private ConfigurationStore _config = null!;
+    private MainViewModelBuilder _builder = null!;
+    private MainViewModel _vm = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        ConfigurationStore.SetInstance(_config = new ConfigurationStore());
+        _builder = new MainViewModelBuilder();
+        _vm = _builder.Build();
+        _vm.IsSimulatorEnabled = true;
+    }
+
+    [Test]
+    public void LateLossCannotCancelManualRearm()
+    {
+        var tool = _config.Tool;
+        tool.ContinuousDraftEnabled = true;
+        var loss = new PassiveSettingsChange(tool.CapturePassiveArm(), null, null);
+        _vm.ApplyGpsCycleResult(new GpsCycleResult { PassiveChange = loss });
+        Assert.That(tool.ContinuousDraftEnabled, Is.False);
+        tool.ContinuousDraftEnabled = true;
+        _vm.ApplyPassiveChange(loss);
+        Assert.That(tool.ContinuousDraftEnabled, Is.True);
+    }
+
+    [Test]
+    public void OnlyCurrentCalibrationCanSaveOnce()
+    {
+        _vm.ApplyDrillCommand("sim.preview", "calibrate");
+        var first = _config.Simulator.Preview!;
+        _vm.ApplyDrillCommand("sim.preview", "off");
+        _vm.ApplyDrillCommand("sim.preview", "calibrate");
+        var current = _config.Simulator.Preview!;
+        var done = current with { Seconds = 1.25, LeftDriftSeconds = 1, RightDriftSeconds = 1.5 };
+        _vm.ApplyPassiveChange(new(null, first, done));
+        Assert.That(_config.Simulator.Preview, Is.SameAs(current));
+        Assert.That(_config.Tool.SimulatorCalibration, Is.Null);
+        _vm.ApplyPassiveChange(new(null, current, done));
+        _vm.ApplyPassiveChange(new(null, current, done));
+        Assert.That(_config.Tool.SimulatorCalibration, Is.Not.Null);
+        Assert.That(_config.Simulator.Preview, Is.Null);
+        _builder.ConfigurationService.Received(1).SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Test]
+    public void DrillCommandsRespectSimulatorAndReceiverLoss()
+    {
+        var sim = _config.Simulator;
+        _vm.ApplyDrillCommand("sim.drill", "10,0,80,2");
+        Assert.That(sim.Drill?.BiasCm, Is.EqualTo(10));
+        _vm.ApplyDrillCommand("sim.drill", "NaN,0,80,2");
+        Assert.That(sim.Drill?.BiasCm, Is.EqualTo(10));
+        _config.Tool.ContinuousDraftEnabled = true;
+        _vm.ApplyDrillCommand("sim.receiver", "Lost");
+        Assert.That(_config.Tool.ContinuousDraftEnabled, Is.False);
+        _vm.IsSimulatorEnabled = false;
+        _vm.ApplyDrillCommand("sim.drill", "10,0,80,2");
+        Assert.That(sim.Drill, Is.Null);
+    }
+}

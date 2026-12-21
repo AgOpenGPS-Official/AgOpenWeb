@@ -40,17 +40,19 @@ public sealed class ContinuousDraftGuidance : IDisposable
         _utcNow = utcNow;
     }
 
-    private bool _watchingLiveSignal;
+    private object? _watchedArm, _trippedArm;
     internal bool PassiveTripped { get; private set; }
 
-    internal void CheckLiveSignal(AgOpenWeb.Models.Configuration.ToolConfig tool, bool simulation)
+    internal bool CheckLiveSignal(AgOpenWeb.Models.Configuration.ToolConfig tool, bool simulation, object? arm)
     {
-        if (simulation || !tool.ContinuousDraftEnabled)
+        if (arm == null || simulation)
         {
-            _watchingLiveSignal = false;
+            _watchedArm = null;
             if (simulation) PassiveTripped = false;
-            return;
+            return arm != null && !ReferenceEquals(arm, _trippedArm);
         }
+        // A recovered receiver cannot reactivate the same engagement while the host is busy.
+        if (ReferenceEquals(arm, _trippedArm)) return false;
         bool interrupted = _receiver.TakeInterruption();
         var fix = _receiver.LatestFix;
         bool healthy = fix != null && fix.FixQuality == 4 && !fix.ImuUnavailable
@@ -60,14 +62,14 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 tool.ImplementGpsAntennaRight, tool.ImplementGpsAntennaHeight,
                 fix.HeadingDegrees, fix.RollDegrees, fix.HasDualHeading || (fix.IsPanda && tool.AllowPandaTilt),
                 out _, out _);
-        PassiveTripped = !healthy || (_watchingLiveSignal && interrupted);
+        PassiveTripped = !healthy || (ReferenceEquals(_watchedArm, arm) && interrupted);
         if (PassiveTripped)
         {
-            tool.ContinuousDraftEnabled = false;
-            _watchingLiveSignal = false;
+            _trippedArm = arm;
             Reset();
         }
-        else _watchingLiveSignal = true;
+        else _watchedArm = arm;
+        return !PassiveTripped;
     }
 
     // A position can be displayed while stationary, without RTK or usable attitude.

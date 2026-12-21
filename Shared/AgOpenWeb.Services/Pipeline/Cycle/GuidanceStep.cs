@@ -205,7 +205,7 @@ internal sealed class GuidanceStep
     /// </summary>
     public void Run(Position pos, Models.Track.Track? track, bool hasTrack, bool noPassOffset,
         double driftedEasting, double driftedNorthing, double headingRad, bool isReverse, double roll, int cycleCounter,
-        ref int passNumber, double nudgeOffset, double draftOffset,
+        ref int passNumber, double nudgeOffset, double draftOffset, bool passiveActive,
         bool contourOn, ContourSteer? contourSteer, Models.Track.Track? contourDisplay, PathPlanning.RecordedRouteGuide? recordedPath,
         ref bool autoSteerEngaged, ref bool autoSteerDisengaged, ref string? disengageReason, bool youTurnEnabled,
         bool isYouTurnTriggered, bool isInYouTurn, List<Vec3>? youTurnPath,
@@ -242,7 +242,7 @@ internal sealed class GuidanceStep
             // after it completes takes the new one.
             if (!isInYouTurn)
                 _guidanceWorking.IsHeadingSameWay = IsHeadingSameWayOn(track!, driftedEasting, driftedNorthing, headingRad);
-            double toolShift = FeatureSwitches.PassiveGuidance && config2.Tool.ContinuousDraftEnabled ? 0 : Models.Track.PassGeometry.ToolShift(config2.Tool.Offset, _guidanceWorking.IsHeadingSameWay);
+            double toolShift = passiveActive ? 0 : Models.Track.PassGeometry.ToolShift(config2.Tool.Offset, _guidanceWorking.IsHeadingSameWay);
             double widthMinusOverlap = config2.ActualToolWidth - config2.Tool.Overlap;
             // While a U-turn is driven, the pass shown is the one it lands on, as AgOpenGPS, which
             // moves to the next pass when the turn starts (CYouTurn.YouTurnTrigger): the line, the
@@ -503,7 +503,7 @@ internal sealed class GuidanceStep
         }
 
         // Preserve the tractor preview for steering calculations, but show the fixed tool pass.
-        if (FeatureSwitches.PassiveGuidance && _configStore.Tool.ContinuousDraftEnabled && !contourOn && recordedPath == null
+        if (passiveActive && !contourOn && recordedPath == null
             && track != null && toolPass is List<Vec3> points && displayTrack != null)
         {
             displayTrack = new Models.Track.Track

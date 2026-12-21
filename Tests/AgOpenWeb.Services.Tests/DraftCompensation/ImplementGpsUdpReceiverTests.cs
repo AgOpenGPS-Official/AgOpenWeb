@@ -52,20 +52,17 @@ public sealed class ImplementGpsUdpReceiverTests
             $"{type},123456.00,4807.038,N,01131.000,E,4,12,0.9,100,0,0,90,0,0,0,W1,G5,A2,{flag}")), now);
         string good = bad[0] + "1";
         Send(good);
-        guidance.CheckLiveSignal(tool, false);
-        Assert.That(tool.ContinuousDraftEnabled, Is.True, "stopped with healthy signal");
+        Assert.That(guidance.CheckLiveSignal(tool, false, tool.CapturePassiveArm()), Is.True, "stopped with healthy signal");
         Send(bad);
         Send(good);
-        guidance.CheckLiveSignal(tool, false);
-        Assert.That(tool.ContinuousDraftEnabled, Is.False);
-        guidance.CheckLiveSignal(tool, false);
-        Assert.That(tool.ContinuousDraftEnabled, Is.False);
+        Assert.That(guidance.CheckLiveSignal(tool, false, tool.CapturePassiveArm()), Is.False);
+        Assert.That(guidance.CheckLiveSignal(tool, false, tool.CapturePassiveArm()), Is.False);
+        Assert.That(tool.ContinuousDraftEnabled, Is.True, "worker must leave settings to host");
+        tool.ContinuousDraftEnabled = false;
         tool.ContinuousDraftEnabled = true;
-        guidance.CheckLiveSignal(tool, false);
-        Assert.That(tool.ContinuousDraftEnabled, Is.True);
+        Assert.That(guidance.CheckLiveSignal(tool, false, tool.CapturePassiveArm()), Is.True);
         now = now.AddSeconds(2);
-        guidance.CheckLiveSignal(tool, false);
-        Assert.That(tool.ContinuousDraftEnabled, Is.False);
+        Assert.That(guidance.CheckLiveSignal(tool, false, tool.CapturePassiveArm()), Is.False);
     }
 
     [TestCase("PAOGI", "G20,A25,D1", 4, true)]

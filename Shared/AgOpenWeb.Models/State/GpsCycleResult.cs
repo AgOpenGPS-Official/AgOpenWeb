@@ -14,6 +14,8 @@ namespace AgOpenWeb.Models.State;
 /// </summary>
 public record GpsCycleResult
 {
+    public PassiveSettingsChange PassiveChange { get; init; }
+
     // GPS position
     public double Latitude { get; init; }
     public double Longitude { get; init; }
@@ -146,3 +148,9 @@ public record GpsCycleResult
 /// </summary>
 public sealed record FarFromFieldWarning(
     double DistanceMeters, double Latitude, double Longitude);
+
+/// <summary>Host requests scoped to the engagement and calibration observed on this fix.</summary>
+public readonly record struct PassiveSettingsChange(
+    object? Disarm,
+    Configuration.SimulatorConfig.PreviewSetting? Expected,
+    Configuration.SimulatorConfig.PreviewSetting? Next);

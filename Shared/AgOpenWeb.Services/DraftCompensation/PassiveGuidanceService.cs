@@ -21,8 +21,8 @@ namespace AgOpenWeb.Services.DraftCompensation;
 public sealed class PassiveGuidanceService : IDisposable
 {
     private readonly ConfigurationStore _config;
-    private readonly IUiDispatcher? _dispatcher;
-    private readonly IConfigurationService? _profiles;
+    internal PassiveSettingsChange Change { get; private set; }
+    internal bool Active { get; private set; }
     private readonly Func<DateTime> _clock;
     private readonly ContinuousDraftGuidance _draftGuidance;
     private readonly ImplementGpsSimulator _simulator = new();
@@ -33,16 +33,11 @@ public sealed class PassiveGuidanceService : IDisposable
     internal IReadOnlyList<DataQuality.IDataSensor> DataSensors { get; }
     internal ContinuousDraftGuidance Feedback => _draftGuidance;
 
-    public PassiveGuidanceService(ConfigurationStore config,
-        IUiDispatcher? dispatcher = null, IConfigurationService? profiles = null)
-        : this(config, dispatcher, profiles, () => DateTime.UtcNow) { }
+    public PassiveGuidanceService(ConfigurationStore config) : this(config, () => DateTime.UtcNow) { }
 
-    internal PassiveGuidanceService(ConfigurationStore config,
-        IUiDispatcher? dispatcher, IConfigurationService? profiles, Func<DateTime> clock)
+    internal PassiveGuidanceService(ConfigurationStore config, Func<DateTime> clock)
     {
         _config = config;
-        _dispatcher = dispatcher;
-        _profiles = profiles;
         _clock = clock;
         var receiver = new ImplementGpsUdpReceiver(() => config.Connections.GpsUpdateRate);
         DataSensors = receiver.DataSensors;
@@ -77,16 +72,16 @@ public sealed class PassiveGuidanceService : IDisposable
         bool usedTrim = false;
         ImplementGpsFix? simulatedFix = null;
         IReadOnlyList<Vec3>? nominalCurve = null;
-        _draftGuidance.CheckLiveSignal(config.Tool, simulatorEnabled);
-        var receiverMode = virtualOnly ? config.Simulator.DrillReceiver : SimulatorConfig.ReceiverTest.Normal;
-        if (receiverMode == SimulatorConfig.ReceiverTest.Lost)
-        {
-            config.Tool.ContinuousDraftEnabled = false;
-            config.Simulator.Preview = null;
-        }
+        var arm = config.Tool.CapturePassiveArm();
+        var sim = config.Simulator;
+        var preview = sim.Preview;
+        var receiverMode = virtualOnly ? sim.DrillReceiver : SimulatorConfig.ReceiverTest.Normal;
+        bool lost = receiverMode == SimulatorConfig.ReceiverTest.Lost;
+        Active = _draftGuidance.CheckLiveSignal(config.Tool, simulatorEnabled, arm) && !lost;
+        Change = new(Active ? null : arm, lost ? preview : null, null);
         double draftOffset = 0;
         // Passive feedback needs both receivers RTK fixed, even if ordinary steering accepts float.
-        if (config.Tool.ContinuousDraftEnabled && supportedPass && track != null && (simulatorEnabled ? hasToolPosition && (!config.Tool.IsToolTrailing || isToolReady) : tractorFixed))
+        if (Active && supportedPass && track != null && (simulatorEnabled ? hasToolPosition && (!config.Tool.IsToolTrailing || isToolReady) : tractorFixed))
         {
             var tool = config.Tool;
             double nominalOffset = Models.Track.PassGeometry.Offset(track!, passNumber,
@@ -96,7 +91,7 @@ public sealed class PassiveGuidanceService : IDisposable
                 : null;
             nominalCurve = guidance.NominalCurvePass(track, passNumber, nudgeOffset);
             draftOffset = _draftGuidance.Update(pos.Speed, driftedEasting, driftedNorthing,
-                track!, headingPlane, nominalOffset, tool.ContinuousDraftEnabled, autoSteerEngaged,
+                track!, headingPlane, nominalOffset, Active, autoSteerEngaged,
                 reverse, isInYouTurn, tool.ImplementGpsAntennaForeAft,
                 tool.ImplementGpsAntennaRight, tool.DraftMaximumOffsetMeters,
                 tool.ImplementGpsAntennaHeight, nominalCurve, tool.AllowPandaTilt, simulatedFix, tool.PassiveAggressiveness);
@@ -108,27 +103,26 @@ public sealed class PassiveGuidanceService : IDisposable
         }
         if (!simulatorEnabled) _simulator.Reset();
         double feedback = draftOffset;
-        var sim = config.Simulator;
-        if (virtualOnly && (config.Tool.ContinuousDraftEnabled || sim.Preview != null))
+        if (virtualOnly && !lost && (Active || preview != null))
         {
             var tool = config.Tool;
-            var preview = sim.Preview;
+
             bool sameRig = RigGeometry.Mount(tool) == ToolMount.Trailing && tool.TrailingHitchLength > .5
                 && (preview == null || preview.Rig == RigGeometry.Stamp(config.Vehicle, tool));
             bool valid = sameRig && _draftGuidance.HasValidImplementError && !isInYouTurn && !isYouTurnTriggered;
             if (preview is { Seconds: < 0 })
             {
-                _calibration.Step(sim, preview, valid && track!.IsABLine && preview.Baseline == ToolConfig.ResponseSettings.Capture(config), _draftGuidance.ImplementCrossTrackErrorMeters,
+                var next = _calibration.Step(sim, preview, valid && track!.IsABLine && preview.Baseline == ToolConfig.ResponseSettings.Capture(config), _draftGuidance.ImplementCrossTrackErrorMeters,
                     draftOffset, driftedEasting, driftedNorthing, headingRad, pos.Speed);
-                if (!ReferenceEquals(preview, sim.Preview))
+                if (!ReferenceEquals(preview, next))
                 {
-                    _calibration.QueueCompletion(config, _dispatcher, _profiles);
+                    Change = new(Change.Disarm, preview, next);
                     _draftGuidance.Reset();
                     draftOffset = 0;
                 }
             }
             else if (!sameRig)
-                Interlocked.CompareExchange(ref sim.Preview, null, preview);
+                Change = new(Change.Disarm, preview, null);
             else if (valid && track!.IsABLine)
             {
                 double cap = tool.DraftMaximumOffsetMeters;

@@ -122,36 +122,10 @@ public static partial class RemoteServerWiring
                                     return;
                                 }
                                 case "sim.receiver":
-                                {
-                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering ||
-                                        commandStore.Simulator.Preview is { Seconds: < 0 }) return;
-                                    if (Enum.TryParse<AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest>(arg, out var mode)
-                                        && Enum.IsDefined(mode))
-                                    {
-                                        commandStore.Simulator.DrillReceiver = mode;
-                                        if (mode == AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest.Lost)
-                                            commandStore.Tool.ContinuousDraftEnabled = false;
-                                    }
-                                    return;
-                                }
                                 case "sim.preview":
-                                {
-                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
-                                    AgOpenWeb.Services.DraftCompensation.DrillCalibration.Request(commandStore, arg);
-                                    return;
-                                }
                                 case "sim.drill":
-                                {
-                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
-                                    var sim = commandStore.Simulator;
-                                    var values = arg.Split(',');
-                                    if (values.Length == 4 && FiniteNumber(values[0], out var bias)
-                                        && FiniteNumber(values[1], out var wave) && FiniteNumber(values[2], out var period)
-                                        && FiniteNumber(values[3], out var lag) && Math.Abs(bias) <= 100
-                                        && wave is >= 0 and <= 100 && period is >= 10 and <= 500 && lag is >= 0 and <= 20)
-                                        sim.Drill = bias == 0 && wave == 0 ? null : new(bias, wave, period, lag);
+                                    vm.ApplyDrillCommand(cmd, arg);
                                     return;
-                                }
                                 case "sim.setSteer":
                                     if (FiniteNumber(arg, out var deg))
                                         vm.SimulatorSteerAngle = deg;

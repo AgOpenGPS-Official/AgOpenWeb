@@ -101,12 +101,19 @@ public class ToolConfig : SettingsObject
         set => Set(ref _trailingToolToPivotLength, value);
     }
 
-    private bool _continuousDraftEnabled;
+    // A delayed GPS result can only disarm the engagement it observed.
+    private volatile object? _passiveArm;
+    public object? CapturePassiveArm() => _passiveArm;
     /// <summary>Enable continuous straight-pass feedback using implement GPS.</summary>
     public bool ContinuousDraftEnabled
     {
-        get => _continuousDraftEnabled;
-        set => SetProperty(ref _continuousDraftEnabled, value);
+        get => _passiveArm != null;
+        set
+        {
+            if (value == ContinuousDraftEnabled) return;
+            _passiveArm = value ? new object() : null;
+            OnPropertyChanged(nameof(ContinuousDraftEnabled));
+        }
     }
 
     // Persist the actual settings, since hash codes are not stable across restarts.

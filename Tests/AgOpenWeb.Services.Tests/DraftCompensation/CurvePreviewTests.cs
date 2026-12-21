@@ -24,12 +24,24 @@ public class CurvePreviewTests
     }
 
     [Test]
+    public void CalibrationWaitsForHostBeforeStartingNextPhase()
+    {
+        var sim = new SimulatorConfig { Preview = new(-1, 1, "Start") };
+        var initial = sim.Preview;
+        var test = new DrillCalibration();
+        var next = test.Step(sim, initial, true, 0, 0, 0, 0, 0, 2, 0);
+        Assert.That(sim.Preview, Is.SameAs(initial));
+        Assert.That(next.Seconds, Is.EqualTo(SimulatorConfig.TestRight));
+        Assert.That(test.Step(sim, initial, true, 0, 0, 0, 0, 0, 2, .1), Is.SameAs(next));
+    }
+
+    [Test]
     public void CalibrationMeasuresMotionAfterCommandAndCancelsOnDropout()
     {
         var sim = new SimulatorConfig { Preview = new(-1, 1, "Start") };
         var test = new DrillCalibration();
         void Step(double t, double e, double offset, bool valid = true) =>
-            test.Step(sim, sim.Preview!, valid, 0, offset, e, 2*t, 0, 2, t);
+            sim.Preview = test.Step(sim, sim.Preview!, valid, 0, offset, e, 2*t, 0, 2, t);
         Step(0,0,0);
         Step(4,0,-.1);
         Step(5,-.04,-.1);

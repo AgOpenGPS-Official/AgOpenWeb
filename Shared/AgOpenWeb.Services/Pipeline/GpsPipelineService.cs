@@ -770,7 +770,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             autoSteerEngaged, _poseStep.IsReverse, isInYouTurn, isYouTurnTriggered, hitchPos) ?? 0;
         _guidance.Run(pos, track, hasTrack, noPassOffset, driftedEasting, driftedNorthing, headingRad,
             _poseStep.IsReverse, _poseStep.Roll, _cycleCounter,
-            ref passNumber, nudgeOffset, draftOffset,
+            ref passNumber, nudgeOffset, draftOffset, _passive?.Active == true,
             contourOn, contourSteer, contourDisplay, recordedPath,
             ref autoSteerEngaged, ref autoSteerDisengaged, ref disengageReason, youTurnEnabled,
             isYouTurnTriggered, isInYouTurn, youTurnPath,
@@ -865,6 +865,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             IsDualHeadingMissing = _poseStep.IsDualHeadingMissing,
             IsDualHeadingOffTravel = _poseStep.IsDualHeadingOffTravel,
             DualHeadingOffTravelDeg = _poseStep.DualHeadingOffTravelDeg,
+            PassiveChange = _passive?.Change ?? default,
             ImplementCrossTrackError = _passive?.Feedback.ImplementCrossTrackErrorMeters ?? 0,
             ImplementGpsErrorValid = _passive?.Feedback.HasValidImplementError == true,
             ImplementDualAttitudeUnavailable = _passive?.Feedback.PassiveTripped == true || _passive?.Feedback.ImplementDualAttitudeUnavailable == true,

@@ -21,45 +21,40 @@ public sealed class DrillCalibration
                 "Waiting for straight pass", ToolConfig.ResponseSettings.Capture(config));
     }
 
-    internal void QueueCompletion(ConfigurationStore config, Interfaces.IUiDispatcher? dispatcher,
-        Interfaces.IConfigurationService? profiles)
-    {
-        if (dispatcher == null || profiles == null ||
-            config.Simulator.Preview is not { Seconds: > 0, Baseline: { } baseline } completed) return;
-        dispatcher.Post(() =>
-        {
-            if (!ReferenceEquals(Interlocked.CompareExchange(ref config.Simulator.Preview, null, completed), completed)
-                || baseline != ToolConfig.ResponseSettings.Capture(config)
-                || completed.Rig != Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool)) return;
-            config.Tool.SimulatorCalibration = new(completed.Seconds, baseline,
-                completed.RightDriftSeconds, completed.LeftDriftSeconds);
-            profiles.SaveProfiles(config.ActiveVehicleProfileName, config.ActiveToolProfileName);
-        });
-    }
-
     private SimulatorConfig.PreviewSetting? _session;
     private double _settledAt = -1, _right;
     private double _start, _commandAt, _heading, _speed, _east, _north, _step, _initial;
 
-    public void Step(SimulatorConfig sim, SimulatorConfig.PreviewSetting state, bool valid,
+    private SimulatorConfig.PreviewSetting? _pendingFrom, _pendingTo;
+
+    public SimulatorConfig.PreviewSetting Step(SimulatorConfig sim, SimulatorConfig.PreviewSetting state, bool valid,
+        double error, double offset, double east, double north, double heading, double speed,
+        double? time = null)
+    {
+        // The next fix can precede the host applying the last transition.
+        if (ReferenceEquals(state, _pendingFrom)) return _pendingTo!;
+        var next = Advance(sim, state, valid, error, offset, east, north, heading, speed, time);
+        _pendingFrom = ReferenceEquals(next, state) ? null : state;
+        _pendingTo = next;
+        return next;
+    }
+
+    private SimulatorConfig.PreviewSetting Advance(SimulatorConfig sim, SimulatorConfig.PreviewSetting state, bool valid,
         double error, double offset, double east, double north, double heading, double speed,
         double? time = null)
     {
         double now = time ?? Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-        void Finish(string message, double seconds = 0) =>
-            Interlocked.CompareExchange(ref sim.Preview, state with { Seconds = seconds, Status = message }, state);
+        SimulatorConfig.PreviewSetting Finish(string message) => state with { Seconds = 0, Status = message };
 
         if (!double.IsFinite(error + offset + east + north + heading) || !valid || sim.Drill != null || !double.IsFinite(speed) || speed < .7)
         {
-            Finish("Use Level on an engaged straight drawbar pass");
-            return;
+            return Finish("Use Level on an engaged straight drawbar pass");
         }
         if (!ReferenceEquals(state, _session))
         {
             if (Math.Abs(error) > .025 || Math.Abs(offset) > .025)
             {
-                Finish("Center the drill first");
-                return;
+                return Finish("Center the drill first");
             }
             _right = 0;
             _start = now;
@@ -68,47 +63,43 @@ public sealed class DrillCalibration
             _heading = heading;
             _speed = speed;
             _session = state with { Seconds = SimulatorConfig.TestRight, Status = "1/2 · Testing right drift" };
-            Interlocked.CompareExchange(ref sim.Preview, _session, state);
-            return;
+            return _session;
         }
         if (now - _start > 15 || Math.Abs(speed - _speed) > .2 * _speed || Math.Cos(heading - _heading) < .97)
         {
-            Finish("Test interrupted or timed out");
-            return;
+            return Finish("Test interrupted or timed out");
         }
         if (state.Seconds == SimulatorConfig.Recentering)
         {
             if (Math.Abs(error) > .025 || Math.Abs(offset) > .025 || Math.Cos(heading - _heading) < .99996)
             {
                 _settledAt = -1;
-                return;
+                return state;
             }
             if (_settledAt < 0) _settledAt = now;
-            if (now - _settledAt < 2) return;
+            if (now - _settledAt < 2) return state;
             _start = now;
             _initial = offset;
             _commandAt = -1;
             _heading = heading;
             _session = state with { Seconds = SimulatorConfig.TestLeft, Status = "2/2 · Testing left drift" };
-            Interlocked.CompareExchange(ref sim.Preview, _session, state);
-            return;
+            return _session;
         }
         if (_commandAt < 0)
         {
-            if (Math.Abs(offset - _initial) < .02) return;
+            if (Math.Abs(offset - _initial) < .02) return state;
             _step = Math.Abs(offset - _initial);
             _east = east;
             _north = north;
             _commandAt = now;
-            return;
+            return state;
         }
         double left = (north-_north)*Math.Sin(_heading) - (east-_east)*Math.Cos(_heading);
-        if ((state.Seconds == SimulatorConfig.TestRight ? left : -left) < .632 * _step) return;
+        if ((state.Seconds == SimulatorConfig.TestRight ? left : -left) < .632 * _step) return state;
         double delay = now - _commandAt;
         if (delay is < .1 or > 5)
         {
-            Finish("Response out of range");
-            return;
+            return Finish("Response out of range");
         }
         if (state.Seconds == SimulatorConfig.TestRight)
         {
@@ -116,12 +107,11 @@ public sealed class DrillCalibration
             _start = now;
             _settledAt = -1;
             _session = state with { Seconds = SimulatorConfig.Recentering, Status = "Centering before left test" };
-            Interlocked.CompareExchange(ref sim.Preview, _session, state);
-            return;
+            return _session;
         }
-        Interlocked.CompareExchange(ref sim.Preview, state with {
+        return state with {
             Seconds = (_right + delay) / 2, RightDriftSeconds = _right,
             LeftDriftSeconds = delay, Status = "Calibrated"
-        }, state);
+        };
     }
 }
