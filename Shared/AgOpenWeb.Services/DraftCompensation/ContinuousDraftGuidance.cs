@@ -17,12 +17,14 @@ public sealed class ContinuousDraftGuidance : IDisposable
     private readonly ImplementGpsUdpReceiver _receiver;
     private readonly Func<DateTime> _utcNow;
     private DateTime _lastFixProcessedUtc;
-    private bool _contextReady;
+    private bool _contextReady, _usingPandaTilt, _usingSimulator;
     private TrackModel? _trackContext;
     private LocalPlane? _planeContext;
     private double _lineOffsetContext, _foreAftContext, _rightContext, _limitContext, _heightContext;
 
     /// <summary>Latest implement distance from the selected pass, in metres (+ right).</summary>
+    internal double FilteredError => _controller.FilteredErrorMeters;
+    internal double ErrorRate => _controller.ErrorRateMetersPerSecond;
     public double ImplementCrossTrackErrorMeters { get; private set; }
     /// <summary>True while the latest implement fix can be used for live guidance.</summary>
     public bool HasValidImplementError { get; private set; }
@@ -36,6 +38,41 @@ public sealed class ContinuousDraftGuidance : IDisposable
         _utcNow = utcNow;
     }
 
+    private long? _armedLossCount;
+    internal bool PassiveTripped { get; private set; }
+
+    internal void CheckLiveSignal(AgOpenWeb.Models.Configuration.ToolConfig tool, bool simulation)
+    {
+        if (simulation || !tool.ContinuousDraftEnabled)
+        {
+            _armedLossCount = null;
+            if (simulation) PassiveTripped = false;
+            return;
+        }
+        long losses = _receiver.LossCount;
+        var fix = _receiver.LatestFix;
+        bool healthy = fix != null && fix.FixQuality == 4 && !fix.ImuUnavailable
+            && fix.PaogiDualAttitudeValid != false
+            && (_utcNow() - fix.ReceivedUtc).TotalSeconds is >= -.2 and <= 1.25
+            && ImplementWorkingPoint.TryProject(0, 0, tool.ImplementGpsAntennaForeAft,
+                tool.ImplementGpsAntennaRight, tool.ImplementGpsAntennaHeight,
+                fix.HeadingDegrees, fix.RollDegrees, fix.HasDualHeading || (fix.IsPanda && tool.AllowPandaTilt),
+                out _, out _);
+        PassiveTripped = !healthy || (_armedLossCount.HasValue && losses != _armedLossCount);
+        if (PassiveTripped)
+        {
+            tool.ContinuousDraftEnabled = false;
+            _armedLossCount = null;
+            Reset();
+        }
+        else _armedLossCount = losses;
+    }
+
+    // A position can be displayed while stationary, without RTK or usable attitude.
+    // Sample at broadcast time so the marker expires even if tractor fixes stop.
+    public bool HasFreshPosition => _receiver.LatestFix is { FixQuality: >= 1 and <= 5 } fix
+        && (_utcNow() - fix.ReceivedUtc).TotalSeconds is >= -.2 and <= 1.25;
+
     public string StartupError => _receiver.StartupError;
 
     public void Start() => _receiver.Start();
@@ -43,9 +80,6 @@ public sealed class ContinuousDraftGuidance : IDisposable
     /// <summary>Accept a fix datagram handed off by the shared tractor GPS socket.</summary>
     public void ProcessDatagram(ReadOnlySpan<byte> packet, DateTime receivedUtc)
         => _receiver.ProcessDatagram(packet, receivedUtc);
-
-    /// <summary>Feed a synthetic implement position for the built-in tractor simulator.</summary>
-    public void ProcessSimulatedFix(ImplementGpsFix fix) => _receiver.ProcessSimulatedFix(fix);
 
     public void Stop()
     {
@@ -62,13 +96,15 @@ public sealed class ContinuousDraftGuidance : IDisposable
         TrackModel track, LocalPlane? localPlane, double selectedLineOffset,
         bool enabled, bool autoSteerEngaged, bool reversing, bool inTurn,
         double antennaForeAftMeters, double antennaRightMeters, double maximumOffsetMeters,
-        double antennaHeightMeters = 0, System.Collections.Generic.IReadOnlyList<Vec3>? nominalCurve = null)
+        double antennaHeightMeters = 0, System.Collections.Generic.IReadOnlyList<Vec3>? nominalCurve = null,
+        bool allowPandaTilt = false, ImplementGpsFix? simulatedFix = null,
+        int aggressiveness = 100)
     {
-        ImplementGpsFix? fix = _receiver.LatestFix;
+        ImplementGpsFix? fix = simulatedFix ?? _receiver.LatestFix;
         double fixAge = fix == null ? double.PositiveInfinity : (_utcNow() - fix.ReceivedUtc).TotalSeconds;
         bool isCurve = PassiveCurvePass.Supports(track) && nominalCurve is { Count: >= 3 };
         bool eligible = enabled && autoSteerEngaged && (track.IsABLine || isCurve) && !reversing && !inTurn
-            && localPlane != null && fix != null && fix.FixQuality == 4
+            && localPlane != null && fix != null && fix.FixQuality == 4 && !fix.ImuUnavailable
             && double.IsFinite(antennaForeAftMeters) && double.IsFinite(antennaRightMeters)
             && double.IsFinite(antennaHeightMeters) && antennaHeightMeters >= 0
             && fixAge >= -0.2 && fixAge <= 1.25
@@ -90,8 +126,10 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 return 0;
             }
 
+            bool usePandaTilt = antennaHeightMeters > 0 && allowPandaTilt && fix.IsPanda;
             bool changed = _contextReady
-                && (!ReferenceEquals(_trackContext, track)
+                && (_usingSimulator != (simulatedFix != null) || _usingPandaTilt != usePandaTilt
+                    || !ReferenceEquals(_trackContext, track)
                     || !ReferenceEquals(_planeContext, localPlane)
                     || Math.Abs(_lineOffsetContext - selectedLineOffset) > 1e-9
                     || Math.Abs(_foreAftContext - antennaForeAftMeters) > 1e-9
@@ -101,6 +139,8 @@ public sealed class ContinuousDraftGuidance : IDisposable
             if (changed) ResetCore();
             if (!_contextReady)
             {
+                _usingSimulator = simulatedFix != null;
+                _usingPandaTilt = usePandaTilt;
                 _trackContext = track;
                 _planeContext = localPlane;
                 _lineOffsetContext = selectedLineOffset;
@@ -127,7 +167,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
             }
             if (!ImplementWorkingPoint.TryProject(workEast, workNorth, antennaForeAftMeters,
                     antennaRightMeters, antennaHeightMeters, fix.HeadingDegrees, fix.RollDegrees,
-                    fix.HasDualHeading, out workEast, out workNorth))
+                    fix.HasDualHeading || usePandaTilt, out workEast, out workNorth))
             {
                 ResetCore();
                 return 0;
@@ -167,8 +207,8 @@ public sealed class ContinuousDraftGuidance : IDisposable
             // Use Twol's manual controller with its default tuning: no preview, four-second
             // correction interval, unity gains and early correction enabled.
             return _controller.Update(fix.ReceivedUtc, targetError,
-                previewSeconds: 0, intervalSeconds: 4, tracking: 100, motion: 100,
-                acquire: 100, strength: 100, maximumOffsetMeters, earlyCorrection: true);
+                previewSeconds: 0, intervalSeconds: 4, tracking: aggressiveness, motion: 100,
+                acquire: 100, strength: aggressiveness, maximumOffsetMeters, earlyCorrection: true);
         }
     }
 

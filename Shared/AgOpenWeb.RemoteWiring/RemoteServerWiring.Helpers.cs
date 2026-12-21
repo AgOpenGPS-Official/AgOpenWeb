@@ -172,6 +172,9 @@ public static partial class RemoteServerWiring
             case "tool.overlap": if (D(out var t9)) tool.Overlap = t9; return;
             case "tool.trailingToolToPivotLength": if (D(out var t10)) tool.TrailingToolToPivotLength = t10; return;
             case "tool.continuousDraftEnabled": tool.ContinuousDraftEnabled = B(); return;
+            case "tool.curveCompensation": tool.CurveCompensation = B(); return;
+            case "tool.passiveAggressiveness": if (D(out var gain)) tool.PassiveAggressiveness = (int)Math.Round(Math.Clamp(gain, 50, 150)); return;
+            case "tool.allowPandaTilt": tool.AllowPandaTilt = B(); return;
             case "tool.implementGpsAntennaForeAft": if (D(out var td1)) tool.ImplementGpsAntennaForeAft = td1; return;
             case "tool.implementGpsAntennaRight": if (D(out var td2)) tool.ImplementGpsAntennaRight = td2; return;
             case "tool.implementGpsAntennaHeight": if (D(out var td4)) tool.ImplementGpsAntennaHeight = td4; return;

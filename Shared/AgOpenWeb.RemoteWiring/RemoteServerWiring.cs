@@ -4,6 +4,7 @@
 
 using System;
 using System.Linq;
+using AgOpenWeb.Models.State;
 using System.Threading.Tasks;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,9 @@ public static partial class RemoteServerWiring
     {
         // "UI thread" marshaller: the HostLoopDispatcher (the dedicated host-loop thread).
         var dispatcher = services.GetRequiredService<IUiDispatcher>();
+
+        var preferences = services.GetRequiredService<IPersistentStateService>();
+        var extrasStore = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
 
         // AgShareRemote marshals its async cloud-op results back to the UI thread via
         // this dispatcher (this backend's; let go when it stops).
@@ -91,6 +95,37 @@ public static partial class RemoteServerWiring
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
+                            var prefs = preferences.State;
+                            if (cmd == "extras.passive")
+                            {
+                                var parts = arg.Split(',');
+                                if (parts.Length != 2 || parts[1] is not ("0" or "1")
+                                    || !Enum.TryParse<PassiveExtra>(parts[0], out var feature)
+                                    || !Enum.IsDefined(feature) || feature.ToString() != parts[0]) return;
+                                if (feature != PassiveExtra.Master && !prefs.PassiveAvailable(PassiveExtra.Master)) return;
+                                if (vm.IsAutoSteerEngaged && feature is PassiveExtra.Master or PassiveExtra.Curve or PassiveExtra.Simulator)
+                                {
+                                    server.ShowToast("Disengage AutoSteer first");
+                                    return;
+                                }
+                                var previous = prefs.DisabledPassiveExtras;
+                                prefs.DisabledPassiveExtras = parts[1] == "1" ? previous & ~feature : previous | feature;
+                                if (!prefs.PassiveAvailable(PassiveExtra.Master)) extrasStore.Tool.ContinuousDraftEnabled = false;
+                                if (!prefs.PassiveAvailable(PassiveExtra.Simulator)) extrasStore.Simulator.ResetDrill();
+                                if (!preferences.Save()) server.ShowToast("Fork Extras changed for this session only");
+                                server.ResendConfig();
+                                return;
+                            }
+                            if (cmd is "sim.preview" or "sim.drill" && !prefs.PassiveAvailable(PassiveExtra.Simulator)) return;
+                            if (cmd == "config.set" && arg.Split(':')[0] is "tool.continuousDraftEnabled" or
+                                "tool.curveCompensation" or "tool.passiveAggressiveness" or "tool.allowPandaTilt" or
+                                "tool.implementGpsAntennaForeAft" or "tool.implementGpsAntennaRight" or
+                                "tool.implementGpsAntennaHeight" or "tool.draftMaximumOffsetMeters")
+                            {
+                                if (!prefs.PassiveAvailable(PassiveExtra.Master) ||
+                                    (arg.StartsWith("tool.curveCompensation:", StringComparison.Ordinal) &&
+                                     !prefs.PassiveAvailable(PassiveExtra.Curve))) return;
+                            }
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).
@@ -113,6 +148,30 @@ public static partial class RemoteServerWiring
                                     ps.State.SimulatorPanelVisible = !ps.State.SimulatorPanelVisible;
                                     ps.Save();
                                     vm.IsSimulatorPanelVisible = ps.State.SimulatorPanelVisible;
+                                    return;
+                                }
+                                case "sim.preview":
+                                {
+                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
+                                    var store = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
+                                    int rig = AgOpenWeb.Models.Tool.RigGeometry.Stamp(store.Vehicle, store.Tool);
+                                    var sim = store.Simulator;
+                                    if (arg == "off") sim.Preview = null;
+                                    else if (arg == "calibrate" && sim.Drill == null)
+                                        sim.Preview = new(-1, rig, "Waiting for straight pass",
+                                            AgOpenWeb.Models.Configuration.ToolConfig.ResponseSettings.Capture(store));
+                                    return;
+                                }
+                                case "sim.drill":
+                                {
+                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
+                                    var sim = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Simulator;
+                                    var values = arg.Split(',');
+                                    if (values.Length == 4 && FiniteNumber(values[0], out var bias)
+                                        && FiniteNumber(values[1], out var wave) && FiniteNumber(values[2], out var period)
+                                        && FiniteNumber(values[3], out var lag) && Math.Abs(bias) <= 100
+                                        && wave is >= 0 and <= 100 && period is >= 10 and <= 500 && lag is >= 0 and <= 20)
+                                        sim.Drill = bias == 0 && wave == 0 ? null : new(bias, wave, period, lag);
                                     return;
                                 }
                                 case "sim.setSteer":
@@ -1045,6 +1104,8 @@ public static partial class RemoteServerWiring
                     // Dual on: the heading stage falls back to the single-antenna heading).
                     var gpsSvc = services.GetRequiredService<AgOpenWeb.Services.Interfaces.IGpsService>();
                     var steerForLabel = services.GetRequiredService<AgOpenWeb.Services.Interfaces.IAutoSteerService>();
+                    var implementPipeline = services.GetRequiredService<IGpsPipelineService>();
+                    server.ImplementPositionProvider = () => implementPipeline.HasImplementPosition;
                     server.GpsSourceProvider = () =>
                     {
                         var sentence = gpsSvc.CurrentData?.SentenceType switch

@@ -23,6 +23,8 @@ public interface IGpsPipelineService
     /// </summary>
     event Action<GpsCycleResult>? CycleCompleted;
 
+    bool HasImplementPosition => false;
+
     /// <summary>
     /// Start listening for GPS data and processing cycles.
     /// </summary>

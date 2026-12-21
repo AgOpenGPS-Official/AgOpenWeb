@@ -123,8 +123,9 @@
   <div id="hud-top">
     <div id="lb-row"><div id="lb"></div><div id="tram-lights"><button class="tram-dot" id="tram-l" title="Left tram: tap to force on"></button><button class="tram-dot" id="tram-r" title="Right tram: tap to force on"></button></div></div>
     <div id="lb-steer"></div>
-    <div id="tool-lightbar-text" hidden></div>
     <div id="pass-hud"></div>
+    <div id="tool-lightbar" aria-hidden="true" hidden></div>
+    <div id="tool-lightbar-text" hidden></div>
     <div id="headland-hud"></div>
     <div id="contour-ahead-hud"></div>
     <div id="reverse-badge" title="Reversing">&#9664; REVERSE</div>
@@ -512,12 +513,23 @@
       <div id="tcs-passive" class="cfg-body" data-strip="tc-sub" hidden>
         <div class="cfg-grid">
           <label>Passive implement guidance</label><button class="cfg-tgl" data-key="tool.continuousDraftEnabled">Off</button>
+          <label>Aggressiveness</label><div class="drill-gain" role="group" aria-label="Implement aggressiveness"><button aria-label="Decrease aggressiveness">−</button><output>100%</output><button aria-label="Increase aggressiveness">+</button></div>
+          <label class="extra-curve">Curve Compensation</label><button class="cfg-tgl" data-key="tool.curveCompensation">Off</button>
+          <label class="extra-sim">Implement calibration</label><button id="preview-cal" class="cfg-act">Calibrate Implement</button>
+        </div>
+        <div id="drill-status" role="status">Not calibrated</div>
+        <div class="cfg-note" id="drill-help"></div>
+        <div class="cfg-note"><span class="extra-sim">Calibration is simulator only. </span>Hold the T wheel to adjust aggressiveness while driving.</div>
+        <details id="passive-mount"><summary>Antenna and correction limits</summary>
+        <div class="cfg-grid">
           <label>GPS antenna fore (+) / aft (−) (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.implementGpsAntennaForeAft" type="number" step="0.1">
           <label>GPS antenna right (+) / left (−) (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.implementGpsAntennaRight" type="number" step="0.1">
+          <label>Use calibrated PANDA IMU for tilt</label><button class="cfg-tgl" data-key="tool.allowPandaTilt">Off</button>
           <label>GPS antenna height (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.implementGpsAntennaHeight" type="number" min="0" step="0.1">
-          <label>Maximum line correction (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.draftMaximumOffsetMeters" type="number" step="0.1">
+          <label>Maximum tractor correction (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.draftMaximumOffsetMeters" type="number" step="0.1">
         </div>
-        <div class="cfg-note">Use the drill’s implement-role GPS output on UDP port 9990. Antenna measurements are stored in metres and shown in the selected units.</div>
+        <div class="cfg-note">Use the drill’s implement-role GPS output on UDP port 9990. Enable PANDA tilt only with verified true heading and right-positive roll. Missing IMU data can appear as zeros.</div>
+        </details>
       </div>
       <div id="tcs-hitch" class="cfg-body" data-strip="tc-sub" hidden>
         <div class="vc-diagrow">
@@ -1220,6 +1232,23 @@
       <button class="cfg-act fj-primary" id="agd-downloadall">Download All</button>
     </div>
   </div>
+  <div id="forkextras" class="ln-panel fm-panel">
+    <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Fork Extras</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <div class="extra-box">
+      <div class="extra-head">
+        <button id="extra-expand" aria-expanded="false" aria-controls="extra-options"><span>Passive Guidance</span><small id="extra-count"></small></button>
+        <button class="cfg-tgl" data-extra="Master" role="switch" aria-label="Passive Guidance">On</button>
+      </div>
+      <div id="extra-options" hidden>
+        <label>Curve Compensation<button class="cfg-tgl" data-extra="Curve" role="switch" aria-label="Curve Compensation">On</button></label>
+        <label>Advanced Drill Simulator<button class="cfg-tgl" data-extra="Simulator" role="switch" aria-label="Advanced Drill Simulator">On</button></label>
+        <label>Implement Lightbar<button class="cfg-tgl" data-extra="Lightbar" role="switch" aria-label="Implement Lightbar">On</button></label>
+        <label>Implement Antenna Display<button class="cfg-tgl" data-extra="Antenna" role="switch" aria-label="Implement Antenna Display">On</button></label>
+      </div>
+    </div>
+    <div class="cfg-note" id="extra-help"></div>
+    <div class="cfg-note">Saved on this computer. Use the T wheel to engage Passive Guidance.</div>
+  </div>
   <!-- File / Application Menu — fly-out launcher. -->
   <div id="filemenu" class="ln-panel fm-panel">
     <div class="ln-hdr"><span class="ln-hdr-title">File / Application Menu</span><button class="ln-x ln-closex" title="Close">✕</button></div>
@@ -1231,6 +1260,7 @@
     <div class="cfg-label" style="margin-top:10px">App Configuration</div>
     <div class="fo-grid">
       <button class="fo-btn" id="fm-appsettings">App Settings</button>
+      <button class="fo-btn" id="fm-extras">Fork Extras</button>
       <button class="fo-btn" id="fm-viewsettings">View All Settings</button>
       <button class="fo-btn" id="fm-logviewer">Log Viewer</button>
       <button class="fo-btn" id="fm-hotkeys">Hotkeys</button>
@@ -1708,7 +1738,7 @@
     <button id="rn-isobus" class="rn-btn" style="display:none"><img id="rn-isobus-i" class="rn-ic" alt="ISOBUS section control"></button>
     <button id="rn-youturn" class="rn-btn"><img id="rn-youturn-i" class="rn-ic" alt="U-Turn"></button>
     <button id="rn-steer" class="rn-btn"><img id="rn-steer-i" class="rn-ic" alt="AutoSteer"></button>
-    <button id="rn-passive" class="rn-btn" title="Passive implement guidance" aria-label="Passive implement guidance" aria-pressed="false"><span class="rn-passive-icon">P</span></button>
+    <button id="rn-passive" class="rn-btn" title="Passive implement guidance" aria-label="Passive implement guidance" aria-pressed="false"><img id="rn-passive-i" class="rn-ic" src="/icons/AutoSteerOff.png" alt=""><span aria-hidden="true">T</span></button>
     <div id="rn-readonly"></div>
   </div>
   <!-- Lower-right: roll gauge (SVG) + camera pad. -->
@@ -1739,10 +1769,26 @@
     <!-- Simulator bar. Toggled open by
          #sim-launch; drives the host sim via client->host commands. Sim is Tier-1
          (hardware-safe), so these aren't gated by control authority. -->
+    <div id="drill-lab" hidden>
+      <header><strong>Drill simulator</strong><button id="drill-close" aria-label="Close drill simulator">✕</button></header>
+      <div id="drill-live"></div>
+      <canvas width="620" height="110" aria-label="Drill error over the last 30 seconds"></canvas>
+      <div id="drill-stats"></div>
+      <div class="drill-presets"><button data-slip="0,0,80,0">Level</button><button data-slip="-25,0,80,2">Left</button><button data-slip="25,0,80,2">Right</button><button data-slip="0,30,100,2">Rolling</button></div>
+      <label>Side drift<input type="range" min="-100" max="100" step="1" value="0"><output></output></label>
+      <label>Variation ±<input type="range" min="0" max="100" value="0"><output></output></label>
+      <label>Cycle length<input type="range" min="10" max="500" step="5" value="80"><output></output></label>
+      <label>Response<input type="range" min="0" max="20" step=".5" value="0"><output></output></label>
+      <div id="drill-current"></div>
+      <button id="drill-apply">Apply drift</button> <button id="drill-clear">Clear graph</button>
+
+    </div>
+    <div id="gain-popup" hidden><strong>Implement aggressiveness</strong><div class="drill-gain" role="group" aria-label="Implement aggressiveness"><button aria-label="Decrease aggressiveness">−</button><output>100%</output><button aria-label="Increase aggressiveness">+</button></div></div>
     <div id="simbar">
       <button id="sim-enable" class="sim-toggle" data-cmd="sim.toggleEnable" title="Simulator on/off">SIM</button>
       <span class="sim-sep"></span>
       <button id="sim-gps" class="sim-btn" title="Enter GPS coordinates (disable sim first)">GPS</button>
+      <button id="drill-open" class="sim-btn" title="Drill simulator">Drill</button>
       <button id="sim-reset" class="sim-btn" data-cmd="sim.reset" title="Reset position">RST</button>
       <span class="sim-sep"></span>
       <button id="sim-steerl" class="sim-btn" data-cmd="sim.steerLeft" title="Steer left 0.5°">L</button>

@@ -485,6 +485,16 @@ public static class WireCodec
         w.Write(t.ImplementGpsAntennaRight);
         w.Write(t.ImplementGpsAntennaHeight);
         w.Write(t.DraftMaximumOffsetMeters);
+        DB(t.AllowPandaTilt);
+        w.Write(t.Drill?.BiasCm ?? 0);
+        w.Write(t.Drill?.WaveCm ?? 0);
+        w.Write(t.Drill?.PeriodMeters ?? 80);
+        w.Write(t.Drill?.ResponseSeconds ?? 0);
+        w.Write(t.Preview?.Seconds ?? 0);
+        WriteStr(w, t.Preview?.Status ?? "Off");
+        DB(t.CurveCompensation);
+        w.Write(t.PassiveAggressiveness);
+        w.Write(t.DisabledPassiveExtras);
         return ms.ToArray();
     }
 
@@ -703,6 +713,7 @@ public static class WireCodec
         w.Write((float)t.ImplementCrossTrackError); // implement GPS cross-track error (m, +right)
         w.Write((byte)(t.ImplementGpsErrorValid ? 1 : 0));
         w.Write((byte)(t.ImplementDualAttitudeUnavailable ? 1 : 0));
+        w.Write((byte)(t.ImplementPositionAvailable ? 1 : 0));
         return ms.ToArray();
     }
 

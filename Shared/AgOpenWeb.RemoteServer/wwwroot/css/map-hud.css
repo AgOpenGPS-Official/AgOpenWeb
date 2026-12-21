@@ -110,11 +110,10 @@ body.fs-on #sb-role { margin-left: 75px; }
 /* Empty slot the canvas draws the steer bar into (steerBarSk), under the readout; its height
    is set by updateLightbarText, only in the steer-bar style. */
 #lb-steer { height: 0; flex: none; }
+#tool-lightbar:not([hidden]) { display: flex; gap: 3px; margin-top: calc(5px * var(--hud-s)); }
+#tool-lightbar span { width: 10px; height: 8px; }
 #tool-lightbar-text { min-height: 12px; color: var(--text-2); font: 600 calc(10px * var(--hud-s)) system-ui,sans-serif;
   text-align:center; text-shadow:0 1px 2px #000; pointer-events:none; }
-.rn-passive-icon { display:inline-flex; align-items:center; justify-content:center; width:calc(30px * var(--hud-s));
-  height:calc(30px * var(--hud-s)); border:2px solid currentColor; border-radius:50%; font-weight:800; }
-#rn-passive.active { color:#39FF6A; }
 #lb-row { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
 #lb-row:has(#tram-lights.show) { min-height: calc(34px * var(--hud-s)); }
 #lb {
@@ -366,3 +365,40 @@ body.maptap #ck { cursor: crosshair; }
   cursor: pointer; font: 600 13px system-ui, sans-serif; text-align: left; }
 .bn-row:hover { background: rgba(var(--ov),0.16); }
 .bn-rowic { width: 20px; height: 20px; object-fit: contain; }
+
+#drill-lab { pointer-events:auto; position:fixed; left:calc(var(--map-l) + var(--sal) + 84px); top:calc(var(--bar-bottom) + 16px); z-index:15;
+  width:min(316px,75vw); max-height:60vh; overflow:auto; padding:14px; border:1px solid #536476;
+  background:#14212ef5; color:#f2f7fa; border-radius:12px; font:13px system-ui; box-shadow:0 5px 18px #0006; }
+/* Leave the manual turn and lateral controls reachable above the simulator. */
+body:has(#onscreenbtns .osb-row:not([hidden])) #drill-lab {
+  top: calc(var(--bar-bottom) + 188px);
+  max-height: calc(100dvh - var(--bar-bottom) - 188px - 172px);
+  box-sizing: border-box; width: min(346px, 75vw);
+}
+#drill-lab header, #drill-lab .drill-presets { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+#drill-lab strong { font-size:17px; }
+#drill-lab canvas { display:block; width:100%; background:#0b141e; margin-top:6px; }
+#drill-lab label { display:grid; grid-template-columns:88px 1fr 72px; align-items:center; min-height:34px; }
+#drill-lab input { min-width:0; width:100%; accent-color:#51dbb2; }
+#drill-lab output { text-align:right; font-variant-numeric:tabular-nums; }
+#drill-lab button { border:0; padding:8px 10px; background:#344758; color:white; border-radius:6px; font-weight:bold; cursor:pointer; }
+#drill-lab #drill-apply { background:#087a62; }
+#drill-lab button:disabled { opacity:.5; }
+#drill-current, #drill-stats { margin:6px 0 10px; color:#bdcedb; font-size:12px; }
+#drill-live { margin-top:6px; color:#64e7c3; }
+
+
+#passive-mount summary { cursor:pointer; padding:12px 0; font-weight:600; }
+#drill-status { font-weight:600; margin-top:12px; }
+#drill-status[data-state="ready"] { color:#37b97a; }
+#drill-status[data-state="warn"] { color:#e79725; }
+#gain-popup { position:fixed; right:calc(84px + var(--sar)); z-index:40; padding:14px;
+  color:var(--text); background:var(--float-bg2); box-shadow:0 4px 20px #0006;
+  border:1px solid var(--border); border-radius:12px; font:14px system-ui; }
+#gain-popup strong { display:block; margin-bottom:10px; }
+.drill-gain { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+.drill-gain output { min-width:60px; text-align:center; font:700 17px system-ui; font-variant-numeric:tabular-nums; }
+.drill-gain button { height:42px; width:46px; color:var(--text); font:600 24px system-ui;
+  background:rgba(var(--ov),.1); border:1px solid var(--border); border-radius:8px; cursor:pointer; touch-action:manipulation; }
+.drill-gain button:disabled, #preview-cal:disabled { opacity:.5; }
+#rn-passive { touch-action:none; -webkit-touch-callout:none; }

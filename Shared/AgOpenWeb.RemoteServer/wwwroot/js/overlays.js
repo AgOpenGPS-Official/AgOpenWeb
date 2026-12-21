@@ -127,21 +127,36 @@ let lbHalfW = 0; // from the centre to the readout's right end (average included
 let lbCy = 70, steerCy = 84; // screen y of the readout row's and the steer bar slot's centres
 let lbSteerH = -1;
 const lbSteer = document.getElementById('lb-steer');
+// Keep the implement LEDs in the HUD flow below the pass, including at larger UI scales.
+const toolBarEl = document.getElementById('tool-lightbar');
+const toolCells = Array.from({ length: 9 }, () => toolBarEl.appendChild(document.createElement('span')));
+function updateToolCells(value, cmPerPixel) {
+  const perCell = Math.max(1, (cmPerPixel | 0) || 5) / 100;
+  const lit = Math.min(Math.round(Math.abs(value) / perCell), 4);
+  toolCells.forEach((cell, i) => {
+    const index = i - 4;
+    let color = '#1c2230';
+    if (!index) color = Math.abs(value) < 0.05 ? LB_RIGHT : '#2a3550';
+    else if (index * value < 0 && Math.abs(index) <= lit) color = value > 0 ? LB_LEFT : LB_RIGHT;
+    cell.style.backgroundColor = color;
+  });
+}
 const toolLbText = document.getElementById('tool-lightbar-text');
 const LB_TRAM_W = 38; // a tram dot and its gap from the readout, at HUD scale 1
 const LB_LEFT = '#ff7a3d', LB_RIGHT = '#39FF6A'; // as lightbarSk: steer left / steer right, on line
 function updateLightbarText() {
-  const toolOn = !!(config && config.tool && config.tool.continuousDraftEnabled
+  const toolOn = passiveExtra("Lightbar") && !!(config && config.tool && config.tool.continuousDraftEnabled
     && config.autosteer && config.autosteer.guidanceBarOn && config.autosteer.lightbarEnabled
     && tick && tick.guidanceActive);
+  toolBarEl.hidden = !(toolOn && tick.implementGpsErrorValid);
   if (toolLbText) {
     if (toolOn && tick && tick.implementGpsErrorValid) {
       const x = tick.implementCrossTrackError || 0;
-      const direction = x > 0.005 ? 'R' : x < -0.005 ? 'L' : '·';
-      toolLbText.textContent = `Drill ${fmtUnit(Math.abs(x), 'draft', 0)} ${direction}`;
+      updateToolCells(x, config.autosteer.cmPerPixel);
+      toolLbText.textContent = 'Drill ' + drillErrorText(x);
       toolLbText.hidden = false;
-    } else if (toolOn && tick && tick.implementDualAttitudeUnavailable) {
-      toolLbText.textContent = tr('Passive paused: drill heading or roll unavailable');
+    } else if (passiveExtra("Master") && tick && tick.implementDualAttitudeUnavailable) {
+      toolLbText.textContent = tr('Passive off · Check drill GPS/attitude, then tap T');
       toolLbText.hidden = false;
     } else toolLbText.hidden = true;
   }
@@ -560,6 +575,8 @@ function fmtHdg(deg) {
 }
 // Simulator bar — reflect host sim state onto the bar each frame.
 function renderSimBar() {
+  renderPassiveControls();
+  renderDrillLab();
   const s = statusBar;
   if (!s || s.simPanelVisible === false) return;
   SIM.enable.classList.toggle('on', !!s.simEnabled);
@@ -704,7 +721,7 @@ const RN = {
   cycle: document.getElementById('rn-cycle'), cycleBack: document.getElementById('rn-cycleback'),
   autoTrack: document.getElementById('rn-autotrack'), autoTrackI: document.getElementById('rn-autotrack-i'),
   steerI: document.getElementById('rn-steer-i'), readonly: document.getElementById('rn-readonly'),
-  passive: document.getElementById('rn-passive'),
+  passive: document.getElementById('rn-passive'), passiveI: document.getElementById('rn-passive-i'),
 };
 // Swap an icon only when it actually changes (no per-frame churn).
 function rnIcon(img, name) { if (img && !img.src.endsWith(name)) img.src = '/icons/' + name; }
@@ -759,7 +776,7 @@ function renderRightNav() {
   // AgOpenGPS's steer circle (#126).
   RN.steerI.parentElement.classList.toggle('not-steering', !!(op.autoSteer && op.moduleNotSteering));
   const passiveOn = !!(config && config.tool && config.tool.continuousDraftEnabled);
-  RN.passive.classList.toggle('active', passiveOn);
+  rnIcon(RN.passiveI, passiveOn ? 'AutoSteerOn.png' : 'AutoSteerOff.png');
   RN.passive.setAttribute('aria-pressed', passiveOn ? 'true' : 'false');
   RN.passive.title = passiveOn ? tr('Passive implement guidance on') : tr('Passive implement guidance off');
 }

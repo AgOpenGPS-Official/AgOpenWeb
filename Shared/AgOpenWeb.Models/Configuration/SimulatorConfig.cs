@@ -13,11 +13,23 @@ namespace AgOpenWeb.Models.Configuration;
 /// </summary>
 public class SimulatorConfig : ObservableObject
 {
+    // Session-only, read as one immutable snapshot by the tool position writer.
+    public sealed record DrillScenario(double BiasCm, double WaveCm, double PeriodMeters, double ResponseSeconds);
+    public volatile DrillScenario? Drill;
+    public const int TestRight = -2, Recentering = -3, TestLeft = -4;
+    public sealed record PreviewSetting(double Seconds, int Rig, string Status, ToolConfig.ResponseSettings? Baseline = null, double RightDriftSeconds = 0, double LeftDriftSeconds = 0);
+    public volatile PreviewSetting? Preview;
+    public void ResetDrill()
+    {
+        Drill = null;
+        Preview = null;
+    }
+
     private bool _enabled;
     public bool Enabled
     {
         get => _enabled;
-        set => SetProperty(ref _enabled, value);
+        set { if (!value) ResetDrill(); SetProperty(ref _enabled, value); }
     }
 
     // NOTE: the last simulator POSITION (Latitude/Longitude/Speed/SteerAngle)

@@ -10,7 +10,7 @@ Enter the antenna's forward/right offsets measured from the implement's working 
 For tilt compensation, also enter the vertical difference between the antenna and that
 working point with the implement level. A height of zero leaves tilt correction off and
 preserves compatibility with older tool profiles. A nonzero height requires valid heading
-and roll from the same dual-GNSS fix (`$PAOGI`, `$KSXT`, or fixed `$HPR`). If unavailable,
+and roll from one dual-GNSS fix or an explicitly enabled [calibrated PANDA IMU](PASSIVE_GUIDANCE_README.md). If unavailable,
 Passive correction pauses and clears the learned offset; tractor guidance itself is not
 switched off. Verify mount
 orientation and the receiver's roll sign before any field use.

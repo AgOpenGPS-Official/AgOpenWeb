@@ -608,3 +608,18 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
 .hub-foot { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .hub-status { flex: 1; color: var(--text-muted); font: 500 12px system-ui, sans-serif; }
 .hub-load { width: auto; padding: 0 22px; margin-top: 0; }
+
+#forkextras { width:min(385px, 90vw); }
+.extra-box { border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+.extra-head, #extra-options label { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; }
+.extra-head { background:rgba(var(--ov),.07); }
+#extra-expand { flex:1; display:flex; align-items:center; gap:10px; color:inherit; background:transparent; border:0; font:inherit; font-weight:700; padding:10px 0; }
+#extra-expand::before { content:'▸'; }
+#extra-expand[aria-expanded=true]::before { content:'▾'; }
+#extra-count { margin-left:auto; opacity:.75; white-space:nowrap; }
+#extra-options label { border-top:1px solid var(--border); padding-left:24px; }
+.extra-box button.cfg-tgl { width:66px; height:40px; flex-shrink:0; }
+.extra-box button:disabled { opacity:.45; }
+.passive-disabled :is(#rn-passive,[data-tab="tcs-passive"],#tcs-passive,#gain-popup),
+.curve-disabled :is(.extra-curve,[data-key="tool.curveCompensation"]),
+.drill-disabled :is(.extra-sim,#preview-cal,#drill-help,#drill-status,#drill-open,#drill-lab) { display:none !important; }

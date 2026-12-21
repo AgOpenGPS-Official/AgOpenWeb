@@ -363,6 +363,9 @@ function drawCoverageEdgeSk(canvas) {
     canvas.restoreToCount(saves);
   }
 }
+function showImplementGlobe() {
+  return passiveExtra('Antenna') && !!tick?.implementPositionAvailable;
+}
 // Tool/section footprint — section bars perpendicular to the (dead-reckoned) tool
 // heading, coloured by ColorCode. Same geometry as the 2D toolFootprint().
 // Tool footprint: each section a filled 2 m-deep rect (coloured by ColorCode) with a
@@ -400,6 +403,17 @@ function toolFootprintSk(canvas) {
     canvas.drawPath(path, SKP.sectionOutline);
     path.delete();
   }
+  // Mount location on the rendered implement, measured from the working centre.
+  const tool = config && config.tool;
+  if (showImplementGlobe()) {
+    const first = scene.toolSections[0], last = scene.toolSections[scene.toolSections.length - 1];
+    const right = (first.left + last.right) / 2 + (tool.implementGpsAntennaRight || 0);
+    const forward = tool.implementGpsAntennaForeAft || 0;
+    const [x, y] = w2s(t.e + right * ps + forward * hs, t.n + right * pc + forward * hc);
+    canvas.drawCircle(x, y, 8, SKP.antennaRim);
+    canvas.drawCircle(x, y, 6, SKP.antennaBody);
+    canvas.drawCircle(x, y, 3, SKP.antennaCenter);
+  }
 }
 // Lightbar — screen-space LED strip, identical logic/geometry to the 2D
 // lightbar(). The arrow + cm/label text lives in the HUD div (no CanvasKit font
@@ -411,24 +425,6 @@ function lightbarSk(canvas) {
   const cfg = config && config.autosteer;
   if (!tick || !tick.guidanceActive || !cfg || !cfg.guidanceBarOn) return;
   if (!cfg.lightbarEnabled) return;
-  // Compact tool bar uses its dedicated implement receiver, never tractor XTE.
-  if (config.tool && config.tool.continuousDraftEnabled && tick.implementGpsErrorValid) {
-    const cells = 9, mid = 4, cellW = 10, cellH = 8, gap = 3;
-    const x0 = (vw - (cells * (cellW + gap) - gap)) / 2;
-    const value = tick.implementCrossTrackError || 0;
-    const perCell = Math.max(1, (cfg.cmPerPixel | 0) || 5) / 100;
-    const lit = Math.min(Math.round(Math.abs(value) / perCell), mid);
-    const steerLeft = value > 0, onLine = Math.abs(value) < 0.05;
-    for (let i = 0; i < cells; i++) {
-      const index = i - mid;
-      let color = '#1c2230';
-      if (index === 0) color = onLine ? '#39FF6A' : '#2a3550';
-      else if (steerLeft ? index < 0 && -index <= lit : index > 0 && index <= lit)
-        color = steerLeft ? '#ff7a3d' : '#39FF6A';
-      SKP.lbFill.setColor(ckColor(color));
-      canvas.drawRect(CK.XYWHRect(x0 + i * (cellW + gap), 76, cellW, cellH), SKP.lbFill);
-    }
-  }
   if (cfg.steerBarEnabled) { steerBarSk(canvas, steerCy); return; } // in #lb-steer, under the readout
   // As AgOpenGPS: the cells either side of the readout, on its row (body.lightbar #lb), lit
   // outwards from it on the side to steer. No centre cell: the readout's ● is on the line.

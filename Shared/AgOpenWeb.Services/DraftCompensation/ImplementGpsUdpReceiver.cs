@@ -16,6 +16,8 @@ public sealed record ImplementGpsFix(DateTime ReceivedUtc, double Latitude, doub
     int FixQuality, double SpeedMetersPerSecond, double? HeadingDegrees, double? RollDegrees,
     bool HasDualHeading, double? LocalEastingMeters = null, double? LocalNorthingMeters = null)
 {
+    public bool ImuUnavailable { get; init; }
+    public bool IsPanda { get; init; }
     // Null for formats other than PAOGI. On the drill port, legacy PAOGI cannot prove its attitude.
     public bool? PaogiDualAttitudeValid { get; init; }
 }
@@ -42,21 +44,23 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
     private UdpClient? _socket;
     private CancellationTokenSource? _stop;
     private ImplementGpsFix? _latestFix;
+    private long _lossCount;
+    internal long LossCount => Interlocked.Read(ref _lossCount);
+
+    // Remember even a brief dropout between tractor GPS ticks.
+    private void Publish(ImplementGpsFix fix)
+    {
+        if (fix.FixQuality != 4 || fix.PaogiDualAttitudeValid == false || fix.ImuUnavailable
+            || (_latestFix != null && (fix.ReceivedUtc - _latestFix.ReceivedUtc).TotalSeconds > 1.25))
+            Interlocked.Increment(ref _lossCount);
+        Volatile.Write(ref _latestFix, fix);
+    }
     private readonly Dictionary<int, StandardEpoch> _standardEpochs = new();
     private (double Speed, bool HasValue) _pendingVtg;
     private long _epochSequence;
 
     public ImplementGpsFix? LatestFix => Volatile.Read(ref _latestFix);
     public string StartupError { get; private set; } = string.Empty;
-
-    /// <summary>Supply an already-projected synthetic fix from the built-in simulator.</summary>
-    public void ProcessSimulatedFix(ImplementGpsFix fix)
-    {
-        if (fix.LocalEastingMeters is not double east || !double.IsFinite(east)
-            || fix.LocalNorthingMeters is not double north || !double.IsFinite(north))
-            throw new ArgumentException("A simulated implement fix requires finite local coordinates.", nameof(fix));
-        Volatile.Write(ref _latestFix, fix);
-    }
 
     public void Start(int port = DefaultPort)
     {
@@ -104,9 +108,9 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
             foreach (string row in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (TryDecode(row.Trim(), receivedUtc, out var fix) && fix != null)
-                    Volatile.Write(ref _latestFix, fix);
+                    Publish(fix);
                 else if (TryDecodeStandard(row.Trim(), receivedUtc, out fix) && fix != null)
-                    Volatile.Write(ref _latestFix, fix);
+                    Publish(fix);
             }
         }
     }
@@ -121,6 +125,11 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
         string[] fields = sentence[..star].Split(',');
         if (fields[0] == "$KSXT") return TryDecodeKsxt(fields, receivedUtc, out fix);
         if (fields.Length < 15 || (fields[0] != "$PANDA" && fields[0] != "$PAOGI")) return false;
+        if (fields[6] == "0")
+        {
+            fix = new ImplementGpsFix(receivedUtc, 0, 0, 0, 0, null, null, false);
+            return true;
+        }
         if (!ReadNumber(fields, 2, out double latRaw) || !ReadNumber(fields, 4, out double lonRaw)
             || !ReadNumber(fields, 6, out double qualityRaw) || !ReadNumber(fields, 11, out double speedKnots))
             return false;
@@ -152,8 +161,30 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
             if (Math.Abs(degrees) <= 90) roll = degrees;
         }
 
-        bool dual = isPaogi && HasValidPaogiAttitudeFlag(fields)
-            && heading.HasValue && roll is >= -45 and <= 45;
+        // G and A are paired millisecond ages on the implement board. A bad GPS
+        // age must supersede the last good fix even on a centered, position-only rig.
+        uint? gpsAge = null, attitudeAge = null;
+        bool? validFlag = null;
+        for (int i = 15; i < fields.Length; i++)
+        {
+            string token = fields[i];
+            if (token.Length == 0) continue;
+            switch (token[0])
+            {
+                case 'G': gpsAge = ReadAge(token, gpsAge); break;
+                case 'A': attitudeAge = ReadAge(token, attitudeAge); break;
+                case 'D':
+                case 'I':
+                    validFlag = validFlag == null && token == (isPaogi ? "D1" : "I1");
+                    break;
+            }
+        }
+        bool timed = gpsAge.HasValue || attitudeAge.HasValue;
+        if (timed && gpsAge is not < 300) quality = 0;
+        bool trusted = timed ? gpsAge is < 300 && attitudeAge is < 300 && validFlag == true
+            : validFlag ?? !isPaogi; // legacy PANDA, or a dual message with explicit D1
+        bool dual = isPaogi && trusted && heading.HasValue && roll is >= -45 and <= 45;
+        if (!trusted) heading = roll = null;
 
         // Keep the fresh position even if attitude is lost. A rejected datagram would instead
         // leave an older, valid correction running until its timeout.
@@ -161,22 +192,17 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
             quality, speedKnots * 0.514444, !isPaogi || dual ? heading : null,
             !isPaogi || dual ? roll : null, dual)
         {
+            IsPanda = !isPaogi,
+            ImuUnavailable = !isPaogi && (!trusted || (validFlag.HasValue &&
+                (!heading.HasValue || roll is not (>= -45 and <= 45)))),
             PaogiDualAttitudeValid = isPaogi ? dual : null
         };
         return true;
     }
 
-    private static bool HasValidPaogiAttitudeFlag(string[] fields)
-    {
-        bool valid = false;
-        for (int i = 15; i < fields.Length; i++)
-        {
-            if (!fields[i].StartsWith("D", StringComparison.Ordinal)) continue;
-            if (valid || fields[i] != "D1") return false; // missing, malformed or conflicting means invalid
-            valid = true;
-        }
-        return valid;
-    }
+    private static uint ReadAge(string token, uint? previous) =>
+        previous == null && uint.TryParse(token.AsSpan(1), NumberStyles.None,
+            CultureInfo.InvariantCulture, out uint age) ? age : uint.MaxValue;
 
     private static bool TryDecodeKsxt(string[] fields, DateTime receivedUtc, out ImplementGpsFix? fix)
     {

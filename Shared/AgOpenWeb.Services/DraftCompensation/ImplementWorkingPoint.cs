@@ -9,7 +9,7 @@ namespace AgOpenWeb.Services.DraftCompensation;
 internal static class ImplementWorkingPoint
 {
     internal static bool TryProject(double east, double north, double forward, double right,
-        double height, double? heading, double? roll, bool dual, out double workEast, out double workNorth)
+        double height, double? heading, double? roll, bool trustedAttitude, out double workEast, out double workNorth)
     {
         workEast = east;
         workNorth = north;
@@ -22,8 +22,8 @@ internal static class ImplementWorkingPoint
         if (height > 0)
         {
             // Positive roll tilts the up axis toward implement-right. Never mistake missing
-            // roll for level ground. Only use roll paired with dual-antenna body heading.
-            if (!dual || roll is not double rollDegrees || !double.IsFinite(rollDegrees)
+            // roll for level ground. Require paired body heading and roll.
+            if (!trustedAttitude || roll is not double rollDegrees || !double.IsFinite(rollDegrees)
                 || Math.Abs(rollDegrees) > 45) return false;
             double r = rollDegrees * (Math.PI / 180);
             lateral = right * Math.Cos(r) + height * Math.Sin(r);

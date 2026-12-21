@@ -182,6 +182,7 @@ function buildSkPaints() {
     // Grid: grey, ~0.31 alpha, one line style (#496); its width is set per frame in drawGridSk.
     gridMinor: mk('rgba(180,180,180,0.314)', 1),
     vehicle: fill('#39FF6A'),
+    antennaRim: fill('#102337'), antennaBody: fill('#ffffff'), antennaCenter: fill('#00a9df'),
     flagFill: fill('#FF0000'), flagOutline: mk('#101010', 1.5), // colour set per flag
     // Field Builder headland-editor offset lines: yellow = contributes to the closed
     // headland loop, red = doesn't (yet). Width set per frame in drawHeadlandSegEditLinesSk.

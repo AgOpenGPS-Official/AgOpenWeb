@@ -218,6 +218,7 @@ public sealed class RemoteServerHost
         set { _gpsSourceProvider = value; if (_broadcaster is not null) _broadcaster.Projector.GpsSourceProvider = value; }
     }
     private Func<(string Sentence, bool DualHeadingMissing)>? _gpsSourceProvider;
+    public Func<bool>? ImplementPositionProvider { get; set; }
 
     /// <summary>The ISOBUS task controller's heartbeat for the status frame (#312); null
     /// while none is heard.</summary>
@@ -331,6 +332,7 @@ public sealed class RemoteServerHost
         var sceneProjector = new SceneProjector(state, sections, tool, config, coverage, jobs,
             configService, autoSteer, smartWas, udp, ntripProfiles, fields, settings,
             vehicleProfiles, persist, ntrip);
+        sceneProjector.ImplementPositionProvider = () => ImplementPositionProvider?.Invoke() == true;
         var coverageProjector = new CoverageProjector(coverage);
         _ws = new WebSocketHub(authority) { Log = BrowserLog };
         _broadcaster = new MapBroadcaster(_ws, sceneProjector, coverage, coverageProjector, authority);

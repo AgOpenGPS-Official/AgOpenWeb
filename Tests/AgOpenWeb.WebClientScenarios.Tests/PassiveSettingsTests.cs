@@ -20,6 +20,65 @@ public sealed class PassiveSettingsTests
             Assert.That(await screen.WaitReadyAsync(), Is.True);
             Assert.That(await screen.WaitForAsync("iHoldControl && isMetric()", 10000), Is.True);
             var page = screen.Page;
+            await rig.ReadAsync(() => { rig.Vm.IsSimulatorDrivingSteering = false; return 0; });
+            if (await page.Locator("#sim-launch").IsVisibleAsync())
+                await page.Locator("#sim-launch").TapAsync();
+            await page.Locator("#drill-open").TapAsync();
+            // The render-pull map must show the same displacement as the virtual receiver.
+            const string lateral = "((tick.tool.e-tick.hitchE)*Math.cos(tick.tool.heading)-(tick.tool.n-tick.hitchN)*Math.sin(tick.tool.heading))";
+            double baseline = await page.EvaluateAsync<double>(lateral);
+            await page.Locator("#drill-lab [data-slip='-25,0,80,2']").TapAsync();
+            await page.Locator("#drill-lab > label input").Last.FillAsync("0");
+            await page.Locator("#drill-apply").TapAsync();
+            Assert.That(await screen.WaitForAsync(FormattableString.Invariant($"Math.abs({lateral} - ({baseline}) + 0.25) < 0.01"), 7000), Is.True);
+            await page.Locator("#drill-lab [data-slip='0,30,100,2']").TapAsync();
+            await page.Locator("#drill-apply").TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.drill[1] === 30", 5000), Is.True);
+            Assert.That(await rig.ReadAsync(() => rig.Store.Simulator.Drill?.PeriodMeters), Is.EqualTo(100));
+            await page.Locator("#drill-lab [data-slip='0,0,80,0']").TapAsync();
+            await page.Locator("#drill-apply").TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.drill[1] === 0", 5000), Is.True);
+            await rig.ReadAsync(() => {
+                rig.Store.Tool.IsToolRearFixed = false;
+                rig.Store.Tool.IsToolFrontFixed = false;
+                rig.Store.Tool.IsToolTrailing = true;
+                rig.Store.Tool.TrailingHitchLength = 6;
+                return 0;
+            });
+            await page.Locator("#drill-close").TapAsync();
+            var wheel = page.Locator("#rn-passive");
+            Assert.That(await screen.WaitForAsync("!config.tool.continuousDraftEnabled && showImplementGlobe()", 5000), Is.True);
+            var rect = (await wheel.BoundingBoxAsync())!;
+            await page.Mouse.MoveAsync(rect.X + rect.Width/2, rect.Y + rect.Height/2);
+            await page.Mouse.DownAsync();
+            await page.Locator("#gain-popup").WaitForAsync(new() { Timeout = 7000 });
+            await page.Mouse.UpAsync();
+            await page.Locator("#gain-popup button").Last.TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.passiveAggressiveness === 105", 5000), Is.True);
+            Assert.That(await rig.ReadAsync(() => rig.Store.Tool.ContinuousDraftEnabled), Is.False);
+            await wheel.TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
+            await page.Locator("#ln-filemenu").TapAsync();
+            await page.Locator("#fm-extras").TapAsync();
+            await page.Locator("#extra-expand").TapAsync();
+            var master = page.Locator("[data-extra=Master]");
+            var antenna = page.Locator("[data-extra=Antenna]");
+            await antenna.TapAsync();
+            Assert.That(await screen.WaitForAsync("!passiveExtra('Antenna') && !showImplementGlobe()", 5000), Is.True);
+            await master.TapAsync();
+            Assert.That(await screen.WaitForAsync("!passiveExtra('Master') && !config.tool.continuousDraftEnabled", 5000), Is.True);
+            Assert.That(await wheel.IsVisibleAsync(), Is.False);
+            Assert.That(await antenna.IsDisabledAsync(), Is.True);
+            Assert.That(await page.Locator("#drill-open").IsVisibleAsync(), Is.False);
+            await page.EvaluateAsync("transport.send('config.set|tool.continuousDraftEnabled:1')");
+            await master.TapAsync();
+            Assert.That(await screen.WaitForAsync("passiveExtra('Master') && !passiveExtra('Antenna') && !config.tool.continuousDraftEnabled", 5000), Is.True);
+            Assert.That(await rig.ReadAsync(() => rig.Store.Tool.PassiveAggressiveness), Is.EqualTo(105));
+            await page.Locator("#forkextras .ln-closex").TapAsync();
+            await wheel.TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
+            await wheel.TapAsync();
+            Assert.That(await screen.WaitForAsync("!config.tool.continuousDraftEnabled", 5000), Is.True);
             await page.Locator("#ln-vehicle").TapAsync();
             await page.Locator("#vth-toolconfig").TapAsync();
             await page.Locator("#toolcfg [data-tab='tcs-passive']").TapAsync();
@@ -33,6 +92,18 @@ public sealed class PassiveSettingsTests
             await toggle.TapAsync();
             Assert.That(await screen.WaitForAsync("!document.querySelector('#tcs-passive .cfg-tgl').classList.contains('active')", 5000), Is.True);
             Assert.That(await rig.ReadAsync(() => rig.Store.Tool.ContinuousDraftEnabled), Is.False);
+
+            await page.Locator("#tcs-passive .drill-gain button").First.TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.passiveAggressiveness === 100", 5000), Is.True);
+            await page.Locator("#tcs-passive button[data-key='tool.curveCompensation']").TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.curveCompensation === true", 5000), Is.True);
+            Assert.That(await page.Locator("#preview-cal").TextContentAsync(), Is.EqualTo("Calibrate Implement"));
+            await page.Locator("#passive-mount summary").TapAsync();
+            var imu = page.Locator("#tcs-passive button[data-key='tool.allowPandaTilt']");
+            Assert.That(await imu.TextContentAsync(), Is.EqualTo("Off"));
+            await imu.TapAsync();
+            Assert.That(await screen.WaitForAsync("document.querySelector('#tcs-passive [data-key=\"tool.allowPandaTilt\"]').classList.contains('active')", 5000), Is.True);
+            Assert.That(await rig.ReadAsync(() => rig.Store.Tool.AllowPandaTilt), Is.True);
 
             var settings = new (string Key, string Cm, double Meters, double Inches)[]
             {

@@ -242,6 +242,7 @@ public partial class MainViewModel
             }
 
             SetProperty(ref _isSimulatorDrivingSteering, value);
+            if (value) ConfigStore.Simulator.ResetDrill();
             State.Simulator.SteersModule = value; // mirror for the web-UI projector (the steer bar)
             _gpsPipelineService.SetSimulatorSteersModule(value);
             _logger.LogInformation("[Simulator] The steer module is {What}",

@@ -96,9 +96,100 @@ if (rnRoot) {
   wireRn('rn-youturn', 'youturn.toggle');
   wireRn('rn-steer', 'autosteer.toggle');
   const passive = document.getElementById('rn-passive');
+  const popup = document.getElementById('gain-popup');
+  document.body.appendChild(popup);
+  let press, dismiss;
+  function hideGain() { popup.hidden = true; clearTimeout(dismiss); }
+  function keepOpen() { clearTimeout(dismiss); dismiss = setTimeout(hideGain, 6000); }
+  function showGain() {
+    if (!iHoldControl || !config?.tool) return;
+    popup.hidden = false;
+    const rect = passive.getBoundingClientRect();
+    const scale = popup.getBoundingClientRect().height / popup.offsetHeight || 1;
+    popup.style.top = Math.max(6, Math.min((rect.top + rect.height/2)/scale - popup.offsetHeight/2,
+      window.innerHeight/scale - popup.offsetHeight - 6)) + 'px';
+    keepOpen();
+  }
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+  function togglePassive() {
+    hideGain();
+    if (iHoldControl && config?.tool) cfgSend('tool.continuousDraftEnabled', config.tool.continuousDraftEnabled ? '0' : '1');
+  }
   passive.addEventListener('pointerdown', e => {
+    if (!iHoldControl || !e.isPrimary || e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    if (!iHoldControl || !config || !config.tool) return;
-    cfgSend('tool.continuousDraftEnabled', config.tool.continuousDraftEnabled ? '0' : '1');
+    passive.setPointerCapture(e.pointerId);
+    press = { id:e.pointerId, x:e.clientX, y:e.clientY, held:false };
+    press.timer = setTimeout(() => { press.held = true; showGain(); }, 550);
   });
+  passive.addEventListener('pointermove', e => {
+    if (press?.id === e.pointerId && Math.hypot(e.clientX-press.x,e.clientY-press.y)>12) cancelPress();
+  });
+  passive.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return;
+    const tap = !press.held;
+    cancelPress();
+    if (tap) togglePassive();
+  });
+  for (const event of ['pointercancel','lostpointercapture']) passive.addEventListener(event,cancelPress);
+  passive.addEventListener('contextmenu', e => e.preventDefault());
+  passive.addEventListener('click', e => { if (e.detail === 0 && !e.pointerType) togglePassive(); });
+  window.addEventListener('blur', () => { cancelPress(); hideGain(); });
+  document.addEventListener('pointerdown', e => {
+    if (!popup.contains(e.target) && !passive.contains(e.target)) hideGain();
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideGain(); });
+  popup.addEventListener('pointerdown', e => e.stopPropagation());
+  for (const group of document.querySelectorAll('.drill-gain')) {
+    const buttons = group.querySelectorAll('button');
+    buttons.forEach((btn,i) => btn.onclick = () => {
+      if (!iHoldControl || !config?.tool) return;
+      const gain = Math.max(50,Math.min(150,config.tool.passiveAggressiveness + (i ? 5 : -5)));
+      cfgSend('tool.passiveAggressiveness',String(gain));
+      if (popup.contains(btn)) { keepOpen(); saveProfile(); }
+    });
+  }
+}
+
+const calibrationBtn = document.getElementById('preview-cal');
+calibrationBtn.onclick = () => {
+  if (iHoldControl && !calibrationBtn.disabled)
+    transport.send('sim.preview|' + (config.tool.previewSeconds < 0 ? 'off' : 'calibrate'));
+};
+const passiveGains = [...document.querySelectorAll('.drill-gain')].map(el => ({
+  out:el.querySelector('output'), buttons:el.querySelectorAll('button')
+}));
+function renderPassiveControls() {
+  const t = config?.tool;
+  if (!t) return;
+  const popup = document.getElementById('gain-popup');
+  if (!iHoldControl) popup.hidden = true;
+  if (popup.hidden && !document.getElementById('tcs-passive').offsetWidth) return;
+  const gain = t.passiveAggressiveness;
+  for (const {out,buttons} of passiveGains) {
+    if (out.value !== gain+'%') out.value = gain+'%';
+    buttons[0].disabled = !iHoldControl || gain <= 50;
+    buttons[1].disabled = !iHoldControl || gain >= 150;
+  }
+  const running = t.previewSeconds < 0;
+  const reason = !statusBar?.simEnabled ? 'Enable SIM to calibrate.'
+    : t.type !== 3 || t.trailingHitchLength <= .5 ? 'Select a trailing tool and enter its hitch length.'
+    : activeDrill().slice(0,2).some(Boolean) ? 'Apply Level in SIM → Drill first.'
+    : !tick?.implementGpsErrorValid || scene?.toolPass?.length !== 2 ? 'Drive a straight AB pass with Passive and AutoSteer on.'
+    : Math.abs(tick.implementCrossTrackError) > .025 ? 'Wait for the drill to center.' : '';
+  calibrationBtn.disabled = !iHoldControl || (!running && !!reason);
+  const status = document.getElementById('drill-status');
+  const label = running ? 'Cancel' : 'Calibrate Implement';
+  if (calibrationBtn.textContent !== label) calibrationBtn.textContent = label;
+  const message = t.previewStatus;
+  if (status.textContent !== message) {
+    status.textContent = message;
+    status.dataset.state = t.previewSeconds > 0 ? 'ready' : 'warn';
+  }
+  const help = document.getElementById('drill-help');
+  const note = running ? 'Hold steady speed through both tests.' : reason || 'Tests 25 cm of right drift, then left drift.';
+  if (help.textContent !== note) help.textContent = note;
 }

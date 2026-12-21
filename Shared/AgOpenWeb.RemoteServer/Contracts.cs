@@ -209,7 +209,7 @@ public record TickDto(
     double ContourAheadM,
     double ImplementCrossTrackError,
     bool ImplementGpsErrorValid,
-    bool ImplementDualAttitudeUnavailable);
+    bool ImplementDualAttitudeUnavailable, bool ImplementPositionAvailable = false);
 
 /// <summary>Top status-bar readouts (Phase 1), sent at a low rate. GPS fix quality
 /// + correction age + sat count; the units preference (so the client formats speed
@@ -494,7 +494,10 @@ public record ToolConfigDto(
     double TotalWidth,
     bool ContinuousDraftEnabled, double ImplementGpsAntennaForeAft,
     double ImplementGpsAntennaRight, double ImplementGpsAntennaHeight,
-    double DraftMaximumOffsetMeters);
+    double DraftMaximumOffsetMeters, bool AllowPandaTilt = false,
+    AgOpenWeb.Models.Configuration.SimulatorConfig.DrillScenario? Drill = null,
+    AgOpenWeb.Models.Configuration.SimulatorConfig.PreviewSetting? Preview = null,
+    bool CurveCompensation = false, int PassiveAggressiveness = 100, int DisabledPassiveExtras = 0);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
 public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary, double MaxTurnLength);

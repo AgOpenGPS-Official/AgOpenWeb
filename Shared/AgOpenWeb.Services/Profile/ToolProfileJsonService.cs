@@ -133,7 +133,11 @@ public static class ToolProfileJsonService
                 TrailingHitchLength = store.Tool.TrailingHitchLength,
                 TankTrailingHitchLength = store.Tool.TankTrailingHitchLength,
                 TrailingToolToPivotLength = store.Tool.TrailingToolToPivotLength,
-                ContinuousDraftEnabled = store.Tool.ContinuousDraftEnabled,
+                ContinuousDraftEnabled = false, // arming is an operator action, never a saved preset
+                SimulatorCalibration = store.Tool.SimulatorCalibration,
+                CurveCompensation = store.Tool.CurveCompensation,
+                PassiveAggressiveness = store.Tool.PassiveAggressiveness,
+                AllowPandaTilt = store.Tool.AllowPandaTilt,
                 ImplementGpsAntennaForeAft = store.Tool.ImplementGpsAntennaForeAft,
                 ImplementGpsAntennaRight = store.Tool.ImplementGpsAntennaRight,
                 ImplementGpsAntennaHeight = store.Tool.ImplementGpsAntennaHeight,
@@ -218,7 +222,12 @@ public static class ToolProfileJsonService
         store.Tool.TrailingHitchLength = Math.Abs(dto.Tool?.TrailingHitchLength ?? 2.5);
         store.Tool.TankTrailingHitchLength = dto.Tool?.TankTrailingHitchLength ?? 3.0;
         store.Tool.TrailingToolToPivotLength = dto.Tool?.TrailingToolToPivotLength ?? 0.0;
-        store.Tool.ContinuousDraftEnabled = dto.Tool?.ContinuousDraftEnabled ?? false;
+        store.Tool.ContinuousDraftEnabled = false;
+        store.Simulator.Preview = null;
+        store.Tool.SimulatorCalibration = dto.Tool?.SimulatorCalibration;
+        store.Tool.CurveCompensation = dto.Tool?.CurveCompensation ?? false;
+        store.Tool.PassiveAggressiveness = dto.Tool?.PassiveAggressiveness ?? 100;
+        store.Tool.AllowPandaTilt = dto.Tool?.AllowPandaTilt ?? false;
         store.Tool.ImplementGpsAntennaForeAft = dto.Tool?.ImplementGpsAntennaForeAft ?? 0.0;
         store.Tool.ImplementGpsAntennaRight = dto.Tool?.ImplementGpsAntennaRight ?? 0.0;
         store.Tool.ImplementGpsAntennaHeight = dto.Tool?.ImplementGpsAntennaHeight ?? 0.0;
@@ -361,6 +370,10 @@ public static class ToolProfileJsonService
         public double TankTrailingHitchLength { get; set; }
         public double TrailingToolToPivotLength { get; set; }
         public bool? ContinuousDraftEnabled { get; set; }
+        public ToolConfig.Calibration? SimulatorCalibration { get; set; }
+        public bool? CurveCompensation { get; set; }
+        public int? PassiveAggressiveness { get; set; }
+        public bool? AllowPandaTilt { get; set; }
         public double? ImplementGpsAntennaForeAft { get; set; }
         public double? ImplementGpsAntennaRight { get; set; }
         public double? ImplementGpsAntennaHeight { get; set; }

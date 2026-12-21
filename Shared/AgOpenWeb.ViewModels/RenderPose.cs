@@ -150,8 +150,15 @@ public sealed class RenderPose
                 hitchE, hitchN, _toolPositionService.TankPosition.Heading, toolHeading, tool);
         }
 
-        // No lateral offset: the section spans the map draws from this point carry it,
-        // as in ToolPositionService (#446).
+        // Reconstructing from the smooth hitch loses the simulator displacement.
+        // Use the published response, including lag, in the implement frame. The
+        // configured tool offset is already part of the section spans (#446).
+        if (ConfigStore.Simulator.Enabled)
+        {
+            double slip = _toolPositionService.SimulatedSlipMeters;
+            toolE += slip * Math.Cos(toolHeading);
+            toolN -= slip * Math.Sin(toolHeading);
+        }
 
         _mapService.SetAllPositions(
             p.Position.Easting, p.Position.Northing, p.Heading,

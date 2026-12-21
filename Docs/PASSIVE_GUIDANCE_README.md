@@ -6,10 +6,33 @@ Experimental passive implement draft correction for AgOpenWeb. This document des
 the current branch implementation, its GPS connection, settings, operating gates, tests, and
 known limits.
 
+## Fork Extras
+
+Open **File / Application Menu → Fork Extras**. The Passive Guidance switch
+controls availability on this computer. Tap the arrow beside the name to
+expand four choices. All five switches default to on. The count shows how
+many of the four choices are saved as on, even while the master is off.
+
+- Curve Compensation makes the simulator prediction option available in
+  Tool Config → Passive. Each implement keeps its own Curve Compensation setting.
+- Advanced Drill Simulator shows the drift controls and simulated calibration.
+  Switching it off clears the active disturbance and cancels any running test.
+- Implement Lightbar shows the drill guidance display. Signal loss warnings
+  remain available independently of this switch.
+- Implement Antenna Display shows the globe at the configured antenna mount
+  whenever the drill has a fresh GPS position or the simulator has a tool pose.
+  It works with the T wheel off. The globe does not certify RTK or steering readiness.
+  A no-fix message or more than 1.25 seconds without a new fix clears it.
+
+Disengage AutoSteer before switching the master, Curve Compensation or
+Advanced Drill Simulator. Turning the master off closes the implement GPS
+listener, clears correction and hides the T wheel, Passive tab and drill simulator.
+Turning it back on preserves settings and leaves the T wheel disengaged.
+
 ## What it does
 
 The implement's GNSS receiver measures the implement working point relative to the selected
-guidance pass. AgOpenWeb continuously adjusts the tractor's guidance line to reduce that
+guidance pass. The displayed pass stays fixed. AgOpenWeb adjusts only the tractor steering target to reduce that
 error. The controller does not steer the implement directly or change its geometry model.
 Correction is off by default and shares the Tool Config **Passive** switch.
 
@@ -18,14 +41,75 @@ AutoSteer button. It toggles the same setting as Tool Config → Passive and is 
 enabled. Like the other toolbar controls, it only accepts input from the client holding
 control.
 
+The blue and white antenna marker shows the configured mount on the modeled implement while Passive is enabled. It does not indicate fix quality.
+
 The feature supports straight AB passes and supported saved curves. Curve correction
 compares against the selected parallel curve, including pass offset and nudge. The current
 work has not been validated on a tractor or drill.
 
-When the built-in simulator is active, AgOpenWeb supplies a virtual RTK-fixed implement GPS
-with dual heading and a known 20 cm right-side draft. This makes the correction visible
-without an implement receiver. The synthetic fix is used only with the built-in simulator;
-live operation continues to require implement GPS.
+## Drill simulator
+
+The virtual receiver uses the displayed section centre, drawbar heading and antenna offsets.
+Level ground adds zero drift. A bend can still pull the trailing drill inside the tractor path.
+The magenta pass stays fixed while the tractor follows a separate steering target.
+
+With SIM enabled and hardware steering disabled, open **Drill**. Select Level, Left, Right
+or Rolling, then **Apply drift**. Positive drift is implement-right. Variation adds a sine
+wave with one cycle per selected travel distance. Response is the time to reach about 63%
+of a step in drift. These are simulated lateral displacements, not a soil or force model.
+The injected displacement affects section coverage. Use a test field. Level clears the
+disturbance immediately. Switching off simulation clears the settings.
+
+Engage AutoSteer and Passive and drive above 0.7 m/s. The 30-second graph plots signed
+implement error with right above zero. RMS uses only valid samples while the panel is open.
+Clear the graph between runs. Stopping clears passive correction. Live operation requires
+a separate UDP receiver and never reads a virtual fix.
+
+### Passive tab and driving controls
+
+Open **Tool Configuration → Passive**. Tap the T wheel to toggle Passive. Hold it for
+about half a second to adjust Aggressiveness without toggling guidance. The popup closes
+after six seconds or a tap outside. Both sets of − and + buttons adjust the same tool
+setting in 5-point steps from 50% to 150%. At 100% Twol uses the original tuning.
+The adjustment scales tracking gain and the rate limits for correction and release.
+The maximum correction and antenna measurements are under **Antenna and correction limits**.
+
+**Curve Compensation** is off by default. In software simulation it adds geometry-based
+prediction to Twol on bends. Off leaves ordinary Twol feedback active on curves. Live
+steering does not use this prediction or the simulator calibration. The initial response
+estimate is 1.2 seconds.
+
+With Curve Compensation enabled the software simulator adds up to 5 cm of outward
+tractor correction for slowly changing inside error, limited to 25% of the geometric
+offset. It fades as the bend ends. On AB straights, simulated drawbar guidance opposes
+lateral drill motion within 10 cm of center by up to 2 cm, except during calibration.
+Both adjustments respect the total offset limit and leave the reference pass fixed.
+
+To measure the delay, select a trailing implement with hitch-to-wheel distance above
+0.5 m. Disable simulator control of real steering. Apply Level in SIM → Drill and drive
+a straight AB pass at steady working speed with AutoSteer and Passive engaged. When centered,
+tap **Calibrate Implement** on the Passive tab. The simulator briefly introduces 25 cm of
+right drift, clears it, waits for two seconds of centered travel, then applies 25 cm of
+left drift. Hold steady speed throughout. Each test times tractor motion opposite the
+drift to 63% of the first correction of at least 2 cm. Both must succeed. Curve preview
+uses the mean delay. The profile retains both times for comparison.
+
+The implement profile stores Aggressiveness, Curve Compensation and the simulator response
+estimate together with tractor and rig settings. A steering algorithm, response or geometry
+mismatch shows **Recalibration recommended** and uses the default delay until recalibration.
+Changing implement aggressiveness alone does not invalidate the estimate.
+
+The predictor samples curvature along the fixed implement pass. The sample spacing uses
+the current tractor goal look-ahead and the hitch-to-wheel length. The response distance
+uses speed times delay, bounded by the tractor look-ahead plus drawbar length. An empirical
+0.65 drawbar-length setback estimates the part of the bend loading the trailer. The
+circular-path estimate adds an outward tractor correction in bends and releases it on
+straights. The sum with Twol is bounded by Maximum tractor correction. Sharp transitions,
+articulation and soil dynamics can differ materially from this model.
+
+The automated S-course comparison uses a 55 m radius, a 1.2 s first-order tractor model
+and a constrained trailer. Its exit RMS covers 10 seconds per exit. These results are
+model tests and do not establish real tractor performance.
 
 ## GPS connection
 
@@ -72,12 +156,18 @@ set to UDP 9990, never to the tractor's GPS input. The receiver must have a vali
 correction source. See [GPS receiver setup](GPS_RECEIVERS.md) for heading offset and
 bridge details.
 
-For a drill AiO running the matched firmware, `$PAOGI` ends in `...,W0,D1*hh` or
-`...,W1,D1*hh` when the dual-antenna attitude is fresh and fixed. The `W` field
-still describes the work switch. `D0` means the drill's heading or roll is unavailable;
-the position may stay RTK fixed. Missing, invalid or duplicate `D` flags also pause
-Passive and clear its correction. The lightbar reports the pause; normal tractor
-guidance stays on the original pass. Genuine zero roll with `D1` is valid.
+In Implement mode the modified v4.5 AiO appends work switch, GPS and attitude
+ages in milliseconds, then the attitude flag. Examples are `W1,G10,A20,D1`
+for PAOGI and `W0,G10,A5,I1` for PANDA. The age fields must both be under
+300 ms. D1 requires raw fixed dual heading and usable roll. I1 requires fresh,
+unfrozen IMU data and usable heading. Check alignment manually before enabling tilt.
+
+Live loss of implement RTK, stale packets (over 1.25 s), D0, I0, or unusable
+required attitude switches Passive off. Check the drill and tap the T wheel once
+the signal is healthy. Loading a profile leaves Passive off. Normal tractor
+guidance continues on the original pass if its own steering checks pass.
+The tractor may steer back toward the pass as soon as its offset clears.
+
 Legacy drill firmware that sends `$PAOGI` without the flag needs an update before
 Passive can use that feed. This requirement is limited to the implement listener;
 tractor GPS firmware and input are unchanged.
@@ -92,19 +182,26 @@ Open **Tool Config → Passive**:
 | Antenna forward / rearward | Signed distance from implement working point to antenna; forward is positive | −20 m to +20 m |
 | Antenna right / left | Signed distance; right is positive | −10 m to +10 m |
 | Height above working point | Vertical distance from working point to antenna; set to zero to disable tilt projection | 0 m to 10 m; default 0 |
-| Maximum line correction | Maximum additional offset to the guidance line | Default 1.0 m; 0.1 m to 3.0 m |
+| Maximum tractor correction | Maximum additional tractor steering offset | Default 1.0 m; 0.1 m to 3.0 m |
 
 Enter antenna offsets from the implement's working point, not from the hitch. Measure with
-the tool level. Use the configured display units. When height is nonzero, the same fix must
-provide valid dual-GNSS heading and roll (`$PAOGI`, `$KSXT`, or fixed `$HPR`); otherwise the
-controller clears its learned correction and waits for a suitable fix. `$PANDA` alone is
-not enough for height/roll compensation.
+the tool level. A nonzero height requires heading and roll from the same fix. By default
+only dual-GNSS attitude qualifies (`$PAOGI`, `$KSXT`, or fixed `$HPR`).
+
+For a single implement antenna, **Tool Config → Passive → Antenna and correction limits → Use calibrated PANDA IMU for tilt**
+allows `$PANDA` heading and roll for that implement profile. This option defaults off.
+Verify the IMU reports true heading in both directions and positive roll when the antenna
+leans right. Raw yaw relative to startup is unsuitable. Some boards send zeros when the
+IMU is missing. Legacy PANDA without the I flag cannot distinguish those from a level implement pointing north.
+Leave the option off if the source cannot guarantee calibrated attitude and signal loss
+with missing or invalid values. The option does not override dual receiver validity flags.
+Changing tilt source clears learned correction.
 
 ## Lightbars
 
 The normal, wider lightbar reports tractor cross-track error. When Passive is enabled and
 a fresh implement GPS error is available, a second, narrower nine-segment bar appears just
-below it. The lower bar shows the implement working point's error from the selected pass;
+below the pass label. The lower bar shows the implement working point's error from the selected pass;
 it is not derived from the tractor GPS or the modeled hitch/tool position. It uses the
 configured lightbar centimetres-per-cell setting, with the same left/right steering
 direction convention as the main bar. The lower bar is hidden when Passive is off or the
@@ -118,6 +215,7 @@ Correction is applied only when all of these are true:
 - The feature is enabled and autosteer is engaged.
 - The tractor is moving forward on an AB line or supported saved curve.
 - The tractor and implement are moving at least 0.7 m/s.
+- In live operation the tractor must be RTK fixed and pass its configured GPS quality checks.
 - The implement fix is quality 4 (RTK fixed) and was received within 1.25 seconds.
 - The implement working point can be projected from the antenna position using the
   configured lever arm and available heading/roll.
@@ -133,7 +231,7 @@ when passive correction is unavailable.
 The controller adapts Twol's filtered-error and interval-based feedback. It normally waits
 up to four seconds between corrections, but can correct sooner when the implement crosses,
 moves away from, or stops improving relative to the pass. Predicted overshoot releases an
-existing offset at a bounded rate. The adaptation uses Twol's default tuning: zero preview,
+existing offset at a bounded rate. At 100% the adaptation uses Twol's default tuning: zero preview,
 four-second interval, unity tracking/motion/acquire/strength gains, and early correction on.
 The configured maximum line offset remains adjustable in Tool Config.
 

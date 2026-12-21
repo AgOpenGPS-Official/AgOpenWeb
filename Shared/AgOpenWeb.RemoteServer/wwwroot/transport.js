@@ -181,13 +181,14 @@ window.RemoteTransport = {
           const implementCrossTrackError = f32();
           const implementGpsErrorValid = !!u8();
           const implementDualAttitudeUnavailable = !!u8();
+          const implementPositionAvailable = o < dv.byteLength && !!u8();
           handlers.onTick && handlers.onTick({
             sceneVersion, pose, fix, sections, crossTrackError, guidanceActive, lineLabel,
             activeTrackName: atn.length ? atn : null, tool, op, roll, tools,
             headlandDist, headlandWarn, steerAngleError,
             chartSetSteer, chartActualSteer, chartPwm, chartImuHeading,
             hitchE, hitchN, vehicleSteerAngle, hostMs, goal, chartGpsHeading,
-            implementCrossTrackError, implementGpsErrorValid, implementDualAttitudeUnavailable,
+            implementCrossTrackError, implementGpsErrorValid, implementDualAttitudeUnavailable, implementPositionAvailable,
           });
           break;
         }
@@ -450,6 +451,11 @@ window.RemoteTransport = {
             implementGpsAntennaForeAft: f64(), implementGpsAntennaRight: f64(),
             implementGpsAntennaHeight: f64(), draftMaximumOffsetMeters: f64(),
           });
+          tool.allowPandaTilt = o < dv.byteLength && !!u8();
+          if (dv.byteLength - o >= 32) tool.drill = [f64(), f64(), f64(), f64()];
+          if (dv.byteLength - o >= 8) { tool.previewSeconds = f64(); tool.previewStatus = str(); }
+          if (dv.byteLength - o >= 5) Object.assign(tool, { curveCompensation: !!u8(), passiveAggressiveness: i32() });
+          tool.disabledPassiveExtras = dv.byteLength - o >= 4 ? i32() : 0;
           handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer });
           break;
         }

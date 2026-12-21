@@ -15,6 +15,10 @@
 .rn-btn:hover { background: rgba(var(--ov),0.16); }
 .rn-btn .rn-sub { font-size: 10px; color: var(--text-muted); font-weight: 500; }
 .rn-ic { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+#rn-passive { position: relative; }
+#rn-passive span { position: absolute; top: 5px; left: 6px; color: #000;
+  font: 900 17px/1 system-ui, sans-serif; -webkit-text-stroke: 2px white;
+  paint-order: stroke fill; pointer-events: none; }
 .rn-btn.on-green { background: #1f8f3f; border-color: #39FF6A; color: #fff; }
 .rn-btn.on-green .rn-sub { color: #d9ffe6; }
 .rn-btn.on-yellow { background: #9a8500; border-color: #f7d000; color: #fff; }

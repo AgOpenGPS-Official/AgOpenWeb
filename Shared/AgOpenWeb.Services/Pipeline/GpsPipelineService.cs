@@ -15,6 +15,7 @@ using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Models.Pipeline;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Models.Timing;
+using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Contour;
 using AgOpenWeb.Services.DraftCompensation;
@@ -57,7 +58,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly HeadlandStep _headlandStep;
     private readonly ILogger<GpsPipelineService> _logger;
     private readonly ConfigurationStore _configStore;
+    private readonly IPersistentStateService? _extras;
     private readonly ContinuousDraftGuidance _draftGuidance = new();
+    public bool HasImplementPosition => _draftGuidance.HasFreshPosition;
 
     // ── Events ──────────────────────────────────────────────────────────
     public event Action<GpsCycleResult>? CycleCompleted;
@@ -113,6 +116,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     // The UI's committed LocalPlane (State.Field.LocalPlane), pushed by SetLocalPlane whenever
     // it changes: field open, the cycle's own first-fix / re-anchor commits, field close.
     private LocalPlane? _committedLocalPlane;
+    private readonly DrillCalibration _calibration = new();
     private bool _simulatorEnabled;
     private bool _simulatorSteersModule;
     private bool _headlandOn;
@@ -151,7 +155,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         ILogger<GpsPipelineService> logger,
         ConfigurationStore configStore,
         IPositionEstimator? positionEstimator = null,
-        TurnPlannerService? turnPlanner = null)
+        TurnPlannerService? turnPlanner = null, IPersistentStateService? extras = null)
     {
         _gpsService = gpsService;
         _toolPositionService = toolPositionService;
@@ -170,6 +174,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _intents = intents;
         _poseStep = new PoseStep(configStore, headingFusion);
         _logger = logger;
+        _extras = extras;
         _configStore = configStore;
         _positionEstimator = positionEstimator;
     }
@@ -182,17 +187,34 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         if (_isStarted) return;
         _isStarted = true;
+        if (_extras != null) _extras.State.PropertyChanged += OnExtrasChanged;
+        SyncImplementReceiver();
+        _gpsService.GpsDataUpdated += OnGpsDataUpdated;
+        _logger.LogInformation("GpsPipelineService started");
+    }
+
+    private void OnExtrasChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(PersistentAppState.DisabledPassiveExtras)) SyncImplementReceiver();
+    }
+
+    private void SyncImplementReceiver()
+    {
+        if (_extras?.State.PassiveAvailable(PassiveExtra.Master) == false)
+        {
+            _draftGuidance.Stop();
+            return;
+        }
         _draftGuidance.Start();
         if (_draftGuidance.StartupError.Length > 0)
             _logger.LogWarning("{Message}", _draftGuidance.StartupError);
-        _gpsService.GpsDataUpdated += OnGpsDataUpdated;
-        _logger.LogInformation("GpsPipelineService started");
     }
 
     public void Stop()
     {
         if (!_isStarted) return;
         _isStarted = false;
+        if (_extras != null) _extras.State.PropertyChanged -= OnExtrasChanged;
         _gpsService.GpsDataUpdated -= OnGpsDataUpdated;
         _draftGuidance.Stop();
         _logger.LogInformation("GpsPipelineService stopped");
@@ -605,7 +627,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         bool hasActiveField;
         bool? nextUTurnDirectionOverride;
         LocalPlane? committedLocalPlane;
-        bool simulatorEnabled;
+        bool simulatorEnabled, virtualOnly;
         bool headlandOn;
         bool resetSnake;
 
@@ -635,6 +657,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             hasActiveField = _hasActiveField;
             committedLocalPlane = _committedLocalPlane;
             simulatorEnabled = _simulatorEnabled;
+            virtualOnly = simulatorEnabled && !_simulatorSteersModule;
             headlandOn = _headlandOn;
             resetSnake = _snakeResetPending;
             _snakeResetPending = false;
@@ -743,27 +766,70 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
         // ── Step 11: the guidance (GuidanceStep): the line shown, the steering, free drive ──
         bool engagedBeforeGuidance = autoSteerEngaged;
+        bool passiveAvailable = _extras?.State.PassiveAvailable(PassiveExtra.Master) ?? true;
+        if (passiveAvailable) _draftGuidance.CheckLiveSignal(config.Tool, simulatorEnabled);
         double draftOffset = 0;
-        if (hasTrack)
+        // Passive feedback needs both receivers RTK fixed, even if ordinary steering accepts float.
+        if (passiveAvailable && hasTrack && !contourOn && recordedPath == null && (simulatorEnabled ? _toolPositionService.HasPosition && (!config.Tool.IsToolTrailing || isToolReady) : (data.FixQuality == 4 && fixRejectionReason == null)))
         {
             var tool = config.Tool;
             double nominalOffset = Models.Track.PassGeometry.Offset(track!, passNumber,
-                config.ActualToolWidth - tool.Overlap, nudgeOffset,
-                Models.Track.PassGeometry.ToolShift(tool.Offset, _guidance.Working.IsHeadingSameWay));
-            bool simulateImplementGps = simulatorEnabled;
-            if (simulateImplementGps)
-                _draftGuidance.ProcessSimulatedFix(SimulatedImplementGps.Create(DateTime.UtcNow, pos,
-                    driftedEasting, driftedNorthing, tool.ImplementGpsAntennaForeAft,
-                    tool.ImplementGpsAntennaRight));
+                config.ActualToolWidth - tool.Overlap, nudgeOffset);
+            var simulatedFix = simulatorEnabled
+                ? SimulatedImplementGps.Create(DateTime.UtcNow, pos, toolPos, toolHeading,
+                    tool.Offset, tool.ImplementGpsAntennaForeAft, tool.ImplementGpsAntennaRight)
+                : null;
             var nominalCurve = tool.ContinuousDraftEnabled
-                ? _guidance.NominalCurvePass(track!, passNumber, nudgeOffset,
-                    driftedEasting, driftedNorthing, headingRad)
+                ? _guidance.NominalCurvePass(track!, passNumber, nudgeOffset)
                 : null;
             draftOffset = _draftGuidance.Update(pos.Speed, driftedEasting, driftedNorthing,
                 track!, headingPlane, nominalOffset, tool.ContinuousDraftEnabled, autoSteerEngaged,
                 _poseStep.IsReverse, isInYouTurn, tool.ImplementGpsAntennaForeAft,
                 tool.ImplementGpsAntennaRight, tool.DraftMaximumOffsetMeters,
-                tool.ImplementGpsAntennaHeight, nominalCurve);
+                tool.ImplementGpsAntennaHeight, nominalCurve, tool.AllowPandaTilt, simulatedFix, tool.PassiveAggressiveness);
+        }
+        else _draftGuidance.Reset();
+        var sim = config.Simulator;
+        if (passiveAvailable && virtualOnly && (config.Tool.ContinuousDraftEnabled || sim.Preview != null))
+        {
+            var tool = config.Tool;
+            var preview = sim.Preview;
+            bool sameRig = RigGeometry.Mount(tool) == ToolMount.Trailing && tool.TrailingHitchLength > .5
+                && (preview == null || preview.Rig == RigGeometry.Stamp(config.Vehicle, tool));
+            bool valid = sameRig && _draftGuidance.HasValidImplementError && !isInYouTurn && !isYouTurnTriggered;
+            if (preview is { Seconds: < 0 })
+            {
+                _calibration.Step(sim, preview, valid && track!.IsABLine && preview.Baseline == ToolConfig.ResponseSettings.Capture(config), _draftGuidance.ImplementCrossTrackErrorMeters,
+                    draftOffset, driftedEasting, driftedNorthing, headingRad, pos.Speed);
+                if (!ReferenceEquals(preview, sim.Preview))
+                {
+                    _draftGuidance.Reset();
+                    draftOffset = 0;
+                }
+            }
+            else if (!sameRig)
+                Interlocked.CompareExchange(ref sim.Preview, null, preview);
+            else if (valid && track!.IsABLine)
+            {
+                double cap = tool.DraftMaximumOffsetMeters;
+                draftOffset = Math.Clamp(draftOffset + CurvePreview.StraightDamping(
+                    _draftGuidance.FilteredError, _draftGuidance.ErrorRate), -cap, cap);
+            }
+            else if (valid && tool.CurveCompensation && !track!.IsABLine
+                && (_extras?.State.PassiveAvailable(PassiveExtra.Curve) ?? true))
+            {
+                var path = _guidance.NominalCurvePass(track, passNumber, nudgeOffset);
+                if (path != null)
+                {
+                    double feed = CurvePreview.Offset(path, track.IsClosed, driftedEasting, driftedNorthing,
+                        headingRad, pos.Speed, _guidance.GoalLookAhead(pos.Speed * 3.6),
+                        tool.SimulatorCalibration is { } saved && saved.Matches(config) ? saved.Seconds : 1.2,
+                        tool.TrailingHitchLength, RigGeometry.AttachX(config.Vehicle, tool), tool.TrailingToolToPivotLength);
+                    double cap = tool.DraftMaximumOffsetMeters;
+                    double trim = CurvePreview.InsideTrim(feed, _draftGuidance.FilteredError, _draftGuidance.ErrorRate);
+                    draftOffset = Math.Clamp(draftOffset + feed + trim, -cap, cap);
+                }
+            }
         }
         _guidance.Run(pos, track, hasTrack, noPassOffset, driftedEasting, driftedNorthing, headingRad,
             _poseStep.IsReverse, _poseStep.Roll, _cycleCounter,
@@ -864,7 +930,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             DualHeadingOffTravelDeg = _poseStep.DualHeadingOffTravelDeg,
             ImplementCrossTrackError = _draftGuidance.ImplementCrossTrackErrorMeters,
             ImplementGpsErrorValid = _draftGuidance.HasValidImplementError,
-            ImplementDualAttitudeUnavailable = _draftGuidance.ImplementDualAttitudeUnavailable,
+            ImplementDualAttitudeUnavailable = _draftGuidance.PassiveTripped || _draftGuidance.ImplementDualAttitudeUnavailable,
 
             // Tool position
             ToolEasting = toolPos.Easting,

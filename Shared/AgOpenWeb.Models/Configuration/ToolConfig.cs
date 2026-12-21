@@ -109,6 +109,50 @@ public class ToolConfig : ObservableObject
         set => SetProperty(ref _continuousDraftEnabled, value);
     }
 
+    // Persist the actual settings, since hash codes are not stable across restarts.
+    public sealed record ResponseSettings(string Vehicle, double Wheelbase, double Hitch,
+        double Tow, double Behind, double Offset, bool Stanley, double Gain, double Damping,
+        double Acquire, double Minimum)
+    {
+        public static ResponseSettings Capture(ConfigurationStore c)
+        {
+            var g = c.Guidance;
+            return new(c.ActiveVehicleProfileName, c.Vehicle.Wheelbase, c.Vehicle.HitchLength,
+                c.Tool.TrailingHitchLength, c.Tool.TrailingToolToPivotLength, c.Tool.Offset, g.IsStanley,
+                g.IsStanley ? g.StanleyDistanceErrorGain : g.GoalPointLookAheadHold,
+                g.IsStanley ? g.StanleyHeadingErrorGain : g.GoalPointLookAheadMult,
+                g.IsStanley ? 0 : g.GoalPointAcquireFactor, g.IsStanley ? 0 : g.MinLookAheadDistance);
+        }
+    }
+    public sealed record Calibration(double Seconds, ResponseSettings Settings, double RightDriftSeconds = 0, double LeftDriftSeconds = 0)
+    {
+        public bool Matches(ConfigurationStore store) => Seconds is >= .1 and <= 5
+            && Settings == ResponseSettings.Capture(store);
+    }
+    public Calibration? SimulatorCalibration { get; set; }
+
+    private int _passiveAggressiveness = 100;
+    public int PassiveAggressiveness
+    {
+        get => _passiveAggressiveness;
+        set => SetProperty(ref _passiveAggressiveness, Math.Clamp(value, 50, 150));
+    }
+
+    private bool _curveCompensation;
+    public bool CurveCompensation
+    {
+        get => _curveCompensation;
+        set => SetProperty(ref _curveCompensation, value);
+    }
+
+    private bool _allowPandaTilt;
+    /// <summary>Use a calibrated implement IMU for tilt projection.</summary>
+    public bool AllowPandaTilt
+    {
+        get => _allowPandaTilt;
+        set => SetProperty(ref _allowPandaTilt, value);
+    }
+
     // Antenna location measured from the implement's working point.
     private double _implementGpsAntennaForeAft;
     public double ImplementGpsAntennaForeAft
