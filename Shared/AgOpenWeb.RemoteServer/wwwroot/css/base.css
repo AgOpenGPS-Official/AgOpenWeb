@@ -98,3 +98,18 @@ html.home-app { min-height: calc(100% + env(safe-area-inset-top, 0px)); }
 .fs-no-agshare .fs-agshare,
 .fs-no-planner .fs-planner,
 .fs-no-oldturn .fs-oldturn { display: none !important; }
+/* Icons drawn for AgOpenGPS's light buttons, dark on the night theme's dark buttons (seen 21 Dec 2026):
+   lit up at night, as they are by day (the AutoSteer page's four teal tabs are drawn again in colours instead,
+   Tools/hires-icons.py). The teal ones brighter; the black ones turned light; those with
+   colours that must stay (a red dot, red crosses, the boundary's red) get a light halo instead. */
+:root:not([data-theme="day"]) img[src$="/Con_UTurnMenu.png"] {
+  filter: brightness(2.3) saturate(0.85);
+}
+:root:not([data-theme="day"]) :is(img[src$="/ConD_HeadlandDistance.png"], img[src$="/ConD_Grid.png"]) {
+  filter: invert(0.88);
+}
+:root:not([data-theme="day"]) :is(img[src$="/BoundaryRecord.png"], img[src$="/RecPathRecord.png"],
+  img[src$="/YouSkipOff.png"], img[src$="/YouSkipWorkedTracks.png"], img[src$="/ABSnapNudgeMenuRef.png"],
+  img[src$="/Boundary.png"]) {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.6));
+}

@@ -10,7 +10,8 @@ The icons came from AgOpenGPS at 50 to 112 px, made for its own buttons. The pag
 steer wizard's cards at 96 CSS px, the tool and vehicle pages' diagrams at 140 to 187, the edit bars' buttons at 68),
 and on a screen at 150 % or 200 % the browser stretched them 2 to 3.5 times: blurred (Renato, 21 Dec 2026). Each is
 drawn here in its own colours and layout, measured on the original, at 4 times its size (the same width and height
-ratio, so every place that sizes it is unchanged), drawn 4 times larger again and scaled down for smooth edges.
+ratio, so every place that sizes it is unchanged; the AutoSteer page's four teal tabs, Hardware, Algorithm, Speed
+Limits and Display, in colours like the tabs beside them, as they were dark teal on the night theme), drawn 4 times larger again and scaled down for smooth edges.
 out_dir defaults to the web client's icons folder.
 """
 import math
@@ -341,6 +342,63 @@ def file_menu():
     return ic
 
 
+def cons_pins():
+    """Hardware Config: a module's board, its chip with gold pins and a green light, in a window with a blue title bar."""
+    ic = Icon(50, 50)
+    ic.rect(3, 4, 47, 46, (232, 236, 241, 255), radius=3)
+    ic.rect(3, 4, 47, 12, (42, 127, 196, 255), radius=3)
+    ic.rect(3, 9, 47, 12, (42, 127, 196, 255))
+    for x in (39, 43):  # the window's buttons
+        ic.circle(x, 8, 1.4, (232, 236, 241, 255))
+    ic.rect(8, 16, 42, 42, (46, 140, 78, 255), radius=1.6)       # the green board
+    for i in range(5):                                            # the chip's gold pins, each side
+        y = 21.5 + i * 3.6
+        ic.rect(13, y, 17, y + 1.6, (214, 168, 52, 255))
+        ic.rect(31, y, 35, y + 1.6, (214, 168, 52, 255))
+    ic.rect(16.5, 19.5, 31.5, 39.5, (34, 36, 40, 255), radius=1.2)  # the chip
+    ic.circle(19.5, 22.5, 1.1, (90, 94, 100, 255))
+    ic.circle(38.5, 20.5, 1.8, (120, 230, 90, 255))               # a light on
+    ic.rect(36.5, 35, 40, 40, (230, 230, 230, 255), radius=0.6)   # a connector
+    return ic
+
+
+def cons_modules_steer():
+    """Algorithm: the steering wheel, in its colours."""
+    ic = Icon(50, 50)
+    steering_wheel(ic, 25, 25, 22)
+    return ic
+
+
+def cons_alarm():
+    """Speed Limits: a gold bell ringing, orange waves each side."""
+    ic = Icon(54, 46)
+    k = ic.k
+    m, md = ic.mask()
+    bell = [(27, 6), (33, 8.5), (36, 14), (37, 26), (41.5, 35), (12.5, 35), (17, 26), (18, 14), (21, 8.5)]
+    md.polygon([(x * k, y * k) for x, y in bell], fill=255)
+    md.ellipse([12.5 * k, 32 * k, 41.5 * k, 38 * k], fill=255)
+    ic.gradient(m, (255, 214, 92, 255), (214, 150, 10, 255), 6, 38)
+    ic.d.line(ic.p(bell + [bell[0]]), fill=(150, 98, 0, 255), width=round(1.0 * k), joint="curve")
+    ic.circle(27, 5, 2.2, (214, 150, 10, 255))
+    ic.circle(27, 40.5, 3.4, (110, 70, 0, 255))   # the clapper
+    ic.rect(22, 14, 24, 28, (255, 236, 170, 255), radius=1)  # the shine
+    orange = (247, 120, 30, 255)
+    for r in (17.5, 23.5):  # the waves, out to the sides of the bell
+        for a0, a1 in ((155, 205), (-25, 25)):
+            box = [(27 - r) * k, (20 - r) * k, (27 + r) * k, (20 + r) * k]
+            ic.d.arc(box, a0, a1, fill=orange, width=round(2.2 * k))
+    return ic
+
+
+def cons_implement_config():
+    """Display: a blue gear with a grey hub."""
+    ic = Icon(50, 50)
+    gear(ic, 25, 25, 22.5, 8, 10.5, (52, 140, 205, 255), phase=0.2)
+    ic.circle(25, 25, 8.2, (150, 156, 164, 255))
+    ic.circle(25, 25, 4.6, (0, 0, 0, 0))
+    return ic
+
+
 ICONS = {
     "NavigationSettings.png": navigation_settings,
     "Settings48.png": settings48,
@@ -356,6 +414,10 @@ ICONS = {
     "TramLines.png": tram_lines,
     "ConDa_InvertRoll.png": con_da_invert_roll,
     "fileMenu.png": file_menu,
+    "ConS_Pins.png": cons_pins,
+    "ConS_ModulesSteer.png": cons_modules_steer,
+    "ConS_Alarm.png": cons_alarm,
+    "ConS_ImplementConfig.png": cons_implement_config,
 }
 
 
