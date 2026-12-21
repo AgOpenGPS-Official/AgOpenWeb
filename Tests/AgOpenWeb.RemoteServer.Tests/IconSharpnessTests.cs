@@ -86,6 +86,42 @@ public class IconSharpnessTests
         Assert.That(css, Does.Contain(":root:not([data-theme=\"day\"])"), "at night only");
     }
 
+    [Test]
+    public void The_bars_dark_icons_are_brighter_on_the_night_theme_and_as_drawn_by_day()
+    {
+        // dark greens, reds and blues and Contour off's greys, hard to see on the night theme's dark buttons
+        // (21 Dec 2026): brighter at night only, with no halo, so their edges stay sharp
+        var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "base.css"));
+        var start = css.IndexOf("img[src$=\"/SectionMasterOff.png\"]", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0), "the rule is there");
+        var head = css.LastIndexOf('}', start);
+        var rule = css.Substring(head + 1, css.IndexOf('}', start) - head);
+        Assert.That(rule, Does.Contain(":root:not([data-theme=\"day\"])"), "at night only");
+        Assert.That(rule, Does.Contain("filter: brightness(1.45) saturate(1.15);"));
+        Assert.That(rule, Does.Not.Contain("drop-shadow"), "no halo: the edges stay sharp");
+        foreach (var name in new[] { "SectionMasterOff", "SectionMasterOn", "YouTurnNo", "YouTurnYes", "ABLineCycle",
+                     "ABLineCycleBk", "YouSkipOn", "TrashContourRef", "ABSmooth", "HeadlandSectionOn", "HeadlandSectionOff",
+                     "IsobusSectionControlOn", "IsobusSectionControlOff", "APlusMinusB", "APlusPlusB", "ContourOn",
+                     "ContourOff", "TrackOn", "SnapToPivot", "FlagRed", "ABSnapNudgeMenuRef", "AutoTrack", "ABTrackAB",
+                     "ABTrackAPlus", "ABTrackCurve", "AutoSteerOn" })
+        {
+            Assert.That(rule, Does.Contain("img[src$=\"/" + name + ".png\"]"), name);
+            Assert.That(File.Exists(Path.Combine(WwwRoot(), "icons", name + ".png")), name + " is an icon of the app");
+        }
+        // the grey wheel says AutoSteer can't be used: left as drawn
+        Assert.That(rule, Does.Not.Contain("AutoSteerGray"));
+        // the skip button's grey lines brighter still, and none of the bars' icons with a halo, which blurs them
+        Assert.That(css, Does.Contain(":root:not([data-theme=\"day\"]) :is(img[src$=\"/YouSkipOff.png\"], "
+            + "img[src$=\"/YouSkipWorkedTracks.png\"]) {\n  filter: brightness(1.8) saturate(1.15);\n}"));
+        var halo = css.IndexOf("drop-shadow(0 0 1px", StringComparison.Ordinal);
+        if (halo >= 0)
+        {
+            var haloRule = css.Substring(css.LastIndexOf('}', halo) + 1, halo - css.LastIndexOf('}', halo) - 1);
+            foreach (var name in new[] { "YouSkipOff", "YouSkipWorkedTracks", "ABSnapNudgeMenuRef" })
+                Assert.That(haloRule, Does.Not.Contain(name), name + " has no halo");
+        }
+    }
+
     private static string WwwRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
