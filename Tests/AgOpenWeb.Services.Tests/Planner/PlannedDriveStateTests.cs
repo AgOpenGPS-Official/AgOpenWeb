@@ -5,6 +5,8 @@
 using AgOpenWeb.Services.YouTurn;
 using AgOpenWeb.Services.YouTurn.Planner;
 
+using AgOpenWeb.Models.Configuration;
+
 namespace AgOpenWeb.Services.Tests.Planner;
 
 /// <summary>
@@ -81,6 +83,45 @@ public class PlannedDriveStateTests
     /// the end a turn leads to has all its questions waiting on the fix the turn completes. (They are put as the turn
     /// is taken, so the answers are made slow before that.)
     /// </summary>
+    /// <summary>The field job harness, J1 (2026-12-12): the app gives the cycle the headland line again after every turn
+    /// (the guidance state's sync), the cycle kept a new copy of it, and the planner took the copy for another headland:
+    /// it was made again after every turn, the passes driven were forgotten with it, and the job worked the same passes
+    /// over until its time ran out (37 turns on a field of 17).</summary>
+    [Test]
+    public void The_same_headland_given_again_keeps_the_planner_and_what_was_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"));
+        var start = rig.Planner!.Stretches(-6).MaxBy(st => st.Length)!;
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+        Assert.That(rig.DriveUntil(_ => rig.Turns.Count == 1 || !rig.AutoSteerOn, 6000), Is.True);
+        Assume.That(rig.AutoSteerOn, Is.True);
+        var planner = rig.Planner;
+
+        rig.HostSendsTheHeadlandAgain();
+        for (int i = 0; i < 20; i++) rig.Fix();
+
+        Assert.That(rig.Planner, Is.SameAs(planner), "the same headland: the same planner");
+        Assert.That(rig.Worked, Does.Contain(start.Id), "the pass driven is still worked");
+    }
+
+    /// <summary>The Extension is the planner's landing room: changed while a field is worked, the planner is made
+    /// again with it, as for the radius. (It was not among what the cycle compares: the old room stayed until
+    /// something else changed.)</summary>
+    [Test]
+    public void The_extension_changed_makes_the_planner_again()
+    {
+        ConfigurationStore? cfg = null;
+        using var rig = new PlannedTurnRig(Case("Olival|AB 159 deg|6m-r6|soft|normal"), configure: c => cfg = c);
+        double room = rig.Planner!.Inputs.Settings.LandingRoom;
+        var start = rig.Planner.Stretches(-6)[^1];
+        rig.PutOn(-6, start.Entry(Along.WithTrack) + 5, Along.WithTrack);
+
+        cfg!.Guidance.UTurnExtension = room - 8;
+        for (int i = 0; i < 5; i++) rig.Fix();
+
+        Assert.That(rig.Planner!.Inputs.Settings.LandingRoom, Is.EqualTo(room - 8));
+    }
+
     [Test]
     public void Every_candidate_of_an_end_is_asked_at_once()
     {
@@ -95,6 +136,30 @@ public class PlannedDriveStateTests
         Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
         Assert.That(Drive(rig).End, Is.EqualTo(EndOutcome.Asking));
         Assert.That(rig.Pipeline.PlannerLink!.Waiting, Is.GreaterThan(1), "every candidate is waiting, not the first alone");
+    }
+
+    /// <summary>
+    /// The work goes on to the side of the last turn driven (the normal order). The maintainer's drive of 2026-12-11
+    /// on this field began towards the lower passes and worked them to the edge; the order then turned back to the
+    /// higher ones, and still held the lower side: four passes on, it took a 108 m turn into a bay on the lower
+    /// side with the next pass 10 m away on the other, and later left the bay half worked for a pass on the lower
+    /// side. Here the same from three passes above the edge.
+    /// </summary>
+    [Test]
+    public void The_work_goes_on_to_the_side_of_the_last_turn_driven()
+    {
+        using var rig = new PlannedTurnRig(Case("G04 sidebay|Curve wave|6m-r6|soft|normal"));
+        var planner = rig.Planner!;
+        int lowest = planner.PassRange!.Value.Lowest;
+        var start = planner.Stretches(lowest + 2)[0];
+        // The arrow to the left, driving with the track: the lower passes.
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack, arrowLeft: true);
+        Assert.That(rig.DriveUntil(_ => rig.Turns.Count > 0, 40000), Is.True, "a turn is driven");
+        Assert.That(rig.Turns[0].To, Is.LessThan(rig.Turns[0].From));
+        Assert.That(Drive(rig).Across, Is.EqualTo(-1));
+
+        Assert.That(rig.DriveUntil(_ => rig.Turns[^1].To > rig.Turns[^1].From, 120000), Is.True, "with no pass left lower, a turn back to the higher");
+        Assert.That(Drive(rig).Across, Is.EqualTo(+1), "the work goes that way from now on");
     }
 
     [Test]

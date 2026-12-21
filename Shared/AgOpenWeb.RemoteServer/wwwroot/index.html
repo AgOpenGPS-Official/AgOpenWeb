@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/tool-panels.css">
 </head>
-<body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-planner"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
+<body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-oldturn"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
   <!-- Contents, top to bottom (each panel's look is in css/, its code in js/):
        - the map (#ck) and what sits on it: status bar, light bar (#hud-top), Ref Nudge,
          map-tap hints, draw toolbar, on-screen buttons, U-turn indicator;
@@ -90,7 +90,7 @@
       <!-- Field data card (#321): toggled by the rotating field line. AgOpenGPS FormFieldData.
            The fc-bnd rows need a boundary. -->
       <div id="sb-fieldcard">
-        <div class="gc-ll" id="fc-name">—</div>
+        <div class="gc-ll" id="fc-name" translate="no">—</div>
         <div class="gc-rule"></div>
         <div class="gc-row fc-bnd"><span class="gc-k">Total:</span><span class="gc-v" id="fc-total">—</span></div>
         <div class="gc-row"><span class="gc-k">Worked:</span><span class="gc-v" id="fc-worked">—</span></div>
@@ -112,12 +112,16 @@
   </div>
   <!-- Dev diagnostics line (marker-gated by .show_dev_overlay): a second bar stacked under the
        status bar. FPS = client render rate; LINK = true server↔client round-trip latency
-       (diag.ping/PONG); CTRL = backend→AiO control-loop latency (GPS→PGN). Kept as DOM text
-       (not a canvas overlay) so monitoring FPS doesn't itself cost FPS. -->
+       (diag.ping/PONG); CTRL = backend→AiO control-loop latency (GPS→PGN); TICK = the control
+       loop's delivered rate against the rate it asks for (a host whose timer cannot keep the
+       10 ms period, as Windows at 15.6 ms, shows ~65/100 Hz and runs seconds-based section
+       delays long). Kept as DOM text (not a canvas overlay) so monitoring FPS doesn't itself
+       cost FPS. -->
   <div id="sb-diag">
     <span class="sbd-item"><span class="sbd-k">FPS</span><span class="sbd-v" id="sbd-fps">—</span></span>
     <span class="sbd-item"><span class="sbd-k">LINK</span><span class="sbd-v" id="sbd-link">—</span></span>
     <span class="sbd-item"><span class="sbd-k">CTRL</span><span class="sbd-v" id="sbd-ctrl">—</span></span>
+    <span class="sbd-item"><span class="sbd-k">TICK</span><span class="sbd-v" id="sbd-tick">—</span></span>
   </div>
   <!-- Top-centre HUD column (#hud-top), top to bottom; hidden rows collapse. -->
   <div id="hud-top">
@@ -642,25 +646,26 @@
     </div>
     <!-- ===== U-TURN ===== -->
     <div id="tc-uturn" class="cfg-body" data-strip="tc-top" hidden>
-      <div class="cfg-label">Turn style</div>
-      <div class="ln-seg cfg-seg-full">
+      <!-- The turn style and Smoothing are the U-turn method's before the planner (fs-oldturn): hidden unless the host runs it. -->
+      <div class="cfg-label fs-oldturn">Turn style</div>
+      <div class="ln-seg cfg-seg-full fs-oldturn">
         <button class="cfg-typebtn" data-key="uturn.style" data-val="0">Sagitta</button>
         <button class="cfg-typebtn" data-key="uturn.style" data-val="1">K-turn</button>
         <button class="cfg-typebtn" data-key="uturn.style" data-val="2">Keyhole</button>
       </div>
       <div class="cfg-diaggrid">
-        <div class="vc-diagrow"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Extension (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.extension" type="number" step="0.1"></div></div>
-        <div class="vc-diagrow"><img src="/icons/ConU_UturnSmooth.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Smoothing</label><input class="cfg-num" data-key="uturn.smoothing" type="number" step="1"></div></div>
+        <div class="vc-diagrow"><img src="/icons/ConU_UturnSettling.png" class="vc-diag fs-planner" alt=""><img src="/icons/ConU_UturnLength.png" class="vc-diag fs-oldturn" alt=""><div class="vc-fieldcol"><label><span class="fs-planner">Settling distance</span><span class="fs-oldturn">Extension</span> (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.extension" type="number" step="0.1"></div></div>
+        <div class="vc-diagrow fs-oldturn"><img src="/icons/ConU_UturnSmooth.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Smoothing</label><input class="cfg-num" data-key="uturn.smoothing" type="number" step="1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnRadius.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Radius (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.radius" type="number" step="0.1"></div></div>
         <div class="vc-diagrow"><img src="/icons/ConU_UturnDistance.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Distance from boundary (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.distanceFromBoundary" type="number" min="0" step="0.1"></div></div>
         <div class="vc-diagrow fs-planner"><img src="/icons/ConU_UturnLength.png" class="vc-diag" alt=""><div class="vc-fieldcol"><label>Max Turn Length (<span class="u" data-unit="m"></span>)</label><input class="cfg-num" data-unit="m" data-key="uturn.maxTurnLength" type="number" min="10" step="10"></div></div>
       </div>
       <!-- What each setting does to the automatic turns (the planner's: Plans/UTURN_PLANNER_WIRING_PLAN.md, step 6). -->
-      <div class="sa-hint">Distance from boundary: how near the boundary the tractor may turn. Smaller gives a turn more room, so more pass ends get an automatic U-turn; larger gives fewer.</div>
-      <div class="sa-hint fs-planner">Extension: the straight run a turn needs on the next pass. Shorter lets a turn land on short passes; longer hands more short passes back to you.</div>
-      <div class="sa-hint fs-planner">Radius: the tightest the tractor turns. Larger needs more room at every pass end.</div>
+      <div class="sa-hint fs-planner"><b>Settling distance</b> The straight run the implement needs on the next pass to be back on the line after a turn (the Extension in AgOpenGPS). A long trailed implement needs more. Shorter lets a turn land on short passes; longer hands more short passes back to you.</div>
+      <div class="sa-hint fs-planner"><b>Radius</b> The tightest the tractor turns. Larger needs more room at every pass end.</div>
       <div class="sa-hint cfg-turnspeed"></div>
-      <div class="sa-hint fs-planner">A Hard boundary (Boundary menu) keeps the implement inside it in a turn. With a wide implement, far fewer pass ends then get an automatic U-turn than with a Soft one.</div>
+      <div class="sa-hint"><b>Distance from boundary</b> How near the boundary the tractor may turn. Smaller gives a turn more room, so more pass ends get an automatic U-turn; larger gives fewer.</div>
+      <div class="sa-hint fs-planner"><b>Hard boundary</b> Set in the Boundary menu, it keeps the implement inside the boundary in a turn. With a wide implement, far fewer pass ends then get an automatic U-turn than with a Soft one.</div>
     </div>
     <!-- ===== MACHINE ===== -->
     <div id="tc-machine" class="cfg-body" data-strip="tc-top" hidden>
@@ -1557,6 +1562,7 @@
       <button id="bm-buildtracks" class="bm-tbtn" title="Build boundary from driven tracks"><img src="/icons/BoundaryFromTracks.png" alt=""><span class="bm-tlbl">From tracks</span></button>
       <button id="bm-drivearound" class="bm-tbtn" title="Drive around field to record boundary"><img src="/icons/ST_SteerTab.png" alt=""><span class="bm-tlbl">Drive round field</span></button>
       <button id="bm-driveinner" class="bm-tbtn" title="Drive around obstacle (inner boundary)"><img src="/icons/Boundary.png" alt=""><span class="bm-plus">+</span><span class="bm-tlbl">Drive round obstacle</span></button>
+      <button id="bm-drawinner" class="bm-tbtn" title="Draw obstacle on satellite imagery (inner boundary)"><img src="/icons/BoundaryByMap.png" alt=""><span class="bm-plus">+</span><span class="bm-tlbl">Draw obstacle</span></button>
       <button id="bm-accept" class="bm-tbtn" title="Accept and close"><img src="/icons/OK64.png" alt=""><span class="bm-tlbl">OK</span></button>
     </div>
     <div class="bm-lhdr"><span>Boundary</span><span>Area</span><span>Drive Thru</span><span>Hard</span></div>
@@ -1704,7 +1710,7 @@
       <div class="sw-row"><span class="k">Offset</span><span class="v" id="sw-offset"></span></div>
       <div class="sw-row"><span class="k">Confidence</span><span class="v" id="sw-confidence">0%</span></div>
     </div>
-    <div class="sw-info">Drive at &gt;2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.</div>
+    <div class="sw-info">Run it while you work: implement in work, working speed, long straight passes (the angle the wheels need to go straight changes with the implement's load). Drive at &gt;2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. A sample counts only where the tractor drives straight 10 m before and after it, so curves, U-turns and the way back onto the line are left out. Click Apply once confidence reaches 40%+. Apply starts again with no samples: wait for 200 new ones before applying again.</div>
     <div class="sw-btns">
       <button id="sw-reset" class="sw-b sw-grey rn-gated" data-cmd="smartwas.reset">Reset</button>
       <button id="sw-start" class="sw-b sw-green rn-gated" data-cmd="smartwas.start">Start</button>

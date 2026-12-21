@@ -121,8 +121,9 @@ public static class BackendServices
         services.AddSingleton<YouTurnGuidanceService>();
         services.AddSingleton<YouTurnPathingService>();
         services.AddSingleton<YouTurnStateMachine>();
-        // The search planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, Phase 2), only when it is switched on
-        // (AGOPENWEB_FEATURES=planner): the GPS pipeline takes it then, and plans as before without it.
+        // The search planner (Plans/UTURN_PLANNER_BUILD_PLAN.md, Phase 2) makes the U-turns: the GPS pipeline takes
+        // it. With the method before it turned on (AGOPENWEB_FEATURES=oldturn) there is none, and the pipeline
+        // plans as before.
         if (FeatureSwitches.UTurnPlanner) services.AddSingleton<TurnPlannerService>();
 
         // Tool position service (for trailing implements)

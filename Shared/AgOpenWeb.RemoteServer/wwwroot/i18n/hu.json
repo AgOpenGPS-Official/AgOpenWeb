@@ -784,7 +784,6 @@
   "{n} s ago": "{n} s-mal ezelőtt",
   "Download": "Letöltés",
   "Direction reset. Drive forward above 1.5 kph.": "Irány tanulása. Haladj előre 1,5 km/h felett.",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Haladj >2 km/h-val bekapcsolt automata kormányzással. Tartsd a vonaltartási hibát ±0,5 m-en belül. Kattints az Alkalmaz gombra, ha a megbízhatóság eléri a 40%-ot.",
   "Autosteer and sections are off.": "Az automata kormányzás és a szakaszok ki vannak kapcsolva.",
   "GPS data lost": "GPS adat elveszett",
   "Reconnect the GPS module, or start the simulator.": "Csatlakoztasd újra a GPS modult, vagy indítsd el a szimulátort.",

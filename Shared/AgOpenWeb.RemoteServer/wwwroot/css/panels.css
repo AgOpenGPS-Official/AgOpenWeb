@@ -66,6 +66,9 @@
 .sa-grid .cfg-num { height: 40px; }
 .sa-grid .sa-newrow { grid-column: 1; } /* starts its own row: keeps a pair together */
 .sa-hint { color: var(--text-muted); font: 400 11px system-ui, sans-serif; }
+/* A hint that starts with its setting's name: the name stands out, so the hint is found from the label. */
+.sa-hint b { color: var(--text); font-weight: 700; margin-right: 4px; }
+#tc-uturn .sa-hint { margin-top: 5px; }
 .ln-sub { color: var(--text-muted); font: 600 12px system-ui, sans-serif; margin-bottom: 12px; }
 /* #41: grow WIDER not taller so tall tabs fit a 1200x700 landscape tablet without
    scrolling. Capped so it doesn't balloon on a big desktop monitor, and clamped to

@@ -534,7 +534,9 @@ public static partial class RemoteServerWiring
                                     vm.RemoteImportKmlBoundary(arg);
                                     return;
                                 case "boundary.fromMapPoints": // Phase MT — Draw boundary on map.
+                                case "boundary.obstacleFromMapPoints": // An obstacle drawn (#1082).
                                 {                              // arg = "e,n;e,n;…" (field E/N from s2w).
+                                    bool obstacle = cmd == "boundary.obstacleFromMapPoints";
                                     var bmp = new System.Collections.Generic.List<(double, double)>();
                                     foreach (var pair in arg.Split(';'))
                                     {
@@ -544,8 +546,10 @@ public static partial class RemoteServerWiring
                                             && FiniteNumber(en[1], out var pn))
                                             bmp.Add((pe, pn));
                                     }
-                                    vm.RemoteCreateBoundaryFromMapPoints(bmp);
-                                    CaptureBoundaryImagery(bmp);
+                                    vm.RemoteCreateBoundaryFromMapPoints(bmp, obstacle);
+                                    // The aerial is the field's, for its outer boundary: an
+                                    // obstacle leaves it as it is.
+                                    if (!obstacle) CaptureBoundaryImagery(bmp);
                                     return;
                                 }
                                 case "boundary.captureImagery": // Boundary menu: the aerial for the
@@ -1148,6 +1152,18 @@ public static partial class RemoteServerWiring
                         }
                         return list;
                     };
+                    // The control loop's delivered rate against the rate it asks for, and its
+                    // worst gap in the last second: the dev overlay's TICK readout, and the same
+                    // numbers in the bug report dump. A host whose timer cannot keep the 10 ms
+                    // period (Windows at 15.6 ms: ~65 Hz for a requested 100) is why a section
+                    // delay set to 2 s takes ~3 s there.
+                    var controlLoopSvc = services.GetService<AgOpenWeb.Services.Interfaces.ISteerMachineLoopService>();
+                    if (controlLoopSvc is not null)
+                    {
+                        server.ControlLoopProvider = () =>
+                            (controlLoopSvc.MeasuredHz, controlLoopSvc.FrequencyHz, controlLoopSvc.WorstTickMs,
+                             controlLoopSvc.IsStalled);
+                    }
                     server.SystemDataProvider = () =>
                     {
                         var d = gpsSvc.CurrentData;

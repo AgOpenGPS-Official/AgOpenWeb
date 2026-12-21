@@ -1,4 +1,5 @@
 // AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 using Mode = AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest;
 using AgOpenWeb.Models;

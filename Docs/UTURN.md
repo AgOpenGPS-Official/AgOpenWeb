@@ -2,6 +2,13 @@
 
 Every rule of the U-turn system, with its reasons and its AgOpenGPS references. Read this before changing U-turn code; the short version is in `CLAUDE.md`.
 
+> **Which method.** Since December 2026 the turns are made by the search planner (`Services/YouTurn/Planner`, driven by
+> `PlannedDrive`): its rules and their reasons are in `Plans/UTURN_PLANNER_BUILD_PLAN.md` and
+> `Plans/UTURN_PLANNER_WIRING_PLAN.md`. What follows here is the method before it (`YouTurnStateMachine`'s own planning,
+> `YouTurnCreationService`), which runs only with `AGOPENWEB_FEATURES=oldturn` and with no field (a manual turn), until it
+> is removed and this page is written again as the planner's rules. The turn style and Smoothing are its settings: the
+> page hides them, and a planner turn reads neither.
+
 
 U-turns are planned by `YouTurnStateMachine` (automatic turns at the turn line, and manual
 turns from the on-screen buttons) with paths built by `YouTurnCreationService`:
@@ -27,5 +34,5 @@ Key parameters:
 - `UTurnDistanceFromBoundary` - the turn line's distance in from the fence. With a soft outer boundary the turn keeps the tractor inside the turn line, not the implement, as AgOpenGPS (`CTurn.BuildTurnLines` moves the fence in by this distance alone). With a hard outer boundary (ours: AgOpenGPS has no hard boundary) it is also the gap the implement keeps from the fence: `CreateTurnPath` sweeps the implement's corners along the smoothed turn (`ImplementSweptPath`, `TurnClearance`) and, where one comes nearer the fence than this distance, moves the turn line in by the shortfall (0.5 m at least, 30 m at most) and builds the turn again; when none clears, no turn (`ClearanceBlocked`) and no fallback. A manual U-turn starts at the tractor and can't be moved in, so it is refused instead (`ImplementClearsHardBoundary`). The implement is already counted: on a hard fence the value is the gap wanted between implement and fence, not the implement's overhang plus a gap (that counts the overhang twice, and turns that fit are moved in or refused)
 - `UTurnSmoothing` (default 14; 1 = none) - passes of a 3-point average (`TurnPathSmoothing.Smooth`) over the simple fallback turn (`SimpleFallback`) and the manual U-turn (`CreateManualArcPath`) only. The automatic turn does not read it: it is smoothed once with AgOpenGPS's fixed `SmoothYouTurn(path, 6)` (6 points, one pass, a U turn, not a K-turn), as AgOpenGPS (`Position.designer.cs`: `yt.SmoothYouTurn(6)` when `uTurnStyle == 0`). AgOpenGPS loads, shows and saves `setAS_uTurnSmoothing`, but none of its turns reads `CYouTurn.uTurnSmoothing`
 - `UTurnRadius` - the operator's turning radius (never filled in from the tractor)
-- `UTurnExtension` - the legs' length into and out of the arc; with the search planner (`planner` switched on) the landing room: how much of a pass must lie ahead of where a turn lands on it
+- `UTurnExtension` - with the search planner the **Settling distance** (the operator's name for it; the landing room in the code): how much of a pass must lie ahead of where a turn lands on it, for the implement to be back on the line. It does not shape the turn. The setting keeps AgOpenGPS's name in the code, the profiles and the `uturn.extension` key. With the method before the planner (`oldturn`) it is the Extension: the legs' length into and out of the arc
 - The headland's width plays no part in the turn: with a headland narrower than the turn is deep, the turn leaves its pass inside the headland line, still working ("Headland too narrow for this U-turn").
