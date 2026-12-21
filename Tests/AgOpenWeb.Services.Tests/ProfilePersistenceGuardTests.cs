@@ -36,6 +36,7 @@ public class ProfilePersistenceGuardTests
     private static readonly Dictionary<string, string> SettingsStoredElsewhere = new()
     {
         ["Vehicle.Name"] = "the profile's file name",
+        ["Tool.ContinuousDraftEnabled"] = "session only; loading a tool always disarms passive correction until the operator engages it",
         // App-wide, in AppSettings: one NTRIP / AgShare / module setup per installation.
         ["Connections.NtripCasterHost"] = "AppSettings",
         ["Connections.NtripCasterPort"] = "AppSettings",

@@ -131,6 +131,21 @@ public class SettingRefusalReaderTests
     }
 
     [Test]
+    public void Loading_a_tool_always_disarms_passive_even_if_the_file_requests_engagement()
+    {
+        var saved = new ConfigurationStore();
+        saved.Tool.ContinuousDraftEnabled = true;
+        saved.Tool.PassiveAggressiveness = 110;
+        ToolProfileJsonService.Save(_tools, "Drill", saved);
+        Patch(OnlyJson(_tools), "tool", "continuousDraftEnabled", true);
+        _store.Tool.ContinuousDraftEnabled = true;
+
+        Assert.That(ToolProfileJsonService.Load(_tools, "Drill", _store), Is.True);
+        Assert.That(_store.Tool.ContinuousDraftEnabled, Is.False);
+        Assert.That(_store.Tool.PassiveAggressiveness, Is.EqualTo(110));
+    }
+
+    [Test]
     public void Bad_passive_settings_are_reported_together_and_keep_their_previous_values()
     {
         ToolProfileJsonService.Save(_tools, "Drill", new ConfigurationStore());
