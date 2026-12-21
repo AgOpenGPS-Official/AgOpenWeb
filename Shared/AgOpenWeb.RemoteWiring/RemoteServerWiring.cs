@@ -124,7 +124,8 @@ public static partial class RemoteServerWiring
                                 case "sim.receiver":
                                 case "sim.preview":
                                 case "sim.drill":
-                                    vm.ApplyDrillCommand(cmd, arg);
+                                    AgOpenWeb.Services.DraftCompensation.PassiveHost.ApplyDrillCommand(commandStore,
+                                        vm.IsSimulatorEnabled, vm.IsSimulatorDrivingSteering, cmd, arg);
                                     return;
                                 case "sim.setSteer":
                                     if (FiniteNumber(arg, out var deg))

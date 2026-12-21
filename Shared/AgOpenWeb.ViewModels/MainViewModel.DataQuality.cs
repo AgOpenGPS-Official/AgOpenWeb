@@ -40,15 +40,9 @@ public partial class MainViewModel
     private DataQualityMonitor BuildDataQuality()
     {
         var monitor = new DataQualityMonitor();
-        var gps = _autoSteerService.GpsSentences?.DataSensors;
-        if (gps != null)
-            foreach (var sensor in gps) monitor.Add(sensor, idle: () => IsSimulatorEnabled);
-        var implement = _gpsPipelineService.ImplementDataSensors;
-        if (implement != null)
-            foreach (var sensor in implement) monitor.Add(sensor, idle: () => IsSimulatorEnabled);
-        var modules = _udpService.DataSensors;
-        if (modules != null)
-            foreach (var sensor in modules) monitor.Add(sensor);
+        monitor.AddRange(_autoSteerService.GpsSentences?.DataSensors, () => IsSimulatorEnabled);
+        monitor.AddRange(_gpsPipelineService.ImplementDataSensors, () => IsSimulatorEnabled);
+        monitor.AddRange(_udpService.DataSensors);
         monitor.Changed += OnDataQualityChanged;
         return monitor;
     }

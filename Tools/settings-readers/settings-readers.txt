@@ -20,10 +20,10 @@ autosteer.acquireFactor
   writes   GuidanceConfig.GoalPointAcquireFactor
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      GoalLookAheadDistance.For
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   page     SceneProjector.BuildAutoSteer -> AcquireFactor
   page     SceneProjector.CalibrationStatus  (via ResponseSettings.Capture > Calibration.Matches)
   page     SceneProjector.ConfigFingerprint
@@ -193,10 +193,10 @@ autosteer.isStanleyMode
   app      GuidanceStep.CalculateTrackGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.CalculateYouTurnGuidance  (via GuidanceConfig.IsStanley)
   app      GuidanceStep.Run  (via GuidanceConfig.IsStanley)
-  app      MainViewModel.ApplyPassiveChange  (via GuidanceConfig.IsStanley > ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via GuidanceConfig.IsStanley > ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via GuidanceConfig.IsStanley > ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via GuidanceConfig.IsStanley > ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via GuidanceConfig.IsStanley > ResponseSettings.Capture)
   app      SteeringGainsStepViewModel.OnEntering  (via GuidanceConfig.IsStanley)
   page     SceneProjector.BuildAutoSteer -> IsStanleyMode  (via GuidanceConfig.IsStanley)
   page     SceneProjector.CalibrationStatus  (via GuidanceConfig.IsStanley > ResponseSettings.Capture > Calibration.Matches)
@@ -378,10 +378,10 @@ autosteer.speedFactor
   writes   GuidanceConfig.GoalPointLookAheadMult
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      GoalLookAheadDistance.For
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   page     SceneProjector.BuildAutoSteer -> SpeedFactor
   page     SceneProjector.CalibrationStatus  (via ResponseSettings.Capture > Calibration.Matches)
   page     SceneProjector.ConfigFingerprint
@@ -395,10 +395,10 @@ autosteer.stanleyAggressiveness
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
   page     SceneProjector.BuildAutoSteer -> StanleyAggressiveness
@@ -415,10 +415,10 @@ autosteer.stanleyOvershootReduction
   app      GuidanceStep.CalculateDisplayGuidance
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   page     SceneProjector.BuildAutoSteer -> StanleyOvershootReduction
   page     SceneProjector.CalibrationStatus  (via ResponseSettings.Capture > Calibration.Matches)
   page     SceneProjector.ConfigFingerprint
@@ -446,10 +446,10 @@ autosteer.steerResponseHold
   writes   GuidanceConfig.GoalPointLookAheadHold
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      GoalLookAheadDistance.For
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      SteeringGainsStepViewModel.OnEntering
   app      SteeringGainsStepViewModel.ReloadFromStore
   page     SceneProjector.BuildAutoSteer -> SteerResponseHold
@@ -1016,8 +1016,8 @@ tool.allowPandaTilt
 
 tool.continuousDraftEnabled
   writes   ToolConfig.ContinuousDraftEnabled
-  app      MainViewModel.ApplyPassiveChange  (via ToolConfig._passiveArm > ToolConfig.CapturePassiveArm)
   app      PassiveGuidanceService.Update  (via ToolConfig._passiveArm > ToolConfig.CapturePassiveArm)
+  app      PassiveHost.ApplyChange  (via ToolConfig._passiveArm > ToolConfig.CapturePassiveArm)
   page     SceneProjector.BuildConfig
   page     SceneProjector.ConfigFingerprint
 
@@ -1489,13 +1489,13 @@ tool.offset
   app      GuidanceStep.UpdateDisplayTrack
   app      ImplementGpsSimulator.Sample
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      PlannedDrive.Aim
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
@@ -1525,13 +1525,13 @@ tool.offsetSide
   app      GuidanceStep.UpdateDisplayTrack
   app      ImplementGpsSimulator.Sample
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      PlannedDrive.Aim
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
@@ -1655,12 +1655,12 @@ tool.pivotSide
   writes   ToolConfig.TrailingToolToPivotLength
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.SteeringGeometry
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -1783,12 +1783,12 @@ tool.trailingHitchLength
   writes   ToolConfig.TrailingHitchLength
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.SteeringGeometry
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -1807,12 +1807,12 @@ tool.trailingToolToPivotLength
   writes   ToolConfig.TrailingToolToPivotLength
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.SteeringGeometry
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      RigGeometry.Geometry
   app      RigGeometry.Stamp
   app      RigGeometry.ToolBehindPivot
@@ -2107,11 +2107,11 @@ vehicle.hitchLength
   writes   VehicleConfig.HitchLength
   app      DrillCalibration.Request  (via ResponseSettings.Capture)
   app      JobRig.From
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.SteeringGeometry
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      RigGeometry.AttachX
   page     SceneProjector.BuildConfig -> HitchLength
   page     SceneProjector.CalibrationStatus  (via ResponseSettings.Capture > Calibration.Matches)
@@ -2210,12 +2210,12 @@ vehicle.wheelbase
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
   app      GuidanceStep.Run
-  app      MainViewModel.ApplyPassiveChange  (via ResponseSettings.Capture)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry
   app      PassiveCalibrationStore.Save  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture)
+  app      PassiveHost.ApplyChange  (via ResponseSettings.Capture)
   app      PgnBuilder.BuildVehicleGeometryPgn
   app      VehicleDimensionsStepViewModel.OnEntering
   app      VehicleDimensionsStepViewModel.ReloadFromStore

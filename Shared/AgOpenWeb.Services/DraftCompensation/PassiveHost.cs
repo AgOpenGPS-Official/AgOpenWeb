@@ -4,20 +4,21 @@
 
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.State;
-using AgOpenWeb.Services.DraftCompensation;
+using AgOpenWeb.Services.Interfaces;
 using System;
 using System.Globalization;
 
-namespace AgOpenWeb.ViewModels;
+namespace AgOpenWeb.Services.DraftCompensation;
 
-public partial class MainViewModel
+/// <summary>Host-loop commands and results for passive guidance. Never called by the GPS worker.</summary>
+public static class PassiveHost
 {
     // RemoteServerWiring posts commands to the host before dispatching here.
-    public void ApplyDrillCommand(string cmd, string arg)
+    public static void ApplyDrillCommand(ConfigurationStore config, bool simulatorEnabled,
+        bool drivingSteering, string cmd, string arg)
     {
-        AssertHostLoop();
-        if (!IsSimulatorEnabled || IsSimulatorDrivingSteering) return;
-        var sim = ConfigStore.Simulator;
+        if (!simulatorEnabled || drivingSteering) return;
+        var sim = config.Simulator;
         switch (cmd)
         {
             case "sim.receiver":
@@ -27,13 +28,13 @@ public partial class MainViewModel
                     sim.DrillReceiver = mode;
                     if (mode == SimulatorConfig.ReceiverTest.Lost)
                     {
-                        ConfigStore.Tool.ContinuousDraftEnabled = false;
+                        config.Tool.ContinuousDraftEnabled = false;
                         sim.Preview = null;
                     }
                 }
                 break;
             case "sim.preview":
-                DrillCalibration.Request(ConfigStore, arg);
+                DrillCalibration.Request(config, arg);
                 break;
             case "sim.drill":
                 static bool Number(string text, out double value) =>
@@ -49,30 +50,31 @@ public partial class MainViewModel
         }
     }
 
-    internal void ApplyPassiveChange(PassiveSettingsChange change)
+    public static string? ApplyChange(ConfigurationStore config, IConfigurationService profiles,
+        PassiveSettingsChange change)
     {
-        AssertHostLoop();
-        if (change.Disarm != null && ReferenceEquals(change.Disarm, ConfigStore.Tool.CapturePassiveArm()))
-            ConfigStore.Tool.ContinuousDraftEnabled = false;
+        if (change.Disarm != null && ReferenceEquals(change.Disarm, config.Tool.CapturePassiveArm()))
+            config.Tool.ContinuousDraftEnabled = false;
 
         // Ignore repeated results and sessions cancelled or replaced since this fix.
-        if (change.Expected == null || !ReferenceEquals(change.Expected, ConfigStore.Simulator.Preview)) return;
+        if (change.Expected == null || !ReferenceEquals(change.Expected, config.Simulator.Preview)) return null;
         if (change.Next is not { Seconds: > 0, Baseline: { } baseline } completed)
         {
-            ConfigStore.Simulator.Preview = change.Next;
-            return;
+            config.Simulator.Preview = change.Next;
+            return null;
         }
-        ConfigStore.Simulator.Preview = null;
-        if (baseline != SimulatorConfig.ResponseSettings.Capture(ConfigStore)
-            || completed.Rig != Models.Tool.RigGeometry.Stamp(ConfigStore.Vehicle, ConfigStore.Tool)) return;
+        config.Simulator.Preview = null;
+        if (baseline != SimulatorConfig.ResponseSettings.Capture(config)
+            || completed.Rig != Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool)) return null;
         try
         {
-            Services.Profile.PassiveCalibrationStore.Save(_configurationService.ToolsDirectory, ConfigStore,
+            Profile.PassiveCalibrationStore.Save(profiles.ToolsDirectory, config,
                 new(completed.Seconds, baseline, completed.RightDriftSeconds, completed.LeftDriftSeconds));
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException)
         {
-            ReportFailure($"Could not save implement calibration. {ex.Message}");
+            return $"Could not save implement calibration. {ex.Message}";
         }
+        return null;
     }
 }

@@ -300,11 +300,17 @@ The simulator met the provisional RMS tracking goals in 16 of 19 scenarios. The 
 
 ### Reproduce the checks
 
-Run the focused draft compensation tests from the repository root.
+Run the focused draft compensation and disabled-feature tests from the repository root.
+`DisabledPassiveTests` drives the synchronous GPS pipeline twice with the master switch off.
+The second drive leaves Passive armed in the configuration with simulated drift, a lost
+receiver and an offset antenna. Each pair must produce identical steering, tractor and
+tool positions, pass selection, displayed track points, goal points and section states.
+The six cases cover AB and curved passes with physical offsets of zero and six inches
+in either direction. These are simulated northbound drives with a trailing tool.
 
 ```bash
 dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
-  --filter 'FullyQualifiedName~DraftCompensation'
+  --filter 'FullyQualifiedName~DraftCompensation|FullyQualifiedName~DisabledPassiveTests'
 ```
 
 Run the [Vehicle and Tool passive course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course) to compare tracking with and without Passive. Check the findings as well as the test exit code. The motor trials model wheel response and hitch motion on AB lines with a separate pure pursuit test driver. They do not establish live performance or validate steering hardware. The virtual straight-pass trim is excluded when receiver faults are injected, so those cases exercise fallback feedback.

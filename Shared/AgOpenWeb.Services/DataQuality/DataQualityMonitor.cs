@@ -47,6 +47,12 @@ public sealed class DataQualityMonitor
 
     /// <param name="idle">True while the sensor's data is not the data in use (a receiver's
     /// sentences with the simulator as the source): it is then not judged.</param>
+    public void AddRange(IEnumerable<IDataSensor>? sensors, Func<bool>? idle = null)
+    {
+        if (sensors == null) return;
+        foreach (var sensor in sensors) Add(sensor, idle);
+    }
+
     public void Add(IDataSensor sensor, Func<bool>? idle = null)
     {
         _sensors.Add(sensor);
