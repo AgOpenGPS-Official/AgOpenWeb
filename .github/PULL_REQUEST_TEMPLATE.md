@@ -1,15 +1,21 @@
+<!-- Read the rules first: CONTRIBUTING.md, "Before you open a pull request". -->
+
 ## What changed
 
 <!-- Brief description of the changes -->
 
 ## Related issue
 
-<!-- Link the issue: Closes #123 or Relates to #123 -->
+<!-- The accepted issue this delivers: Closes #123. A PR without an accepted issue is not reviewed. -->
 
 ## Pre-submit checklist
 
+- [ ] An issue the maintainers accepted, and this PR delivers all of it
 - [ ] `dotnet build` succeeds with no errors
 - [ ] `dotnet test` passes
+- [ ] A fix: a unit test that fails on `develop` and passes with the fix. A feature: unit tests and a harness scenario that drives it
+- [ ] No budget in `TestData/ArchitectureBudgets.txt` or the hot-path tests raised to pass
+- [ ] After Release 1: the signed report of a clean harness round is the last commit
 - [ ] Tested on: <!-- platform(s) -->
 
 ## Screenshots
