@@ -445,6 +445,9 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
 .wz-h1 { color: var(--text); font: 700 22px system-ui, sans-serif; margin-bottom: 8px; }
 .wz-desc { color: var(--text-2); font: 400 14px system-ui, sans-serif; line-height: 1.5; margin-bottom: 18px; white-space: pre-line; }
 .wz-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 200px; }
+/* The motor test's and the maximum angle's Start under the live angle at the same place whatever the text below it:
+   centred in the column, a step with less text below had its button lower. */
+.wz-center.wz-testcol { justify-content: flex-start; }
 /* Selection cards (hardware / vehicle type). */
 .wz-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 24px auto; max-width: 900px; }
 .wz-card { border: 2px solid var(--border); border-radius: 12px; background: rgba(var(--ov),0.03); padding: 18px;
