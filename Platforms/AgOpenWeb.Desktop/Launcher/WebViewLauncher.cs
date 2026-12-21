@@ -52,7 +52,7 @@ internal sealed class WebViewLauncher
             .RegisterWebMessageReceivedHandler(OnWebMessage)
             .RegisterWindowClosingHandler((_, _) => OnClosing())
             .RegisterWindowCreatedHandler((_, _) => { FitToScreens(); _ = StartAsync(); })
-            .LoadRawString(LauncherEntry.SplashHtml("Starting AgOpenWeb…"));
+            .LoadRawString(LauncherEntry.SplashHtml(AgOpenWeb.RemoteServer.StartupSplash.StartingText));
     }
 
     private WindowPlacement? _saved;

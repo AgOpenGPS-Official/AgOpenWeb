@@ -165,7 +165,7 @@ public class AppIconTests
 
     /// <summary>The logo is green (its pin and fields); the map's tractor and the placeholder's arrows on
     /// a picture are not: most of the coloured pixels (not white, not see-through) are green.</summary>
-    private static void AssertIsTheLogo(SKBitmap icon, string what)
+    internal static void AssertIsTheLogo(SKBitmap icon, string what)
     {
         int coloured = 0, green = 0;
         for (int y = 0; y < icon.Height; y++)
