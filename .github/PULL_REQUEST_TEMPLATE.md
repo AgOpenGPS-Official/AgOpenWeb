@@ -10,7 +10,7 @@
 
 ## Pre-submit checklist
 
-- [ ] An issue the maintainer accepted, and this PR delivers all of it
+- [ ] An issue the maintainers accepted, and this PR delivers all of it
 - [ ] `dotnet build` succeeds with no errors
 - [ ] `dotnet test` passes
 - [ ] A fix: a unit test that fails on `develop` and passes with the fix. A feature: unit tests and a harness scenario that drives it

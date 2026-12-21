@@ -505,7 +505,7 @@ still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a f
 - New `.cs`/`.js`/`.py`/`.sh` files start with the Apache 2.0 header (`// SPDX-License-Identifier: Apache-2.0`, see `CONTRIBUTING.md`); `Tools/license-headers.py` adds it, CI checks it
 
 ## Before a PR
-Every PR follows the rules in `CONTRIBUTING.md` ("Before you open a pull request"), the maintainer's included:
+Every PR follows the rules in `CONTRIBUTING.md` ("Before you open a pull request"), the maintainers' included:
 an accepted issue first, the whole feature in one PR, its own tests (a fix's test fails on develop), no budget
 raised, and the author fixes what review finds. After Release 1 a PR also carries a signed, clean harness round
 as its last commit (`Plans/CONTRIBUTION_GATE_PLAN.md`). An agent working for a contributor tells its user
