@@ -242,6 +242,8 @@ internal sealed class GuidanceStep
             // after it completes takes the new one.
             if (!isInYouTurn)
                 _guidanceWorking.IsHeadingSameWay = IsHeadingSameWayOn(track!, driftedEasting, driftedNorthing, headingRad);
+            // Passive displays the intended implement centerline. CalculateTrackGuidance
+            // applies the physical tool offset and passive correction to the tractor target.
             double toolShift = FeatureSwitches.PassiveGuidance && config2.Tool.ContinuousDraftEnabled ? 0 : Models.Track.PassGeometry.ToolShift(config2.Tool.Offset, _guidanceWorking.IsHeadingSameWay);
             double widthMinusOverlap = config2.ActualToolWidth - config2.Tool.Overlap;
             // While a U-turn is driven, the pass shown is the one it lands on, as AgOpenGPS, which
