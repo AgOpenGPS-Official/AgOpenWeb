@@ -37,6 +37,20 @@ public class PassiveReplayTests
     }
 
     [TestCase(-1)]
+    [TestCase(1)]
+    public void Trim_is_bounded_and_resets_after_a_gap(int side)
+    {
+        var trim = new SlopeTrim();
+        double Sample(int ms) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(ms), side, 0, 100, 6, 2);
+        Assert.That(Sample(0), Is.Zero);
+        Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
+        Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
+        for (int i = 2; i <= 10; i++) Sample(i * 100);
+        Assert.That(Sample(1100), Is.EqualTo(-side * .24));
+        Assert.That(Sample(2000), Is.Zero);
+    }
+
+    [TestCase(-1)]
     [TestCase(0)]
     [TestCase(1)]
     public void Replay(int side)
@@ -73,7 +87,17 @@ public class PassiveReplayTests
                 driftedEasting, driftedNorthing, headingRad, toolPos, toolHeading,
                 supportedPass:true, tractorFixed:true, simulatorEnabled:true, virtualOnly:true,
                 hasToolPosition:true, isToolReady:true, autoSteerEngaged:true, reverse, isInYouTurn, false);
-            results.Add(correction);
+            // Compare the pre-trim AB target with Globe and independently verify the final sum.
+            if (side == 0)
+            {
+                double cap = config.Tool.DraftMaximumOffsetMeters;
+                double baseline = Math.Clamp(service.Diagnostics.Feedback + CurvePreview.StraightDamping(
+                    service.Feedback.FilteredError, service.Feedback.ErrorRate), -cap, cap);
+                Assert.That(correction, Is.EqualTo(Math.Clamp(baseline + service.Diagnostics.Prediction, -cap, cap)));
+                if (reverse || isInYouTurn) Assert.That(correction, Is.Zero);
+                results.Add(baseline);
+            }
+            else results.Add(correction);
         }
         // Reference offsets from the unmodified Globe pipeline, recorded before extraction.
         var expected = File.ReadLines(Path.Combine(TestContext.CurrentContext.TestDirectory,

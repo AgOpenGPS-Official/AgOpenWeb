@@ -191,3 +191,8 @@ or departure from center. PASSIVE-EXIT flags failure to settle. One-inch straigh
 and two-inch curve RMS goals are exploratory. Neither the synthetic slip model
 nor this test of the passive service covers live receiver transport, hydraulic
 steering, or real terrain. The full vehicle drives remain separate.
+
+The deterministic reference jobs also emit PASSIVE-COURSE above 1 inch RMS
+or 3 inches peak. These regression limits apply to this simulated rig only.
+The additional unit cases vary tow length, speed and tractor response and
+verify fallback to ordinary feedback during receiver delay or noise.

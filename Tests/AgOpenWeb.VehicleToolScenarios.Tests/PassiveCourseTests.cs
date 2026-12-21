@@ -37,8 +37,33 @@ public class PassiveCourseTests
             Assert.That(off.Tractor, Is.Zero, route.Name);
             Assert.That(on.Tractor, Is.Positive, route.Name);
             Assert.That(on.Rms, Is.LessThan(off.Rms), route.Name);
+            Assert.That(on.Rms, Is.LessThanOrEqualTo(1), route.Name);
+            Assert.That(on.Peak, Is.LessThanOrEqualTo(3), route.Name);
             Assert.That(on.Recovery, Is.Not.Null, route.Name);
             Assert.That(on, Is.EqualTo(DriveRoute(route, true)), route.Name);
         }
+    }
+
+    [TestCase(4, 3, .6)]
+    [TestCase(9, 2, 2)]
+    [TestCase(6, 2, 1.2)]
+    public void Reversal_recovers_without_sustained_hunting(double tow, double speed, double response)
+    {
+        var route = Routes.Single(r => r.Name == "Slope reversal");
+        var on = DriveRoute(route, true, tow, speed, response);
+        var off = DriveRoute(route, false, tow, speed, response);
+        Assert.That(on.Rms, Is.LessThan(off.Rms));
+        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3));
+        Assert.That(on.Recovery, Is.Not.Null);
+    }
+
+    [TestCase(AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest.Noise)]
+    [TestCase(AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest.Delay)]
+    public void Disturbed_receiver_still_reduces_drift(AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest mode)
+    {
+        var route = Routes.Single(r => r.Name == "Right drift");
+        var on = DriveRoute(route, true, receiver: mode);
+        Assert.That(on.Rms, Is.LessThan(DriveRoute(route, false).Rms));
+        Assert.That(on.Recovery, Is.Not.Null);
     }
 }

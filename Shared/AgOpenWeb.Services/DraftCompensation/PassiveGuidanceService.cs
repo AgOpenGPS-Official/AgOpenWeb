@@ -98,6 +98,7 @@ public sealed class PassiveGuidanceService : IDisposable
         var config = _config;
         var started = Stopwatch.GetTimestamp();
         double prediction = 0;
+        bool usedTrim = false;
         ImplementGpsFix? simulatedFix = null;
         IReadOnlyList<Vec3>? nominalCurve = null;
         _draftGuidance.CheckLiveSignal(config.Tool, simulatorEnabled);
@@ -155,8 +156,16 @@ public sealed class PassiveGuidanceService : IDisposable
             else if (valid && track!.IsABLine)
             {
                 double cap = tool.DraftMaximumOffsetMeters;
-                draftOffset = Math.Clamp(draftOffset + CurvePreview.StraightDamping(
-                    _draftGuidance.FilteredError, _draftGuidance.ErrorRate), -cap, cap);
+                double error = _draftGuidance.FilteredError, rate = _draftGuidance.ErrorRate;
+                draftOffset = Math.Clamp(draftOffset + CurvePreview.StraightDamping(error, rate), -cap, cap);
+                // Avoid extrapolating stale fixes or amplifying deliberately injected receiver noise.
+                if (receiverMode == SimulatorConfig.ReceiverTest.Normal)
+                {
+                    usedTrim = true;
+                    prediction = _draftGuidance.SimulatorTrim.Step(simulatedFix!.ReceivedUtc, error, rate,
+                        tool.PassiveAggressiveness, tool.TrailingHitchLength, pos.Speed);
+                    draftOffset = Math.Clamp(draftOffset + prediction, -cap, cap);
+                }
             }
             else if (valid && tool.CurveCompensation && !track!.IsABLine
                 && (_extras?.State.PassiveAvailable(PassiveExtra.Curve) ?? true))
@@ -176,6 +185,7 @@ public sealed class PassiveGuidanceService : IDisposable
                 }
             }
         }
+        if (!usedTrim) _draftGuidance.SimulatorTrim = default;
         var fix = simulatorEnabled ? simulatedFix : Feedback.LiveFix;
         var snapshot = new PassiveDiagnostics(feedback, prediction, draftOffset,
             fix == null || fix.FixQuality == 0 ? -1 : Math.Max(0, (_clock() - fix.ReceivedUtc).TotalMilliseconds),

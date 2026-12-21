@@ -8,11 +8,13 @@ known limits.
 
 ## Guidance diagnostics and simulator checks
 
-Open **Tool Configuration → Passive → Guidance diagnostics** to inspect the tractor and implement errors, Twol feedback, curve prediction, final tractor offset, GPS age, roll and processing time. The final offset includes any damping and limits. It changes the tractor target while the pass stays fixed.
+Open **Tool Configuration → Passive → Guidance diagnostics** to inspect the tractor and implement errors, Twol feedback, predictive correction, final tractor offset, GPS age, roll and processing time. The final offset includes any damping and limits. It changes the tractor target while the pass stays fixed.
 
 With the simulator disconnected from steering hardware, open **Drill → Simulated GPS**. Select a normal fix, up to 2 cm of lateral noise, a 300 ms delay, or signal loss. The receiver selection is locked during calibration. Loss disengages Passive. Restore Normal and tap the T wheel to engage again. These controls affect the simulated observation only.
 
-`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and schedules profile saves outside the GPS loop. `PassiveReplayTests` compares the resulting tractor offsets to 720 values from the Globe build.
+`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and schedules profile saves outside the GPS loop. `PassiveReplayTests` checks 480 final curve offsets and 240 straight offsets before the new trim against the Globe build. It also checks the bounded sum on straights.
+
+On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It projects filtered error one second ahead, reduces gain for short drawbars at speed and limits the extra offset to 24 cm and its build-up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
 
 ## Fork Extras
 
@@ -257,13 +259,7 @@ dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
   --filter 'FullyQualifiedName~DraftCompensation'
 ```
 
-The December 11 test report and simulation comparison describe the previous controller and
-do not validate this Twol-based adaptation. On December 16, the focused DraftCompensation
-suite passed 37 tests locally. Models passed 558 tests, ViewModels 776, and RemoteServer 82.
-The scenario harness projects built and the guidance runner passed. The full service suite
-had no recorded final result when the workspace went offline. The settings-reader check
-was blocked by the workspace's named-pipe restriction. See the pull request for CI status.
-The simulator and receiver checks cover generated implement fixes and do not prove field performance.
+Run the [Vehicle and Tool passive course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course) to compare tracking with and without Passive. Check the findings as well as the test exit code. The virtual straight-pass trim is excluded when receiver faults are injected, so those cases exercise fallback feedback.
 
 These checks use generated fixes, captured field definitions, and simulated paths. They do
 not verify your specific UM982 configuration, bridge/Teensy wiring, radio/network delivery,

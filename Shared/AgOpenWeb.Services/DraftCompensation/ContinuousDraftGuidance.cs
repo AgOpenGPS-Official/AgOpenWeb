@@ -17,6 +17,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
     private readonly ImplementGpsUdpReceiver _receiver;
     private readonly Func<DateTime> _utcNow;
     private DateTime _lastFixProcessedUtc;
+    internal SlopeTrim SimulatorTrim;
     private bool _contextReady, _usingPandaTilt, _usingSimulator;
     private TrackModel? _trackContext;
     private LocalPlane? _planeContext;
@@ -250,6 +251,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
     {
         ProjectedSegment = -1;
         _controller.Reset();
+        SimulatorTrim = default;
         ImplementCrossTrackErrorMeters = 0;
         HasValidImplementError = false;
         ImplementDualAttitudeUnavailable = false;
