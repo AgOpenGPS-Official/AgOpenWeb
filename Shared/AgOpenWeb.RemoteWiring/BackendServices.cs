@@ -127,6 +127,8 @@ public static class BackendServices
         if (FeatureSwitches.UTurnPlanner) services.AddSingleton<TurnPlannerService>();
 
         // Tool position service (for trailing implements)
+        if (AgOpenWeb.Models.FeatureSwitches.PassiveGuidance)
+            services.AddSingleton<IToolMotionSource, AgOpenWeb.Services.Simulation.DrillMotionSource>();
         services.AddSingleton<IToolPositionService, ToolPositionService>();
 
         // Worked area calculation service

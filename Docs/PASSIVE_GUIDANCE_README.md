@@ -63,6 +63,12 @@ setting. Enabling the feature at startup leaves correction disengaged.
 
 ## Drill simulator
 
+With the passive feature enabled, `DrillMotionSource` creates a fresh drift model
+each time SIM starts. The tool writer samples it once per update. The working point,
+sections and simulated GPS use that displacement, and the map applies the same sample
+when projecting from the latest hitch. The drawbar geometry stays independent of drift.
+Stopping SIM invalidates the last sample immediately, even before the next tool update.
+
 The virtual receiver uses the displayed section centre, drawbar heading and antenna offsets.
 Level ground adds zero drift. A bend can still pull the trailing drill inside the tractor path.
 The magenta pass stays fixed while the tractor follows a separate steering target.

@@ -18,8 +18,8 @@ public interface IToolPositionService
     /// </summary>
     Vec3 ToolPosition { get; }
 
-    /// <summary>Applied simulator slip in metres, positive to implement-right.</summary>
-    double SimulatedSlipMeters => 0;
+    /// <summary>Apply the current working-point translation to a centre reconstructed from a fresh hitch pose.</summary>
+    void ProjectWorkingPoint(ref double east, ref double north) { }
 
     /// <summary>
     /// Tool pivot/hitch position in world coordinates

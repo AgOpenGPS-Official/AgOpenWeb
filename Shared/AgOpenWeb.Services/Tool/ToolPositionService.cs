@@ -23,7 +23,9 @@ internal readonly record struct ToolPositionSnapshot(
     Vec3 TankPosition,
     Vec3 HitchPosition,
     bool IsToolPositionReady,
-    bool HasPosition, double SimulatedSlipMeters);
+    bool HasPosition,
+    IToolMotion? Motion,
+    Vec2 Displacement);
 
 /// <summary>
 /// Calculates tool/implement position relative to vehicle pivot point.
@@ -98,13 +100,39 @@ public class ToolPositionService : IToolPositionService
 
     private readonly ConfigurationStore _configStore;
 
-    public ToolPositionService(ConfigurationStore configStore)
+    private readonly IToolMotionSource? _motionSource;
+
+    public ToolPositionService(ConfigurationStore configStore, IToolMotionSource? motionSource = null)
     {
         _configStore = configStore;
+        _motionSource = motionSource;
     }
 
-    public double SimulatedSlipMeters => Read().SimulatedSlipMeters;
-    public Vec3 ToolPosition => Read().ToolPosition;
+    // The source can stop between ticks. Only project a sample onto the
+    // working point while the same session still owns it.
+    private void Project(in ToolPositionSnapshot sample, ref double east, ref double north)
+    {
+        if (sample.Motion == null || sample.Motion != _motionSource?.Current) return;
+        east += sample.Displacement.Easting;
+        north += sample.Displacement.Northing;
+    }
+
+    public void ProjectWorkingPoint(ref double east, ref double north)
+    {
+        if (_motionSource?.Current != null) Project(Read(), ref east, ref north);
+    }
+
+    private ToolPositionSnapshot ReadWorkingPoint()
+    {
+        var sample = Read();
+        if (sample.Motion == null) return sample;
+        var point = sample.ToolPosition;
+        double east = point.Easting, north = point.Northing;
+        Project(sample, ref east, ref north);
+        return sample with { ToolPosition = new Vec3(east, north, point.Heading) };
+    }
+
+    public Vec3 ToolPosition => ReadWorkingPoint().ToolPosition;
     public Vec3 ToolPivotPosition => Read().ToolPivotPosition;
     public double ToolHeading => Read().ToolHeading;
     public Vec3 TankPosition => Read().TankPosition;
@@ -124,53 +152,16 @@ public class ToolPositionService : IToolPositionService
     public bool HasPosition => Read().HasPosition;
 
     /// <summary>Caller holds _writeLock (the one writer at a time the seqlock needs).</summary>
-    private static readonly SimulatorConfig.DrillScenario LeftDrift = new(-25, 0, 80, 0);
-    private static readonly SimulatorConfig.DrillScenario CalibrationDrift = new(25, 0, 80, 0);
-    private double _slip, _distance;
-    private long _lastSample;
-    private Vec3 _previousHitch;
-
-    // Disturb only the published working point. Never feed test slip back into the
-    // drawbar integrator. Sections, the map and the simulated antenna share this pose.
-    private Vec3 SimulatedPoint()
+    private void PublishSnapshot(bool reset = false)
     {
-        var scenario = _configStore.Simulator.Drill;
-        scenario = _configStore.Simulator.Preview?.Seconds switch
-        {
-            SimulatorConfig.TestRight => CalibrationDrift,
-            SimulatorConfig.TestLeft => LeftDrift,
-            _ => scenario
-        };
-        if (!_configStore.Simulator.Enabled || scenario == null)
-        {
-            _lastSample = 0;
-            _distance = _slip = 0;
-            return _toolPosition;
-        }
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        double dt = _lastSample == 0 ? 0 : Math.Min(.25, System.Diagnostics.Stopwatch.GetElapsedTime(_lastSample, now).TotalSeconds);
-        double de = _hitchPosition.Easting - _previousHitch.Easting;
-        double dn = _hitchPosition.Northing - _previousHitch.Northing;
-        double travel = Math.Sqrt(de * de + dn * dn);
-        if (_lastSample == 0 || travel > 20) _distance = _slip = 0;
-        else _distance += travel;
-        _lastSample = now;
-        _previousHitch = _hitchPosition;
-        var target = (scenario.BiasCm + scenario.WaveCm * Math.Sin(Math.Tau * _distance / scenario.PeriodMeters)) / 100;
-        _slip += (target - _slip) * (scenario.ResponseSeconds == 0 ? 1 : 1 - Math.Exp(-dt / scenario.ResponseSeconds));
-        return new Vec3(_toolPosition.Easting + _slip * Math.Cos(_toolHeading),
-            _toolPosition.Northing - _slip * Math.Sin(_toolHeading), _toolHeading);
-    }
-
-    private void PublishSnapshot()
-    {
-        var workingPoint = AgOpenWeb.Models.FeatureSwitches.PassiveGuidance ? SimulatedPoint() : _toolPosition;
+        var motion = _motionSource?.Current;
+        var displacement = motion?.Sample(_hitchPosition, _toolHeading, reset) ?? default;
         Interlocked.Increment(ref _version);   // odd: being written
         _snapshot = new ToolPositionSnapshot(
-            workingPoint, _toolPivotPosition, _toolHeading,
+            _toolPosition, _toolPivotPosition, _toolHeading,
             _tankPosition, _hitchPosition,
             _startCounter >= STARTUP_FRAMES,
-            HasPosition: true, SimulatedSlipMeters: _slip);
+            HasPosition: true, Motion: motion, Displacement: displacement);
         Interlocked.Increment(ref _version);   // even: done
     }
 
@@ -439,7 +430,7 @@ public class ToolPositionService : IToolPositionService
         double sectionCenter = (sectionLeft + sectionRight) / 2.0;
 
         // Read consistent pose from snapshot.
-        var snap = Read();
+        var snap = ReadWorkingPoint();
         double perpHeading = snap.ToolHeading + Math.PI / 2.0;
 
         return new Vec3(
@@ -451,7 +442,7 @@ public class ToolPositionService : IToolPositionService
 
     public (Vec3 left, Vec3 right) GetSectionEdgePositions(double sectionLeft, double sectionRight)
     {
-        var snap = Read();
+        var snap = ReadWorkingPoint();
         double perpHeading = snap.ToolHeading + Math.PI / 2.0;
 
         var left = new Vec3(
@@ -473,7 +464,6 @@ public class ToolPositionService : IToolPositionService
     {
         lock (_writeLock)
         {
-            _lastSample = 0;
             _startCounter = STARTUP_FRAMES - 5; // Brief snap period (5 frames) then resume trailing
 
             var tool = _configStore.Tool;
@@ -490,7 +480,7 @@ public class ToolPositionService : IToolPositionService
                 SnapToolBehindVehicle(vehicleHeading, tool);
             }
 
-            PublishSnapshot();
+            PublishSnapshot(reset: true);
         }
     }
 }

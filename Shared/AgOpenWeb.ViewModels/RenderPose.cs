@@ -150,15 +150,9 @@ public sealed class RenderPose
                 hitchE, hitchN, _toolPositionService.TankPosition.Heading, toolHeading, tool);
         }
 
-        // Reconstructing from the smooth hitch loses the simulator displacement.
-        // Use the published response, including lag, in the implement frame. The
-        // configured tool offset is already part of the section spans (#446).
-        if (ConfigStore.Simulator.Enabled)
-        {
-            double slip = _toolPositionService.SimulatedSlipMeters;
-            toolE += slip * Math.Cos(toolHeading);
-            toolN -= slip * Math.Sin(toolHeading);
-        }
+        // Reprojection starts from the hitch. Carry over the working point's
+        // translation once. The configured offset is already in the section spans.
+        _toolPositionService.ProjectWorkingPoint(ref toolE, ref toolN);
 
         _mapService.SetAllPositions(
             p.Position.Easting, p.Position.Northing, p.Heading,

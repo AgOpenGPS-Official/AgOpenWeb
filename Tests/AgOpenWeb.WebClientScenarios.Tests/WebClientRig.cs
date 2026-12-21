@@ -243,6 +243,8 @@ public sealed class WebClientRig : IAsyncDisposable
         services.AddSingleton<YouTurnStateMachine>();
         // As BackendServices: the search planner makes the U-turns unless the old method is turned on.
         if (AgOpenWeb.Models.FeatureSwitches.UTurnPlanner) services.AddSingleton<AgOpenWeb.Services.YouTurn.TurnPlannerService>();
+        if (AgOpenWeb.Models.FeatureSwitches.PassiveGuidance)
+            services.AddSingleton<IToolMotionSource, AgOpenWeb.Services.Simulation.DrillMotionSource>();
         services.AddSingleton<IToolPositionService, ToolPositionService>();
         services.AddSingleton<IWorkedAreaService, WorkedAreaService>();
         services.AddSingleton<ICoverageMapService, CoverageMapService>();
