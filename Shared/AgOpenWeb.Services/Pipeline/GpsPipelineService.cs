@@ -60,6 +60,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly ConfigurationStore _configStore;
     private readonly PassiveGuidanceService? _passive;
     public PassiveDiagnostics PassiveDiagnostics => _passive?.Diagnostics ?? default;
+    public IReadOnlyList<DataQuality.IDataSensor> ImplementDataSensors =>
+        _passive?.DataSensors ?? Array.Empty<DataQuality.IDataSensor>();
     public bool HasImplementPosition => _passive?.Feedback.HasFreshPosition == true;
 
     // ── Events ──────────────────────────────────────────────────────────

@@ -51,12 +51,12 @@ public sealed class GpsSentenceMonitor
 
     /// <summary>Whether the fixes arrive as the receiver sends them (gaps, bursts); see
     /// <see cref="DataQuality.StreamQualityMonitor"/>. Fed with every accepted fix.</summary>
-    public DataQuality.StreamQualityMonitor Fixes { get; } = new("GPS positions");
+    public DataQuality.StreamQualityMonitor Fixes { get; }
 
     /// <summary>Whether the positions arrive in the order the receiver made them; see
     /// <see cref="DataQuality.FixTimeSensor"/>. Fed with the time on every position sentence
     /// that passed its checksum.</summary>
-    public DataQuality.FixTimeSensor Times { get; } = new("GPS position times");
+    public DataQuality.FixTimeSensor Times { get; }
 
     /// <summary>Whether the receiver sends as often as the app is set up for
     /// (<c>Connections.GpsUpdateRate</c>); see <see cref="DataQuality.FixRateSensor"/>.</summary>
@@ -64,7 +64,7 @@ public sealed class GpsSentenceMonitor
 
     /// <summary>Whether the sentences arrive whole; see <see cref="DataQuality.RefusedSentenceSensor"/>.
     /// Fed with every line.</summary>
-    public DataQuality.RefusedSentenceSensor Whole { get; } = new("GPS sentences");
+    public DataQuality.RefusedSentenceSensor Whole { get; }
 
     private DataQuality.IDataSensor[]? _dataSensors;
 
@@ -98,10 +98,15 @@ public sealed class GpsSentenceMonitor
 
     /// <param name="expectedHz">The positions a second the app is set up for
     /// (<c>Connections.GpsUpdateRate</c>); <see cref="DefaultExpectedHz"/> when not given.</param>
-    public GpsSentenceMonitor(Func<double>? expectedHz = null)
+    public GpsSentenceMonitor(Func<double>? expectedHz = null) : this("GPS", expectedHz) { }
+
+    internal GpsSentenceMonitor(string receiver, Func<double>? expectedHz)
     {
         _slots = new[] { _panda, _paogi, _ksxt, _gga, _gns, _vtg, _hpr, _hdt, _ths, _inspvax, _rejected };
-        Rate = new DataQuality.FixRateSensor("GPS position rate", Fixes, expectedHz ?? (() => DefaultExpectedHz));
+        Fixes = new($"{receiver} positions");
+        Times = new($"{receiver} position times");
+        Whole = new($"{receiver} sentences");
+        Rate = new DataQuality.FixRateSensor($"{receiver} position rate", Fixes, expectedHz ?? (() => DefaultExpectedHz));
         // A damaged sentence is a position that did not arrive: one message, from the sensor that knows why.
         Fixes.ExplainedBy = Whole;
     }

@@ -1,7 +1,9 @@
 // AgOpenWeb
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
+using System.Diagnostics;
 using System.Globalization;
+using AgOpenWeb.Services.DataQuality;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -143,13 +145,15 @@ public sealed class ImplementGpsUdpReceiverTests
         });
     }
 
-    [Test]
-    public void AssemblesUm982GgaVtgHprFromOneDatagram()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AssemblesUm982GgaVtgHprFromOneDatagram(bool positionLast)
     {
         using var receiver = new ImplementGpsUdpReceiver();
         string batch = WithChecksum("GNGGA,123456.00,4807.038,N,01131.000,E,4,12,0.9,545.4,M,46.9,M,1.0,0000") + "\r\n"
             + WithChecksum("GNVTG,54.7,T,,M,5.8,N,10.8,K,D") + "\r\n"
             + WithChecksum("GNHPR,123456.00,320.961,-1.2345,000.0000,4,47,0.00,0999");
+        if (positionLast) batch = string.Join("\r\n", batch.Split("\r\n").Reverse());
         receiver.ProcessDatagram(Encoding.ASCII.GetBytes(batch), Epoch);
 
         Assert.That(receiver.LatestFix, Is.Not.Null);
@@ -163,6 +167,91 @@ public sealed class ImplementGpsUdpReceiverTests
             Assert.That(receiver.LatestFix.RollDegrees, Is.EqualTo(-1.2345));
             Assert.That(receiver.LatestFix.HasDualHeading, Is.True);
         });
+    }
+
+    [TestCase("PANDA")]
+    [TestCase("PAOGI")]
+    [TestCase("KSXT")]
+    [TestCase("GGA")]
+    [TestCase("GNS")]
+    public void Each_completed_position_counts_once_and_uses_receiver_time(string type)
+    {
+        using var receiver = new ImplementGpsUdpReceiver();
+        var monitor = new DataQualityMonitor();
+        foreach (var sensor in receiver.DataSensors) monitor.Add(sensor);
+        for (int i = 0; i < 300; i++)
+        {
+            var time = Epoch.AddMilliseconds(i * 100);
+            var utc = time.ToString("HHmmss.ff", CultureInfo.InvariantCulture);
+            var line = type switch
+            {
+                "KSXT" => WithChecksum($"KSXT,20260101{utc},-97.18,48.59,57.6,20.54,-1.10,0,3.6,0,3,3,27,31"),
+                "GGA" or "GNS" => WithChecksum($"GN{type},{utc},4807.038,N,01131.000,E,{(type == "GGA" ? "4" : "RR")},12,0.9,545.4,M") + "\r\n"
+                    + WithChecksum("GNVTG,54.7,T,,M,5.8,N,10.8,K,D") + "\r\n"
+                    + WithChecksum($"GNHPR,{utc},320.961,-1.2345,0,4,47"),
+                _ => WithChecksum($"{type},{utc},4807.038,N,01131.000,E,4,12,0.9,100,0,0,90,0,0,0,W1,G5,A2,{(type == "PANDA" ? "I1" : "D1")}")
+            };
+            long tick = Stopwatch.Frequency * (1000L + i) / 10;
+            receiver.ProcessDatagram(Encoding.ASCII.GetBytes(line), time, tick);
+            if (i % 10 == 0) monitor.Judge(tick);
+        }
+        Assert.That(monitor.Readings.Select(r => r.Finding), Is.EqualTo(new[] {
+            DataFinding.Even, DataFinding.InOrder, DataFinding.AtRate, DataFinding.Whole }));
+        Assert.That(monitor.Readings[0].RateHz, Is.EqualTo(10).Within(.1));
+        Assert.That(receiver.LatestFix!.FixQuality, Is.EqualTo(4));
+        receiver.Stop();
+        monitor.Judge(130 * Stopwatch.Frequency);
+        Assert.That(monitor.Readings.All(r => r.Finding == DataFinding.NoData), Is.True);
+    }
+
+    [Test]
+    public void Missing_fixes_and_a_slow_sender_are_distinct_and_recover()
+    {
+        double expected = 10;
+        using var receiver = new ImplementGpsUdpReceiver(() => expected);
+        var monitor = new DataQualityMonitor();
+        foreach (var sensor in receiver.DataSensors) monitor.Add(sensor);
+        var warnings = new List<string>();
+        monitor.Changed += (sensor, _, change) => {
+            if (change == DataChange.FaultBegan) warnings.Add(sensor.Name);
+        };
+        for (int i = 0; i < 1400; i++)
+        {
+            long tick = Stopwatch.Frequency * (1000L + i) / 10;
+            if (i == 1000) expected = 5;
+            if (i < 400 ? i % 5 != 0 : i < 600 || i % 2 == 0)
+            {
+                var now = Epoch.AddMilliseconds(100 * i);
+                string line = WithChecksum(FormattableString.Invariant(
+                    $"PANDA,{now:HHmmss.ff},4807.038,N,01131.000,E,4,12,0.9,100,0,0,90,0,0,0"));
+                receiver.ProcessDatagram(Encoding.ASCII.GetBytes(line), now, tick);
+            }
+            if (i % 10 == 0) monitor.Judge(tick);
+        }
+        Assert.That(warnings, Is.EqualTo(new[] { "Implement GPS positions", "Implement GPS position rate" }));
+        Assert.That(monitor.Readings.All(r => !r.Faulty), Is.True);
+        Assert.That(monitor.Readings[2].NominalHz, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void Duplicate_times_and_damaged_sentences_are_reported_without_replacing_a_good_fix()
+    {
+        using var receiver = new ImplementGpsUdpReceiver();
+        var monitor = new DataQualityMonitor();
+        foreach (var sensor in receiver.DataSensors) monitor.Add(sensor);
+        var bytes = Encoding.ASCII.GetBytes(WithChecksum("PANDA,123456.00,4807.038,N,01131.000,E,4,12,0.9,100,0,0,90,0,0,0"));
+        for (int i = 0; i < 6; i++)
+            receiver.ProcessDatagram(bytes, Epoch.AddMilliseconds(i * 100), (10L + i) * Stopwatch.Frequency / 10);
+        var last = receiver.LatestFix;
+        for (int i = 0; i < 6; i++)
+            receiver.ProcessDatagram("$GNRMC,unknown*xx"u8, Epoch, 2 * Stopwatch.Frequency);
+        monitor.Judge(2 * Stopwatch.Frequency);
+        Assert.That(monitor.Readings.Single(r => r.Faulty).Name, Is.EqualTo("Implement GPS position times"));
+        for (int i = 0; i < 5; i++)
+            receiver.ProcessDatagram("$PANDA,bad*xx"u8, Epoch, 2 * Stopwatch.Frequency);
+        monitor.Judge(2 * Stopwatch.Frequency);
+        Assert.That(monitor.Report(), Does.Contain("Implement GPS sentences: FAULT"));
+        Assert.That(receiver.LatestFix, Is.SameAs(last));
     }
 
     private static string WithChecksum(string body)

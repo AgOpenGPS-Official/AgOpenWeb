@@ -345,6 +345,10 @@ function dataStreamName(name) {
     case 'GPS position times': return tr('GPS position times');
     case 'GPS position rate': return tr('GPS position rate');
     case 'GPS sentences': return tr('GPS sentences');
+    case 'Implement GPS position rate': return tr('Implement GPS position rate');
+    case 'Implement GPS position times': return tr('Implement GPS position times');
+    case 'Implement GPS positions': return tr('Implement GPS positions');
+    case 'Implement GPS sentences': return tr('Implement GPS sentences');
     case 'Steer module data (PGN 253)': return tr('Steer module (PGN 253)');
     case 'Machine module data (PGN 237)': return tr('Machine module (PGN 237)');
     case 'IMU data (PGN 211)': return tr('IMU (PGN 211)');

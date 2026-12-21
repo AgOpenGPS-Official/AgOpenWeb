@@ -3,7 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using AgOpenWeb.Models.GPS;
+using AgOpenWeb.Services.DataQuality;
+using AgOpenWeb.Services.Gps;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -36,7 +40,7 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
         public double Latitude, Longitude;
         public int Quality;
         public double Speed;
-        public bool HasSpeed, HasHeading, Emitted;
+        public bool HasPosition, HasSpeed, HasHeading, Emitted;
         public double? Heading, Roll;
     }
 
@@ -44,15 +48,24 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
     private UdpClient? _socket;
     private CancellationTokenSource? _stop;
     private ImplementGpsFix? _latestFix;
-    private long _lossCount;
-    internal long LossCount => Interlocked.Read(ref _lossCount);
+    private readonly GpsSentenceMonitor _sentences;
+    public IReadOnlyList<IDataSensor> DataSensors => _sentences.DataSensors;
 
-    // Remember even a brief dropout between tractor GPS ticks.
+    public ImplementGpsUdpReceiver() : this(null) { }
+
+    internal ImplementGpsUdpReceiver(Func<double>? expectedHz) =>
+        _sentences = new GpsSentenceMonitor("Implement GPS", expectedHz);
+
+    // The one-second monitor reports quality. Independently latch even a brief
+    // unsafe fix between tractor ticks for the sole consumer, passive engagement.
+    private int _interrupted;
+    internal bool TakeInterruption() => Interlocked.Exchange(ref _interrupted, 0) != 0;
+
     private void Publish(ImplementGpsFix fix)
     {
         if (fix.FixQuality != 4 || fix.PaogiDualAttitudeValid == false || fix.ImuUnavailable
             || (_latestFix != null && (fix.ReceivedUtc - _latestFix.ReceivedUtc).TotalSeconds > 1.25))
-            Interlocked.Increment(ref _lossCount);
+            Interlocked.Exchange(ref _interrupted, 1);
         Volatile.Write(ref _latestFix, fix);
     }
     private readonly Dictionary<int, StandardEpoch> _standardEpochs = new();
@@ -100,19 +113,44 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
         catch (SocketException) when (cancellationToken.IsCancellationRequested) { }
     }
 
-    public void ProcessDatagram(ReadOnlySpan<byte> packet, DateTime receivedUtc)
+    public void ProcessDatagram(ReadOnlySpan<byte> packet, DateTime receivedUtc) =>
+        ProcessDatagram(packet, receivedUtc, Stopwatch.GetTimestamp());
+
+    internal void ProcessDatagram(ReadOnlySpan<byte> packet, DateTime receivedUtc, long timestamp)
     {
-        string text = Encoding.ASCII.GetString(packet);
         lock (_gate)
         {
-            foreach (string row in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            while (!packet.IsEmpty)
             {
-                if (TryDecode(row.Trim(), receivedUtc, out var fix) && fix != null)
-                    Publish(fix);
-                else if (TryDecodeStandard(row.Trim(), receivedUtc, out fix) && fix != null)
-                    Publish(fix);
+                int end = packet.IndexOfAny((byte)'\r', (byte)'\n');
+                var row = (end < 0 ? packet : packet[..end]).Trim(" \t"u8);
+                packet = end < 0 ? default : packet[(end + 1)..];
+                if (row.IsEmpty || row[0] != '$') continue;
+                var line = Encoding.ASCII.GetString(row);
+                if (TryDecode(line, receivedUtc, out var fix) || TryDecodeStandard(line, receivedUtc, out fix))
+                {
+                    // UM982 emits a single fix from several sentences. Time each
+                    // member independently, but count only the completed position.
+                    _sentences.Record(row, fix == null ? NmeaParseResult.EpochMember : NmeaParseResult.Accepted, timestamp);
+                    if (fix != null) Publish(fix);
+                }
+                else if (Supported(row))
+                {
+                    int star = line.IndexOf('*');
+                    _sentences.Record(row, star < 2 || !HasValidChecksum(line, star)
+                        ? NmeaParseResult.BadChecksum : NmeaParseResult.BadFields, timestamp);
+                }
             }
         }
+    }
+
+    private static bool Supported(ReadOnlySpan<byte> row)
+    {
+        if (row.StartsWith("$KSXT,"u8) || row.StartsWith("$PANDA,"u8) || row.StartsWith("$PAOGI,"u8)) return true;
+        if (row.Length < 7 || row[6] != ',') return false;
+        var type = row.Slice(3, 3);
+        return type.SequenceEqual("GGA"u8) || type.SequenceEqual("GNS"u8)
+            || type.SequenceEqual("HPR"u8) || type.SequenceEqual("VTG"u8);
     }
 
     public static bool TryDecode(string sentence, DateTime receivedUtc, out ImplementGpsFix? fix)
@@ -264,6 +302,7 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
                     quality = Math.Max(quality, mode switch { 'R' => 4, 'F' => 5, 'D' or 'P' => 2, 'A' => 1, _ => 0 });
             }
             var epoch = GetEpoch(utc);
+            epoch.HasPosition = true;
             epoch.Utc = utc; epoch.Latitude = lat; epoch.Longitude = lon; epoch.Quality = quality;
             TryComplete(epoch, receivedUtc, out fix);
             return true;
@@ -329,7 +368,7 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
     private static void TryComplete(StandardEpoch epoch, DateTime receivedUtc, out ImplementGpsFix? fix)
     {
         fix = null;
-        if (epoch.Emitted || !epoch.HasSpeed || !epoch.HasHeading) return;
+        if (epoch.Emitted || !epoch.HasPosition || !epoch.HasSpeed || !epoch.HasHeading) return;
         epoch.Emitted = true;
         fix = new ImplementGpsFix(DateTime.SpecifyKind(receivedUtc, DateTimeKind.Utc), epoch.Latitude,
             epoch.Longitude, epoch.Quality, epoch.Speed, epoch.Heading, epoch.Roll, HasDualHeading: true);
@@ -381,6 +420,7 @@ public sealed class ImplementGpsUdpReceiver : IDisposable
             _stop?.Dispose();
             _stop = null;
             Volatile.Write(ref _latestFix, null);
+            foreach (var sensor in DataSensors) sensor.Reset();
             _standardEpochs.Clear();
             _pendingVtg = default;
             _epochSequence = 0;

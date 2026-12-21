@@ -23,6 +23,7 @@ public interface IGpsPipelineService
     /// </summary>
     event Action<GpsCycleResult>? CycleCompleted;
 
+    IReadOnlyList<DataQuality.IDataSensor> ImplementDataSensors => Array.Empty<DataQuality.IDataSensor>();
     bool HasImplementPosition => false;
     DraftCompensation.PassiveDiagnostics PassiveDiagnostics => default;
 

@@ -133,6 +133,10 @@ model tests and do not establish real tractor performance.
 
 ## GPS connection
 
+With Passive Guidance enabled, Data quality lists the implement GPS separately from the tractor. It checks arrival gaps, position rate, fix timestamps and rejected sentences on UDP 9990. Both receivers use the configured GPS update rate. A slower implement receiver can therefore trigger a rate warning. The shared monitor reports faults in the status frame, log and diagnostic dump. These live checks are idle in simulation.
+
+Warnings alone do not disengage steering. The separate signal safety check drops Passive on loss of a usable implement fix. Tractor guidance remains available. Once the signal recovers, tap the T wheel to resume Passive.
+
 The implement receiver has its own UDP listener on port **9990**. On the drill-side AiO,
 select **Module role → Implement**, save, and restart; Renato's [v4.5 AiO Teensy firmware](https://github.com/renatorgr/Boards/tree/main/Firmware/v4.5_AiO_WEB)
 sends the implement receiver's GPS to UDP 9990. For Passive with a dual UM982,

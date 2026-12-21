@@ -6,6 +6,7 @@ using System.Diagnostics;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.GPS;
 using AgOpenWeb.Services.Gps;
+using AgOpenWeb.Services.DraftCompensation;
 using AgOpenWeb.Services.DataQuality;
 using NSubstitute;
 
@@ -72,6 +73,39 @@ public class DataQualityTests
             if (i % 100 == 0) _vm.JudgeDataQuality(At(t));
         }
         _now += seconds;
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Implement_fault_is_separate_from_tractor_and_suppressed_in_simulation(bool simulation)
+    {
+        using var receiver = new ImplementGpsUdpReceiver();
+        _b.GpsPipelineService.ImplementDataSensors.Returns(receiver.DataSensors);
+        _vm.IsSimulatorEnabled = simulation;
+        _told.Clear();
+        var times = receiver.DataSensors.OfType<FixTimeSensor>().Single();
+        for (int i = 0; i < 10; i++) times.Record(0, 12345, At(_now + i * .1));
+        Run(1);
+
+        var row = _vm.DataQuality.Single(r => r.Name == "Implement GPS position times");
+        Assert.That(row.Faulty, Is.EqualTo(!simulation));
+        Assert.That(_vm.DataQuality.Where(r => r.Name.StartsWith("GPS ")).All(r => !r.Faulty), Is.True);
+        if (simulation)
+        {
+            Assert.That(_told, Is.Empty);
+            Assert.That(_vm.DataQualityReport(), Does.Contain("Implement GPS position times: not judged"));
+            return;
+        }
+
+        Assert.That(_told.Single(), Does.StartWith("Implement GPS position times:"));
+        Assert.That(_vm.DataQualityReport(), Does.Contain("Implement GPS position times: FAULT"));
+        for (int i = 1; i <= 65; i++)
+        {
+            times.Record(0, 12345 + i * 100, At(_now + .5));
+            Run(1);
+        }
+        Assert.That(_told, Has.Count.EqualTo(2));
+        Assert.That(_told[1], Is.EqualTo("Implement GPS position times: in order again"));
     }
 
     [Test]

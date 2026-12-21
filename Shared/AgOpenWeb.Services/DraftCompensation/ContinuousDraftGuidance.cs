@@ -40,18 +40,18 @@ public sealed class ContinuousDraftGuidance : IDisposable
         _utcNow = utcNow;
     }
 
-    private long? _armedLossCount;
+    private bool _watchingLiveSignal;
     internal bool PassiveTripped { get; private set; }
 
     internal void CheckLiveSignal(AgOpenWeb.Models.Configuration.ToolConfig tool, bool simulation)
     {
         if (simulation || !tool.ContinuousDraftEnabled)
         {
-            _armedLossCount = null;
+            _watchingLiveSignal = false;
             if (simulation) PassiveTripped = false;
             return;
         }
-        long losses = _receiver.LossCount;
+        bool interrupted = _receiver.TakeInterruption();
         var fix = _receiver.LatestFix;
         bool healthy = fix != null && fix.FixQuality == 4 && !fix.ImuUnavailable
             && fix.PaogiDualAttitudeValid != false
@@ -60,14 +60,14 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 tool.ImplementGpsAntennaRight, tool.ImplementGpsAntennaHeight,
                 fix.HeadingDegrees, fix.RollDegrees, fix.HasDualHeading || (fix.IsPanda && tool.AllowPandaTilt),
                 out _, out _);
-        PassiveTripped = !healthy || (_armedLossCount.HasValue && losses != _armedLossCount);
+        PassiveTripped = !healthy || (_watchingLiveSignal && interrupted);
         if (PassiveTripped)
         {
             tool.ContinuousDraftEnabled = false;
-            _armedLossCount = null;
+            _watchingLiveSignal = false;
             Reset();
         }
-        else _armedLossCount = losses;
+        else _watchingLiveSignal = true;
     }
 
     // A position can be displayed while stationary, without RTK or usable attitude.

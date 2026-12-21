@@ -30,6 +30,7 @@ public sealed class PassiveGuidanceService : IDisposable
     private readonly object _snapshotGate = new();
     private PassiveDiagnostics _last;
     public PassiveDiagnostics Diagnostics { get { lock (_snapshotGate) return _last; } }
+    internal IReadOnlyList<DataQuality.IDataSensor> DataSensors { get; }
     internal ContinuousDraftGuidance Feedback => _draftGuidance;
 
     public PassiveGuidanceService(ConfigurationStore config,
@@ -43,7 +44,9 @@ public sealed class PassiveGuidanceService : IDisposable
         _dispatcher = dispatcher;
         _profiles = profiles;
         _clock = clock;
-        _draftGuidance = new(new ImplementGpsUdpReceiver(), clock);
+        var receiver = new ImplementGpsUdpReceiver(() => config.Connections.GpsUpdateRate);
+        DataSensors = receiver.DataSensors;
+        _draftGuidance = new(receiver, clock);
     }
 
     internal void Start(ILogger logger)
