@@ -1,6 +1,6 @@
 # Passive Implement Guidance
 
-**Last updated: December 16, 2026**
+**Active branch** · [D-T25/AgOpenWeb · feature/passive-guidance](https://github.com/D-T25/AgOpenWeb/tree/feature/passive-guidance)
 
 Experimental passive implement draft correction for AgOpenWeb. This document describes
 the current branch implementation, its GPS connection, settings, operating gates, tests, and
@@ -251,6 +251,16 @@ height laterally. Positive roll follows the implement-right convention used by t
 protocol. Confirm heading direction, antenna offsets, and roll sign before field use.
 
 ## Tests and current validation
+
+The local validation run on [c9b8cf6](https://github.com/D-T25/AgOpenWeb/commit/c9b8cf6) passed 115 selected service and GPS tests, 15 course tests, the host-loop budget test and six architecture checks. The full upstream comparison and signed contribution report remain outstanding.
+
+The simulator met the provisional RMS tracking goals in 16 of 19 scenarios. The three motor models missed the one-inch goal during an abrupt reversal. Each used a 6 m drawbar at 2 m/s. Times below measure how long the drill took to return within one inch and stay there.
+
+| Simulated steering | Reversal RMS (in) | Peak (in) | After reversal (s) | After load removal (s) |
+|---|---:|---:|---:|---:|
+| Keya | 1.73 | 6.31 | 7.0 | 4.4 |
+| Cytron | 1.74 | 6.35 | 7.0 | 4.4 |
+| Danfoss | 1.75 | 6.42 | 6.9 | 4.4 |
 
 The focused draft compensation test command is:
 

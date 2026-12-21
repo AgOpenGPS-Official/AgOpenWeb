@@ -1,5 +1,14 @@
 # AgOpenWeb
 
+> **Active passive guidance branch for D-T25** · [feature/passive-guidance](https://github.com/D-T25/AgOpenWeb/tree/feature/passive-guidance)
+>
+> Use this branch for new passive guidance work. Earlier passive and Twol branches are retained for reference.
+> The default branch is still `develop`. The badges below describe the upstream project.
+>
+> [Setup and receiver requirements](Docs/PASSIVE_GUIDANCE_README.md) · [Validation results](Docs/PASSIVE_GUIDANCE_README.md#tests-and-current-validation) · [Run the test course](Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course)
+>
+> Experimental. Predictive drawbar corrections and calibration are simulator-only. Field validation is pending.
+
 [![CI](https://github.com/AgOpenGPS-Official/AgOpenWeb/actions/workflows/build-and-release.yml/badge.svg?branch=develop)](https://github.com/AgOpenGPS-Official/AgOpenWeb/actions/workflows/build-and-release.yml)
 [![Translation status](https://hosted.weblate.org/widget/agopengps/agopenweb/svg-badge.svg)](https://hosted.weblate.org/projects/agopengps/agopenweb/)
 
