@@ -8,11 +8,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AgOpenWeb.Models.State;
 
-// Bits are persisted and sent in the CONFIG tail. Zero enables every extra.
-[Flags]
-public enum PassiveExtra { Master = 1, Curve = 2, Simulator = 4, Lightbar = 8, Antenna = 16 }
-
-
 /// <summary>
 /// Persistent application state — the second of the two application-state
 /// stores. Holds runtime state that MUST survive app close/reopen ("where the
@@ -63,15 +58,6 @@ public class PersistentAppState : ObservableObject
 
     private bool _windowMaximized;
     public bool WindowMaximized { get => _windowMaximized; set => SetProperty(ref _windowMaximized, value); }
-
-    private PassiveExtra _disabledPassiveExtras;
-    public PassiveExtra DisabledPassiveExtras
-    {
-        get => _disabledPassiveExtras;
-        set => SetProperty(ref _disabledPassiveExtras, value);
-    }
-    public bool PassiveAvailable(PassiveExtra feature) =>
-        (DisabledPassiveExtras & (PassiveExtra.Master | feature)) == 0;
 
     // ---- Panel layout ----
     private double _simulatorPanelX = double.NaN; // NaN = not yet positioned

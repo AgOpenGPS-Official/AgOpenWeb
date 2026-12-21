@@ -165,7 +165,11 @@ const passiveGains = [...document.querySelectorAll('.drill-gain')].map(el => ({
 const diagnosticPanel = document.getElementById('passive-diagnostics');
 const diagnosticValues = diagnosticPanel.querySelectorAll('output');
 let lastPassiveTick;
+function passiveAvailable() {
+  return !!config?.tool && !document.body.classList.contains('fs-no-passive');
+}
 function renderPassiveControls() {
+  if (!passiveAvailable()) return;
   if (diagnosticPanel.open && tick?.passiveData && tick !== lastPassiveTick) {
     lastPassiveTick = tick;
     const d = tick.passiveData;

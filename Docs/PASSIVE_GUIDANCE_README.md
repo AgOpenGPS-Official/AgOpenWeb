@@ -12,7 +12,7 @@ not steer the implement directly.
 
 ## Quick start
 
-1. With AutoSteer disengaged, open **File → Fork Extras** and check that **Passive Guidance** is on. This makes the controls available. Correction starts off.
+1. [Enable passive guidance](#enable-passive-guidance) before starting the host. Correction starts off.
 2. Open **Tool Configuration → Passive**. Check the implement geometry, antenna measurements and maximum correction under **Antenna and correction limits**.
 3. For a software trial, open the [drill simulator](#drill-simulator) with steering hardware disconnected. For receiver setup, see [GPS connection](#gps-connection). The implement uses UDP **9990**.
 4. Check the [conditions for correction](#when-correction-runs). On the display holding control, tap the **T wheel** below AutoSteer to toggle Passive. Hold it for about half a second to adjust aggressiveness.
@@ -33,35 +33,33 @@ With the simulator disconnected from steering hardware, open **Drill → Simulat
 
 On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It estimates lateral slip from tool motion relative to the drawbar from the tool to the hitch. It scales slip by drawbar length and combines it with filtered cross-track error and error rate. A change in slip adds a temporary correction. The prediction period shortens with drawbar length and increasing speed, up to 1.2 seconds. The correction also accounts for tractor motion across the line. The trim subtracts any correction Twol already supplies in the same direction. The extra offset is limited to 24 cm and changes at up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
 
-## Fork Extras
+## Enable passive guidance
 
-Open **File / Application Menu → Fork Extras**. The Passive Guidance switch
-controls availability on this computer. Tap the arrow beside the name to
-expand four choices. All five switches default to on. The count shows how
-many of the four choices are saved as on, even while the master is off.
+Passive guidance is off by default. To try it on Windows, close AgOpenWeb and
+start the host from PowerShell in the folder containing the executable.
 
-- Curve Compensation makes the simulator prediction option available in
-  Tool Config → Passive. Each implement keeps its own Curve Compensation setting.
-- Advanced Drill Simulator shows the drift controls and simulated calibration.
-  Switching it off clears the active disturbance and cancels any running test.
-- Implement Lightbar shows the drill guidance display. Signal loss warnings
-  remain available independently of this switch.
-- Implement Antenna Display shows the globe at the configured antenna mount
-  whenever the drill has a fresh GPS position or the simulator has a tool pose.
-  It works with the T wheel off. The globe does not certify RTK or steering readiness.
-  A no-fix message or more than 1.25 seconds without a new fix clears it.
+```powershell
+$env:AGOPENWEB_FEATURES = "passive"
+.\AgOpenWeb.Desktop.exe
+```
 
-Disengage AutoSteer before switching the master, Curve Compensation or
-Advanced Drill Simulator. Turning the master off closes the implement GPS
-listener, clears correction and hides the T wheel, Passive tab and drill simulator.
-Turning it back on preserves settings and leaves the T wheel disengaged.
+If you use other features, add `passive` to their comma-separated list. The
+development option `all` includes passive guidance. Restart without `passive`
+or `all` to disable it. The host leaves saved tool settings in place, keeps
+the implement GPS listener closed and refuses passive commands when disabled.
+
+With the feature available, the T wheel, Passive tab, implement lightbar and
+drill simulator are available together. Curve Compensation stays a per-tool
+simulator option. The globe can appear with the T wheel disengaged when the
+simulator has a tool pose or the receiver has a fresh position. A no-fix
+message or more than 1.25 seconds without a new fix clears the live globe.
 
 ## What it does
 
 The controller compares the implement working point against the selected pass,
 including the pass offset and nudge on saved curves. It adjusts only the tractor
 target. The T wheel and the Passive switch in Tool Configuration control the same
-setting. The [Fork Extras](#fork-extras) master controls whether those controls are available.
+setting. Enabling the feature at startup leaves correction disengaged.
 
 ## Drill simulator
 
@@ -195,6 +193,7 @@ Open **Tool Config → Passive**:
 | Setting | Meaning | Default / range |
 |---|---|---|
 | Passive implement guidance | Engage or disengage correction, also controlled by the T wheel | Off by default |
+| Aggressiveness | Strength of implement correction | 100% by default, 50% to 150% in whole percentages |
 | Antenna forward / rearward | Signed distance from implement working point to antenna; forward is positive | −20 m to +20 m |
 | Antenna right / left | Signed distance; right is positive | −10 m to +10 m |
 | Height above working point | Vertical distance from working point to antenna; set to zero to disable tilt projection | 0 m to 10 m; default 0 |

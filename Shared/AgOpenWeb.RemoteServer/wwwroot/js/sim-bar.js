@@ -93,7 +93,7 @@ for (const b of rxTests) b.onclick = () => {
   if (iHoldControl) transport.send('sim.receiver|' + b.dataset.rx);
 };
 function renderDrillLab() {
-  const available = passiveExtra('Simulator') && statusBar?.simEnabled && statusBar.simPanelVisible !== false;
+  const available = passiveAvailable() && statusBar?.simEnabled && statusBar.simPanelVisible !== false;
   drillOpen.hidden = !available;
   if (!available) { drillLab.hidden = true; drillSamples = []; return; }
   const now = performance.now();

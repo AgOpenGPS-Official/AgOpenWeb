@@ -172,7 +172,7 @@ public static class BackendServices
         services.AddSingleton<ControlTick>();
         // The map's pose between fixes, on the host loop (started by WebBackend.StartServices).
         services.AddSingleton<RenderPose>();
-        services.AddSingleton<AgOpenWeb.Services.DraftCompensation.PassiveGuidanceService>();
+        if (FeatureSwitches.PassiveGuidance) services.AddSingleton<AgOpenWeb.Services.DraftCompensation.PassiveGuidanceService>();
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
 
         // No native map control in the web build — the browser/CanvasKit client renders the map.

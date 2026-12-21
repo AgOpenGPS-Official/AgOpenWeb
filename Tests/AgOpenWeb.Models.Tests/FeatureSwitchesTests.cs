@@ -38,6 +38,7 @@ public class FeatureSwitchesTests
     [TestCase("", SwitchedFeature.None)]
     [TestCase("vt", SwitchedFeature.VirtualTerminal)]
     [TestCase(" WebCards , agshare ", SwitchedFeature.WebCards | SwitchedFeature.AgShare)]
+    [TestCase(" Passive ", SwitchedFeature.PassiveGuidance)]
     [TestCase("all", SwitchedFeature.All)]
     [TestCase("oldturn", SwitchedFeature.OldUTurn)]
     [TestCase("all,oldturn", SwitchedFeature.All | SwitchedFeature.OldUTurn)]
@@ -46,6 +47,17 @@ public class FeatureSwitchesTests
     public void The_environment_list_turns_features_on(string? list, SwitchedFeature expected)
         => Assert.That(FeatureSwitches.Parse(list), Is.EqualTo(expected));
 
+    [TestCase("config.set", "tool.continuousDraftEnabled:1")]
+    [TestCase("config.set", "tool.curveCompensation:1")]
+    [TestCase("config.set", "tool.passiveAggressiveness:1")]
+    [TestCase("config.set", "tool.allowPandaTilt:1")]
+    [TestCase("config.set", "tool.implementGpsAntennaForeAft:1")]
+    [TestCase("config.set", "tool.implementGpsAntennaRight:1")]
+    [TestCase("config.set", "tool.implementGpsAntennaHeight:1")]
+    [TestCase("config.set", "tool.draftMaximumOffsetMeters:1")]
+    [TestCase("sim.preview", "start")]
+    [TestCase("sim.receiver", "1")]
+    [TestCase("sim.drill", "25,0,80,2")]
     [TestCase("vt.key", "0,s,5000,p")]
     [TestCase("vt.gateway", "192.168.5.10")]
     [TestCase("webcard.save", "-1\tHAT\thttp://{host}/")]
@@ -63,6 +75,8 @@ public class FeatureSwitchesTests
     [TestCase("track.activate", "0")]
     [TestCase("config.set", "conn.ntripEnabled:1")]
     [TestCase("isobus.sectionControl", "")]
+    [TestCase("config.set", "tool.offset:1")]
+    [TestCase("sim.toggleEnable", "")]
     [TestCase("field.close", "")]
     public void Everything_else_is_untouched(string cmd, string arg)
         => Assert.That(FeatureSwitches.Allows(cmd, arg, SwitchedFeature.None), Is.True);

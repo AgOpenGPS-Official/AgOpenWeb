@@ -34,6 +34,18 @@ public class SettingRefusalCommandTests
 
     private string? ConfigSet(string key, string value) => RemoteServerWiring.ApplyCheckedConfigSet(_store, _cfg, key, value);
 
+    [Test]
+    public void Passive_settings_refuse_malformed_commands_without_changing_the_tool()
+    {
+        _store.Tool.ContinuousDraftEnabled = true;
+        _store.Tool.PassiveAggressiveness = 110;
+        Assert.That(ConfigSet("tool.continuousDraftEnabled", "bad"), Is.Not.Null.And.Not.Empty);
+        Assert.That(ConfigSet("tool.passiveAggressiveness", "bad"), Is.Not.Null.And.Not.Empty);
+        Assert.That(ConfigSet("tool.passiveAggressiveness", "110.8"), Is.Not.Null.And.Not.Empty);
+        Assert.That(_store.Tool.ContinuousDraftEnabled, Is.True);
+        Assert.That(_store.Tool.PassiveAggressiveness, Is.EqualTo(110));
+    }
+
     public static IEnumerable<TestCaseData> EveryKeyAndBadValue()
     {
         foreach (var rule in SettingRules.Rules.Where(r => r.Key != null))

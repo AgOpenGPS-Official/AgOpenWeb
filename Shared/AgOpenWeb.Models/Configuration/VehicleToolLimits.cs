@@ -19,7 +19,7 @@ public static class VehicleToolLimits
 {
     private static readonly string[] ToolTypes = { "front", "rear", "trailing", "tbt" };
 
-    private static readonly string[] WholeOnly = { "tool.numSections", "tool.zones", "tram.passes", "autosteer.proportionalGain" };
+    private static readonly string[] WholeOnly = { "tool.passiveAggressiveness", "tool.numSections", "tool.zones", "tram.passes", "autosteer.proportionalGain" };
 
     /// <summary>
     /// Null when <paramref name="value"/> (as <c>config.set</c> sends it: metric, invariant

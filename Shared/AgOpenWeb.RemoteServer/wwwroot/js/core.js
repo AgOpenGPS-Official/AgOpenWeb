@@ -495,6 +495,7 @@ const transport = RemoteTransport.create({
     document.body.classList.toggle('fs-no-vt', !(features & 1));
     document.body.classList.toggle('fs-no-webcards', !(features & 2));
     document.body.classList.toggle('fs-no-agshare', !(features & 4));
+    document.body.classList.toggle('fs-no-passive', !(features & 16));
     // The U-turn planner is the method unless the host runs the one before it (bit 8): each has settings of its own.
     document.body.classList.toggle('fs-no-oldturn', !(features & 8));
     document.body.classList.toggle('fs-no-planner', !!(features & 8));

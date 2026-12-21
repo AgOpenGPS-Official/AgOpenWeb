@@ -164,7 +164,7 @@ public class ToolPositionService : IToolPositionService
 
     private void PublishSnapshot()
     {
-        var workingPoint = SimulatedPoint();
+        var workingPoint = AgOpenWeb.Models.FeatureSwitches.PassiveGuidance ? SimulatedPoint() : _toolPosition;
         Interlocked.Increment(ref _version);   // odd: being written
         _snapshot = new ToolPositionSnapshot(
             workingPoint, _toolPivotPosition, _toolHeading,

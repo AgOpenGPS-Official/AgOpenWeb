@@ -4,7 +4,6 @@
 
 using System;
 using System.Linq;
-using AgOpenWeb.Models.State;
 using System.Threading.Tasks;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,9 +26,6 @@ public static partial class RemoteServerWiring
     {
         // "UI thread" marshaller: the HostLoopDispatcher (the dedicated host-loop thread).
         var dispatcher = services.GetRequiredService<IUiDispatcher>();
-
-        var preferences = services.GetRequiredService<IPersistentStateService>();
-        var extrasStore = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
 
         // AgShareRemote marshals its async cloud-op results back to the UI thread via
         // this dispatcher (this backend's; let go when it stops).
@@ -101,37 +97,6 @@ public static partial class RemoteServerWiring
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
-                            var prefs = preferences.State;
-                            if (cmd == "extras.passive")
-                            {
-                                var parts = arg.Split(',');
-                                if (parts.Length != 2 || parts[1] is not ("0" or "1")
-                                    || !Enum.TryParse<PassiveExtra>(parts[0], out var feature)
-                                    || !Enum.IsDefined(feature) || feature.ToString() != parts[0]) return;
-                                if (feature != PassiveExtra.Master && !prefs.PassiveAvailable(PassiveExtra.Master)) return;
-                                if (vm.IsAutoSteerEngaged && feature is PassiveExtra.Master or PassiveExtra.Curve or PassiveExtra.Simulator)
-                                {
-                                    server.ShowToast("Disengage AutoSteer first");
-                                    return;
-                                }
-                                var previous = prefs.DisabledPassiveExtras;
-                                prefs.DisabledPassiveExtras = parts[1] == "1" ? previous & ~feature : previous | feature;
-                                if (!prefs.PassiveAvailable(PassiveExtra.Master)) extrasStore.Tool.ContinuousDraftEnabled = false;
-                                if (!prefs.PassiveAvailable(PassiveExtra.Simulator)) extrasStore.Simulator.ResetDrill();
-                                if (!preferences.Save()) server.ShowToast("Fork Extras changed for this session only");
-                                server.ResendConfig();
-                                return;
-                            }
-                            if (cmd is "sim.preview" or "sim.drill" or "sim.receiver" && !prefs.PassiveAvailable(PassiveExtra.Simulator)) return;
-                            if (cmd == "config.set" && arg.Split(':')[0] is "tool.continuousDraftEnabled" or
-                                "tool.curveCompensation" or "tool.passiveAggressiveness" or "tool.allowPandaTilt" or
-                                "tool.implementGpsAntennaForeAft" or "tool.implementGpsAntennaRight" or
-                                "tool.implementGpsAntennaHeight" or "tool.draftMaximumOffsetMeters")
-                            {
-                                if (!prefs.PassiveAvailable(PassiveExtra.Master) ||
-                                    (arg.StartsWith("tool.curveCompensation:", StringComparison.Ordinal) &&
-                                     !prefs.PassiveAvailable(PassiveExtra.Curve))) return;
-                            }
                             var inv = System.Globalization.CultureInfo.InvariantCulture;
                             // Starting a line or path turns contour off first, like AgOpenGPS's
                             // track / AB+ / draw / record / path Go buttons (#110).
@@ -159,26 +124,26 @@ public static partial class RemoteServerWiring
                                 case "sim.receiver":
                                 {
                                     if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering ||
-                                        extrasStore.Simulator.Preview is { Seconds: < 0 }) return;
+                                        commandStore.Simulator.Preview is { Seconds: < 0 }) return;
                                     if (Enum.TryParse<AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest>(arg, out var mode)
                                         && Enum.IsDefined(mode))
                                     {
-                                        extrasStore.Simulator.DrillReceiver = mode;
+                                        commandStore.Simulator.DrillReceiver = mode;
                                         if (mode == AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest.Lost)
-                                            extrasStore.Tool.ContinuousDraftEnabled = false;
+                                            commandStore.Tool.ContinuousDraftEnabled = false;
                                     }
                                     return;
                                 }
                                 case "sim.preview":
                                 {
                                     if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
-                                    AgOpenWeb.Services.DraftCompensation.DrillCalibration.Request(extrasStore, arg);
+                                    AgOpenWeb.Services.DraftCompensation.DrillCalibration.Request(commandStore, arg);
                                     return;
                                 }
                                 case "sim.drill":
                                 {
                                     if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
-                                    var sim = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Simulator;
+                                    var sim = commandStore.Simulator;
                                     var values = arg.Split(',');
                                     if (values.Length == 4 && FiniteNumber(values[0], out var bias)
                                         && FiniteNumber(values[1], out var wave) && FiniteNumber(values[2], out var period)

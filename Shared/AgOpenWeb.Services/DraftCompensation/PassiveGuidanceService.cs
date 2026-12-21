@@ -21,28 +21,25 @@ namespace AgOpenWeb.Services.DraftCompensation;
 public sealed class PassiveGuidanceService : IDisposable
 {
     private readonly ConfigurationStore _config;
-    private readonly IPersistentStateService? _extras;
     private readonly IUiDispatcher? _dispatcher;
     private readonly IConfigurationService? _profiles;
     private readonly Func<DateTime> _clock;
     private readonly ContinuousDraftGuidance _draftGuidance;
     private readonly ImplementGpsSimulator _simulator = new();
     private readonly DrillCalibration _calibration = new();
-    private ILogger? _logger;
     private readonly object _snapshotGate = new();
     private PassiveDiagnostics _last;
     public PassiveDiagnostics Diagnostics { get { lock (_snapshotGate) return _last; } }
     internal ContinuousDraftGuidance Feedback => _draftGuidance;
 
-    public PassiveGuidanceService(ConfigurationStore config, IPersistentStateService? extras = null,
+    public PassiveGuidanceService(ConfigurationStore config,
         IUiDispatcher? dispatcher = null, IConfigurationService? profiles = null)
-        : this(config, extras, dispatcher, profiles, () => DateTime.UtcNow) { }
+        : this(config, dispatcher, profiles, () => DateTime.UtcNow) { }
 
-    internal PassiveGuidanceService(ConfigurationStore config, IPersistentStateService? extras,
+    internal PassiveGuidanceService(ConfigurationStore config,
         IUiDispatcher? dispatcher, IConfigurationService? profiles, Func<DateTime> clock)
     {
         _config = config;
-        _extras = extras;
         _dispatcher = dispatcher;
         _profiles = profiles;
         _clock = clock;
@@ -51,37 +48,18 @@ public sealed class PassiveGuidanceService : IDisposable
 
     internal void Start(ILogger logger)
     {
-        _logger = logger;
-        if (_extras != null) _extras.State.PropertyChanged += OnExtrasChanged;
-        SyncImplementReceiver();
+        _draftGuidance.Start();
+        if (_draftGuidance.StartupError.Length > 0)
+            logger.LogWarning("{Message}", _draftGuidance.StartupError);
     }
 
     internal void Stop()
     {
-        if (_extras != null) _extras.State.PropertyChanged -= OnExtrasChanged;
         _draftGuidance.Stop();
         lock (_snapshotGate) _last = default;
     }
 
     public void Dispose() => Stop();
-
-    private void OnExtrasChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(PersistentAppState.DisabledPassiveExtras)) SyncImplementReceiver();
-    }
-
-    private void SyncImplementReceiver()
-    {
-        if (_extras?.State.PassiveAvailable(PassiveExtra.Master) == false)
-        {
-            _draftGuidance.Stop();
-            lock (_snapshotGate) _last = default;
-            return;
-        }
-        _draftGuidance.Start();
-        if (_draftGuidance.StartupError.Length > 0)
-            _logger?.LogWarning("{Message}", _draftGuidance.StartupError);
-    }
 
     internal double Update(GuidanceStep guidance, Position pos, Models.Track.Track? track,
         LocalPlane? headingPlane, int passNumber, double nudgeOffset, double driftedEasting,
@@ -90,11 +68,6 @@ public sealed class PassiveGuidanceService : IDisposable
         bool hasToolPosition, bool isToolReady, bool autoSteerEngaged, bool reverse,
         bool isInYouTurn, bool isYouTurnTriggered, Vec3 hitch)
     {
-        if (_extras?.State.PassiveAvailable(PassiveExtra.Master) == false)
-        {
-            _simulator.Reset();
-            return 0;
-        }
         var config = _config;
         var started = Stopwatch.GetTimestamp();
         double prediction = 0;
@@ -169,8 +142,7 @@ public sealed class PassiveGuidanceService : IDisposable
                     draftOffset = Math.Clamp(draftOffset + prediction, -cap, cap);
                 }
             }
-            else if (valid && tool.CurveCompensation && !track!.IsABLine
-                && (_extras?.State.PassiveAvailable(PassiveExtra.Curve) ?? true))
+            else if (valid && tool.CurveCompensation && !track!.IsABLine)
             {
                 var path = nominalCurve;
                 if (path != null)

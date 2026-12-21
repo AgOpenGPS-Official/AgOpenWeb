@@ -59,8 +59,19 @@ public sealed class SimulatedImplementGpsTests
         Assert.That(offset, Is.LessThan(0), "a simulated implement right of the pass must steer the tractor left");
     }
 
-    [Test]
-    public void StraightDrawbarHasNoInventedDriftAndSlipIsSimulatorOnly()
+    [TestCase(false), TestCase(true), NonParallelizable]
+    public void StraightDrawbarHasNoInventedDriftAndSlipIsSimulatorOnly(bool enabled)
+    {
+        var before = FeatureSwitches.Enabled;
+        try
+        {
+            FeatureSwitches.Enabled = enabled ? SwitchedFeature.PassiveGuidance : SwitchedFeature.None;
+            CheckSlip(enabled);
+        }
+        finally { FeatureSwitches.Enabled = before; }
+    }
+
+    private static void CheckSlip(bool enabled)
     {
         var settings = new ConfigurationStore();
         settings.Tool.IsToolTrailing = true;
@@ -70,7 +81,7 @@ public sealed class SimulatedImplementGpsTests
         Assert.That(model.ToolPosition.Easting, Is.EqualTo(10).Within(.001));
         settings.Simulator.Drill = new(-30, 0, 80, 0);
         model.Update(new Vec3(10, 10, 0), 0);
-        Assert.That(model.ToolPosition.Easting, Is.EqualTo(9.7).Within(.001));
+        Assert.That(model.ToolPosition.Easting, Is.EqualTo(enabled ? 9.7 : 10).Within(.001));
         settings.Simulator.Enabled = false;
         model.Update(new Vec3(10, 10.1, 0), 0);
         Assert.That(model.ToolPosition.Easting, Is.EqualTo(10).Within(.001));

@@ -118,7 +118,6 @@ function skFrame(ts) {
   const _o0 = performance.now();
   try {
     CardPane.render();
-    renderForkExtras();
     updateLightbarText();
     updateTramLights();
     updatePassHud();

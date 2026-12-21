@@ -95,6 +95,13 @@ public class VehicleToolLimitsTests
     [TestCase("uturn.radius", "Infinity")]
     [TestCase("uturn.extension", "1")]
     [TestCase("uturn.extension", "200")]
+    [TestCase("tool.passiveAggressiveness", "49.9")]
+    [TestCase("tool.passiveAggressiveness", "100.5")]
+    [TestCase("tool.passiveAggressiveness", "151")]
+    [TestCase("tool.implementGpsAntennaForeAft", "-21")]
+    [TestCase("tool.implementGpsAntennaRight", "11")]
+    [TestCase("tool.implementGpsAntennaHeight", "NaN")]
+    [TestCase("tool.draftMaximumOffsetMeters", "0")]
     public void An_impossible_value_is_refused_with_the_reason(string key, string value)
     {
         string? why = VehicleToolLimits.Check(key, value, Sprayer());

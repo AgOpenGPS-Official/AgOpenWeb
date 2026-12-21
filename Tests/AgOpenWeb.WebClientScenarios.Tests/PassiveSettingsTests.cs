@@ -2,16 +2,21 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using AgOpenWeb.Models;
+
 namespace AgOpenWeb.WebClientScenarios.Tests;
 
 public partial class WebClientScenarioTests
 {
-    [Test]
-    public async Task Passive_settings_round_trip_in_browser_and_show_inches_or_centimeters()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Passive_settings_round_trip_in_browser_and_show_inches_or_centimeters(bool featureEnabled)
     {
         string root = Path.Combine(Path.GetTempPath(), "aow-passive-config-" + Guid.NewGuid().ToString("N"));
+        var before = FeatureSwitches.Enabled;
         try
         {
+            FeatureSwitches.Enabled = featureEnabled ? SwitchedFeature.PassiveGuidance : SwitchedFeature.None;
             await using var browsers = await Browsers.StartAsync();
             await using var rig = await WebClientRig.StartAsync(root);
             Assert.That(await rig.SetUpJobAsync(), Is.Null);
@@ -22,6 +27,21 @@ public partial class WebClientScenarioTests
             await rig.ReadAsync(() => { rig.Vm.IsSimulatorDrivingSteering = false; return 0; });
             if (await page.Locator("#sim-launch").IsVisibleAsync())
                 await page.Locator("#sim-launch").TapAsync();
+            if (!featureEnabled)
+            {
+                foreach (string selector in new[] { "#rn-passive", "#drill-open", "[data-tab=tcs-passive]" })
+                    Assert.That(await page.Locator(selector).IsVisibleAsync(), Is.False, selector);
+                Assert.That(await page.EvaluateAsync<bool>("showImplementGlobe()"), Is.False);
+                await page.EvaluateAsync("transport.send('config.set|tool.continuousDraftEnabled:1')");
+                await page.EvaluateAsync("transport.send('sim.drill|-25,0,80,2')");
+                // A normal command on the same connection confirms the host processed the preceding commands.
+                await page.EvaluateAsync("transport.send('config.set|tool.offset:0.25')");
+                Assert.That(await screen.WaitForAsync("config.tool.offset === 0.25", 10000), Is.True,
+                    $"Host offset {await rig.ReadAsync(() => rig.Store.Tool.Offset)}");
+                Assert.That(await rig.ReadAsync(() => rig.Store.Tool.ContinuousDraftEnabled), Is.False);
+                Assert.That(await rig.ReadAsync(() => rig.Store.Simulator.Drill), Is.Null);
+                return;
+            }
             await page.Locator("#drill-open").TapAsync();
             // The render-pull map must show the same displacement as the virtual receiver.
             const string lateral = "((tick.tool.e-tick.hitchE)*Math.cos(tick.tool.heading)-(tick.tool.n-tick.hitchN)*Math.sin(tick.tool.heading))";
@@ -64,25 +84,6 @@ public partial class WebClientScenarioTests
             await page.Locator("[data-rx='0']").TapAsync();
             Assert.That(await screen.WaitForAsync("tick.passiveData?.receiver === 0 && showImplementGlobe() && !config.tool.continuousDraftEnabled", 5000), Is.True);
             await page.Locator("#drill-close").TapAsync();
-            await wheel.TapAsync();
-            Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
-            await page.Locator("#ln-filemenu").TapAsync();
-            await page.Locator("#fm-extras").TapAsync();
-            await page.Locator("#extra-expand").TapAsync();
-            var master = page.Locator("[data-extra=Master]");
-            var antenna = page.Locator("[data-extra=Antenna]");
-            await antenna.TapAsync();
-            Assert.That(await screen.WaitForAsync("!passiveExtra('Antenna') && !showImplementGlobe()", 5000), Is.True);
-            await master.TapAsync();
-            Assert.That(await screen.WaitForAsync("!passiveExtra('Master') && !config.tool.continuousDraftEnabled", 5000), Is.True);
-            Assert.That(await wheel.IsVisibleAsync(), Is.False);
-            Assert.That(await antenna.IsDisabledAsync(), Is.True);
-            Assert.That(await page.Locator("#drill-open").IsVisibleAsync(), Is.False);
-            await page.EvaluateAsync("transport.send('config.set|tool.continuousDraftEnabled:1')");
-            await master.TapAsync();
-            Assert.That(await screen.WaitForAsync("passiveExtra('Master') && !passiveExtra('Antenna') && !config.tool.continuousDraftEnabled", 5000), Is.True);
-            Assert.That(await rig.ReadAsync(() => rig.Store.Tool.PassiveAggressiveness), Is.EqualTo(105));
-            await page.Locator("#forkextras .ln-closex").TapAsync();
             await wheel.TapAsync();
             Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
             await wheel.TapAsync();
@@ -145,6 +146,7 @@ public partial class WebClientScenarioTests
         }
         finally
         {
+            FeatureSwitches.Enabled = before;
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
     }

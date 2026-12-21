@@ -117,7 +117,6 @@ public class PersistentStateService : IPersistentStateService
         State.WindowMaximized = s.WindowMaximized;
         State.SimulatorPanelX = s.SimulatorPanelX;
         State.SimulatorPanelY = s.SimulatorPanelY;
-        State.DisabledPassiveExtras = s.DisabledPassiveExtras;
         State.SimulatorPanelVisible = s.SimulatorPanelVisible;
         State.CameraZoom = s.CameraZoom;
         State.CameraPitch = s.CameraPitch;

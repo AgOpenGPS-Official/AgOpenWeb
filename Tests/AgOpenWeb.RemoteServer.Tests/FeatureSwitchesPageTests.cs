@@ -20,6 +20,7 @@ public class FeatureSwitchesPageTests
     public void Hello_carries_the_features_after_the_client_id()
     {
         var f = WireCodec.EncodeHello("abc", SwitchedFeature.WebCards | SwitchedFeature.AgShare);
+        Assert.That(WireCodec.EncodeHello("abc", SwitchedFeature.PassiveGuidance)[^1], Is.EqualTo(16));
         Assert.That(f[^1], Is.EqualTo(6), "the last byte: web cards 2 + AgShare 4");
         Assert.That(WireCodec.EncodeHello("abc", SwitchedFeature.None)[^1], Is.Zero);
     }
@@ -30,7 +31,7 @@ public class FeatureSwitchesPageTests
         var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
         var body = Regex.Match(html, "<body class=\"([^\"]*)\"");
         Assert.That(body.Success, Is.True, "the body has the fs-no-* classes");
-        Assert.That(body.Groups[1].Value.Split(' '), Is.SupersetOf(new[] { "fs-no-vt", "fs-no-webcards", "fs-no-agshare", "fs-no-oldturn" }));
+        Assert.That(body.Groups[1].Value.Split(' '), Is.SupersetOf(new[] { "fs-no-vt", "fs-no-webcards", "fs-no-agshare", "fs-no-passive", "fs-no-oldturn" }));
         Assert.That(body.Groups[1].Value.Split(' '), Does.Not.Contain("fs-no-planner"), "the planner's settings show from the start");
     }
 
@@ -52,11 +53,11 @@ public class FeatureSwitchesPageTests
     {
         var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "base.css"));
         foreach (var rule in new[] { ".fs-no-vt #ln-vt", ".fs-no-webcards #ln-web", ".fs-no-webcards .web-card", ".fs-no-agshare .fs-agshare", ".fs-no-vt.fs-no-webcards .fs-cardpane",
-            ".fs-no-planner .fs-planner", ".fs-no-oldturn .fs-oldturn" })
+            ".fs-no-passive :is(#rn-passive", ".fs-no-planner .fs-planner", ".fs-no-oldturn .fs-oldturn" })
             Assert.That(css, Does.Contain(rule), rule);
         var core = File.ReadAllText(Path.Combine(WwwRoot(), "js", "core.js"));
         foreach (var cls in new[] { "'fs-no-vt', !(features & 1)", "'fs-no-webcards', !(features & 2)", "'fs-no-agshare', !(features & 4)",
-            "'fs-no-oldturn', !(features & 8)", "'fs-no-planner', !!(features & 8)" })
+            "'fs-no-passive', !(features & 16)", "'fs-no-oldturn', !(features & 8)", "'fs-no-planner', !!(features & 8)" })
             Assert.That(core, Does.Contain(cls), cls);
     }
 

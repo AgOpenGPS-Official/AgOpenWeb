@@ -9,63 +9,11 @@
 // hotkeys/bug-report). Sub-panels are chain panels (replace the menu; Back reopens it).
 document.getElementById('ln-filemenu').addEventListener('pointerdown', e => {
   e.stopPropagation();
-  const anyOpen = ['filemenu', 'forkextras', 'appsettings', 'language', 'viewsettings', 'logviewer', 'hotkeys', 'help', 'about', 'bugreport'].some(id => document.getElementById(id).classList.contains('open'));
+  const anyOpen = ['filemenu', 'appsettings', 'language', 'viewsettings', 'logviewer', 'hotkeys', 'help', 'about', 'bugreport'].some(id => document.getElementById(id).classList.contains('open'));
   if (anyOpen) lnCloseAll(); else lnOpen('filemenu', 'ln-filemenu');
 });
 for (const b of document.querySelectorAll('.fm-back'))
   b.addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('filemenu', 'ln-filemenu'); });
-document.getElementById('fm-extras').addEventListener('pointerdown', e => {
-  e.stopPropagation();
-  lnOpen('forkextras', 'ln-filemenu', renderForkExtras);
-});
-const extraBits = { Master:1, Curve:2, Simulator:4, Lightbar:8, Antenna:16 };
-const extraButtons = [...document.querySelectorAll('#forkextras [data-extra]')];
-const expandPassive = document.getElementById('extra-expand');
-expandPassive.onclick = () => {
-  const options = document.getElementById('extra-options');
-  options.hidden = !options.hidden;
-  expandPassive.setAttribute('aria-expanded', String(!options.hidden));
-};
-function passiveExtra(name) {
-  return !!config?.tool && !(config.tool.disabledPassiveExtras & (1 | extraBits[name]));
-}
-for (const b of extraButtons) b.onclick = () => {
-  if (!b.disabled && iHoldControl) transport.send('extras.passive|' + b.dataset.extra + ',' + (passiveExtra(b.dataset.extra) ? '0' : '1'));
-};
-let extrasLast = '';
-function renderForkExtras() {
-  if (!config?.tool) return;
-  const bits = config.tool.disabledPassiveExtras || 0;
-  const engaged = !!tick?.op?.autoSteer;
-  const state = [bits, engaged, iHoldControl].join();
-  if (state === extrasLast) return;
-  extrasLast = state;
-  const master = passiveExtra('Master');
-  document.body.classList.toggle('passive-disabled', !master);
-  document.body.classList.toggle('curve-disabled', !passiveExtra('Curve'));
-  document.body.classList.toggle('drill-disabled', !passiveExtra('Simulator'));
-  if (!master) {
-    document.getElementById('gain-popup').hidden = true;
-    if (!document.getElementById('tcs-passive').hidden)
-      document.querySelector('[data-tab="tcs-type"]').dispatchEvent(new Event('pointerdown'));
-  }
-  let count = 0;
-  for (const b of extraButtons) {
-    const key = b.dataset.extra;
-    const on = !(bits & extraBits[key]);
-    if (key !== 'Master' && on) count++;
-    b.disabled = !iHoldControl || (!master && key !== 'Master') ||
-      (engaged && ['Master','Curve','Simulator'].includes(key));
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-checked',String(on));
-    b.textContent = on ? tr('On') : tr('Off');
-  }
-  document.getElementById('extra-count').textContent = count + ' / 4';
-  document.getElementById('extra-help').textContent = engaged
-    ? tr('Disengage AutoSteer to change guidance or simulation.')
-    : master ? tr('Curve Compensation is available in Tool Config for simulation.')
-             : tr('Passive Guidance is off. Your choices are saved.');
-}
 document.getElementById('fm-language').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('language', 'ln-filemenu', renderLanguage); });
 document.getElementById('fm-reset').addEventListener('pointerdown', e => { e.stopPropagation(); showConfirm(tr('Reset All Settings'), tr('Reset all settings to their defaults? This cannot be undone.'), () => transport.send('app.resetSettings')); });
 document.getElementById('fm-appsettings').addEventListener('pointerdown', e => { e.stopPropagation(); lnOpen('appsettings', 'ln-filemenu', renderAppSettings); });

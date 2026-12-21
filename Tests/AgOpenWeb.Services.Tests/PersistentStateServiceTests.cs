@@ -43,21 +43,6 @@ public class PersistentStateServiceTests
         new PersistentStateService(state, _dir);
 
     [Test]
-    public void PassiveMasterPreservesIndividualChoicesAcrossRestart()
-    {
-        var state = new PersistentAppState();
-        Assert.That(state.PassiveAvailable(PassiveExtra.Curve), Is.True);
-        state.DisabledPassiveExtras = PassiveExtra.Master | PassiveExtra.Antenna;
-        Assert.That(NewService(state).Save(), Is.True);
-        var restored = new PersistentAppState();
-        Assert.That(NewService(restored).Load(), Is.True);
-        Assert.That(restored.PassiveAvailable(PassiveExtra.Curve), Is.False);
-        restored.DisabledPassiveExtras &= ~PassiveExtra.Master;
-        Assert.That(restored.PassiveAvailable(PassiveExtra.Curve), Is.True);
-        Assert.That(restored.PassiveAvailable(PassiveExtra.Antenna), Is.False);
-    }
-
-    [Test]
     public void SaveAndLoad_RoundTrip_PreservesAllValues()
     {
         var save = new PersistentAppState
@@ -155,7 +140,6 @@ public class PersistentStateServiceTests
         // Persist a snapshot with every value mutated away from defaults.
         var save = new PersistentAppState
         {
-            DisabledPassiveExtras = PassiveExtra.Lightbar,
             WindowWidth = 1, WindowHeight = 2, WindowX = 3, WindowY = 4, WindowMaximized = true,
             SimulatorPanelX = 5, SimulatorPanelY = 6, SimulatorPanelVisible = true,
             CameraZoom = 7, CameraPitch = -33, CameraMode = CameraMode.Map, // the default is HeadingUp (#730)

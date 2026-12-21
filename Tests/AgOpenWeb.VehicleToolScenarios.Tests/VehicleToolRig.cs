@@ -303,6 +303,7 @@ public sealed class VehicleToolRig : IAsyncDisposable
         services.AddSingleton<ISteerMachineLoopService>(_ => new SteerMachineLoopService(frequencyHz: 100.0));
         services.AddSingleton<AgOpenWeb.Services.Pipeline.ControlTick>();
         services.AddSingleton<AgOpenWeb.ViewModels.RenderPose>();
+        if (AgOpenWeb.Models.FeatureSwitches.PassiveGuidance) services.AddSingleton<AgOpenWeb.Services.DraftCompensation.PassiveGuidanceService>();
         services.AddSingleton<IGpsPipelineService, GpsPipelineService>();
         services.AddSingleton<IMapService, NullMapService>();
     }

@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/tool-panels.css">
 </head>
-<body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-oldturn"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
+<body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-passive fs-no-oldturn"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
   <!-- Contents, top to bottom (each panel's look is in css/, its code in js/):
        - the map (#ck) and what sits on it: status bar, light bar (#hud-top), Ref Nudge,
          map-tap hints, draw toolbar, on-screen buttons, U-turn indicator;
@@ -518,12 +518,12 @@
         <div class="cfg-grid">
           <label>Passive implement guidance</label><button class="cfg-tgl" data-key="tool.continuousDraftEnabled">Off</button>
           <label>Aggressiveness</label><div class="drill-gain" role="group" aria-label="Implement aggressiveness"><button aria-label="Decrease aggressiveness">−</button><output>100%</output><button aria-label="Increase aggressiveness">+</button></div>
-          <label class="extra-curve">Curve Compensation</label><button class="cfg-tgl" data-key="tool.curveCompensation">Off</button>
-          <label class="extra-sim">Implement calibration</label><button id="preview-cal" class="cfg-act">Calibrate Implement</button>
+          <label>Curve Compensation</label><button class="cfg-tgl" data-key="tool.curveCompensation">Off</button>
+          <label>Implement calibration</label><button id="preview-cal" class="cfg-act">Calibrate Implement</button>
         </div>
         <div id="drill-status" role="status">Not calibrated</div>
         <div class="cfg-note" id="drill-help"></div>
-        <div class="cfg-note"><span class="extra-sim">Calibration is simulator only. </span>Hold the T wheel to adjust aggressiveness while driving.</div>
+        <div class="cfg-note">Calibration is simulator only. Hold the T wheel to adjust aggressiveness while driving.</div>
         <details id="passive-diagnostics"><summary>Guidance diagnostics</summary>
           <div class="cfg-grid">
             <span>Tractor error</span><output></output>
@@ -1250,23 +1250,6 @@
       <button class="cfg-act fj-primary" id="agd-downloadall">Download All</button>
     </div>
   </div>
-  <div id="forkextras" class="ln-panel fm-panel">
-    <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Fork Extras</span><button class="ln-x ln-closex" title="Close">✕</button></div>
-    <div class="extra-box">
-      <div class="extra-head">
-        <button id="extra-expand" aria-expanded="false" aria-controls="extra-options"><span>Passive Guidance</span><small id="extra-count"></small></button>
-        <button class="cfg-tgl" data-extra="Master" role="switch" aria-label="Passive Guidance">On</button>
-      </div>
-      <div id="extra-options" hidden>
-        <label>Curve Compensation<button class="cfg-tgl" data-extra="Curve" role="switch" aria-label="Curve Compensation">On</button></label>
-        <label>Advanced Drill Simulator<button class="cfg-tgl" data-extra="Simulator" role="switch" aria-label="Advanced Drill Simulator">On</button></label>
-        <label>Implement Lightbar<button class="cfg-tgl" data-extra="Lightbar" role="switch" aria-label="Implement Lightbar">On</button></label>
-        <label>Implement Antenna Display<button class="cfg-tgl" data-extra="Antenna" role="switch" aria-label="Implement Antenna Display">On</button></label>
-      </div>
-    </div>
-    <div class="cfg-note" id="extra-help"></div>
-    <div class="cfg-note">Saved on this computer. Use the T wheel to engage Passive Guidance.</div>
-  </div>
   <!-- File / Application Menu — fly-out launcher. -->
   <div id="filemenu" class="ln-panel fm-panel">
     <div class="ln-hdr"><span class="ln-hdr-title">File / Application Menu</span><button class="ln-x ln-closex" title="Close">✕</button></div>
@@ -1278,7 +1261,6 @@
     <div class="cfg-label" style="margin-top:10px">App Configuration</div>
     <div class="fo-grid">
       <button class="fo-btn" id="fm-appsettings">App Settings</button>
-      <button class="fo-btn" id="fm-extras">Fork Extras</button>
       <button class="fo-btn" id="fm-viewsettings">View All Settings</button>
       <button class="fo-btn" id="fm-logviewer">Log Viewer</button>
       <button class="fo-btn" id="fm-hotkeys">Hotkeys</button>

@@ -394,7 +394,7 @@ window.RemoteTransport = {
           break;
         }
         case TYPE.HELLO: {
-          const clientId = str(), features = u8(); // features: SwitchedFeature bits (VT 1, web cards 2, AgShare 4)
+          const clientId = str(), features = u8(); // features: SwitchedFeature bits (VT 1, web cards 2, AgShare 4, old turns 8, passive 16)
           handlers.onHello && handlers.onHello(clientId, features);
           break;
         }
@@ -466,7 +466,6 @@ window.RemoteTransport = {
           if (dv.byteLength - o >= 32) tool.drill = [f64(), f64(), f64(), f64()];
           if (dv.byteLength - o >= 8) { tool.previewSeconds = f64(); tool.previewStatus = str(); }
           if (dv.byteLength - o >= 5) Object.assign(tool, { curveCompensation: !!u8(), passiveAggressiveness: i32() });
-          tool.disabledPassiveExtras = dv.byteLength - o >= 4 ? i32() : 0;
           handlers.onConfig && handlers.onConfig({ vehicle, gps, roll, tool, uturn, tram, machine, display, autosteer });
           break;
         }

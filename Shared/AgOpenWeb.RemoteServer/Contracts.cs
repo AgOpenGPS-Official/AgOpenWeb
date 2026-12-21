@@ -512,7 +512,7 @@ public record ToolConfigDto(
     double DraftMaximumOffsetMeters, bool AllowPandaTilt = false,
     AgOpenWeb.Models.Configuration.SimulatorConfig.DrillScenario? Drill = null,
     AgOpenWeb.Models.Configuration.SimulatorConfig.PreviewSetting? Preview = null,
-    bool CurveCompensation = false, int PassiveAggressiveness = 100, int DisabledPassiveExtras = 0);
+    bool CurveCompensation = false, int PassiveAggressiveness = 100);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
 public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary, double MaxTurnLength);

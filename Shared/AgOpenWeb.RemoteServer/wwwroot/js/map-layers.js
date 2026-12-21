@@ -443,7 +443,7 @@ function drawCoverageEdgeSk(canvas) {
   }
 }
 function showImplementGlobe() {
-  return passiveExtra('Antenna') && !!tick?.implementPositionAvailable;
+  return passiveAvailable() && !!tick?.implementPositionAvailable;
 }
 // Tool/section footprint — section bars perpendicular to the (dead-reckoned) tool
 // heading, coloured by ColorCode. Same geometry as the 2D toolFootprint().

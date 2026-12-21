@@ -94,7 +94,7 @@ internal static class PassiveCourse
         var guidance = new GuidanceStep(config, null!, null!, null!, null!);
         var plane = new LocalPlane(new Wgs84(48,-97), new SharedFieldProperties());
         var now = DateTime.UnixEpoch;
-        using var service = new PassiveGuidanceService(config, null, null, null, () => now);
+        using var service = new PassiveGuidanceService(config, null, null, () => now);
         var pos = new Position { Speed = speed };
         var path = new List<Vec3>();
         double x = 0, y = 0, h = 0;

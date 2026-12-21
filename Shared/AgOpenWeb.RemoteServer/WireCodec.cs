@@ -494,7 +494,6 @@ public static class WireCodec
         WriteStr(w, t.Preview?.Status ?? "Off");
         DB(t.CurveCompensation);
         w.Write(t.PassiveAggressiveness);
-        w.Write(t.DisabledPassiveExtras);
         return ms.ToArray();
     }
 

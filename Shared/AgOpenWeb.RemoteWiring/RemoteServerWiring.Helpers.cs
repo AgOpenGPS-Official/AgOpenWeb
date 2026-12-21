@@ -53,6 +53,13 @@ public static partial class RemoteServerWiring
     internal static string? ApplyCheckedConfigSet(AgOpenWeb.Models.Configuration.ConfigurationStore store,
         AgOpenWeb.Services.Interfaces.IConfigurationService cfg, string key, string val)
     {
+        // Reject malformed input before the general parsers can ignore it or turn it into false.
+        if (AgOpenWeb.Models.FeatureSwitches.IsPassiveSetting(key))
+        {
+            var rule = AgOpenWeb.Models.Configuration.SettingRules.ByKey(key);
+            if (rule == null && val is not ("0" or "1")) return $"{key} must be 0 or 1";
+            if (rule != null && !FiniteNumber(val, out _)) return $"{rule.Name} must be a finite number";
+        }
         if (AgOpenWeb.Models.Configuration.VehicleToolLimits.Check(key, val, store) is { } refused)
             return refused;
 
@@ -179,7 +186,7 @@ public static partial class RemoteServerWiring
             case "tool.trailingToolToPivotLength": if (D(out var t10)) tool.TrailingToolToPivotLength = t10; return;
             case "tool.continuousDraftEnabled": tool.ContinuousDraftEnabled = B(); return;
             case "tool.curveCompensation": tool.CurveCompensation = B(); return;
-            case "tool.passiveAggressiveness": if (D(out var gain)) tool.PassiveAggressiveness = (int)Math.Round(Math.Clamp(gain, 50, 150)); return;
+            case "tool.passiveAggressiveness": if (I(out var gain)) tool.PassiveAggressiveness = gain; return;
             case "tool.allowPandaTilt": tool.AllowPandaTilt = B(); return;
             case "tool.implementGpsAntennaForeAft": if (D(out var td1)) tool.ImplementGpsAntennaForeAft = td1; return;
             case "tool.implementGpsAntennaRight": if (D(out var td2)) tool.ImplementGpsAntennaRight = td2; return;

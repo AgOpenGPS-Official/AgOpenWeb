@@ -135,7 +135,7 @@ public class ToolConfig : SettingsObject
     public int PassiveAggressiveness
     {
         get => _passiveAggressiveness;
-        set => SetProperty(ref _passiveAggressiveness, Math.Clamp(value, 50, 150));
+        set => Set(ref _passiveAggressiveness, value);
     }
 
     private bool _curveCompensation;
@@ -158,14 +158,14 @@ public class ToolConfig : SettingsObject
     public double ImplementGpsAntennaForeAft
     {
         get => _implementGpsAntennaForeAft;
-        set => SetProperty(ref _implementGpsAntennaForeAft, Math.Clamp(value, -20, 20));
+        set => Set(ref _implementGpsAntennaForeAft, value);
     }
 
     private double _implementGpsAntennaRight;
     public double ImplementGpsAntennaRight
     {
         get => _implementGpsAntennaRight;
-        set => SetProperty(ref _implementGpsAntennaRight, Math.Clamp(value, -10, 10));
+        set => Set(ref _implementGpsAntennaRight, value);
     }
 
     private double _implementGpsAntennaHeight;
@@ -173,7 +173,7 @@ public class ToolConfig : SettingsObject
     public double ImplementGpsAntennaHeight
     {
         get => _implementGpsAntennaHeight;
-        set => SetProperty(ref _implementGpsAntennaHeight, double.IsFinite(value) ? Math.Clamp(value, 0, 10) : 0);
+        set => Set(ref _implementGpsAntennaHeight, value);
     }
 
     private double _draftMaximumOffsetMeters = 1.0;
@@ -181,7 +181,7 @@ public class ToolConfig : SettingsObject
     public double DraftMaximumOffsetMeters
     {
         get => _draftMaximumOffsetMeters;
-        set => SetProperty(ref _draftMaximumOffsetMeters, Math.Clamp(value, 0.1, 3.0));
+        set => Set(ref _draftMaximumOffsetMeters, value);
     }
 
     // ISO 11783 hitch/coupling type code (-1 = not available, 0 = unknown/default,

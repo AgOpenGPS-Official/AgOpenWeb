@@ -1013,9 +1013,8 @@ tool.continuousDraftEnabled
   app      ContinuousDraftGuidance.CheckLiveSignal
   app      GuidanceStep.Run
   app      PassiveGuidanceService.Update
-  page     SceneProjector.BuildConfig -> ContinuousDraftEnabled
+  page     SceneProjector.BuildConfig
   page     SceneProjector.ConfigFingerprint
-  js       continuousDraftEnabled: control.js, overlays.js; shown in index.html
 
 tool.coverageMargin
   writes   ToolConfig.CoverageMargin

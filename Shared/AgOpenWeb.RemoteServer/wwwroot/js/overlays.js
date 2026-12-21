@@ -145,7 +145,7 @@ const toolLbText = document.getElementById('tool-lightbar-text');
 const LB_TRAM_W = 38; // a tram dot and its gap from the readout, at HUD scale 1
 const LB_LEFT = '#ff7a3d', LB_RIGHT = '#39FF6A'; // as lightbarSk: steer left / steer right, on line
 function updateLightbarText() {
-  const toolOn = passiveExtra("Lightbar") && !!(config && config.tool && config.tool.continuousDraftEnabled
+  const toolOn = passiveAvailable() && !!(config && config.tool && config.tool.continuousDraftEnabled
     && config.autosteer && config.autosteer.guidanceBarOn && config.autosteer.lightbarEnabled
     && tick && tick.guidanceActive);
   toolBarEl.hidden = !(toolOn && tick.implementGpsErrorValid);
@@ -155,7 +155,7 @@ function updateLightbarText() {
       updateToolCells(x, config.autosteer.cmPerPixel);
       toolLbText.textContent = 'Drill ' + drillErrorText(x);
       toolLbText.hidden = false;
-    } else if (passiveExtra("Master") && tick && tick.implementDualAttitudeUnavailable) {
+    } else if (passiveAvailable() && tick && tick.implementDualAttitudeUnavailable) {
       toolLbText.textContent = tr('Passive off · Check drill GPS/attitude, then tap T');
       toolLbText.hidden = false;
     } else toolLbText.hidden = true;

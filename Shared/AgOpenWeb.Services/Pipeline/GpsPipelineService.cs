@@ -58,9 +58,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly HeadlandStep _headlandStep;
     private readonly ILogger<GpsPipelineService> _logger;
     private readonly ConfigurationStore _configStore;
-    private readonly PassiveGuidanceService _passive;
-    public PassiveDiagnostics PassiveDiagnostics => _passive.Diagnostics;
-    public bool HasImplementPosition => _passive.Feedback.HasFreshPosition;
+    private readonly PassiveGuidanceService? _passive;
+    public PassiveDiagnostics PassiveDiagnostics => _passive?.Diagnostics ?? default;
+    public bool HasImplementPosition => _passive?.Feedback.HasFreshPosition == true;
 
     // ── Events ──────────────────────────────────────────────────────────
     public event Action<GpsCycleResult>? CycleCompleted;
@@ -154,8 +154,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
         ILogger<GpsPipelineService> logger,
         ConfigurationStore configStore,
         IPositionEstimator? positionEstimator = null,
-        TurnPlannerService? turnPlanner = null, IPersistentStateService? extras = null,
-        PassiveGuidanceService? passive = null, IUiDispatcher? dispatcher = null, IConfigurationService? profiles = null)
+        TurnPlannerService? turnPlanner = null,
+        PassiveGuidanceService? passive = null)
     {
         _gpsService = gpsService;
         _toolPositionService = toolPositionService;
@@ -174,7 +174,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         _intents = intents;
         _poseStep = new PoseStep(configStore, headingFusion);
         _logger = logger;
-        _passive = passive ?? new PassiveGuidanceService(configStore, extras, dispatcher, profiles);
+        _passive = FeatureSwitches.PassiveGuidance ? passive : null;
         _configStore = configStore;
         _positionEstimator = positionEstimator;
     }
@@ -187,7 +187,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         if (_isStarted) return;
         _isStarted = true;
-        _passive.Start(_logger);
+        _passive?.Start(_logger);
         _gpsService.GpsDataUpdated += OnGpsDataUpdated;
         _logger.LogInformation("GpsPipelineService started");
     }
@@ -197,7 +197,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         if (!_isStarted) return;
         _isStarted = false;
         _gpsService.GpsDataUpdated -= OnGpsDataUpdated;
-        _passive.Stop();
+        _passive?.Stop();
         _logger.LogInformation("GpsPipelineService stopped");
     }
 
@@ -760,12 +760,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
         // ── Step 11: the guidance (GuidanceStep): the line shown, the steering, free drive ──
         bool engagedBeforeGuidance = autoSteerEngaged;
-        double draftOffset = _passive.Update(_guidance, pos, track, headingPlane, passNumber,
+        double draftOffset = _passive?.Update(_guidance, pos, track, headingPlane, passNumber,
             nudgeOffset, driftedEasting, driftedNorthing, headingRad, toolPos, toolHeading,
             hasTrack && !contourOn && recordedPath == null,
             data.FixQuality == 4 && fixRejectionReason == null,
             simulatorEnabled, virtualOnly, _toolPositionService.HasPosition, isToolReady,
-            autoSteerEngaged, _poseStep.IsReverse, isInYouTurn, isYouTurnTriggered, hitchPos);
+            autoSteerEngaged, _poseStep.IsReverse, isInYouTurn, isYouTurnTriggered, hitchPos) ?? 0;
         _guidance.Run(pos, track, hasTrack, noPassOffset, driftedEasting, driftedNorthing, headingRad,
             _poseStep.IsReverse, _poseStep.Roll, _cycleCounter,
             ref passNumber, nudgeOffset, draftOffset,
@@ -863,9 +863,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
             IsDualHeadingMissing = _poseStep.IsDualHeadingMissing,
             IsDualHeadingOffTravel = _poseStep.IsDualHeadingOffTravel,
             DualHeadingOffTravelDeg = _poseStep.DualHeadingOffTravelDeg,
-            ImplementCrossTrackError = _passive.Feedback.ImplementCrossTrackErrorMeters,
-            ImplementGpsErrorValid = _passive.Feedback.HasValidImplementError,
-            ImplementDualAttitudeUnavailable = _passive.Feedback.PassiveTripped || _passive.Feedback.ImplementDualAttitudeUnavailable,
+            ImplementCrossTrackError = _passive?.Feedback.ImplementCrossTrackErrorMeters ?? 0,
+            ImplementGpsErrorValid = _passive?.Feedback.HasValidImplementError == true,
+            ImplementDualAttitudeUnavailable = _passive?.Feedback.PassiveTripped == true || _passive?.Feedback.ImplementDualAttitudeUnavailable == true,
 
             // Tool position
             ToolEasting = toolPos.Easting,
