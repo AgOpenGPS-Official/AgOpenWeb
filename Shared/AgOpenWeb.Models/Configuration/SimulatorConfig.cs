@@ -11,7 +11,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Simulator configuration - ONE place only.
 /// Replaces: simulator fields previously scattered across AppSettings and profile DTOs
 /// </summary>
-public class SimulatorConfig : ObservableObject
+public class SimulatorConfig : SettingsObject
 {
     // Session-only, read as one immutable snapshot by the tool position writer.
     public sealed record DrillScenario(double BiasCm, double WaveCm, double PeriodMeters, double ResponseSeconds);
@@ -43,6 +43,6 @@ public class SimulatorConfig : ObservableObject
     public double Heading
     {
         get => _heading;
-        set => SetProperty(ref _heading, value);
+        set => Set(ref _heading, value);
     }
 }

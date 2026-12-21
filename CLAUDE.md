@@ -123,7 +123,8 @@ The map is drawn by the web client with CanvasKit (Skia compiled to WebAssembly,
 `wwwroot/vendor` for offline cab use). The host sends state over a WebSocket as compact binary
 frames (`WireCodec` on the host, `transport.js` on the client): a 10 Hz `Tick` (pose, cross-track,
 sections), the `Scene` (tracks, boundary, imagery extent), `Config`, `Status`, coverage as an
-init + incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
+init, a seed of runs along each row (one entry a cell made a 40 ha job one 77 MB frame, #1105) and
+incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
 Position between ticks is extrapolated client-side (`RENDER_DELAY`); the pose estimator on the
 host does the same for the 100 Hz control loop.
 Long lines cost the most to draw: Skia strokes a bent, anti-aliased path through a CPU mask the
@@ -292,6 +293,17 @@ It is a partial class split by domain:
 ### ConfigurationStore
 `ConfigurationStore` is a reactive singleton holding all runtime configuration (vehicle, tool, guidance, hotkeys, etc.). It syncs to/from `AppSettings` JSON via `ConfigurationService`.
 A new service takes it (and `ApplicationState`) by injection; `ConfigurationStore.Instance` is only for the code that already uses it.
+
+**The store checks every value it is given, whoever sends it** (#1098): the page is not a security
+boundary (a remixed UI, a hand-edited file or a bug can send anything). Each setting has one rule in
+`SettingRules` (finite, range, whole, choices); every setter calls `Set` (`SettingsObject`), and a value
+that is not good is refused: the setting keeps its value, nothing is clamped. Where it came from decides
+who is told (`SettingSource`): a file reader opens `SettingSource.File` (the operator gets one toast per
+file, `SettingRefusalReporter`, and the log), a web command is answered (every command runs in a
+`SettingSource.Command`), and the app's own code is a bug (logged; a debug build throws). A new setting
+needs its rule (`SettingRefusalTests` fails without one); a field edited before it reaches the store (a
+wizard step's) names its setting with `[SettingOf]`. Rules between two settings (overlap narrower than the
+implement) are `VehicleToolLimits`'s, for the operator's edits and before AutoSteer engages.
 
 ```csharp
 ConfigStore.Vehicle.AntennaHeight    // Vehicle config
@@ -491,6 +503,13 @@ still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a f
 - Use shared `GeometryMath` utilities instead of duplicating distance/angle calculations
 - Anything written to disk or a wire uses `CultureInfo.InvariantCulture` (see `CONTRIBUTING.md`)
 - New `.cs`/`.js`/`.py`/`.sh` files start with the Apache 2.0 header (`// SPDX-License-Identifier: Apache-2.0`, see `CONTRIBUTING.md`); `Tools/license-headers.py` adds it, CI checks it
+
+## Before a PR
+Every PR follows the rules in `CONTRIBUTING.md` ("Before you open a pull request"), the maintainers' included:
+an accepted issue first, the whole feature in one PR, its own tests (a fix's test fails on develop), no budget
+raised, and the author fixes what review finds. After Release 1 a PR also carries a signed, clean harness round
+as its last commit (`Plans/CONTRIBUTION_GATE_PLAN.md`). An agent working for a contributor tells its user
+these rules before it opens a PR.
 
 ## Testing
 

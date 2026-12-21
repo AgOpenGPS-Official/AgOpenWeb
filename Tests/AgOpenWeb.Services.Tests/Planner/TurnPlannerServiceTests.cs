@@ -34,8 +34,8 @@ public class TurnPlannerServiceTests
         cfg.Tool.Overlap = overlap; cfg.Tool.Offset = toolOffset;
         cfg.Tool.IsToolFrontFixed = false; cfg.Tool.IsToolRearFixed = true; cfg.Tool.IsToolTrailing = false; cfg.Tool.IsToolTBT = false;
         cfg.Tool.WorkingPointFromHitch = 0;
-        // The corpus's rigs are fixed tools with nothing trailed (the config's defaults are a trailed tool's).
-        cfg.Tool.TrailingHitchLength = 0; cfg.Tool.TankTrailingHitchLength = 0; cfg.Tool.TrailingToolToPivotLength = 0;
+        // The corpus's rigs are fixed tools with nothing trailed (a fixed tool's trailing lengths are not read).
+        cfg.Tool.TrailingToolToPivotLength = 0;
         cfg.Guidance.UTurnRadius = rig.Radius; cfg.Guidance.UTurnDistanceFromBoundary = rig.FromBoundary;
         return cfg;
     }

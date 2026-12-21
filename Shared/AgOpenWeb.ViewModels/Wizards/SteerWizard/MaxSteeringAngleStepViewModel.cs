@@ -12,6 +12,7 @@ using System.Windows.Input;
 using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.Input;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -182,6 +183,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
     /// Final max steer angle as a raw WAS value. Conservative:
     /// <c>min(left, right) * 0.9</c>.
     /// </summary>
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.MaxSteerAngle))]
     public int MaxSteerAngle
     {
         get => _maxSteerAngle;

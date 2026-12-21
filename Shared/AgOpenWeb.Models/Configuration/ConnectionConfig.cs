@@ -10,7 +10,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Network and communication configuration.
 /// Replaces: NTRIP and AgShare parts of AppSettings
 /// </summary>
-public class ConnectionConfig : ObservableObject
+public class ConnectionConfig : SettingsObject
 {
     // NTRIP
     private string _ntripCasterHost = string.Empty;
@@ -24,7 +24,7 @@ public class ConnectionConfig : ObservableObject
     public int NtripCasterPort
     {
         get => _ntripCasterPort;
-        set => SetProperty(ref _ntripCasterPort, value);
+        set => Set(ref _ntripCasterPort, value);
     }
 
     private string _ntripMountPoint = string.Empty;
@@ -134,7 +134,7 @@ public class ConnectionConfig : ObservableObject
     public int GpsUpdateRate
     {
         get => _gpsUpdateRate;
-        set => SetProperty(ref _gpsUpdateRate, value);
+        set => Set(ref _gpsUpdateRate, value);
     }
 
     private bool _useRtk = true;
@@ -149,14 +149,14 @@ public class ConnectionConfig : ObservableObject
     public double DualHeadingOffset
     {
         get => _dualHeadingOffset;
-        set => SetProperty(ref _dualHeadingOffset, value);
+        set => Set(ref _dualHeadingOffset, value);
     }
 
     private double _dualReverseDistance = 0.25;
     public double DualReverseDistance
     {
         get => _dualReverseDistance;
-        set => SetProperty(ref _dualReverseDistance, value);
+        set => Set(ref _dualReverseDistance, value);
     }
 
     private bool _autoDualFix;
@@ -170,7 +170,7 @@ public class ConnectionConfig : ObservableObject
     public double DualSwitchSpeed
     {
         get => _dualSwitchSpeed;
-        set => SetProperty(ref _dualSwitchSpeed, value);
+        set => Set(ref _dualSwitchSpeed, value);
     }
 
     // Single Antenna Settings
@@ -178,14 +178,14 @@ public class ConnectionConfig : ObservableObject
     public double MinGpsStep
     {
         get => _minGpsStep;
-        set => SetProperty(ref _minGpsStep, value);
+        set => Set(ref _minGpsStep, value);
     }
 
     private double _fixToFixDistance = 0.5;
     public double FixToFixDistance
     {
         get => _fixToFixDistance;
-        set => SetProperty(ref _fixToFixDistance, value);
+        set => Set(ref _fixToFixDistance, value);
     }
 
     // GPS share of the IMU/GPS heading fusion, 0–1 (the web slider). AgOpenGPS default
@@ -194,7 +194,7 @@ public class ConnectionConfig : ObservableObject
     public double HeadingFusionWeight
     {
         get => _headingFusionWeight;
-        set => SetProperty(ref _headingFusionWeight, value);
+        set => Set(ref _headingFusionWeight, value);
     }
 
     private bool _reverseDetection = true;
@@ -209,7 +209,7 @@ public class ConnectionConfig : ObservableObject
     public int HeadingSource
     {
         get => _headingSource;
-        set => SetProperty(ref _headingSource, value);
+        set => Set(ref _headingSource, value);
     }
 
     // RTK Monitoring
@@ -217,7 +217,7 @@ public class ConnectionConfig : ObservableObject
     public int MinFixQuality
     {
         get => _minFixQuality;
-        set => SetProperty(ref _minFixQuality, value);
+        set => Set(ref _minFixQuality, value);
     }
 
     private bool _rtkLostAlarm = true;
@@ -231,21 +231,21 @@ public class ConnectionConfig : ObservableObject
     public int RtkLostAction
     {
         get => _rtkLostAction;
-        set => SetProperty(ref _rtkLostAction, value);
+        set => Set(ref _rtkLostAction, value);
     }
 
     private double _maxDifferentialAge = 5.0;
     public double MaxDifferentialAge
     {
         get => _maxDifferentialAge;
-        set => SetProperty(ref _maxDifferentialAge, value);
+        set => Set(ref _maxDifferentialAge, value);
     }
 
     private double _maxHdop = 2.0;
     public double MaxHdop
     {
         get => _maxHdop;
-        set => SetProperty(ref _maxHdop, value);
+        set => Set(ref _maxHdop, value);
     }
 
     // Module presence — which modules the user expects to be present.

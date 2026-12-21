@@ -37,7 +37,12 @@ public class OperatorTextPageTests
         File.WriteAllText(file, main);
         try
         {
-            var psi = new ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            // Node writes UTF-8; without saying so the output is read in the console's code page (Windows).
+            var psi = new ProcessStartInfo("node")
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+                StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
+            };
             psi.ArgumentList.Add(file);
             psi.ArgumentList.Add(System.Text.Json.JsonSerializer.Serialize(wire));
             Process p;

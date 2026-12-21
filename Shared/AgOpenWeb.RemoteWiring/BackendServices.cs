@@ -151,6 +151,7 @@ public static class BackendServices
 
         // Configuration service (single source of truth)
         services.AddSingleton<IConfigurationService, ConfigurationService>();
+        services.AddSingleton<AgOpenWeb.Services.SettingRefusalReporter>(); // what the store refuses (#1098)
 
         // Elevation log service (#120)
         services.AddSingleton<IElevationLogService, ElevationLogService>();

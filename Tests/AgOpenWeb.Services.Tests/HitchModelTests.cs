@@ -80,7 +80,7 @@ public class HitchModelTests
         store.Tool.SetToolType("rear");
         store.Vehicle.ThreePointHitchLength = 1.2;
         store.Tool.WorkingPointFromHitch = 0.8;
-        store.Vehicle.HitchLength = 99.0; // the drawbar: not a rear-fixed tool's
+        store.Vehicle.HitchLength = 9.0; // the drawbar: not a rear-fixed tool's
 
         Assert.That(Placed(store).ToolPosition.Northing, Is.EqualTo(-2.0).Within(1e-9));
 
@@ -96,7 +96,7 @@ public class HitchModelTests
         store.Tool.SetToolType("front");
         store.Vehicle.FrontHitchLength = 1.5;
         store.Tool.WorkingPointFromHitch = 0.5;
-        store.Vehicle.ThreePointHitchLength = 99.0;
+        store.Vehicle.ThreePointHitchLength = 9.0;
 
         Assert.That(Placed(store).ToolPosition.Northing, Is.EqualTo(2.0).Within(1e-9));
     }
@@ -119,8 +119,8 @@ public class HitchModelTests
         var store = ConfigurationStore.Instance;
         store.Tool.SetToolType(type);
         store.Vehicle.HitchLength = 3.0;
-        store.Vehicle.ThreePointHitchLength = 99.0;
-        store.Tool.WorkingPointFromHitch = 99.0;
+        store.Vehicle.ThreePointHitchLength = 9.0;
+        store.Tool.WorkingPointFromHitch = 9.0;
 
         Assert.That(Placed(store).HitchPosition.Northing, Is.EqualTo(-3.0).Within(1e-9));
     }

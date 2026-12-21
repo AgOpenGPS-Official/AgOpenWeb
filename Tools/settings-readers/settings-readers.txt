@@ -1173,8 +1173,6 @@ tool.defaultSectionWidth
   report   DebugDumpService.BuildConfigSnapshot  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   report   DebugDumpService.BuildConfigSnapshot  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   routing  RemoteServerWiring.ApplyConfigSet  (via ConfigurationStore.ApplySectionCount)
-  routing  RemoteServerWiring.ApplyConfigSet  (via ToolConfig.SetAllSectionWidths > ConfigurationStore.ApplyDefaultSectionWidth)
-  routing  RemoteServerWiring.ApplyConfigSet  (via ToolConfig.SetSectionWidth)
   js       defaultSectionWidth: used by no script; shown in index.html
   js       numSections: used by no script; shown in config-panels.js, index.html
   js       totalWidth: core.js; shown in config-panels.js
@@ -1488,7 +1486,6 @@ tool.offset
   app      GuidanceStep.UpdateDisplayTrack
   app      ImplementGpsSimulator.Sample
   app      JobRig.From
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
@@ -1524,7 +1521,6 @@ tool.offsetSide
   app      GuidanceStep.UpdateDisplayTrack
   app      ImplementGpsSimulator.Sample
   app      JobRig.From
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
   app      PassEnds.RigSides
@@ -1928,6 +1924,7 @@ units
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
   app      MainViewModel.WorkRateDisplay
   app      RemoteServerWiring.ApplyCheckedConfigSet  (via VehicleToolLimits.Check)
+  app      RemoteServerWiring.SetWizardProp
   page     SceneProjector.BuildStatus -> IsMetric
   page     SceneProjector.ProfilesFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -2035,7 +2032,6 @@ vehicle.antennaHeight
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
   app      MainViewModel.HandleGpsUiUpdates
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
   page     SceneProjector.BuildConfig -> AntennaHeight
@@ -2049,7 +2045,6 @@ vehicle.antennaOffset
   app      AntennaSetupStepViewModel.OnEntering
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
   page     SceneProjector.BuildConfig -> AntennaOffset
@@ -2065,7 +2060,6 @@ vehicle.antennaPivot
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
   app      GpsPipelineService.SendPgns
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
   page     SceneProjector.BuildConfig -> AntennaPivot
@@ -2079,7 +2073,6 @@ vehicle.antennaSide
   app      AntennaSetupStepViewModel.OnEntering
   app      AntennaSetupStepViewModel.ReloadFromStore
   app      AntennaToPivotTransform.Apply
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.SteeringGeometry
   app      PgnBuilder.BuildVehicleGeometryPgn
   page     SceneProjector.BuildConfig -> AntennaOffset
@@ -2157,7 +2150,7 @@ vehicle.threePointHitchLength
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   js       threePointHitchLength: used by no script; shown in config-panels.js, index.html, settings-panels.js
-  save     AgOpenGpsSettings, ConfigurationService, HitchMigration, VehicleProfileJsonService
+  save     AgOpenGpsSettings, HitchMigration, VehicleProfileJsonService
 
 vehicle.trackWidth
   writes   VehicleConfig.TrackWidth
@@ -2208,7 +2201,6 @@ vehicle.wheelbase
   app      GuidanceStep.CalculateTrackGuidance
   app      GuidanceStep.CalculateYouTurnGuidance
   app      GuidanceStep.Run
-  app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.SteeringGeometry
   app      PassiveGuidanceService.Update  (via ResponseSettings.Capture > Calibration.Matches)

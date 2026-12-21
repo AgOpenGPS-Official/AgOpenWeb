@@ -36,7 +36,7 @@ public class VehicleProfileAhrsTests
     public void AhrsSettings_RoundTripThroughTheVehicleProfile()
     {
         var src = new ConfigurationStore();
-        src.Ahrs.RollZero = -168.2;
+        src.Ahrs.RollZero = -16.8;
         src.Ahrs.RollFilter = 0.35;
         src.Ahrs.IsRollInvert = true;
 
@@ -46,7 +46,7 @@ public class VehicleProfileAhrsTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(dst.Ahrs.RollZero, Is.EqualTo(-168.2));
+            Assert.That(dst.Ahrs.RollZero, Is.EqualTo(-16.8));
             Assert.That(dst.Ahrs.RollFilter, Is.EqualTo(0.35));
             Assert.That(dst.Ahrs.IsRollInvert, Is.True);
         });

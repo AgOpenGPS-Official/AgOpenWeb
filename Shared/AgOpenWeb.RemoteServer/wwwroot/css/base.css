@@ -30,6 +30,9 @@
   --vw: calc(1vw / var(--ui-zoom));
   --vh: calc(1vh / var(--ui-zoom));
 }
+/* The Android app with its bars shown keeps the page between them (MainActivity.BarsInsetsListener), so the page's
+   own insets are none: counted as well, the bars' room was taken twice (js/overlays.js, androidBarsIcon). */
+html.android-bars { --sat: 0px; --sab: 0px; --win-sal: 0px; --win-sar: 0px; }
 /* The map canvas and the letters pinned to map points stay unscaled. */
 body > :not(#ck, #maptap-ab, #ab-dot-labels, script) { zoom: var(--ui-zoom); }
 /* ===== Theme palette =====

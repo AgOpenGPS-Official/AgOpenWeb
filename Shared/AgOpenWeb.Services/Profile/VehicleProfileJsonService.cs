@@ -169,6 +169,7 @@ public static class VehicleProfileJsonService
 
     internal static void ApplyDtoToStore(VehicleProfileDto dto, string profileName, string filePath, ConfigurationStore store)
     {
+        using var source = SettingSource.File(store, $"Vehicle profile '{profileName}'");
         // Vehicle
         store.Vehicle.Name = profileName;
         store.Vehicle.AntennaHeight = dto.Vehicle?.AntennaHeight ?? 3.0;
@@ -182,12 +183,15 @@ public static class VehicleProfileJsonService
         store.Vehicle.Type = (VehicleType)(dto.Vehicle?.Type ?? 0);
         store.Vehicle.MaxSteerAngle = dto.Vehicle?.MaxSteerAngle ?? 35.0;
         store.Vehicle.MaxAngularVelocity = dto.Vehicle?.MaxAngularVelocity ?? 35.0;
-        // NaN sentinel = "not present in this file" → ConfigurationService.LoadProfiles
-        // seeds it from the legacy Tool.HitchLength after the tool also loads.
-        store.Vehicle.HitchLength = dto.Vehicle?.HitchLength ?? double.NaN;
+        // Not in this file: ConfigurationService.LoadProfiles seeds it from the legacy
+        // Tool.HitchLength after the tool also loads (HitchMigration).
+        store.VehicleHitchMissing = dto.Vehicle?.HitchLength is null;
+        if (dto.Vehicle?.HitchLength is double hitch) store.Vehicle.HitchLength = hitch;
         // Format 3: the 3-point and front hitches. A format-2 vehicle had one hitch, the drawbar
-        // pin: its 3-point starts there (NaN, filled in with it when the vehicle file had none).
-        store.Vehicle.ThreePointHitchLength = dto.Vehicle?.ThreePointHitchLength ?? store.Vehicle.HitchLength;
+        // pin: its 3-point starts there (filled in with it when the vehicle file had none).
+        store.VehicleThreePointHitchMissing = dto.Vehicle?.ThreePointHitchLength is null && store.VehicleHitchMissing;
+        if (!store.VehicleThreePointHitchMissing)
+            store.Vehicle.ThreePointHitchLength = dto.Vehicle?.ThreePointHitchLength ?? store.Vehicle.HitchLength;
         store.Vehicle.FrontHitchLength = dto.Vehicle?.FrontHitchLength ?? 0.0;
         store.Vehicle.HitchType = dto.Vehicle?.HitchType ?? 0;
 

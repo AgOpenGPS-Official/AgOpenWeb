@@ -11,9 +11,18 @@ namespace AgOpenWeb.Models.Configuration;
 /// Central configuration store - the ONLY place configuration lives.
 /// All components access this directly; no private copies.
 /// Implements INotifyPropertyChanged via ObservableObject for UI binding.
+/// Every setting is held to its rule (<see cref="SettingRules"/>) whoever writes it: a value
+/// that is not good is refused and reported (<see cref="SettingSource"/>, #1098).
 /// </summary>
-public class ConfigurationStore : ObservableObject
+public class ConfigurationStore : SettingsObject
 {
+    public ConfigurationStore()
+    {
+        Store = this;
+        foreach (var part in new SettingsObject[] { Vehicle, Tool, Guidance, Display, Simulator, Connections, Ahrs, Machine, Tram, AutoSteer })
+            part.Store = this;
+    }
+
     private static ConfigurationStore? _instance;
 
     /// <summary>
@@ -77,6 +86,37 @@ public class ConfigurationStore : ObservableObject
     /// </summary>
     public string? ProfileMigrationNote { get; set; }
 
+    /// <summary>
+    /// The vehicle file just read had no drawbar pin (from before the hitch moved to the vehicle),
+    /// or no rear 3-point hitch (format 2): the tool loaded with it, or the default, fills them in
+    /// (<c>HitchMigration</c>, <c>ConfigurationService.LoadProfiles</c>). Not a setting.
+    /// </summary>
+    public bool VehicleHitchMissing { get; set; }
+
+    /// <inheritdoc cref="VehicleHitchMissing"/>
+    public bool VehicleThreePointHitchMissing { get; set; }
+
+    /// <summary>Every value the store refused, wherever it came from: for the log.</summary>
+    public event Action<SettingRefusal>? SettingRefused;
+
+    /// <summary>
+    /// The values a file gave (a profile, <c>appsettings.json</c>, an import) that the store refused,
+    /// raised once when the file is read: the source and each refusal. For the operator and the log.
+    /// </summary>
+    public event Action<string, IReadOnlyList<SettingRefusal>>? FileSettingsRefused;
+
+    /// <summary>A scratch store's refusals (a file converted through it: the AgOpenGPS import) reported as this one's.</summary>
+    public void ReportRefusalsOf(ConfigurationStore scratch)
+    {
+        scratch.SettingRefused += OnSettingRefused;
+        scratch.FileSettingsRefused += OnFileSettingsRefused;
+    }
+
+    internal void OnSettingRefused(SettingRefusal refusal) => SettingRefused?.Invoke(refusal);
+
+    internal void OnFileSettingsRefused(string source, IReadOnlyList<SettingRefusal> refused) =>
+        FileSettingsRefused?.Invoke(source, refused);
+
     private string _activeToolProfilePath = string.Empty;
     public string ActiveToolProfilePath
     {
@@ -107,7 +147,8 @@ public class ConfigurationStore : ObservableObject
         get => _numSections;
         set
         {
-            int clamped = Math.Clamp(value, 1, ToolConfig.MaxSections);
+            if (!Good(nameof(NumSections), value)) return;
+            int count = value;
             int previous = _numSections;
             // Seed newly-activated sections with the current Default Section
             // Width ("Width applied to new sections") BEFORE raising the
@@ -115,12 +156,12 @@ public class ConfigurationStore : ObservableObject
             // the seeded values. Sections that already existed keep their
             // individually-set widths. Profile load sets explicit per-section
             // widths AFTER NumSections, so those overwrite this seed (#417).
-            if (clamped > previous)
+            if (count > previous)
             {
-                for (int i = previous; i < clamped; i++)
+                for (int i = previous; i < count; i++)
                     Tool.SetSectionWidth(i, Tool.DefaultSectionWidth);
             }
-            SetProperty(ref _numSections, clamped);
+            SetProperty(ref _numSections, count);
         }
     }
 
@@ -165,7 +206,7 @@ public class ConfigurationStore : ObservableObject
     public double[] SectionPositions
     {
         get => _sectionPositions;
-        set => SetProperty(ref _sectionPositions, value);
+        set => Set(ref _sectionPositions, value);
     }
 
     // Events for significant changes

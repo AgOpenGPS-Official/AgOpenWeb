@@ -352,7 +352,7 @@ public class AutoMotorCalKpRampTests
         // Simulate: the start anchor reads 0° (the module arms at the
         // bottom of the ramp, Kp 5). Once the ramp climbs past it, the
         // wheel has shot to 20° — well past the 15° runaway limit.
-        _store.AutoSteer.ProportionalGain = 0;
+        _store.AutoSteer.ProportionalGain = 1;
         var step = CreateStep(kp =>
         {
             if (kp >= 10) return ModuleAt(angleDeg: 20.0, pwm: 80);
@@ -364,7 +364,7 @@ public class AutoMotorCalKpRampTests
         Assert.That(step.NoMovementDetected, Is.True);
         Assert.That(step.PhaseResult, Does.Contain("Runaway"));
         Assert.That(step.Phase, Is.EqualTo(CalibrationPhase.RampResult));
-        Assert.That(_store.AutoSteer.ProportionalGain, Is.EqualTo(0),
+        Assert.That(_store.AutoSteer.ProportionalGain, Is.EqualTo(1),
             "Runaway abort still restores originalKp");
     }
 }

@@ -5,6 +5,7 @@
 using System.Threading.Tasks;
 
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -30,6 +31,7 @@ public class HardwareConfigStepViewModel : WizardStepViewModel
     // --- Steer Enable ---
 
     private int _externalEnable;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.ExternalEnable))]
     public int ExternalEnable
     {
         get => _externalEnable;
@@ -62,6 +64,7 @@ public class HardwareConfigStepViewModel : WizardStepViewModel
     // --- Motor Driver ---
 
     private int _motorDriver = 1;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.MotorDriver))]
     public int MotorDriver
     {
         get => _motorDriver;
@@ -82,6 +85,7 @@ public class HardwareConfigStepViewModel : WizardStepViewModel
     // --- A/D Converter ---
 
     private int _adConverter = 1;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.AdConverter))]
     public int AdConverter
     {
         get => _adConverter;

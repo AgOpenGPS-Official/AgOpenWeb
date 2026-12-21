@@ -51,7 +51,7 @@ public class UTurnSagittaDefaultTests
         config.NumSections = 1;
         config.Tool.SetSectionWidth(0, 1600);
         config.Guidance.UTurnRadius = 8.0;
-        config.Guidance.UTurnExtension = 2.0;
+        config.Guidance.UTurnExtension = 3.0; // the shortest the setting takes
         config.Guidance.UTurnSmoothing = 4;
         config.Guidance.UTurnDistanceFromBoundary = 0;
         // NB: do NOT set UTurnStyle — exercise the shipped default.

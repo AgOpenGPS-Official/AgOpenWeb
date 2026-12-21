@@ -5,6 +5,7 @@
 using System;
 using System.Globalization;
 using System.Windows.Input;
+using AgOpenWeb.Models.Configuration;
 
 using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Interfaces;
@@ -209,9 +210,10 @@ public partial class SmartWasViewModel : ObservableObject
     private static bool UsableScale(double countsPerDegree) =>
         double.IsFinite(countsPerDegree) && countsPerDegree > 0;
 
-    // A WAS zero PGN 252 can carry: a signed 16-bit number.
+    // A WAS zero the setting takes (SettingRules: the AutoSteer panel's range, inside the signed 16-bit number PGN 252
+    // carries). The store refuses any other (#1098).
     private static bool FitsPgn(double wasOffset) =>
-        double.IsFinite(wasOffset) && wasOffset >= short.MinValue && wasOffset <= short.MaxValue;
+        SettingRules.Why(SettingRules.For(typeof(AutoSteerConfig), nameof(AutoSteerConfig.WasOffset))!, wasOffset) == null;
 
     private void Apply()
     {
@@ -221,7 +223,7 @@ public partial class SmartWasViewModel : ObservableObject
         double cpdInUse = autoSteer.CountsPerDegree;
         if (!UsableScale(cpdInUse)) return;
         int before = autoSteer.WasOffset;
-        // The new zero must be one PGN 252 can carry (a signed 16-bit number). Checked before the calibration is taken
+        // The new zero must be one the setting takes (and so PGN 252 carries). Checked before the calibration is taken
         // with the largest correction a valid one gives, either way, so one refused is still there; the take refuses a
         // set-up whose zero or scale changed since these were read.
         double reach = SmartWasCalibrationService.LargestOffsetDeg * PgnBuilder.SentCountsPerDegree(cpdInUse);

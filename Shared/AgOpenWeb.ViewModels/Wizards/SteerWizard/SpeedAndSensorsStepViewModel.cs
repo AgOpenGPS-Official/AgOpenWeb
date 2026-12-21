@@ -5,6 +5,7 @@
 using System.Threading.Tasks;
 
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -26,6 +27,7 @@ public class SpeedAndSensorsStepViewModel : WizardStepViewModel
     // --- Speed Limits ---
 
     private double _minSteerSpeed;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.MinSteerSpeed))]
     public double MinSteerSpeed
     {
         get => _minSteerSpeed;
@@ -33,6 +35,7 @@ public class SpeedAndSensorsStepViewModel : WizardStepViewModel
     }
 
     private double _maxSteerSpeed;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.MaxSteerSpeed))]
     public double MaxSteerSpeed
     {
         get => _maxSteerSpeed;
@@ -72,6 +75,7 @@ public class SpeedAndSensorsStepViewModel : WizardStepViewModel
     }
 
     private double _deadzoneHeading;
+    [SettingOf(typeof(AutoSteerConfig), nameof(AutoSteerConfig.DeadzoneHeading))]
     public double DeadzoneHeading
     {
         get => _deadzoneHeading;

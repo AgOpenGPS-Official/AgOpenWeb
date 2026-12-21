@@ -7,9 +7,24 @@ Thank you for your interest in contributing to AgOpenWeb! This document lists fe
 1. Fork the repository
 2. Clone your fork locally
 3. Build the project following instructions in `CLAUDE.md`
-4. Pick a feature from the list below
+4. Open an issue for the change, or comment on an existing one, and wait for the maintainers to accept it
 5. Create a feature branch off `develop` and implement
-6. Submit a pull request targeting the `develop` branch
+6. Submit a pull request targeting the `develop` branch, following the rules below
+
+## Before you open a pull request
+
+Most of the code that reaches this project is written with AI coding agents. Not every author checks what their agent wrote, and the CI checks don't find most of the bugs that get through. The harnesses do: they drive the app and compare what it does with and without the change. A bug a PR brings in is that PR's to fix. So **a PR is a complete package: the change, its tests and the proof it was tested.** These rules apply to everyone, the maintainers included.
+
+1. **An accepted issue first.** A feature or a change of behaviour starts as an issue that the maintainers have accepted, with its scope. A PR without one is not reviewed. A PR opened before these rules were posted (21 December 2026) doesn't need one: what it is for has already been settled in its review.
+2. **The whole feature in one PR.** There's no size limit. A feature isn't delivered in pieces, so it can be tested and reviewed as a whole.
+3. **A clean harness round, in the PR** (from the first sprint after Release 1). Run the harness round in your own fork. The round runs your branch and develop side by side, and confirms any finding that appears only on your branch. Fix what it finds. Then add the signed report it produces as the PR's last commit. A required check verifies the report: its signature, that the round's tooling is develop's, that its base is less than 7 days old, and that it has no new findings. A PR without a passing check is not reviewed. The workflow and the check are being built; this section will link to them when they're ready. The design is in [Plans/CONTRIBUTION_GATE_PLAN.md](Plans/CONTRIBUTION_GATE_PLAN.md). For a preview of what a round runs and reports, see [Docs/HARNESSES.md](Docs/HARNESSES.md), which describes the eleven harnesses, and [Tools/harness-runner/README.md](Tools/harness-runner/README.md), which explains how the maintainers run a change and its base side by side today.
+4. **The PR brings its own tests.** A fix has a unit test that fails on `develop` and passes with the fix. A feature has unit tests, plus a scenario in the harness for its area ([Docs/HARNESSES.md](Docs/HARNESSES.md)) that drives it, so every later round keeps it working.
+5. **The architecture rules hold.** `ArchitectureTests`, the MainViewModel surface test and the hot-path budgets fail a PR on their own. Don't raise a budget to make a PR pass. The rules are in [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) and below.
+6. **The author answers for the PR.** Findings and review comments go back to the author, who fixes them. The maintainers don't fix a contributor's PR.
+
+What the maintainers do: accept or decline the issue before any code is written and review a PR whose check has passed. The review asks whether the change is wanted, whether it's in scope and whether it's built to these rules.
+
+**Until Release 1** only defect fixes are merged. Enhancements are labelled `enhancement` and wait for the sprints after the release ([Plans/SPRINTS_AFTER_R1_PLAN.md](Plans/SPRINTS_AFTER_R1_PLAN.md)). Each open PR is reviewed when its sprint starts, as a complete package from that day.
 
 ## Branch Strategy
 
@@ -138,7 +153,7 @@ or the other, never the implicit default).
 
 ## What Needs Doing
 
-Open work is tracked on the [AgOpenWeb project board](https://github.com/orgs/AgOpenGPS-Official/projects/16). Pick a card, comment on the linked issue to claim it, and open your PR against `develop`.
+Open work is tracked on the [AgOpenWeb project board](https://github.com/orgs/AgOpenGPS-Official/projects/16). Pick a card, comment on the linked issue to claim it, and wait for the maintainers to accept it before you start. Then open your PR against `develop`, following [the rules above](#before-you-open-a-pull-request).
 
 ## Translations
 

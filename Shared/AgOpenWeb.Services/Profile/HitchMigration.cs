@@ -38,8 +38,9 @@ public static class HitchMigration
         var t = store.Tool;
         double old = Math.Abs(axleToWorkingPoint);
         string? note = null;
-        if (double.IsNaN(v.HitchLength)) v.HitchLength = old;
-        if (double.IsNaN(v.ThreePointHitchLength)) v.ThreePointHitchLength = v.HitchLength;
+        if (store.VehicleHitchMissing) v.HitchLength = old;
+        if (store.VehicleThreePointHitchMissing) v.ThreePointHitchLength = v.HitchLength;
+        store.VehicleHitchMissing = store.VehicleThreePointHitchMissing = false;
 
         if (RigGeometry.Mount(t) == ToolMount.FrontFixed)
         {

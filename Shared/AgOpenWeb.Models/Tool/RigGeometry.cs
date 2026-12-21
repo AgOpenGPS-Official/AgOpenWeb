@@ -101,9 +101,11 @@ namespace AgOpenWeb.Models.Tool
             Width: width,
             Offset: tool.Offset,
             AttachX: AttachX(vehicle, tool),
-            TrailingHitchLength: tool.TrailingHitchLength,
-            TrailingToolToPivotLength: tool.TrailingToolToPivotLength,
-            TankTrailingHitchLength: tool.TankTrailingHitchLength,
+            // A part the mount has not is 0 (as JobRig): a fixed tool's trailing settings keep their
+            // values (the store takes no 0 for them, #1098) but are not the rig's.
+            TrailingHitchLength: IsRigid(Mount(tool)) ? 0 : tool.TrailingHitchLength,
+            TrailingToolToPivotLength: IsRigid(Mount(tool)) ? 0 : tool.TrailingToolToPivotLength,
+            TankTrailingHitchLength: Mount(tool) == ToolMount.TBT ? tool.TankTrailingHitchLength : 0,
             Length: tool.Length);
 
         /// <summary>

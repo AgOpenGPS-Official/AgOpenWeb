@@ -60,8 +60,14 @@ internal sealed class UTurnPlannerLink : IPlannerView
     /// <summary>Looks at one stretch now: whether it is worked (the one a turn is planned from).</summary>
     public bool IsWorked(StretchId id) => _worked.LookAt(id, _isCovered);
 
-    /// <summary>A planner turn driven to its end (<see cref="WorkedStretches.TurnDriven"/>).</summary>
-    public void TurnDriven(StretchId from, Along way, NextStretch landedOn) => _worked.TurnDriven(from, way, landedOn);
+    /// <summary>A planner turn driven to its end (<see cref="WorkedStretches.TurnDriven"/>); the end of the stretch it
+    /// left unworked, metres (<see cref="WorkedStretches.LeftUnworked"/>).</summary>
+    public double TurnDriven(StretchId from, Along way, double leftAt, NextStretch landedOn)
+    {
+        double left = _worked.LeftUnworked(from, way, leftAt, _isCovered);
+        _worked.TurnDriven(from, way, landedOn);
+        return left;
+    }
 
     /// <summary>The planner for this fix's inputs, once made.</summary>
     public ITurnPlanner? Planner => _service.Planner;

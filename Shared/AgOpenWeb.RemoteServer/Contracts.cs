@@ -86,6 +86,10 @@ public record CoverageInitDto(double CellSize, double OriginE, double OriginN, i
 
 /// <summary>Flat triples: [cellX, cellY, packedRgb, ...] where packedRgb = (R&lt;&lt;16)|(G&lt;&lt;8)|B.</summary>
 public record CoverageCellsDto(int[] Cells);
+/// <summary>Painted display cells as runs along a row: (x, y, length, argb) per run, the run going east from
+/// (x, y). A screen's seed (#1105): a worked field is long runs of one colour, about 60 times smaller than
+/// one entry per cell.</summary>
+public record CoverageRunsDto(int[] Runs);
 
 /// <summary>~10 Hz dynamic feed the client extrapolates/draws from.</summary>
 public record TickDto(

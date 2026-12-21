@@ -33,7 +33,9 @@ internal interface IPlannerView
     Place? Here { get; }
     IReadOnlySet<StretchId> Worked { get; }
     bool IsWorked(StretchId id);
-    void TurnDriven(StretchId from, Along way, NextStretch landedOn);
+    /// <summary>A turn driven to its end, which left <paramref name="from"/> at <paramref name="leftAt"/>: the end of the
+    /// stretch it left unworked, metres (0: none to tell).</summary>
+    double TurnDriven(StretchId from, Along way, double leftAt, NextStretch landedOn);
     PlannerQuestion Ask(TurnRequest request);
     PlannerQuestion AskManual(ManualTurnRequest request);
     PlannerQuestion<FirstSide> AskFirstSide(StretchId on, Along way, TurnMode mode);
@@ -229,7 +231,9 @@ internal sealed class PlannedDrive
     // still coming round when the turn completes).
     private (NextStretch Onto, double At)? _landed;
     // A turn driven to its end and not yet told to the stretches worked (the guidance completed it).
-    private (StretchId From, Along Way, NextStretch Onto)? _drove;
+    private (StretchId From, Along Way, double LeftAt, NextStretch Onto)? _drove;
+    // The end of a pass a turn left unworked, not yet told (#1113): told on the first fix with nothing else to tell.
+    private OperatorText? _leftUntold;
     // Asked as a turn was taken, of the end it leads to: each question, for that end to take when it is asked.
     private readonly List<(TurnRequest Request, PlannerQuestion Question)> _early = new();
     // A pass passed over for one further on (#1084): why its turn was refused, and the question of which setting
@@ -274,6 +278,7 @@ internal sealed class PlannedDrive
         _turn = null;
         _landed = null;
         _drove = null;
+        _leftUntold = null;
         _place = default;
         _across = 0;
         _turnsMade = 0;
@@ -381,6 +386,11 @@ internal sealed class PlannedDrive
         }
         else State = PlannedDriveState.Off;
 
+        if (_leftUntold is { } leftUntold && effects?.TellOperator != true)
+        {
+            _leftUntold = null;
+            Notice(effects ??= new YouTurnEffects(), leftUntold);
+        }
         Publish(turn);
         return effects;
     }
@@ -1096,12 +1106,26 @@ internal sealed class PlannedDrive
         TellDriven(view);
     }
 
-    /// <summary>A turn driven to its end: the stretch left and the one landed on are the planner's driving too.</summary>
+    /// <summary>A turn driven to its end: the stretch left and the one landed on are the planner's driving too. A turn
+    /// that left its pass early left the end of it unworked (an obstacle at the end of the next pass puts the landing
+    /// past it, and the turn begins in the crop): the operator is told which pass and how much, since the headland laps
+    /// don't reach it and the stretch counts as worked (#1113).</summary>
     private void TellDriven(IPlannerView view)
     {
         if (_drove is not { } d) return;
         _drove = null;
-        view.TurnDriven(d.From, d.Way, d.Onto);
+        double left = view.TurnDriven(d.From, d.Way, d.LeftAt, d.Onto);
+        if (left > 0)
+            _leftUntold = OperatorText.Say("The U-turn left pass {pass} early: {length} at its end is not worked.",
+                OperatorText.Words("pass", AgOpenWeb.Services.Pipeline.GuidanceStep.PassName(d.From.Pass)), OperatorText.Metres("length", left));
+    }
+
+    /// <summary>The operator told something that is not a refusal: no sound of a turn that failed.</summary>
+    private void Notice(YouTurnEffects effects, OperatorText what)
+    {
+        _logger.LogDebug("[YouTurn] Planner: {What}", what);
+        effects.StatusMessage = what.Wire;
+        effects.TellOperator = true;
     }
 
     /// <summary>The turn is driven: the guidance is on the pass it landed on. The planner's order is read from
@@ -1114,7 +1138,7 @@ internal sealed class PlannedDrive
         // The way the new pass is driven is the turn's.
         guidance.IsHeadingSameWay = driven.Onto.Way == Along.WithTrack;
         _landed = (driven.Onto, driven.LandsAt);
-        if (driven.From is { } from) _drove = (from.Stretch, from.Way, driven.Onto);
+        if (driven.From is { } from) _drove = (from.Stretch, from.Way, driven.LeavesAt, driven.Onto);
         _turn = null;
         _end = null;
         _turnsMade++;

@@ -7,6 +7,7 @@ using AgOpenWeb.RemoteWiring;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace AgOpenWeb.ViewModels.Tests;
 
@@ -41,7 +42,7 @@ public class BackendServicesTests
         ConfigurationStore.SetInstance(new ConfigurationStore());
     }
 
-    private static ServiceProvider Build()
+    private static ServiceProvider Build(Action<IServiceCollection>? standIns = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -50,6 +51,7 @@ public class BackendServicesTests
         services.AddSingleton<ILocalNetworkInfoProvider, SystemLocalNetworkInfoProvider>();
         services.AddSingleton<AgOpenWeb.Services.Network.INetworkWatcher, AgOpenWeb.Services.Network.NetworkWatcher>();
         services.AddSingleton<IBatteryService, AgOpenWeb.Services.Battery.NullBatteryService>();
+        standIns?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
@@ -76,4 +78,32 @@ public class BackendServicesTests
         Assert.That(vm.State, Is.SameAs(sp.GetRequiredService<AgOpenWeb.Models.State.ApplicationState>()),
             "the view model shows the backend's state");
     }
+
+    // #1098: the reporter hears only what the store refuses after it is made. StartAsync has to
+    // make it before appsettings.json is read; made later (WireCrossServices), the bad values are
+    // still kept out, but neither the log nor the operator is told.
+    [Test]
+    public void A_bad_value_in_appsettings_json_is_told_to_the_first_screen()
+    {
+        // The start ends at the persistent state, the step after the settings: no port is opened.
+        var persistent = Substitute.For<IPersistentStateService>();
+        persistent.Load().Returns(_ => throw new StartEndsHere());
+        using var sp = Build(services => services.AddSingleton(persistent));
+        string file = sp.GetRequiredService<ISettingsService>().GetSettingsFilePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, """{ "nightStartHour": 99, "dayStartHour": 5 }""");
+
+        Assert.ThrowsAsync<StartEndsHere>(() => WebBackend.StartAsync(sp, Substitute.For<IBoundaryImageryCapture>()));
+
+        var display = sp.GetRequiredService<ConfigurationStore>().Display;
+        Assert.That(display.DayStartHour, Is.EqualTo(5), "the file was read");
+        Assert.That(display.NightStartHour, Is.EqualTo(new ConfigurationStore().Display.NightStartHour), "the bad value is kept out");
+
+        var told = new List<string>();
+        sp.GetRequiredService<SettingRefusalReporter>().Tell(told.Add); // as the web server does, once it is up
+        Assert.That(told, Has.Count.EqualTo(1), "one notice for the file");
+        Assert.That(told[0], Does.Contain("appsettings.json").And.Contain("Night starts").And.Contain("99"));
+    }
+
+    private sealed class StartEndsHere : Exception;
 }

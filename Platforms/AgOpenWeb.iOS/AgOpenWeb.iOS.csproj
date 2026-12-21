@@ -16,6 +16,13 @@
     <ApplicationVersion>3</ApplicationVersion>
   </PropertyGroup>
 
+  <!-- The app's assembly carries the app's version, as the desktop head's does: About reads it from there (with the
+       commit the build adds), and without it the assembly was 1.0.0. In a group of its own, apart from the version a
+       release bumps. Tests: AppBuildTests. -->
+  <PropertyGroup>
+    <Version>$(ApplicationDisplayVersion)</Version>
+  </PropertyGroup>
+
   <!-- Simulator builds (the CI compile check and the local simulator loop) run on the
        interpreter: no AOT step, which took 6 of the 7-9 minutes of the CI job on a 3-core
        runner (63 s locally). Device builds (ios-arm64) keep AOT, which Apple requires. -->

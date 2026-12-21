@@ -5,6 +5,7 @@
 using System.Threading.Tasks;
 
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -23,6 +24,7 @@ public class VehicleDimensionsStepViewModel : WizardStepViewModel
         "(left to right wheel center) of your vehicle.";
 
     private double _wheelbase;
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.Wheelbase))]
     public double Wheelbase
     {
         get => _wheelbase;
@@ -30,6 +32,7 @@ public class VehicleDimensionsStepViewModel : WizardStepViewModel
     }
 
     private double _trackWidth;
+    [SettingOf(typeof(VehicleConfig), nameof(VehicleConfig.TrackWidth))]
     public double TrackWidth
     {
         get => _trackWidth;
