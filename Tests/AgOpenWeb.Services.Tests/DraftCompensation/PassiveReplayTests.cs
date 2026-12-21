@@ -42,7 +42,7 @@ public class PassiveReplayTests
     {
         var trim = new SlopeTrim();
         double Sample(int ms) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(ms),
-            new Vec3(side * ms * .0001, ms * .002, 0), 0, new Vec3(0,0,0), new Vec3(0,10,0), 100, 6, 2, 0, side * .1, 0);
+            new Vec3(side * ms * .0001, ms * .002, 0), 0, new Vec3(0,0,0), new Vec3(0,10,0), 100, 6, 2, 0, side * .1, 0, 0);
         Assert.That(Sample(0), Is.Zero);
         Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
         Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
@@ -58,11 +58,25 @@ public class PassiveReplayTests
         var trim = new SlopeTrim();
         double Sample(int i, double feedback = 0) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(i * 100),
             new Vec3(.005 * i, .2 * i, 0), 0, new Vec3(0,0,0), new Vec3(0,10 * direction,0),
-            100, 6, 2, feedback, 0, 0);
+            100, 6, 2, feedback, 0, 0, 0);
         for (int i = 0; i < 20; i++) Sample(i);
         Assert.That(Sample(20), Is.EqualTo(-direction * .15 * .82).Within(.001));
         for (int i = 21; i < 30; i++) Sample(i, -direction * .15);
         Assert.That(Sample(30, -direction * .15), Is.Zero);
+    }
+
+    [TestCase(1)]
+    [TestCase(-1)]
+    public void Tractor_motion_damps_the_command_in_pass_coordinates(int direction)
+    {
+        var trim = new SlopeTrim();
+        double Sample(int i, double heading) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(i * 100),
+            new Vec3(0, i * .2, 0), 0, new Vec3(0, 0, 0), new Vec3(0, direction * 10, 0),
+            100, 6, 2, 0, 0, 0, heading);
+        Assert.That(Sample(0, 0), Is.Zero);
+        Assert.That(Sample(1, .01), Is.EqualTo(-direction * 2 * Math.Sin(.01)).Within(1e-10));
+        Assert.That(Sample(2, double.NaN), Is.Zero);
+        Assert.That(Sample(3, 0), Is.Zero);
     }
 
     [TestCase(-1)]

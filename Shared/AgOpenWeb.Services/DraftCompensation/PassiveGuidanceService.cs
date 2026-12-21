@@ -165,7 +165,7 @@ public sealed class PassiveGuidanceService : IDisposable
                     double drawbar = Math.Atan2(hitch.Easting - toolPos.Easting, hitch.Northing - toolPos.Northing);
                     prediction = _draftGuidance.SimulatorTrim.Step(simulatedFix!.ReceivedUtc, toolPos, drawbar,
                         track.Points[0], track.Points[^1],
-                        tool.PassiveAggressiveness, tool.TrailingHitchLength, pos.Speed, feedback, error, rate);
+                        tool.PassiveAggressiveness, tool.TrailingHitchLength, pos.Speed, feedback, error, rate, headingRad);
                     draftOffset = Math.Clamp(draftOffset + prediction, -cap, cap);
                 }
             }

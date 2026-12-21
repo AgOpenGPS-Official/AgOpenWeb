@@ -108,9 +108,9 @@ public sealed class Journal
         if (PassiveRows.Count > 0)
         {
             sb.AppendLine("\n## Passive guidance course\n");
-            sb.AppendLine("Service-level simulation without hardware or UDP. Named motors use a steering and linkage model with a 4.5 m pure pursuit target. Other rows use first-order tractor response. Fixed pass, 6 m drawbar, 2 m/s, modeled tractor response. Distances in inches. Off and On are implement RMS during the challenge. Bias is the signed mean with Passive on, positive to the right. RMS goals are provisional. Peak includes entry and exit. Crossings use a half-inch deadband. Recovery requires staying within one inch through the finish for at least two seconds.\n");
-            sb.AppendLine("| Course | Off | On | Bias | Peak | Tractor peak | Crossings | Recovery (s) | RMS goal |");
-            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---|");
+            sb.AppendLine("Service-level simulation without hardware or UDP. Named motors use a steering and linkage model with a 4.5 m pure pursuit target. Other rows use first-order tractor response. Fixed pass, 6 m drawbar, 2 m/s, modeled tractor response. Distances in inches. Off and On are implement RMS during the challenge. Bias is the signed mean with Passive on, positive to the right. RMS goals are provisional. Peak includes entry and exit. Crossings use a half-inch deadband. Reversal measures from the side-load switch until the load ends. Release measures from load removal to the finish. Both require remaining within one inch through the end of that interval for at least two seconds.\n");
+            sb.AppendLine("| Course | Off | On | Bias | Peak | Tractor peak | Crossings | Reversal (s) | Release (s) | RMS goal |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|");
             foreach (string row in PassiveRows) sb.AppendLine(row);
         }
         foreach (var op in Drives.Select(d => d.Operator).Distinct())

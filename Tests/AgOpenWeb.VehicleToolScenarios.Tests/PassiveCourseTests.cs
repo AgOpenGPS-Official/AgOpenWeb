@@ -53,7 +53,7 @@ public class PassiveCourseTests
         var on = DriveRoute(route, true, tow, speed, response);
         var off = DriveRoute(route, false, tow, speed, response);
         Assert.That(on.Rms, Is.LessThan(off.Rms));
-        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3));
+        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3), on.ToString());
         Assert.That(on.Recovery, Is.Not.Null);
     }
 
@@ -78,7 +78,26 @@ public class PassiveCourseTests
         Assert.That(off.Tractor, Is.Zero);
         Assert.That(on.Tractor, Is.Positive);
         Assert.That(on.Rms, Is.LessThan(off.Rms));
+        Assert.That(on.Recovery, Is.Not.Null.And.LessThan(4.8));
+        Assert.That(on.ReversalRecovery, Is.Not.Null.And.LessThanOrEqualTo(8));
+        Assert.That(on.Peak, Is.LessThanOrEqualTo(6.5));
+        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3), on.ToString());
+
+        var mirrored = DriveRoute(route with { Drift = i => -route.Drift(i) }, true, motor: motor);
+        Assert.That(mirrored.ReversalRecovery, Is.EqualTo(on.ReversalRecovery));
+        Assert.That(mirrored.Rms, Is.EqualTo(on.Rms).Within(.001));
+    }
+
+    [TestCase(4, 3)]
+    [TestCase(9, 2)]
+    public void Hydraulic_steering_handles_other_drawbar_lengths(double tow, double speed)
+    {
+        var route = Routes.Single(r => r.Name == "Slope reversal");
+        var on = DriveRoute(route, true, tow, speed, motor: "danfoss");
+        var off = DriveRoute(route, false, tow, speed, motor: "danfoss");
+        Assert.That(on.ReversalRecovery, Is.Not.Null);
         Assert.That(on.Recovery, Is.Not.Null);
-        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3));
+        Assert.That(on.Rms, Is.LessThan(off.Rms));
+        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3), on.ToString());
     }
 }

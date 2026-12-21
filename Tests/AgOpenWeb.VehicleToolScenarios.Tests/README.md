@@ -210,3 +210,18 @@ PASSIVE-HUNTING flags more than three crossings of the half-inch deadband.
 Use `AGOPENWEB_SCENARIO_ONLY="Passive danfoss"` for one motor. These tests use
 the production passive service with a test steering law. They do not run the
 complete tractor guidance pipeline or claim field accuracy for any named motor.
+
+### Settling time
+
+The reversal job times two distinct events. At the midpoint of the applied load,
+the direction switches. **Reversal** is the time from that switch until the
+implement stays within one inch through the rest of the loaded pass. **Release**
+starts when the load is removed and runs until the implement stays inside that
+same band through the finish. Both require at least two seconds in the band.
+A zero means the implement stayed inside the band throughout the interval.
+A dash means the event did not occur. Unsettled means it did not meet the rule.
+
+For the reference reversal jobs, PASSIVE-RECOVERY flags over eight seconds
+after a switch or at least 4.8 seconds after release. The unit tests also check
+the opposite slope direction and extra hydraulic steering cases with 4 m and
+9 m drawbars. The thresholds apply to these repeatable simulations.

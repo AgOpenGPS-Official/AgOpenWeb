@@ -18,20 +18,20 @@ namespace AgOpenWeb.VehicleToolScenarios.Tests;
 internal static class PassiveCourse
 {
     private const double Dt = .1, Inch = .0254;
-    private const int Entry = 150, Exit = 750, Finish = 1150;
-    internal record Route(string Name, Func<int, double> Curvature, Func<int, double> Drift, bool Curve = false);
+    private const int Entry = 150, Exit = 750, Finish = 1150, Switch = (Entry + Exit) / 2;
+    internal record Route(string Name, Func<int, double> Curvature, Func<int, double> Drift, bool Curve = false, int? Reversal = null);
     internal static readonly Route[] Routes =
     {
         new("Straight", _ => 0, _ => 0),
         new("Left drift", _ => 0, _ => -.16),
         new("Right drift", _ => 0, _ => .16),
-        new("Slope reversal", _ => 0, i => i < 450 ? -.16 : .16),
+        new("Slope reversal", _ => 0, i => i < Switch ? -.16 : .16, Reversal: Switch),
         new("Left exit", _ => -1d/60, _ => 0, true),
         new("Right exit", _ => 1d/60, _ => 0, true),
         new("S bends", i => Sin((i-Entry)*2*PI/(Exit-Entry))/45, _ => 0, true)
     };
 
-    internal record Score(double Rms, double Bias, double Peak, double Tractor, int Crossings, double? Recovery);
+    internal record Score(double Rms, double Bias, double Peak, double Tractor, int Crossings, double? Recovery, double? ReversalRecovery = null);
 
     public static void Run(Journal journal, string? only)
     {
@@ -51,8 +51,10 @@ internal static class PassiveCourse
             var on = DriveRoute(route, true, motor: motor);
             int goal = route.Curve ? 2 : 1;
             string recovery = on.Recovery?.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "unsettled";
+            string reversal = route.Reversal == null ? "—" :
+                on.ReversalRecovery?.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "unsettled";
             journal.PassiveRows.Add(FormattableString.Invariant(
-                $"| {label} | {off.Rms:F2} | {on.Rms:F2} | {on.Bias:F2} | {on.Peak:F2} | {on.Tractor:F2} | {on.Crossings} | {recovery} | {goal} in {(on.Rms <= goal ? "met" : "missed")} |"));
+                $"| {label} | {off.Rms:F2} | {on.Rms:F2} | {on.Bias:F2} | {on.Peak:F2} | {on.Tractor:F2} | {on.Crossings} | {reversal} | {recovery} | {goal} in {(on.Rms <= goal ? "met" : "missed")} |"));
             if (off.Rms > .01 ? on.Rms >= off.Rms : on.Rms > .01)
                 journal.Add(new Finding("PASSIVE-TRACKING", Severity.Bug, "Passive failed to reduce drift or introduced an error on center."), label);
             // Guard the repeatable model independently of the provisional field accuracy goals.
@@ -61,6 +63,9 @@ internal static class PassiveCourse
                     "Reference course exceeded 1 inch RMS or 3 inches peak error."), label);
             if (motor != null && on.Crossings > 3)
                 journal.Add(new Finding("PASSIVE-HUNTING", Severity.Bug, "Over three half-inch crossings on an AB motor trial."), label);
+            if (route.Reversal != null && (on.ReversalRecovery is null or > 8 || on.Recovery >= 4.8))
+                journal.Add(new Finding("PASSIVE-RECOVERY", Severity.Bug,
+                    "Reversal took over 8 seconds or release took at least 4.8 seconds."), label);
             if (on.Recovery == null)
                 journal.Add(new Finding("PASSIVE-EXIT", Severity.Bug, "Implement did not settle after exit."), label);
         }
@@ -106,6 +111,7 @@ internal static class PassiveCourse
         track.NoPassOffset = true;
         double east = 0, north = -tow, offset = 0, sum = 0, squares = 0, peak = 0, tractor = 0;
         int side = 0, crossings = 0, lastOutside = Exit - 1;
+        int lastReversalError = route.Reversal.GetValueOrDefault() - 1;
         for (int i = 0; i < Finish; i++)
         {
             now = now.AddMilliseconds(100);
@@ -167,10 +173,14 @@ internal static class PassiveCourse
                 if (side != 0 && side != Sign(error)) crossings++;
                 side = Sign(error);
             }
+            if (route.Reversal is int change && i >= change && i < Exit && Abs(error) > 1) lastReversalError = i;
             if (i < Exit) { sum += error; squares += error*error; }
             else if (Abs(error) > 1) lastOutside = i;
         }
         return new Score(Sqrt(squares/(Exit-Entry)), sum/(Exit-Entry), peak, tractor, crossings,
-            Finish-1-lastOutside >= 20 ? (lastOutside+1-Exit)*Dt : null);
+            SettlingTime(Exit, Finish, lastOutside),
+            route.Reversal is int start ? SettlingTime(start, Exit, lastReversalError) : null);
     }
+    private static double? SettlingTime(int start, int end, int lastOutside) =>
+        end - 1 - lastOutside >= 20 ? (lastOutside + 1 - start) * Dt : null;
 }
