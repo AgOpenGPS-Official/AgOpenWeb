@@ -105,7 +105,7 @@ internal sealed class WebViewLauncher
         {
             try { await backend.StopAsync(); } catch { /* best effort */ }
             var msg = LauncherEntry.LogStartFailure(ex);
-            _window.Invoke(() => _window.LoadRawString(LauncherEntry.SplashHtml($"AgOpenWeb failed to start.\n\n{msg}")));
+            _window.Invoke(() => _window.LoadRawString(LauncherEntry.SplashHtml($"AgOpenWeb failed to start.\n\n{msg}", showLogo: false)));
             return;
         }
 

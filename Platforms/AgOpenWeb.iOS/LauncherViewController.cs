@@ -25,6 +25,7 @@ public sealed class LauncherViewController : UIViewController
 
     private WKWebView? _web;
     private UIView? _splash;
+    private UIView? _splashLogo;
     private UILabel? _splashText;
     private AgOpenWeb.RemoteWiring.WebBackend? _backend;
     private int _port;
@@ -105,6 +106,7 @@ public sealed class LauncherViewController : UIViewController
 
         _web = web;
         _splash = splash;
+        _splashLogo = logo;
         _splashText = splashText;
 
         _ = StartBackendThenNavigateAsync();
@@ -198,6 +200,10 @@ public sealed class LauncherViewController : UIViewController
     {
         if (_splash == null || _splashText == null) return;
         _splashText.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        // The reason without the logo: the stack is centred with nothing holding it on the screen, and the
+        // logo above a long reason pushed the text off it (StartupSplash). A hidden arranged view leaves
+        // the stack, so the text alone is centred.
+        if (_splashLogo != null) _splashLogo.Hidden = true;
         _splash.Hidden = false;
     }
 

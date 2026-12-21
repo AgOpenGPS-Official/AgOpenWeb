@@ -19,6 +19,9 @@ namespace AgOpenWeb.RemoteServer;
 /// icons, on a transparent background), read from this assembly, so the splash shows the logo the
 /// app's icon has. The desktop window shows <see cref="Html"/>; Android and iOS draw their own views with
 /// <see cref="Logo"/>, <see cref="LogoSize"/> and <see cref="LogoGap"/>.
+/// When the start fails every head shows the reason without the logo: the splash is centred with nothing
+/// holding it on the screen, and the logo, its gap and a long reason taller than the window (a small
+/// desktop window, a long exception message) cut off the text the operator has to read.
 /// Thread: none of its own; everything here is immutable once read, any thread may call it.
 /// </summary>
 public static class StartupSplash
@@ -57,10 +60,11 @@ public static class StartupSplash
     public static byte[]? Logo => _logo.Value;
 
     /// <summary>The splash as a page of its own (the desktop window, before the web UI is up): the logo
-    /// above <paramref name="text"/>, which is written as text, never as markup.</summary>
-    public static string Html(string text) =>
+    /// above <paramref name="text"/>, which is written as text, never as markup. With
+    /// <paramref name="showLogo"/> false the text alone (why the start failed: it must stay on the screen).</summary>
+    public static string Html(string text, bool showLogo = true) =>
         $"<!doctype html><html><head><meta charset=\"utf-8\"><style>{Css}</style></head>" +
-        $"<body>{_logoTag.Value}<p>{WebUtility.HtmlEncode(text)}</p></body></html>";
+        $"<body>{(showLogo ? _logoTag.Value : "")}<p>{WebUtility.HtmlEncode(text)}</p></body></html>";
 
     private static byte[]? ReadLogo()
     {

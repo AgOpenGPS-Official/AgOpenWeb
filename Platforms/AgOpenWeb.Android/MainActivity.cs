@@ -63,6 +63,7 @@ public class MainActivity : Activity
 
     private WebView? _web;
     private View? _splash;
+    private View? _splashLogo;
     private TextView? _splashText;
     private FrameLayout? _root;
     // Android's status and navigation bars shown by the operator (the full screen button, WebScreenBridge).
@@ -142,6 +143,7 @@ public class MainActivity : Activity
 
         _web = web;
         _splash = splash;
+        _splashLogo = logo;
         _splashText = splashText;
     }
 
@@ -314,6 +316,9 @@ public class MainActivity : Activity
     {
         if (_splash == null || _splashText == null) return;
         _splashText.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        // The reason without the logo: the splash is centred with nothing holding it on the screen, and
+        // the logo above a long reason pushed the text off it (StartupSplash).
+        if (_splashLogo != null) _splashLogo.Visibility = ViewStates.Gone;
         _splash.Visibility = ViewStates.Visible;
     }
 

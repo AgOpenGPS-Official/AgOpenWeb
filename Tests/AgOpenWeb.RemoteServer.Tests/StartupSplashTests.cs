@@ -69,9 +69,30 @@ public class StartupSplashTests
         Assert.That(text, Is.GreaterThan(img.Index), "the text under the logo");
         Assert.That(html, Does.Contain("background:#0b1020"), "on the page's dark blue, as before");
 
-        var failed = StartupSplash.Html("AgOpenWeb failed to start.\n\n<b>port 5174 in use</b>");
-        Assert.That(failed, Does.Contain("&lt;b&gt;port 5174 in use&lt;/b&gt;"), "the text is written as text, never markup");
-        Assert.That(failed, Does.Contain("<img src=\"data:image/png;base64,"), "a start that failed still shows the logo");
+        var escaped = StartupSplash.Html("<b>port 5174 in use</b>");
+        Assert.That(escaped, Does.Contain("&lt;b&gt;port 5174 in use&lt;/b&gt;"), "the text is written as text, never markup");
+    }
+
+    [Test]
+    public void A_start_that_failed_shows_its_reason_without_the_logo()
+    {
+        // The splash is centred with nothing holding it on the screen: the logo, its gap and a long reason
+        // taller than the window cut off the text the operator has to read (Chris's review of #1119).
+        Assert.That(StartupSplash.Html(StartupSplash.StartingText), Does.Contain("<img"), "starting: the logo");
+        var failed = StartupSplash.Html("AgOpenWeb failed to start.\n\nport 5174 in use", showLogo: false);
+        Assert.That(failed, Does.Not.Contain("<img"), "failed: no logo");
+        Assert.That(failed, Does.Contain("<p>AgOpenWeb failed to start.\n\nport 5174 in use</p>"), "the reason, alone");
+
+        var root = RepoRoot();
+        var desktop = File.ReadAllText(Path.Combine(root, "Platforms", "AgOpenWeb.Desktop", "Launcher", "WebViewLauncher.cs"));
+        Assert.That(desktop, Does.Contain("LauncherEntry.SplashHtml($\"AgOpenWeb failed to start.\\n\\n{msg}\", showLogo: false)"),
+            "the desktop window's page when the start failed");
+        var android = File.ReadAllText(Path.Combine(root, "Platforms", "AgOpenWeb.Android", "MainActivity.cs"));
+        Assert.That(ShowSplashError(android), Does.Contain("_splashLogo.Visibility = ViewStates.Gone"), "Android hides the logo");
+        var ios = File.ReadAllText(Path.Combine(root, "Platforms", "AgOpenWeb.iOS", "LauncherViewController.cs"));
+        Assert.That(ShowSplashError(ios), Does.Contain("_splashLogo.Hidden = true"), "iOS hides the logo");
+        foreach (var head in new[] { android, ios })
+            Assert.That(head, Does.Contain("_splashLogo = logo;"), "the logo the splash shows is the one hidden");
     }
 
     [Test]
@@ -79,7 +100,7 @@ public class StartupSplashTests
     {
         var root = RepoRoot();
         var desktop = File.ReadAllText(Path.Combine(root, "Platforms", "AgOpenWeb.Desktop", "Launcher", "LauncherEntry.cs"));
-        Assert.That(desktop, Does.Contain("SplashHtml(string text) => AgOpenWeb.RemoteServer.StartupSplash.Html(text)"),
+        Assert.That(desktop, Does.Contain("SplashHtml(string text, bool showLogo = true) => AgOpenWeb.RemoteServer.StartupSplash.Html(text, showLogo)"),
             "the desktop window's page");
 
         var android = File.ReadAllText(Path.Combine(root, "Platforms", "AgOpenWeb.Android", "MainActivity.cs"));
@@ -98,6 +119,16 @@ public class StartupSplashTests
 
         foreach (var head in new[] { android, ios })
             Assert.That(head, Does.Not.Contain("Text = \"Starting AgOpenWeb…\""), "the text alone, as before, is gone");
+    }
+
+    /// <summary>A head's <c>ShowSplashError</c> method, from its signature to the next member.</summary>
+    private static string ShowSplashError(string source)
+    {
+        int start = source.IndexOf("private void ShowSplashError(", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0), "the head has ShowSplashError");
+        int end = source.IndexOf("\n    }", start, StringComparison.Ordinal);
+        Assert.That(end, Is.GreaterThan(start), "its end");
+        return source.Substring(start, end - start);
     }
 
     private static (int Left, int Top, int Right, int Bottom) Opaque(SKBitmap image)

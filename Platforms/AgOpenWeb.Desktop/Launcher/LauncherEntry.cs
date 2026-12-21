@@ -88,6 +88,7 @@ internal static class LauncherEntry
     }
 
     /// <summary>The window's page until the web UI is up: the app's logo above the text, as on Android
-    /// and iOS (<see cref="AgOpenWeb.RemoteServer.StartupSplash"/>).</summary>
-    public static string SplashHtml(string text) => AgOpenWeb.RemoteServer.StartupSplash.Html(text);
+    /// and iOS (<see cref="AgOpenWeb.RemoteServer.StartupSplash"/>); a start that failed shows its reason
+    /// without the logo (<paramref name="showLogo"/> false), so the text stays on the screen.</summary>
+    public static string SplashHtml(string text, bool showLogo = true) => AgOpenWeb.RemoteServer.StartupSplash.Html(text, showLogo);
 }
