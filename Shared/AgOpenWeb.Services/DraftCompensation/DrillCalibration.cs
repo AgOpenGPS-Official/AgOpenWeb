@@ -7,8 +7,35 @@ namespace AgOpenWeb.Services.DraftCompensation;
 
 /// <summary>Opposing simulated disturbances on a settled AB pass. Time the tractor from the
 /// first Twol correction to 63% of that lateral step, excluding the feedback wait.</summary>
-internal sealed class DrillCalibration
+public sealed class DrillCalibration
 {
+    public static void Request(ConfigurationStore config, string command)
+    {
+        var sim = config.Simulator;
+        if (command == "off") sim.Preview = null;
+        else if (command == "calibrate" && sim.DrillReceiver != SimulatorConfig.ReceiverTest.Normal)
+            sim.Preview = new(0, 0, "Select Normal GPS first");
+        else if (command == "calibrate" && sim.Drill == null)
+            sim.Preview = new(-1, Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool),
+                "Waiting for straight pass", ToolConfig.ResponseSettings.Capture(config));
+    }
+
+    internal void QueueCompletion(ConfigurationStore config, Interfaces.IUiDispatcher? dispatcher,
+        Interfaces.IConfigurationService? profiles)
+    {
+        if (dispatcher == null || profiles == null ||
+            config.Simulator.Preview is not { Seconds: > 0, Baseline: { } baseline } completed) return;
+        dispatcher.Post(() =>
+        {
+            if (!ReferenceEquals(Interlocked.CompareExchange(ref config.Simulator.Preview, null, completed), completed)
+                || baseline != ToolConfig.ResponseSettings.Capture(config)
+                || completed.Rig != Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool)) return;
+            config.Tool.SimulatorCalibration = new(completed.Seconds, baseline,
+                completed.RightDriftSeconds, completed.LeftDriftSeconds);
+            profiles.SaveProfiles(config.ActiveVehicleProfileName, config.ActiveToolProfileName);
+        });
+    }
+
     private SimulatorConfig.PreviewSetting? _session;
     private double _settledAt = -1, _right;
     private double _start, _commandAt, _heading, _speed, _east, _north, _step, _initial;

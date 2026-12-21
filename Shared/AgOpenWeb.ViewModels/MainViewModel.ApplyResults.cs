@@ -289,15 +289,6 @@ public partial class MainViewModel
         State.Field.HeadlandProximityDistance = result.HeadlandProximityDistance;
         State.Field.HeadlandProximityWarning = result.HeadlandProximityWarning;
 
-        // Consume the completed simulator test once on the host loop, where profiles are saved.
-        if (ConfigStore.Simulator.Preview is { Seconds: > 0, Baseline: { } baseline } completed
-            && ReferenceEquals(System.Threading.Interlocked.CompareExchange(ref ConfigStore.Simulator.Preview,
-                null, completed), completed) && baseline == AgOpenWeb.Models.Configuration.ToolConfig.ResponseSettings.Capture(ConfigStore))
-        {
-            ConfigStore.Tool.SimulatorCalibration = new(completed.Seconds, baseline, completed.RightDriftSeconds, completed.LeftDriftSeconds);
-            _configurationService.SaveProfiles(ConfigStore.ActiveVehicleProfileName, ConfigStore.ActiveToolProfileName);
-        }
-
         // Contour and implement GPS diagnostics for the guidance HUD.
         State.Guidance.SetCycleDiagnostics(result.ContourAhead, result.ContourAheadM,
             result.ImplementCrossTrackError, result.ImplementGpsErrorValid, result.ImplementDualAttitudeUnavailable);

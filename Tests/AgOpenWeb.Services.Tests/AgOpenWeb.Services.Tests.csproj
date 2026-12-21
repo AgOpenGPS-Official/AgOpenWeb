@@ -46,4 +46,7 @@
     </None>
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="DraftCompensation/GlobeOffsets.csv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

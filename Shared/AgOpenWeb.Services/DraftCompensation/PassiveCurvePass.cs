@@ -20,8 +20,14 @@ internal static class PassiveCurvePass
 
     public static bool TryError(IReadOnlyList<Vec3> path, bool closed,
         double tractorE, double tractorN, double implementE, double implementN,
-        double separation, out double error)
+        double separation, out double error) =>
+        TryError(path, closed, tractorE, tractorN, implementE, implementN, separation, out error, out _);
+
+    public static bool TryError(IReadOnlyList<Vec3> path, bool closed,
+        double tractorE, double tractorN, double implementE, double implementN,
+        double separation, out double error, out int tractorSegment)
     {
+        tractorSegment = -1;
         error = 0;
         if (path.Count < 3) return false;
 
@@ -37,7 +43,11 @@ internal static class PassiveCurvePass
             if (!double.IsFinite(span)) return false;
             if (span < 1e-6) continue;
             var tp = Project(a, dx / span, dy / span, span, length, tractorE, tractorN);
-            if (tp.Distance < tractor.Distance) tractor = tp;
+            if (tp.Distance < tractor.Distance)
+            {
+                tractor = tp;
+                tractorSegment = i;
+            }
             var ip = Project(a, dx / span, dy / span, span, length, implementE, implementN);
             if (ip.Distance < implement.Distance) implement = ip;
             length += span;

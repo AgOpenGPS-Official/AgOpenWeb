@@ -6,6 +6,14 @@ Experimental passive implement draft correction for AgOpenWeb. This document des
 the current branch implementation, its GPS connection, settings, operating gates, tests, and
 known limits.
 
+## Guidance diagnostics and simulator checks
+
+Open **Tool Configuration → Passive → Guidance diagnostics** to inspect the tractor and implement errors, Twol feedback, curve prediction, final tractor offset, GPS age, roll and processing time. The final offset includes any damping and limits. It changes the tractor target while the pass stays fixed.
+
+With the simulator disconnected from steering hardware, open **Drill → Simulated GPS**. Select a normal fix, up to 2 cm of lateral noise, a 300 ms delay, or signal loss. The receiver selection is locked during calibration. Loss disengages Passive. Restore Normal and tap the T wheel to engage again. These controls affect the simulated observation only.
+
+`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and schedules profile saves outside the GPS loop. `PassiveReplayTests` compares the resulting tractor offsets to 720 values from the Globe build.
+
 ## Fork Extras
 
 Open **File / Application Menu → Fork Extras**. The Passive Guidance switch

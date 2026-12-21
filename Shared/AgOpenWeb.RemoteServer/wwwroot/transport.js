@@ -182,13 +182,17 @@ window.RemoteTransport = {
           const implementGpsErrorValid = !!u8();
           const implementDualAttitudeUnavailable = !!u8();
           const implementPositionAvailable = o < dv.byteLength && !!u8();
+          const passiveData = dv.byteLength - o >= 25 ? {
+            feedback: f32(), prediction: f32(), target: f32(), age: f32(),
+            roll: f32(), ms: f32(), receiver: u8()
+          } : null;
           handlers.onTick && handlers.onTick({
             sceneVersion, pose, fix, sections, crossTrackError, guidanceActive, lineLabel,
             activeTrackName: atn.length ? atn : null, tool, op, roll, tools,
             headlandDist, headlandWarn, steerAngleError,
             chartSetSteer, chartActualSteer, chartPwm, chartImuHeading,
             hitchE, hitchN, vehicleSteerAngle, hostMs, goal, chartGpsHeading,
-            implementCrossTrackError, implementGpsErrorValid, implementDualAttitudeUnavailable, implementPositionAvailable,
+            implementCrossTrackError, implementGpsErrorValid, implementDualAttitudeUnavailable, implementPositionAvailable, passiveData,
           });
           break;
         }

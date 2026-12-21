@@ -24,6 +24,7 @@ public interface IGpsPipelineService
     event Action<GpsCycleResult>? CycleCompleted;
 
     bool HasImplementPosition => false;
+    DraftCompensation.PassiveDiagnostics PassiveDiagnostics => default;
 
     /// <summary>
     /// Start listening for GPS data and processing cycles.

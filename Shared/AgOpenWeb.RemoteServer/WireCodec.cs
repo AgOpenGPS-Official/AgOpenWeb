@@ -714,6 +714,13 @@ public static class WireCodec
         w.Write((byte)(t.ImplementGpsErrorValid ? 1 : 0));
         w.Write((byte)(t.ImplementDualAttitudeUnavailable ? 1 : 0));
         w.Write((byte)(t.ImplementPositionAvailable ? 1 : 0));
+        w.Write((float)t.Passive.Feedback);
+        w.Write((float)t.Passive.Prediction);
+        w.Write((float)t.Passive.Target);
+        w.Write((float)t.Passive.AgeMs);
+        w.Write((float)(t.Passive.Roll ?? double.NaN));
+        w.Write((float)t.Passive.ElapsedMs);
+        w.Write((byte)t.ReceiverTest);
         return ms.ToArray();
     }
 

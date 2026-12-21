@@ -402,3 +402,6 @@ body:has(#onscreenbtns .osb-row:not([hidden])) #drill-lab {
   background:rgba(var(--ov),.1); border:1px solid var(--border); border-radius:8px; cursor:pointer; touch-action:manipulation; }
 .drill-gain button:disabled, #preview-cal:disabled { opacity:.5; }
 #rn-passive { touch-action:none; -webkit-touch-callout:none; }
+#passive-diagnostics summary, #drill-receiver summary { cursor:pointer; padding:10px 0; font-weight:600; }
+#passive-diagnostics output { text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#drill-receiver [aria-pressed=true] { background:#087b60; outline:1px solid #5fdbad; }

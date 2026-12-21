@@ -162,7 +162,23 @@ calibrationBtn.onclick = () => {
 const passiveGains = [...document.querySelectorAll('.drill-gain')].map(el => ({
   out:el.querySelector('output'), buttons:el.querySelectorAll('button')
 }));
+const diagnosticPanel = document.getElementById('passive-diagnostics');
+const diagnosticValues = diagnosticPanel.querySelectorAll('output');
+let lastPassiveTick;
 function renderPassiveControls() {
+  if (diagnosticPanel.open && tick?.passiveData && tick !== lastPassiveTick) {
+    lastPassiveTick = tick;
+    const d = tick.passiveData;
+    const values = [
+      tick.guidanceActive ? drillErrorText(tick.crossTrackError) : '—',
+      tick.implementGpsErrorValid ? drillErrorText(tick.implementCrossTrackError) : '—',
+      drillErrorText(d.feedback), drillErrorText(d.prediction), drillErrorText(d.target),
+      d.age >= 0 ? Math.round(d.age) + ' ms' : '—',
+      Number.isFinite(d.roll) ? d.roll.toFixed(2) + '°' : '—',
+      d.ms.toFixed(3) + ' ms', config?.tool?.previewStatus || '—'
+    ];
+    diagnosticValues.forEach((out,i) => { if (out.value !== values[i]) out.value = values[i]; });
+  }
   const t = config?.tool;
   if (!t) return;
   const popup = document.getElementById('gain-popup');

@@ -11,7 +11,7 @@ namespace AgOpenWeb.WebClientScenarios.Tests;
 /// beside it. The run fails only when the harness itself breaks; findings are in the report.
 /// </summary>
 [TestFixture, Category("Scenario"), NonParallelizable]
-public class WebClientScenarioTests
+public partial class WebClientScenarioTests
 {
     [Test]
     [CancelAfter(3_300_000)]

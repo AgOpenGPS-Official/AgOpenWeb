@@ -22,13 +22,17 @@ internal static class CurvePreview
         -Math.Clamp(rate * .6, -.02, .02) * Math.Clamp(2 - Math.Abs(error) / .05, 0, 1);
 
     public static double Offset(IReadOnlyList<Vec3> path, bool closed, double east, double north,
-        double heading, double speed, double lookAhead, double response, double tow, double hitch, double behind)
+        double heading, double speed, double lookAhead, double response, double tow, double hitch, double behind,
+        int projectedSegment = -1)
     {
         if (path.Count < 3 || tow < .5 || speed < .7 || response < 0) return 0;
         int count = closed ? path.Count : path.Count - 1;
         int nearest = -1;
         double best = double.PositiveInfinity, along = 0, dot = 0;
-        for (int i = 0; i < count; i++)
+        // Reuse only a projection from this same fix. Repeated fixes require a fresh search.
+        bool known = projectedSegment >= 0 && projectedSegment < count;
+        int end = known ? projectedSegment + 1 : count;
+        for (int i = known ? projectedSegment : 0; i < end; i++)
         {
             var a = path[i];
             var b = path[(i+1)%path.Count];

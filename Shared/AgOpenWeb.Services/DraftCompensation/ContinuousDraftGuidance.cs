@@ -23,6 +23,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
     private double _lineOffsetContext, _foreAftContext, _rightContext, _limitContext, _heightContext;
 
     /// <summary>Latest implement distance from the selected pass, in metres (+ right).</summary>
+    internal int ProjectedSegment { get; private set; } = -1;
     internal double FilteredError => _controller.FilteredErrorMeters;
     internal double ErrorRate => _controller.ErrorRateMetersPerSecond;
     public double ImplementCrossTrackErrorMeters { get; private set; }
@@ -70,6 +71,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
 
     // A position can be displayed while stationary, without RTK or usable attitude.
     // Sample at broadcast time so the marker expires even if tractor fixes stop.
+    internal ImplementGpsFix? LiveFix => _receiver.LatestFix;
     public bool HasFreshPosition => _receiver.LatestFix is { FixQuality: >= 1 and <= 5 } fix
         && (_utcNow() - fix.ReceivedUtc).TotalSeconds is >= -.2 and <= 1.25;
 
@@ -151,6 +153,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 _contextReady = true;
             }
 
+            ProjectedSegment = -1;
             if (fix!.ReceivedUtc <= _lastFixProcessedUtc) return _controller.OffsetMeters;
 
             double workEast, workNorth;
@@ -183,9 +186,10 @@ public sealed class ContinuousDraftGuidance : IDisposable
             }
 
             double signedError;
+            int segment = -1;
             bool projected = isCurve
                 ? PassiveCurvePass.TryError(nominalCurve!, track.IsClosed, tractorEasting, tractorNorthing,
-                    workEast, workNorth, distanceToTractor, out signedError)
+                    workEast, workNorth, distanceToTractor, out signedError, out segment)
                 : TryGetSignedTrackError(track, workEast, workNorth, out signedError);
             if (!projected)
             {
@@ -193,6 +197,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
                 return 0;
             }
 
+            ProjectedSegment = segment;
             double targetError = isCurve ? signedError : signedError - selectedLineOffset;
             if (!double.IsFinite(targetError))
             {
@@ -243,6 +248,7 @@ public sealed class ContinuousDraftGuidance : IDisposable
 
     private void ResetCore()
     {
+        ProjectedSegment = -1;
         _controller.Reset();
         ImplementCrossTrackErrorMeters = 0;
         HasValidImplementError = false;

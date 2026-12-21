@@ -116,7 +116,7 @@ public static partial class RemoteServerWiring
                                 server.ResendConfig();
                                 return;
                             }
-                            if (cmd is "sim.preview" or "sim.drill" && !prefs.PassiveAvailable(PassiveExtra.Simulator)) return;
+                            if (cmd is "sim.preview" or "sim.drill" or "sim.receiver" && !prefs.PassiveAvailable(PassiveExtra.Simulator)) return;
                             if (cmd == "config.set" && arg.Split(':')[0] is "tool.continuousDraftEnabled" or
                                 "tool.curveCompensation" or "tool.passiveAggressiveness" or "tool.allowPandaTilt" or
                                 "tool.implementGpsAntennaForeAft" or "tool.implementGpsAntennaRight" or
@@ -150,16 +150,23 @@ public static partial class RemoteServerWiring
                                     vm.IsSimulatorPanelVisible = ps.State.SimulatorPanelVisible;
                                     return;
                                 }
+                                case "sim.receiver":
+                                {
+                                    if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering ||
+                                        extrasStore.Simulator.Preview is { Seconds: < 0 }) return;
+                                    if (Enum.TryParse<AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest>(arg, out var mode)
+                                        && Enum.IsDefined(mode))
+                                    {
+                                        extrasStore.Simulator.DrillReceiver = mode;
+                                        if (mode == AgOpenWeb.Models.Configuration.SimulatorConfig.ReceiverTest.Lost)
+                                            extrasStore.Tool.ContinuousDraftEnabled = false;
+                                    }
+                                    return;
+                                }
                                 case "sim.preview":
                                 {
                                     if (!vm.IsSimulatorEnabled || vm.IsSimulatorDrivingSteering) return;
-                                    var store = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
-                                    int rig = AgOpenWeb.Models.Tool.RigGeometry.Stamp(store.Vehicle, store.Tool);
-                                    var sim = store.Simulator;
-                                    if (arg == "off") sim.Preview = null;
-                                    else if (arg == "calibrate" && sim.Drill == null)
-                                        sim.Preview = new(-1, rig, "Waiting for straight pass",
-                                            AgOpenWeb.Models.Configuration.ToolConfig.ResponseSettings.Capture(store));
+                                    AgOpenWeb.Services.DraftCompensation.DrillCalibration.Request(extrasStore, arg);
                                     return;
                                 }
                                 case "sim.drill":
@@ -1105,6 +1112,7 @@ public static partial class RemoteServerWiring
                     var gpsSvc = services.GetRequiredService<AgOpenWeb.Services.Interfaces.IGpsService>();
                     var steerForLabel = services.GetRequiredService<AgOpenWeb.Services.Interfaces.IAutoSteerService>();
                     var implementPipeline = services.GetRequiredService<IGpsPipelineService>();
+                    server.PassiveDiagnosticsProvider = () => implementPipeline.PassiveDiagnostics;
                     server.ImplementPositionProvider = () => implementPipeline.HasImplementPosition;
                     server.GpsSourceProvider = () =>
                     {

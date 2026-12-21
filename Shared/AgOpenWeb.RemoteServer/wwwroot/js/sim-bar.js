@@ -88,12 +88,20 @@ document.getElementById('drill-apply').onclick = () => {
   transport.send('sim.drill|' + drillInputs.map(i=>i.value).join(','));
   drillSamples = [];
 };
+const rxTests = [...drillLab.querySelectorAll('[data-rx]')];
+for (const b of rxTests) b.onclick = () => {
+  if (iHoldControl) transport.send('sim.receiver|' + b.dataset.rx);
+};
 function renderDrillLab() {
   const available = passiveExtra('Simulator') && statusBar?.simEnabled && statusBar.simPanelVisible !== false;
   drillOpen.hidden = !available;
   if (!available) { drillLab.hidden = true; drillSamples = []; return; }
   const now = performance.now();
   if (drillLab.hidden || now - drillLast < 200) return;
+  for (const b of rxTests) {
+    b.setAttribute('aria-pressed', String(Number(b.dataset.rx) === tick?.passiveData?.receiver));
+    b.disabled = !iHoldControl || config?.tool?.previewSeconds < 0;
+  }
   drillLast = now;
   const [bias,wave,period,lag] = activeDrill();
   document.getElementById('drill-apply').disabled = !iHoldControl || !config?.tool?.drill;

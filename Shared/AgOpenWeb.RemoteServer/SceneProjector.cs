@@ -62,6 +62,7 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<(double Gps, double Imu)>? HeadingChartProvider { get; set; }
     // GPS source (#157): the incoming sentence ("PANDA"/"PAOGI"/"SIM", "" before any fix)
     // and whether Dual GPS is on without a dual-antenna heading. Host-supplied.
+    public System.Func<AgOpenWeb.Services.DraftCompensation.PassiveDiagnostics>? PassiveDiagnosticsProvider { get; set; }
     public System.Func<bool>? ImplementPositionProvider { get; set; }
     public System.Func<(string Sentence, bool DualHeadingMissing)>? GpsSourceProvider { get; set; }
     // ISOBUS task controller heartbeat (#312). Host-supplied; null while none is heard.
@@ -445,7 +446,9 @@ public sealed class SceneProjector : System.IDisposable
             _state.Guidance.ImplementCrossTrackError,
             _state.Guidance.ImplementGpsErrorValid,
             _state.Guidance.ImplementDualAttitudeUnavailable,
-            _state.Simulator.IsEnabled ? _tool.HasPosition : ImplementPositionProvider?.Invoke() == true);
+            _state.Simulator.IsEnabled ? _tool.HasPosition && _config.Simulator.DrillReceiver != SimulatorConfig.ReceiverTest.Lost
+                : ImplementPositionProvider?.Invoke() == true,
+            PassiveDiagnosticsProvider?.Invoke() ?? default, (int)_config.Simulator.DrillReceiver);
     }
 
     // Top status-bar readouts (Phase 1). All state-projected: fix/age/sats from

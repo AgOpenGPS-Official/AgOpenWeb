@@ -520,6 +520,19 @@
         <div id="drill-status" role="status">Not calibrated</div>
         <div class="cfg-note" id="drill-help"></div>
         <div class="cfg-note"><span class="extra-sim">Calibration is simulator only. </span>Hold the T wheel to adjust aggressiveness while driving.</div>
+        <details id="passive-diagnostics"><summary>Guidance diagnostics</summary>
+          <div class="cfg-grid">
+            <span>Tractor error</span><output></output>
+            <span>Implement error</span><output></output>
+            <span>Twol correction</span><output></output>
+            <span>Curve correction</span><output></output>
+            <span>Requested offset</span><output></output>
+            <span>GPS age</span><output></output>
+            <span>Implement roll</span><output></output>
+            <span>Processing time</span><output></output>
+            <span>Calibration</span><output></output>
+          </div>
+        </details>
         <details id="passive-mount"><summary>Antenna and correction limits</summary>
         <div class="cfg-grid">
           <label>GPS antenna fore (+) / aft (−) (<span class="u" data-unit="draft"></span>)</label><input class="cfg-num" data-unit="draft" data-key="tool.implementGpsAntennaForeAft" type="number" step="0.1">
@@ -1779,6 +1792,10 @@
       <label>Variation ±<input type="range" min="0" max="100" value="0"><output></output></label>
       <label>Cycle length<input type="range" min="10" max="500" step="5" value="80"><output></output></label>
       <label>Response<input type="range" min="0" max="20" step=".5" value="0"><output></output></label>
+      <details id="drill-receiver"><summary>Simulated GPS</summary>
+        <div class="drill-presets"><button data-rx="0">Normal</button><button data-rx="1">±2 cm</button><button data-rx="2">300 ms</button><button data-rx="3">Lost</button></div>
+        <small>After signal loss, select Normal and tap T to re-engage.</small>
+      </details>
       <div id="drill-current"></div>
       <button id="drill-apply">Apply drift</button> <button id="drill-clear">Clear graph</button>
 

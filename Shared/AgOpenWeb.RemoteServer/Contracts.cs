@@ -209,7 +209,8 @@ public record TickDto(
     double ContourAheadM,
     double ImplementCrossTrackError,
     bool ImplementGpsErrorValid,
-    bool ImplementDualAttitudeUnavailable, bool ImplementPositionAvailable = false);
+    bool ImplementDualAttitudeUnavailable, bool ImplementPositionAvailable = false,
+    AgOpenWeb.Services.DraftCompensation.PassiveDiagnostics Passive = default, int ReceiverTest = 0);
 
 /// <summary>Top status-bar readouts (Phase 1), sent at a low rate. GPS fix quality
 /// + correction age + sat count; the units preference (so the client formats speed

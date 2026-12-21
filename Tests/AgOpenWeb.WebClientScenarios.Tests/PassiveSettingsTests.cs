@@ -4,8 +4,7 @@
 
 namespace AgOpenWeb.WebClientScenarios.Tests;
 
-[TestFixture, NonParallelizable]
-public sealed class PassiveSettingsTests
+public partial class WebClientScenarioTests
 {
     [Test]
     public async Task Passive_settings_round_trip_in_browser_and_show_inches_or_centimeters()
@@ -58,6 +57,15 @@ public sealed class PassiveSettingsTests
             Assert.That(await rig.ReadAsync(() => rig.Store.Tool.ContinuousDraftEnabled), Is.False);
             await wheel.TapAsync();
             Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
+            await page.Locator("#drill-open").TapAsync();
+            await page.Locator("#drill-receiver summary").TapAsync();
+            await page.Locator("[data-rx='3']").TapAsync();
+            Assert.That(await screen.WaitForAsync("tick.passiveData?.receiver === 3 && !showImplementGlobe() && !config.tool.continuousDraftEnabled", 5000), Is.True);
+            await page.Locator("[data-rx='0']").TapAsync();
+            Assert.That(await screen.WaitForAsync("tick.passiveData?.receiver === 0 && showImplementGlobe() && !config.tool.continuousDraftEnabled", 5000), Is.True);
+            await page.Locator("#drill-close").TapAsync();
+            await wheel.TapAsync();
+            Assert.That(await screen.WaitForAsync("config.tool.continuousDraftEnabled", 5000), Is.True);
             await page.Locator("#ln-filemenu").TapAsync();
             await page.Locator("#fm-extras").TapAsync();
             await page.Locator("#extra-expand").TapAsync();
@@ -98,6 +106,9 @@ public sealed class PassiveSettingsTests
             await page.Locator("#tcs-passive button[data-key='tool.curveCompensation']").TapAsync();
             Assert.That(await screen.WaitForAsync("config.tool.curveCompensation === true", 5000), Is.True);
             Assert.That(await page.Locator("#preview-cal").TextContentAsync(), Is.EqualTo("Calibrate Implement"));
+            await page.Locator("#passive-diagnostics summary").TapAsync();
+            Assert.That(await screen.WaitForAsync("document.querySelectorAll('#passive-diagnostics output')[7].value.endsWith(' ms')", 5000), Is.True);
+            await page.Locator("#passive-diagnostics summary").TapAsync();
             await page.Locator("#passive-mount summary").TapAsync();
             var imu = page.Locator("#tcs-passive button[data-key='tool.allowPandaTilt']");
             Assert.That(await imu.TextContentAsync(), Is.EqualTo("Off"));
