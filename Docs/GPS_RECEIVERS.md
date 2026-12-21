@@ -11,33 +11,39 @@ bridge: the AiO board (building `$PANDA` / `$PAOGI`, or in passthrough), a Teens
 doing nothing but serial-to-UDP, or the HAT daemon. The app side is the same for all of
 them.
 
-The tractor-GPS app listens on three UDP ports:
+The first three ports carry tractor GPS. The optional fourth port carries implement GPS.
 
 | Port | Use |
 |---|---|
 | 9999 | The module port: everything an AiO board sends, and a receiver with its own network port |
 | 2211 | GPS1 (Ace's convention), for a bridge that keeps two receivers apart |
 | 2222 | GPS2 |
-
 | 9990 | Implement GPS only, for passive implement guidance |
 
-Passive implement guidance has a separate UDP listener on **9990**. Send the implement
-receiver's AiO-style `$PANDA` or `$PAOGI` stream, UM982/Bynav `$KSXT`, or standard
-`$GGA`/`$GNS` + `$VTG` + `$HPR` set to that port. Tractor GPS ports (9999/2211/2222) are
-always tractor GPS, regardless of sentence type. This separate-port arrangement follows the
-approach Renato used in [renatorgr/AgOpenWeb PR 484](https://github.com/renatorgr/AgOpenWeb/pull/484);
-the receiver and routing code here are independently implemented. UM981 `INSPVAX` is not
-currently supported by the implement receiver.
-
-
-The passive receiver uses a recent RTK-fixed fix (quality 4) and the receiver's heading.
-`$PAOGI`, `$KSXT`, and standard `$GGA` + `$VTG` + `$HPR` supply dual-antenna heading and
-roll. `$PANDA` supplies IMU heading and can be used when tilt correction is disabled; it
-cannot be used for nonzero antenna-height tilt correction. The extra lever-arm settings
-should be zeroed or measured from the antenna to the implement's working point. Confirm
-heading direction and roll sign before field use.
-
 The System Data card (Network IO → GPS → More) names the source as `address · port`.
+
+### Implement GPS
+
+[Enable Passive](PASSIVE_GUIDANCE_README.md#enable-passive-guidance) to open UDP **9990**.
+The host separates tractor and implement by port. A second receiver on 2222 still
+supplies tractor data. Keep GPS input separate from [RTCM corrections for both
+receivers](PASSIVE_GUIDANCE_README.md#rtk-corrections-for-both-receivers).
+
+| Implement source | What to check |
+|---|---|
+| Single antenna and IMU, `$PANDA` | For nonzero antenna height, explicitly enable calibrated PANDA tilt after verifying true heading, roll sign and loss reporting. |
+| Dual AiO, `$PAOGI` | Require `D1` with valid heading and roll. An older sentence without the flag cannot engage correction. |
+| UM982 or Bynav, `$KSXT` | Check heading quality. Roll requires fixed heading. |
+| Standard UM982 | Supply `$GGA` or `$GNS`, plus `$VTG` and `$HPR`. An incomplete set cannot refresh the position. |
+
+The implement decoder does not accept UM981 `INSPVAX`. Check the
+[full sentence and freshness requirements](PASSIVE_GUIDANCE_README.md#gps-connection)
+and [measure antenna offsets from the working center](PASSIVE_GUIDANCE_README.md#measuring-offsets).
+
+**Data quality** lists implement arrival gaps, rate, timestamps and rejected sentences
+separately from tractor GPS. Both use the configured GPS update rate. If only the
+implement rate warns, compare its actual output frequency with that setting.
+Live receiver checks are idle during simulation.
 
 ### Bridge contract
 

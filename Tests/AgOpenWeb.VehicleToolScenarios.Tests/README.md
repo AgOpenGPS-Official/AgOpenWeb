@@ -167,7 +167,11 @@ straight; the headland turn is driven by hand.
 
 ## Passive guidance course
 
-The careful operator includes seven deterministic service-level jobs. Run the course and its unit tests from the repository root with .NET 10 and Bash.
+The careful operator includes deterministic service-level jobs. Use the
+[harness host](../../Tools/harness-runner/README.md) with UDP 9999 and 8888 free.
+Keep the port guard in place. For a focused course check on that host, run from
+the repository root with .NET 10 and Bash. For local development use the
+[service tests](../../Docs/TESTING.md#passive-guidance-checks).
 
 ```sh
 AGOPENWEB_SCENARIO_OPERATOR=careful AGOPENWEB_SCENARIO_ONLY=Passive \

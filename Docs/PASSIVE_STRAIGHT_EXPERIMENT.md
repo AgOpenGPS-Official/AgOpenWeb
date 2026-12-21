@@ -1,5 +1,9 @@
 # Experimental Passive guidance on straight and curved passes
 
+> **Historical experiment.** For current receiver requirements, T-wheel operation and
+> recovery after signal loss, use the [Passive guidance guide](PASSIVE_GUIDANCE_README.md).
+> Earlier tuning and test results below describe the experimental build.
+
 Use **Tool Config → Passive** in the web UI. Continuous correction is off by default.
 It requires engaged autosteer, forward travel on a supported pass, and a recent implement
 RTK-fixed fix (UDP 9990). Supported inputs are AiO `$PANDA`/`$PAOGI` and UM982/Bynav

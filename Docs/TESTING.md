@@ -2,7 +2,7 @@
 
 Comprehensive guide to the AgOpenWeb test suite: what exists, how to run it, how to write new tests, and when tests are required.
 
-**Last Updated:** April 2026
+**Original test inventory:** April 2026. See [Passive guidance checks](#passive-guidance-checks) for the fork-specific test round.
 
 ---
 
@@ -24,10 +24,53 @@ dotnet test Tests/AgOpenWeb.Services.Tests/ --filter "TrackGuidanceServiceTests"
 dotnet test Tests/AgOpenWeb.Services.Tests/ --filter "PurePursuit_VehicleLeftOfLine_SteersRight"
 ```
 
-**Current counts:** 72 model + 150 service + 95 UI = 317 tests
-**Coverage:** ~6% models, ~20% services (critical paths covered, large gaps elsewhere)
+**April 2026 counts:** 72 model + 150 service + 95 UI = 317 tests
+**April 2026 coverage:** ~6% models, ~20% services (critical paths covered, large gaps elsewhere)
 
 ---
+
+## Passive guidance checks
+
+Run these from the repository root with .NET 10. Use Debug for the service suite
+because it includes a Debug-only host-thread assertion. Run the Release work budgets
+separately. Avoid running concurrent builds during the steering loop timing test.
+
+```bash
+dotnet test Tests/AgOpenWeb.Services.Tests --filter 'TestCategory!=HotPath&TestCategory!=Corpus'
+dotnet test Tests/AgOpenWeb.Models.Tests
+dotnet test Tests/AgOpenWeb.ViewModels.Tests
+dotnet test Tests/AgOpenWeb.RemoteServer.Tests
+dotnet test Tests/AgOpenWeb.Services.Tests -c Release --filter 'TestCategory=HotPath'
+dotnet run --project Tools/settings-readers -- --check
+```
+
+| Question | Tests to inspect |
+|---|---|
+| Does the master switch isolate saved Passive settings? | `DisabledPassiveTests` compares two drives on the same build with the feature disabled. |
+| Does antenna placement change the calculated working center? | `PassiveOffsetTests` covers AB lines, arcs, both directions and left or right drift. |
+| Can a receiver fault re-arm correction? | `ImplementGpsUdpReceiverTests`, `PassiveHostTests` and `DataQualityTests` cover interruption, delayed results and receiver warnings. |
+| Can one tractor overwrite another's calibration? | `CalibrationProfileTests` covers pair selection, migration, recovery, rename and deletion. |
+
+### Local comparison at [2fd29d44](https://github.com/D-T25/AgOpenWeb/commit/2fd29d44)
+
+The local round recorded 1,055 model, 3,242 service, 1,284 ViewModel, 134 remote
+server and 29 GPS/control budget passes. Eight service tests were skipped. The
+steering loop rate fell below the minimum during concurrent jobs and passed three
+isolated reruns. No performance budget was raised.
+
+A separate one-off comparison ran the same synchronous GPS drive against
+[official develop at 14593ffe](https://github.com/AgOpenGPS-Official/AgOpenWeb/commit/14593ffe31d11862e852fff6d33f8d8108f63c8f)
+and this fork with Passive disabled. All 3,000 guided fixes matched byte for byte
+for the recorded fields. Six northbound runs covered AB and curved tracks with a
+trailing tool offset 6 inches left, centered or 6 inches right. The comparison recorded
+tractor and implement pose, section states, steering, engagement, pass selection,
+cross-track error, goal points and displayed track coordinates. The checked-in test
+compares retained settings against clean settings within one checkout.
+
+The [vehicle and tool course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course)
+and host-loop budgets require the harness host. The local round did not run them
+because UDP 9999 was occupied. A full [contribution gate round](../Plans/CONTRIBUTION_GATE_PLAN.md)
+still requires all harnesses and a comparison against the current upstream base.
 
 ## Test Projects
 

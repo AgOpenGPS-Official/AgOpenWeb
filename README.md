@@ -72,18 +72,20 @@ WebKitGTK on Linux).
 
 ## Experimental passive implement guidance
 
-This branch includes passive implement draft correction for straight AB and supported
-saved curved passes. Implement GPS has a separate UDP 9990 listener. Set the
-drill-side AiO to **Module role → Implement**; Renato's v4.5 Teensy firmware sends its GPS
-stream there. The tractor GPS ports remain dedicated to tractor guidance. This follows the
-separate-port approach in [Renato's PR 484](https://github.com/renatorgr/AgOpenWeb/pull/484).
-For two RTK receivers on that network, enable **Network IO → Broadcast corrections** so both
-receivers get RTCM. The feature is off by default and has not been validated on a tractor or
-drill.
+This fork can steer the tractor to keep a trailing implement on a straight AB pass or
+supported saved curve. The feature is off by default. Start with the
+[setup guide](Docs/PASSIVE_GUIDANCE_README.md#quick-start) and the
+[T wheel controls](Docs/INTERFACE_GUIDE.md#passive-guidance-controls).
 
-See [the passive guidance README](Docs/PASSIVE_GUIDANCE_README.md) for GPS setup, settings,
-operating gates, tests, known limits, and licensing notes. For receiver-specific setup, see
-[GPS_RECEIVERS.md](Docs/GPS_RECEIVERS.md).
+Keep tractor GPS on its usual port. Send implement GPS to UDP **9990** and check
+[receiver requirements](Docs/GPS_RECEIVERS.md#implement-gps). A dual AiO sending
+`$PAOGI` needs the attitude validity flag. Routing packets to the right port alone
+does not establish a usable heading.
+
+Live correction uses Twol feedback. Predictive compensation and two-sided calibration
+are simulator-only. Field validation is pending. See the
+[GPS cycle](Docs/ARCHITECTURE.md#passive-implement-guidance) and
+[test coverage](Docs/TESTING.md#passive-guidance-checks).
 
 ## Building from source
 

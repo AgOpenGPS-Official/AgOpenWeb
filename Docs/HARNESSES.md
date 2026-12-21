@@ -2,6 +2,11 @@
 
 The eleven `*Scenarios.Tests` projects, how to run them and the budgets CI holds. Each harness's own `README.md` has the detail. The short version is in `CLAUDE.md`.
 
+For passive implement guidance, see the [Vehicle & Tool passive course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course)
+and [local regression checks](TESTING.md#passive-guidance-checks). The paired course
+compares correction on and off within one build. A contribution round compares the
+candidate build with upstream across all harnesses.
+
 ## The harnesses
 
 - `AgOpenWeb.VehicleToolScenarios.Tests` - Vehicle & Tool scenarios: a simulated machine (steering, implement linkage, antenna on a slope, the Boards simulator's GPS/IMU/motor) drives the whole backend; a careful operator on five vehicles and their implements, a careless one with wrong measures, signs, units, roll setup and profiles, and a settings sweep (every guidance/AutoSteer/tool/vehicle setting flipped: did the steer angle, a PGN or the sections change?); a findings report; the rig reports no network interfaces, so its PGNs go to 127.0.0.1 only and never reach a module on the LAN; CI only builds it (and runs its host-loop budget), `vehicle-tool-scenarios.yml` runs it nightly (its `README.md`)

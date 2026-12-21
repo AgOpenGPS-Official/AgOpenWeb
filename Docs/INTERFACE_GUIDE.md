@@ -120,6 +120,23 @@ device is the operator.**
 4. **U-Turn** — arm automatic U-turns at the headland.
 5. **AutoSteer** — the master engage/disengage for automatic steering.
 
+### Passive guidance controls
+
+When [Passive is enabled at startup](PASSIVE_GUIDANCE_README.md#enable-passive-guidance),
+a second steering wheel marked **T** appears below AutoSteer on the operator display.
+Tap it to arm or disarm implement correction. Hold it for about half a second to adjust
+**Aggressiveness** without toggling correction. AutoSteer must be engaged for correction
+to run.
+
+The lower lightbar shows the implement working center relative to the selected pass.
+The globe marks the antenna and can remain visible with correction off. If implement
+GPS drops out, check the tractor path as the correction clears. Once the fix is healthy,
+check the implement position and tap **T** to re-engage.
+
+Use **Vehicle & Tool → Tool Configuration → Passive** for
+[antenna measurements and limits](PASSIVE_GUIDANCE_README.md#settings).
+**Curve Compensation** and **Calibrate Implement** affect software simulation only.
+
 ### On-map overlay buttons
 
 When enabled in **Screen &amp; Alerts**, two pairs of buttons float over the map near the upper-left:
@@ -202,6 +219,9 @@ A toggleable bar that lets you drive a **virtual tractor** to test guidance with
 11. **10×** — ten-times speed for fast testing.
 12. **Reverse** — flip direction 180°.
 13. **Close** — hide the simulator bar.
+
+With Passive available, **Drill** opens the [drift and receiver simulator](PASSIVE_GUIDANCE_README.md#drill-simulator).
+Disconnect steering hardware before testing. Select **Level** and **Normal** GPS before calibration.
 
 Below it, the **section bar** shows one colored button per implement section; tapping a section
 cycles it **Off → Auto → On**.

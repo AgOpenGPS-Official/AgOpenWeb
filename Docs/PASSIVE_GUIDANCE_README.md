@@ -29,7 +29,7 @@ Open **Tool Configuration → Passive → Guidance diagnostics** to inspect the 
 
 With the simulator disconnected from steering hardware, open **Drill → Simulated GPS**. Select a normal fix, up to 2 cm of lateral noise, a 300 ms delay, or signal loss. The receiver selection is locked during calibration. Loss disengages Passive. Restore Normal and tap the T wheel to engage again. These controls affect the simulated observation only.
 
-`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and returns its results to the host loop for saving. `PassiveReplayTests` checks 480 final curve offsets and 240 straight offsets before the new trim against the Globe build. It also checks the bounded sum on straights.
+For developer details, see [how the GPS worker and host divide responsibility](ARCHITECTURE.md#passive-implement-guidance).
 
 On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It estimates lateral slip from tool motion relative to the drawbar from the tool to the hitch. It scales slip by drawbar length and combines it with filtered cross-track error and error rate. A change in slip adds a temporary correction. The prediction period shortens with drawbar length and increasing speed, up to 1.2 seconds. The correction also accounts for tractor motion across the line. The trim subtracts any correction Twol already supplies in the same direction. The extra offset is limited to 24 cm and changes at up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
 
@@ -114,13 +114,26 @@ left drift. Hold steady speed throughout. Each test times tractor motion opposit
 drift to 63% of the first correction of at least 2 cm. Both must succeed. Curve preview
 uses the mean delay. The host saves both times for comparison.
 
-Aggressiveness and Curve Compensation stay in the implement profile. Simulator response
-times are saved separately in `Calibrations/passive.json` under the tools directory,
-keyed by tractor and implement profile names. Switching back to a pair restores its
-own times. Older embedded calibrations are read for their original tractor and moved
-on the next save. Exporting the implement profile alone excludes calibration data. A steering algorithm, response or geometry
-mismatch shows **Recalibration recommended** and uses the default delay until recalibration.
-Changing implement aggressiveness alone does not invalidate the estimate.
+### Calibration storage
+
+Select the tractor and implement profiles before starting calibration. The host keeps
+both response times and their mean in `Calibrations/passive.json` under the tools
+directory. Each pair has a separate record. For example, calibrating Tractor B with
+the drill leaves Tractor A's drill calibration intact.
+
+- **Not calibrated** means the selected pair has no saved result.
+- **Recalibration recommended** means the current steering method, response settings
+  or measured geometry differ from the saved values. Curve prediction uses the
+  1.2-second default until a matching result is available. Recalibrate after changing
+  tractor steering response. Adjusting Passive aggressiveness alone is fine.
+- **Single side** identifies an older result. Repeat the test to measure both directions.
+
+Aggressiveness and Curve Compensation stay in the tool profile. A legacy calibration
+embedded there keeps its original tractor association and moves to separate storage
+on the next save. Back up the calibration file alongside the profiles when moving to
+another display. Exporting the tool profile alone excludes the new records.
+
+### Curve prediction
 
 The predictor samples curvature along the fixed implement pass. The sample spacing uses
 the current tractor goal look-ahead and the hitch-to-wheel length. The response distance
@@ -199,6 +212,26 @@ Legacy drill firmware that sends `$PAOGI` without the flag needs an update befor
 Passive can use that feed. This requirement is limited to the implement listener;
 tractor GPS firmware and input are unchanged.
 
+## Measuring offsets
+
+With the implement straight and level, identify the midpoint of the working width.
+Measure right and left while facing the direction of travel.
+
+| Setting | How to measure it | Example |
+|---|---|---|
+| Physical tool offset | From the tractor centerline to the working center when aligned | 6 in right |
+| Passive antenna offset | From the working center to the antenna | 12 in right |
+| Maximum tractor correction | Limit on the additional correction Passive may request | Choose a limit appropriate for the available clearance |
+
+If the working center is on the pass, the antenna in this example is 12 inches right of
+the pass. The tractor would normally be 6 inches left. If steady drift carries the drill
+another 4 inches right on a straight pass, the ideal tractor position is 10 inches left.
+The antenna measurement tells the software where the working center is. Adding it again
+to the tractor target would put the drill off the pass.
+
+Enter the actual geometry once. Leave hillside drift out of the physical offset.
+Turning off Passive restores ordinary tractor guidance with the configured tool offset.
+
 ## Settings
 
 Open **Tool Config → Passive**:
@@ -261,7 +294,7 @@ up to four seconds between corrections, but can correct sooner when the implemen
 moves away from, or stops improving relative to the pass. Predicted overshoot releases an
 existing offset at a bounded rate. At 100% the adaptation uses Twol's default tuning: zero preview,
 four-second interval, unity tracking/motion/acquire/strength gains, and early correction on.
-The configured maximum line offset remains adjustable in Tool Config.
+The maximum additional tractor correction is adjustable in Tool Configuration.
 
 The implement GPS is projected from antenna position to the working point using the
 heading-based forward/right lever arm. If antenna height is nonzero, roll also projects that
@@ -270,23 +303,27 @@ protocol. Confirm heading direction, antenna offsets, and roll sign before field
 
 ## Tests and current validation
 
-After merging [develop at 62af248](https://github.com/D-T25/AgOpenWeb/commit/62af248),
-[734e373](https://github.com/D-T25/AgOpenWeb/commit/734e373) passed **911 local tests**.
-All 19 course results matched the pre-merge report exactly.
+The [local regression checks](TESTING.md#passive-guidance-checks) exercise signal loss,
+offsets, profile storage and operation with Passive disabled. The complete upstream
+harness comparison and field validation remain outstanding.
 
-| Local checks | Passed |
-|---|---:|
-| Models | 588 |
-| GPS, draft compensation and processing budgets | 115 |
-| Vehicle and Tool scenarios and host-loop budget | 16 |
-| Architecture and MainViewModel surface | 6 |
-| Remote server | 117 |
-| Passive browser scenario | 1 |
-| U-turn planner, steering loop timing and module messages | 68 |
+### Combined offset test
 
-Two timing tests failed during concurrent builds and passed twice in isolation.
-The counts exclude duplicate runs. The full upstream harness comparison and signed
-contribution report remain outstanding.
+The simulated planter was 6 inches right of center with its antenna another 12 inches
+right. A 6 m drawbar followed a tractor moving at 2 m/s with a modeled 1.2 s response.
+The table shows mean working-center error during the final 30 seconds with 4 inches
+of right drift. Left and right are relative to travel.
+
+| Course | Passive off | Passive on |
+|---|---:|---:|
+| Straight, either direction | 4.00 in right | 0.40 in right |
+| 100 m radius arc, A to B | 11.31 in right | 0.72 in right |
+| Same arc, B to A | 3.33 in left | 0.64 in right |
+
+Moving the simulated antenna to the center and updating its setting produced the same
+mean errors to six decimal places. The test uses production feedback and models the
+tractor response. It does not exercise a steering motor. The remaining straight error
+and the difference between turns are open tuning questions.
 
 ### Simulated hillside results
 
@@ -326,7 +363,8 @@ The AgOpenWeb repository's [LICENSE.md](../LICENSE.md) is Apache-2.0, which GitH
 display the repository license. The passive feedback controller is adapted from Brian
 Tischler's Twol project, commit
 [`cce4944`](https://github.com/D-T25/Twol/commit/cce4944fd60676525e8b802750510c757520c188),
-under Apache-2.0, as confirmed by Brian. Attribution and the source-license discrepancy are
+with the licensing history described in the repository notice. Written confirmation
+for upstream review remains pending. Attribution and the source-license discrepancy are
 recorded in the repository [NOTICE](../NOTICE). The controller source also keeps its
 attribution. The implement GPS receiver,
 working-point projection, curve handling, and AgOpenWeb integration are maintained in this
