@@ -29,7 +29,7 @@ Open **Tool Configuration → Passive → Guidance diagnostics** to inspect the 
 
 With the simulator disconnected from steering hardware, open **Drill → Simulated GPS**. Select a normal fix, up to 2 cm of lateral noise, a 300 ms delay, or signal loss. The receiver selection is locked during calibration. Loss disengages Passive. Restore Normal and tap the T wheel to engage again. These controls affect the simulated observation only.
 
-`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and schedules profile saves outside the GPS loop. `PassiveReplayTests` checks 480 final curve offsets and 240 straight offsets before the new trim against the Globe build. It also checks the bounded sum on straights.
+`PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and returns its results to the host loop for saving. `PassiveReplayTests` checks 480 final curve offsets and 240 straight offsets before the new trim against the Globe build. It also checks the bounded sum on straights.
 
 On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It estimates lateral slip from tool motion relative to the drawbar from the tool to the hitch. It scales slip by drawbar length and combines it with filtered cross-track error and error rate. A change in slip adds a temporary correction. The prediction period shortens with drawbar length and increasing speed, up to 1.2 seconds. The correction also accounts for tractor motion across the line. The trim subtracts any correction Twol already supplies in the same direction. The extra offset is limited to 24 cm and changes at up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
 
@@ -112,10 +112,13 @@ tap **Calibrate Implement** on the Passive tab. The simulator briefly introduces
 right drift, clears it, waits for two seconds of centered travel, then applies 25 cm of
 left drift. Hold steady speed throughout. Each test times tractor motion opposite the
 drift to 63% of the first correction of at least 2 cm. Both must succeed. Curve preview
-uses the mean delay. The profile retains both times for comparison.
+uses the mean delay. The host saves both times for comparison.
 
-The implement profile stores Aggressiveness, Curve Compensation and the simulator response
-estimate together with tractor and rig settings. A steering algorithm, response or geometry
+Aggressiveness and Curve Compensation stay in the implement profile. Simulator response
+times are saved separately in `Calibrations/passive.json` under the tools directory,
+keyed by tractor and implement profile names. Switching back to a pair restores its
+own times. Older embedded calibrations are read for their original tractor and moved
+on the next save. Exporting the implement profile alone excludes calibration data. A steering algorithm, response or geometry
 mismatch shows **Recalibration recommended** and uses the default delay until recalibration.
 Changing implement aggressiveness alone does not invalidate the estimate.
 

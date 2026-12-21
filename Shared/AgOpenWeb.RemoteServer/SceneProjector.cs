@@ -25,7 +25,7 @@ public sealed class SceneProjector : System.IDisposable
     private SimulatorConfig.PreviewSetting CalibrationStatus()
     {
         if (_config.Simulator.Preview is { } test) return test;
-        var saved = _config.Tool.SimulatorCalibration;
+        var saved = _config.Simulator.ForProfile(_config);
         if (saved == null) return new(0, 0, "Not calibrated");
         return saved.Matches(_config)
             ? new(saved.Seconds, 0, saved.LeftDriftSeconds > 0

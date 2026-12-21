@@ -15,11 +15,18 @@ public class PassiveHostTests
     private MainViewModelBuilder _builder = null!;
     private MainViewModel _vm = null!;
 
+    private DirectoryInfo _directory = null!;
+
+    [TearDown]
+    public void CleanUp() => _directory.Delete(true);
+
     [SetUp]
     public void SetUp()
     {
         ConfigurationStore.SetInstance(_config = new ConfigurationStore());
         _builder = new MainViewModelBuilder();
+        _directory = Directory.CreateTempSubdirectory();
+        _builder.ConfigurationService.ToolsDirectory.Returns(_directory.FullName);
         _vm = _builder.Build();
         _vm.IsSimulatorEnabled = true;
     }
@@ -48,12 +55,13 @@ public class PassiveHostTests
         var done = current with { Seconds = 1.25, LeftDriftSeconds = 1, RightDriftSeconds = 1.5 };
         _vm.ApplyPassiveChange(new(null, first, done));
         Assert.That(_config.Simulator.Preview, Is.SameAs(current));
-        Assert.That(_config.Tool.SimulatorCalibration, Is.Null);
+        Assert.That(_config.Simulator.ForProfile(_config), Is.Null);
         _vm.ApplyPassiveChange(new(null, current, done));
         _vm.ApplyPassiveChange(new(null, current, done));
-        Assert.That(_config.Tool.SimulatorCalibration, Is.Not.Null);
+        Assert.That(_config.Simulator.ForProfile(_config), Is.Not.Null);
         Assert.That(_config.Simulator.Preview, Is.Null);
-        _builder.ConfigurationService.Received(1).SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
+        Assert.That(File.Exists(Path.Combine(_directory.FullName, "Calibrations", "passive.json")), Is.True);
+        _builder.ConfigurationService.DidNotReceive().SaveProfiles(Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Test]

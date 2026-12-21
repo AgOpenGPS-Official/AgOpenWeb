@@ -43,6 +43,7 @@ public static class ToolProfileJsonService
         if (HitchMigration.IsNewerFormat(path)) return;
 
         // Atomic write + .bak last-known-good (see AtomicJsonFile).
+        PassiveCalibrationStore.Migrate(toolsDirectory, store);
         AtomicJsonFile.WriteJson(path, ToDto(store), Options);
     }
 
@@ -71,6 +72,7 @@ public static class ToolProfileJsonService
             return false;
 
         ApplyDtoToStore(result.Value, profileName, path, store);
+        PassiveCalibrationStore.Load(toolsDirectory, store, result.Value.Tool?.SimulatorCalibration);
         return true;
     }
 
@@ -134,7 +136,6 @@ public static class ToolProfileJsonService
                 TankTrailingHitchLength = store.Tool.TankTrailingHitchLength,
                 TrailingToolToPivotLength = store.Tool.TrailingToolToPivotLength,
                 ContinuousDraftEnabled = false, // arming is an operator action, never a saved preset
-                SimulatorCalibration = store.Tool.SimulatorCalibration,
                 CurveCompensation = store.Tool.CurveCompensation,
                 PassiveAggressiveness = store.Tool.PassiveAggressiveness,
                 AllowPandaTilt = store.Tool.AllowPandaTilt,
@@ -225,7 +226,6 @@ public static class ToolProfileJsonService
         store.Tool.TrailingToolToPivotLength = dto.Tool?.TrailingToolToPivotLength ?? 0.0;
         store.Tool.ContinuousDraftEnabled = false;
         store.Simulator.Preview = null;
-        store.Tool.SimulatorCalibration = dto.Tool?.SimulatorCalibration;
         store.Tool.CurveCompensation = dto.Tool?.CurveCompensation ?? false;
         store.Tool.PassiveAggressiveness = dto.Tool?.PassiveAggressiveness ?? 100;
         store.Tool.AllowPandaTilt = dto.Tool?.AllowPandaTilt ?? false;
@@ -371,7 +371,7 @@ public static class ToolProfileJsonService
         public double TankTrailingHitchLength { get; set; }
         public double TrailingToolToPivotLength { get; set; }
         public bool? ContinuousDraftEnabled { get; set; }
-        public ToolConfig.Calibration? SimulatorCalibration { get; set; }
+        public SimulatorConfig.Calibration? SimulatorCalibration { get; set; }
         public bool? CurveCompensation { get; set; }
         public int? PassiveAggressiveness { get; set; }
         public bool? AllowPandaTilt { get; set; }

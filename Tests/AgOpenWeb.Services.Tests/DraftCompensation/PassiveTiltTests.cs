@@ -58,20 +58,21 @@ public sealed class PassiveTiltTests
             var config = new ConfigurationStore();
             config.Tool.CurveCompensation = true;
             config.Tool.PassiveAggressiveness = 115;
-            config.Tool.SimulatorCalibration = new(1.6, ToolConfig.ResponseSettings.Capture(config));
+            config.ActiveToolProfileName = "Test";
+            PassiveCalibrationStore.Save(directory.FullName, config, new(1.6, SimulatorConfig.ResponseSettings.Capture(config)));
             config.Tool.AllowPandaTilt = true;
             config.Tool.ImplementGpsAntennaHeight = 2.2;
             ToolProfileJsonService.Save(directory.FullName, "Test", config);
             config.Tool.CurveCompensation = false;
             config.Tool.PassiveAggressiveness = 80;
-            config.Tool.SimulatorCalibration = null;
+            config.Simulator.SavedCalibration = null;
             config.Tool.AllowPandaTilt = false;
             config.Tool.ImplementGpsAntennaHeight = 1;
             Assert.That(ToolProfileJsonService.Load(directory.FullName, "Test", config), Is.True);
             Assert.That(config.Tool.ImplementGpsAntennaHeight, Is.EqualTo(2.2));
             Assert.That(config.Tool.CurveCompensation, Is.True);
             Assert.That(config.Tool.PassiveAggressiveness, Is.EqualTo(115));
-            var saved = config.Tool.SimulatorCalibration!;
+            var saved = config.Simulator.ForProfile(config)!;
             Assert.That(saved.Matches(config), Is.True);
             config.Tool.PassiveAggressiveness = 100;
             Assert.That(saved.Matches(config), Is.True);
@@ -83,7 +84,7 @@ public sealed class PassiveTiltTests
             Assert.That(ToolProfileJsonService.Load(directory.FullName, "Old", config), Is.True);
             Assert.That(config.Tool.CurveCompensation, Is.False);
             Assert.That(config.Tool.PassiveAggressiveness, Is.EqualTo(100));
-            Assert.That(config.Tool.SimulatorCalibration, Is.Null);
+            Assert.That(config.Simulator.ForProfile(config), Is.Null);
             Assert.That(config.Tool.AllowPandaTilt, Is.False);
             Assert.That(config.Tool.ImplementGpsAntennaHeight, Is.Zero);
         }

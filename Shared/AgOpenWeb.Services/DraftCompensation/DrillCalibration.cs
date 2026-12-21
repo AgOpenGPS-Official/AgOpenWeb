@@ -18,7 +18,7 @@ public sealed class DrillCalibration
             sim.Preview = new(0, 0, "Select Normal GPS first");
         else if (command == "calibrate" && sim.Drill == null)
             sim.Preview = new(-1, Models.Tool.RigGeometry.Stamp(config.Vehicle, config.Tool),
-                "Waiting for straight pass", ToolConfig.ResponseSettings.Capture(config));
+                "Waiting for straight pass", SimulatorConfig.ResponseSettings.Capture(config));
     }
 
     private SimulatorConfig.PreviewSetting? _session;

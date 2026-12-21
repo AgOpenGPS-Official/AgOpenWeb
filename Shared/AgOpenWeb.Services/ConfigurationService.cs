@@ -171,6 +171,9 @@ public class ConfigurationService(
         // (pre-#346 user, no migration run, fresh install with no tool yet).
         // Failure leaves the tool/sections sub-store as the v1 reader (or
         // CreateDefaultProfile path) populated it.
+        Store.Simulator.Preview = null;
+        Store.Simulator.SavedCalibration = null;
+        Store.Simulator.LegacyCalibration = null;
         toolProfileService.Load(toolName, Store);
 
         // A vehicle file from before the hitch moved to the vehicle loads with no hitch; a
@@ -231,6 +234,7 @@ public class ConfigurationService(
 
     public void SaveProfilesAs(string vehicleName, string toolName)
     {
+        bool changed = Store.ActiveVehicleProfileName != vehicleName || Store.ActiveToolProfileName != toolName;
         Store.ActiveVehicleProfileName = vehicleName;
         Store.ActiveVehicleProfilePath = Path.Combine(profileService.VehiclesDirectory, $"{vehicleName}.json");
         Store.ActiveToolProfileName = toolName;
@@ -239,6 +243,11 @@ public class ConfigurationService(
         settingsService.Settings.LastUsedToolProfile = toolName;
         settingsService.Save();
         SaveProfiles(vehicleName, toolName);
+        if (changed)
+        {
+            Store.Simulator.Preview = null;
+            PassiveCalibrationStore.Load(ToolsDirectory, Store, null);
+        }
     }
 
     public void CreateProfile(string name) => CreateProfile(name, vehicle: true, tool: true);
@@ -262,6 +271,7 @@ public class ConfigurationService(
             return false;
         MoveAutoSteerConfig(oldName, newName);
 
+        PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, true, oldName, newName);
         if (string.Equals(Store.ActiveVehicleProfileName, oldName, StringComparison.OrdinalIgnoreCase))
         {
             Store.ActiveVehicleProfileName = newName;
@@ -280,6 +290,7 @@ public class ConfigurationService(
         if (!toolProfileService.Rename(oldName, newName))
             return false;
 
+        PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, false, oldName, newName);
         if (string.Equals(Store.ActiveToolProfileName, oldName, StringComparison.OrdinalIgnoreCase))
         {
             Store.ActiveToolProfileName = newName;
@@ -298,7 +309,9 @@ public class ConfigurationService(
     {
         if (string.Equals(Store.ActiveVehicleProfileName, name, StringComparison.OrdinalIgnoreCase))
             return false;
-        return profileService.Delete(name);
+        if (!profileService.Delete(name)) return false;
+        PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, true, name, null);
+        return true;
     }
 
     /// <summary>
@@ -308,7 +321,9 @@ public class ConfigurationService(
     {
         if (string.Equals(Store.ActiveToolProfileName, name, StringComparison.OrdinalIgnoreCase))
             return false;
-        return toolProfileService.Delete(name);
+        if (!toolProfileService.Delete(name)) return false;
+        PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, false, name, null);
+        return true;
     }
 
     public bool DeleteProfile(string name)
@@ -318,13 +333,23 @@ public class ConfigurationService(
         {
             // Delete v2 vehicle JSON
             var jsonPath = Path.Combine(ProfilesDirectory, $"{name}.json");
-            if (File.Exists(jsonPath)) { File.Delete(jsonPath); deleted = true; }
+            if (File.Exists(jsonPath))
+            {
+                File.Delete(jsonPath);
+                PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, true, name, null);
+                deleted = true;
+            }
 
             // Delete v2 tool JSON (paired by name; rare to delete vehicle and
             // not its same-name tool — the picker dialog manages independent
             // delete for mismatched names).
             var toolPath = Path.Combine(ToolsDirectory, $"{name}.json");
-            if (File.Exists(toolPath)) { File.Delete(toolPath); deleted = true; }
+            if (File.Exists(toolPath))
+            {
+                File.Delete(toolPath);
+                PassiveCalibrationStore.ChangeProfile(ToolsDirectory, Store, false, name, null);
+                deleted = true;
+            }
 
             // Legacy AOG XML (vehicle side only) and AutoSteer sidecar.
             var xmlPath = Path.Combine(ProfilesDirectory, $"{name}.XML");

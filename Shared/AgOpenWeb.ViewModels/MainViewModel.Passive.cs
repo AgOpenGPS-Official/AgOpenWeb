@@ -63,10 +63,16 @@ public partial class MainViewModel
             return;
         }
         ConfigStore.Simulator.Preview = null;
-        if (baseline != ToolConfig.ResponseSettings.Capture(ConfigStore)
+        if (baseline != SimulatorConfig.ResponseSettings.Capture(ConfigStore)
             || completed.Rig != Models.Tool.RigGeometry.Stamp(ConfigStore.Vehicle, ConfigStore.Tool)) return;
-        ConfigStore.Tool.SimulatorCalibration = new(completed.Seconds, baseline,
-            completed.RightDriftSeconds, completed.LeftDriftSeconds);
-        _configurationService.SaveProfiles(ConfigStore.ActiveVehicleProfileName, ConfigStore.ActiveToolProfileName);
+        try
+        {
+            Services.Profile.PassiveCalibrationStore.Save(_configurationService.ToolsDirectory, ConfigStore,
+                new(completed.Seconds, baseline, completed.RightDriftSeconds, completed.LeftDriftSeconds));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException)
+        {
+            ReportFailure($"Could not save implement calibration. {ex.Message}");
+        }
     }
 }

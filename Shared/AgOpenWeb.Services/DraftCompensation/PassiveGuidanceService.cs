@@ -112,7 +112,7 @@ public sealed class PassiveGuidanceService : IDisposable
             bool valid = sameRig && _draftGuidance.HasValidImplementError && !isInYouTurn && !isYouTurnTriggered;
             if (preview is { Seconds: < 0 })
             {
-                var next = _calibration.Step(sim, preview, valid && track!.IsABLine && preview.Baseline == ToolConfig.ResponseSettings.Capture(config), _draftGuidance.ImplementCrossTrackErrorMeters,
+                var next = _calibration.Step(sim, preview, valid && track!.IsABLine && preview.Baseline == SimulatorConfig.ResponseSettings.Capture(config), _draftGuidance.ImplementCrossTrackErrorMeters,
                     draftOffset, driftedEasting, driftedNorthing, headingRad, pos.Speed);
                 if (!ReferenceEquals(preview, next))
                 {
@@ -146,7 +146,7 @@ public sealed class PassiveGuidanceService : IDisposable
                 {
                     double feed = CurvePreview.Offset(path, track.IsClosed, driftedEasting, driftedNorthing,
                         headingRad, pos.Speed, guidance.GoalLookAhead(pos.Speed * 3.6),
-                        tool.SimulatorCalibration is { } saved && saved.Matches(config) ? saved.Seconds : 1.2,
+                        sim.ForProfile(config) is { } saved && saved.Matches(config) ? saved.Seconds : 1.2,
                         tool.TrailingHitchLength, RigGeometry.AttachX(config.Vehicle, tool), tool.TrailingToolToPivotLength,
                         Feedback.ProjectedSegment);
                     double cap = tool.DraftMaximumOffsetMeters;
