@@ -31,6 +31,7 @@ public static class CarefulOperator
         }
         if (only == null || "profiles".Contains(only, StringComparison.OrdinalIgnoreCase))
             await ProfilesAsync(journal);
+        PassiveCourse.Run(journal, only);
     }
 
     private static void Judge(Journal journal, DriveRow row, DriveSpec d)

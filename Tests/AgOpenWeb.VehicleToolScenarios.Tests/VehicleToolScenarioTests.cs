@@ -43,6 +43,6 @@ public class VehicleToolScenarioTests
 
         var harness = journal.Findings.Values.Where(v => v.First.Code == "HARNESS").Select(v => v.First.Message + " (" + string.Join("; ", v.Places) + ")").ToList();
         Assert.That(harness, Is.Empty, "the harness itself failed");
-        Assert.That(journal.Drives.Count + journal.Sweep.Count, Is.GreaterThan(0), "nothing was driven (AGOPENWEB_SCENARIO_ONLY matched nothing?)");
+        Assert.That(journal.Drives.Count + journal.Sweep.Count + journal.PassiveRows.Count, Is.GreaterThan(0), "nothing was driven (AGOPENWEB_SCENARIO_ONLY matched nothing?)");
     }
 }

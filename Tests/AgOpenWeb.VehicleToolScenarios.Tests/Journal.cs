@@ -56,6 +56,7 @@ public sealed class SettingRow
 /// <summary>Collects every drive, setting and finding, and writes the report.</summary>
 public sealed class Journal
 {
+    public List<string> PassiveRows { get; } = new();
     public List<DriveRow> Drives { get; } = new();
     public List<SettingRow> Settings { get; } = new();
     /// <summary>The settings-effect sweep: one row per setting tried.</summary>
@@ -86,7 +87,7 @@ public sealed class Journal
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append("# Vehicle & Tool scenarios: the careful and the careless operator\n\n");
-        sb.Append("A simulated machine (bicycle model at the pivot axle, a steering motor with its speed and lag, the implement on its real linkage, ")
+        sb.Append("For full backend drives only, a simulated machine (bicycle model at the pivot axle, a steering motor with its speed and lag, the implement on its real linkage, ")
           .Append("the antenna moving sideways when a slope tilts the cab) drives AgOpenWeb's whole backend: its receiver sentences ($PAOGI from a dual ")
           .Append("receiver, $PANDA with the IMU's roll and heading from a single one) go through the real parser, heading fusion, roll correction, guidance ")
           .Append("and section control, and AgOpenWeb's steer angle drives the machine back. Distances are where the real implement went.\n\n");
@@ -104,6 +105,14 @@ public sealed class Journal
             if (EvidenceFor.TryGetValue(g.First.Code, out var ev)) sb.Append("   Evidence: ").Append(ev).Append('\n');
         }
 
+        if (PassiveRows.Count > 0)
+        {
+            sb.AppendLine("\n## Passive guidance course\n");
+            sb.AppendLine("Service-level simulation without hardware, UDP or the full steering loop. Fixed pass, 6 m drawbar, 2 m/s, modeled tractor response. Distances in inches. Off and On are implement RMS during the challenge. Bias is the signed mean with Passive on, positive to the right. RMS goals are provisional. Peak includes entry and exit. Crossings use a half-inch deadband. Recovery requires staying within one inch through the finish for at least two seconds.\n");
+            sb.AppendLine("| Course | Off | On | Bias | Peak | Tractor peak | Crossings | Recovery (s) | RMS goal |");
+            sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---:|---|");
+            foreach (string row in PassiveRows) sb.AppendLine(row);
+        }
         foreach (var op in Drives.Select(d => d.Operator).Distinct())
         {
             sb.Append("\n## Drives: ").Append(op).Append("\n\n");

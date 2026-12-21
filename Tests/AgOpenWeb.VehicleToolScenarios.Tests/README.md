@@ -164,3 +164,30 @@ the harness; `VT_SLOPE`, `VT_GPS` and `VT_IMU` pick the slope and the receiver.
 Ground the machine slides on, a steering wheel angle sensor and its calibration (the steer
 wizard's job), GPS noise and RTK float, curves and U-turns under AutoSteer. The passes are
 straight; the headland turn is driven by hand.
+
+## Passive guidance course
+
+The careful operator includes seven deterministic service-level jobs. Run the course and its unit tests from the repository root with .NET 10 and Bash.
+
+```sh
+AGOPENWEB_SCENARIO_OPERATOR=careful AGOPENWEB_SCENARIO_ONLY=Passive \
+AGOPENWEB_SCENARIO_REPORT="$PWD/passive-course.md" \
+dotnet test Tests/AgOpenWeb.VehicleToolScenarios.Tests -c Release \
+  --filter 'FullyQualifiedName~VehicleToolScenarioTests|FullyQualifiedName~PassiveCourseTests'
+```
+
+For one job use its label, e.g. `Passive Left exit`, and the scenario fixture alone.
+Each pair uses the same 30 m approach, 120 m challenge and 80 m runout.
+The tractor follows the fixed pass with a 1.2 s first-order response to the production
+passive offset. A rigid 6 m drawbar follows it. Side slip approximates 16 cm steady
+drift and reverses halfway in the reversal case. Bends have 60 m radius and the S
+varies continuously down to 45 m radius. At 10 Hz, the course measures the work
+point against the original path independently of the controller. The exit clock
+starts at the tractor's exit. Crossings include commanded changes of direction,
+so a crossing alone does not establish hunting.
+
+Compare the same rows across revisions. PASSIVE-TRACKING flags loss of improvement
+or departure from center. PASSIVE-EXIT flags failure to settle. One-inch straight
+and two-inch curve RMS goals are exploratory. Neither the synthetic slip model
+nor this test of the passive service covers live receiver transport, hydraulic
+steering, or real terrain. The full vehicle drives remain separate.

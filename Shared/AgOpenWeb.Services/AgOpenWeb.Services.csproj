@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AgOpenWeb.Services.Tests" />
+    <InternalsVisibleTo Include="AgOpenWeb.VehicleToolScenarios.Tests" />
   </ItemGroup>
 
 </Project>
