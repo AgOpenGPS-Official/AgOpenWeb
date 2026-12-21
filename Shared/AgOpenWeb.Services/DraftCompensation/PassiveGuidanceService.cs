@@ -88,7 +88,7 @@ public sealed class PassiveGuidanceService : IDisposable
         double driftedNorthing, double headingRad, Vec3 toolPos, double toolHeading,
         bool supportedPass, bool tractorFixed, bool simulatorEnabled, bool virtualOnly,
         bool hasToolPosition, bool isToolReady, bool autoSteerEngaged, bool reverse,
-        bool isInYouTurn, bool isYouTurnTriggered)
+        bool isInYouTurn, bool isYouTurnTriggered, Vec3 hitch)
     {
         if (_extras?.State.PassiveAvailable(PassiveExtra.Master) == false)
         {
@@ -162,8 +162,10 @@ public sealed class PassiveGuidanceService : IDisposable
                 if (receiverMode == SimulatorConfig.ReceiverTest.Normal)
                 {
                     usedTrim = true;
-                    prediction = _draftGuidance.SimulatorTrim.Step(simulatedFix!.ReceivedUtc, error, rate,
-                        tool.PassiveAggressiveness, tool.TrailingHitchLength, pos.Speed);
+                    double drawbar = Math.Atan2(hitch.Easting - toolPos.Easting, hitch.Northing - toolPos.Northing);
+                    prediction = _draftGuidance.SimulatorTrim.Step(simulatedFix!.ReceivedUtc, toolPos, drawbar,
+                        track.Points[0], track.Points[^1],
+                        tool.PassiveAggressiveness, tool.TrailingHitchLength, pos.Speed, feedback, error, rate);
                     draftOffset = Math.Clamp(draftOffset + prediction, -cap, cap);
                 }
             }

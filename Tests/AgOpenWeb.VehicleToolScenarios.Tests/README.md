@@ -196,3 +196,17 @@ The deterministic reference jobs also emit PASSIVE-COURSE above 1 inch RMS
 or 3 inches peak. These regression limits apply to this simulated rig only.
 The additional unit cases vary tow length, speed and tractor response and
 verify fallback to ordinary feedback during receiver delay or noise.
+
+### Steering motor trials
+
+The twelve extra AB jobs run the same approach, challenge and exit with a Puma
+and the existing TruthMachine bicycle model. Keya, Cytron and Danfoss use the
+harness's assumed rates and lags. A 4.5 m pure pursuit target drives the wheels
+at 10 Hz, with ten integration steps per fix. The drill follows the hitch pin.
+Side slip is applied at the tool axle. A reversal changes the applied load
+immediately, so inspect the transient peak and recovery alongside RMS.
+PASSIVE-HUNTING flags more than three crossings of the half-inch deadband.
+
+Use `AGOPENWEB_SCENARIO_ONLY="Passive danfoss"` for one motor. These tests use
+the production passive service with a test steering law. They do not run the
+complete tractor guidance pipeline or claim field accuracy for any named motor.

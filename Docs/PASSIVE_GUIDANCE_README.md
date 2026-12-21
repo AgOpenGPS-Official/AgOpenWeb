@@ -14,7 +14,7 @@ With the simulator disconnected from steering hardware, open **Drill → Simulat
 
 `PassiveGuidanceService` owns the implement receiver and correction cycle. `DrillCalibration` manages two-sided simulator calibration and schedules profile saves outside the GPS loop. `PassiveReplayTests` checks 480 final curve offsets and 240 straight offsets before the new trim against the Globe build. It also checks the bounded sum on straights.
 
-On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It projects filtered error one second ahead, reduces gain for short drawbars at speed and limits the extra offset to 24 cm and its build-up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
+On AB lines with Normal simulated GPS, a virtual trailing tool uses an extra correction between Twol updates. It estimates lateral slip from tool motion relative to the drawbar from the tool to the hitch. It scales slip by drawbar length and combines it with filtered cross-track error and error rate. The trim subtracts any correction Twol already supplies in the same direction. The extra offset is limited to 24 cm and changes at up to 35 cm/s. Disengagement and invalid fixes clear the trim immediately. Calibration, injected delay or noise, live GPS and simulator output to steering hardware bypass the trim. The guidance line stays fixed.
 
 ## Fork Extras
 
@@ -259,7 +259,7 @@ dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
   --filter 'FullyQualifiedName~DraftCompensation'
 ```
 
-Run the [Vehicle and Tool passive course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course) to compare tracking with and without Passive. Check the findings as well as the test exit code. The virtual straight-pass trim is excluded when receiver faults are injected, so those cases exercise fallback feedback.
+Run the [Vehicle and Tool passive course](../Tests/AgOpenWeb.VehicleToolScenarios.Tests/README.md#passive-guidance-course) to compare tracking with and without Passive. Check the findings as well as the test exit code. The motor trials model wheel response and hitch motion on AB lines with a separate pure pursuit test driver. They do not establish live performance or validate steering hardware. The virtual straight-pass trim is excluded when receiver faults are injected, so those cases exercise fallback feedback.
 
 These checks use generated fixes, captured field definitions, and simulated paths. They do
 not verify your specific UM982 configuration, bridge/Teensy wiring, radio/network delivery,

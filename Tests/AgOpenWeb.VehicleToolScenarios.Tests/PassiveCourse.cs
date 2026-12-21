@@ -37,10 +37,18 @@ internal static class PassiveCourse
     {
         foreach (var route in Routes)
         {
-            string label = "Passive " + route.Name;
-            if (only != null && !label.Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
-            var off = DriveRoute(route, false);
-            var on = DriveRoute(route, true);
+            Measure(route, null);
+            if (!route.Curve)
+                foreach (string motor in new[] { "keya", "cytron", "danfoss" })
+                    Measure(route, motor);
+        }
+
+        void Measure(Route route, string? motor)
+        {
+            string label = "Passive " + (motor == null ? "" : motor + " ") + route.Name;
+            if (only != null && !label.Contains(only, StringComparison.OrdinalIgnoreCase)) return;
+            var off = DriveRoute(route, false, motor: motor);
+            var on = DriveRoute(route, true, motor: motor);
             int goal = route.Curve ? 2 : 1;
             string recovery = on.Recovery?.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "unsettled";
             journal.PassiveRows.Add(FormattableString.Invariant(
@@ -48,17 +56,28 @@ internal static class PassiveCourse
             if (off.Rms > .01 ? on.Rms >= off.Rms : on.Rms > .01)
                 journal.Add(new Finding("PASSIVE-TRACKING", Severity.Bug, "Passive failed to reduce drift or introduced an error on center."), label);
             // Guard the repeatable model independently of the provisional field accuracy goals.
-            if (on.Rms > 1 || on.Peak > 3)
+            if (motor == null && (on.Rms > 1 || on.Peak > 3))
                 journal.Add(new Finding("PASSIVE-COURSE", Severity.Bug,
                     "Reference course exceeded 1 inch RMS or 3 inches peak error."), label);
+            if (motor != null && on.Crossings > 3)
+                journal.Add(new Finding("PASSIVE-HUNTING", Severity.Bug, "Over three half-inch crossings on an AB motor trial."), label);
             if (on.Recovery == null)
                 journal.Add(new Finding("PASSIVE-EXIT", Severity.Bug, "Implement did not settle after exit."), label);
         }
     }
 
     internal static Score DriveRoute(Route route, bool enabled, double tow = 6, double speed = 2,
-        double response = 1.2, SimulatorConfig.ReceiverTest receiver = SimulatorConfig.ReceiverTest.Normal)
+        double response = 1.2, SimulatorConfig.ReceiverTest receiver = SimulatorConfig.ReceiverTest.Normal,
+        string? motor = null)
     {
+        if (motor != null && route.Curve) throw new ArgumentException("Motor trials require an AB line.");
+        TruthMachine? machine = null;
+        if (motor != null)
+        {
+            machine = new TruthMachine(Machines.Puma, Machines.Trailing6 with { HitchLength = tow },
+                0, new SystemSpec(Motor: motor)) { SpeedKmh = speed * 3.6 };
+            machine.Place(0, 0, 0);
+        }
         var config = new ConfigurationStore();
         double step = speed * Dt;
         config.Simulator.DrillReceiver = receiver;
@@ -94,20 +113,42 @@ internal static class PassiveCourse
             double tx = p.Easting + offset * Cos(p.Heading), ty = p.Northing - offset * Sin(p.Heading);
             // Side slip per metre traveled, then enforce a rigid drawbar.
             double slip = i >= Entry && i < Exit ? route.Drift(i)*step/tow : 0;
-            double angle = Atan2(tx-east-slip*Cos(p.Heading), ty-north+slip*Sin(p.Heading));
-            east = tx - tow*Sin(angle);
-            north = ty - tow*Cos(angle);
-            double target = service.Update(guidance, pos, track, plane, 0, 0, tx, ty, p.Heading,
+            double hx = tx, hy = ty;
+            if (machine != null)
+            {
+                tx = machine.E;
+                ty = machine.N;
+                (hx, hy) = machine.HitchPin;
+                east = machine.ToolAxE;
+                north = machine.ToolAxN;
+            }
+            double heading = machine?.Heading ?? p.Heading;
+            double angle = Atan2(hx-east-slip*Cos(heading), hy-north+slip*Sin(heading));
+            east = hx - tow*Sin(angle);
+            north = hy - tow*Cos(angle);
+            double target = service.Update(guidance, pos, track, plane, 0, 0, tx, ty, heading,
                 new Vec3(east,north,angle), angle, supportedPass:true, tractorFixed:true,
                 simulatorEnabled:true, virtualOnly:true, hasToolPosition:true, isToolReady:true,
-                autoSteerEngaged:true, reverse:false, isInYouTurn:false, isYouTurnTriggered:false);
+                autoSteerEngaged:true, reverse:false, isInYouTurn:false, isYouTurnTriggered:false, hitch:new Vec3(hx,hy,heading));
             if (receiver != SimulatorConfig.ReceiverTest.Normal && service.Diagnostics.Prediction != 0)
                 throw new InvalidOperationException($"Predictive trim active during {receiver} at fix {i}");
             if (!double.IsFinite(target) || Abs(target) > tool.DraftMaximumOffsetMeters ||
                 (!enabled && target != 0) || (enabled && i >= Entry && !service.Feedback.HasValidImplementError))
                 throw new InvalidOperationException($"{route.Name} invalid feedback or offset at fix {i}: {target}");
-            tractor = Max(tractor, Abs(offset)/Inch);
-            offset += (target-offset)*(1-Exp(-Dt/response));
+            tractor = Max(tractor, Abs(machine?.E ?? offset)/Inch);
+            if (machine == null) offset += (target-offset)*(1-Exp(-Dt/response));
+            else
+            {
+                machine.ToolAxE = east;
+                machine.ToolAxN = north;
+                // Pure pursuit of a point ahead on the parallel tractor target.
+                // TruthMachine integrates the motor and linkage in ten substeps.
+                const double ahead = 4.5;
+                double dxTarget = target - tx;
+                double sideDistance = dxTarget * Cos(heading) - ahead * Sin(heading);
+                double curvature = 2 * sideDistance / (ahead*ahead + dxTarget*dxTarget);
+                machine.Advance(Dt, Atan(machine.V.Wheelbase * curvature)*180/PI);
+            }
             if (i < Entry) continue;
             // Independent ground truth. Search near the trailing station on the untouched pass.
             double best = double.PositiveInfinity, error = 0;

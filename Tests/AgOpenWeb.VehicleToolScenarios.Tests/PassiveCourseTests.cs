@@ -66,4 +66,19 @@ public class PassiveCourseTests
         Assert.That(on.Rms, Is.LessThan(DriveRoute(route, false).Rms));
         Assert.That(on.Recovery, Is.Not.Null);
     }
+
+    [TestCase("keya")]
+    [TestCase("cytron")]
+    [TestCase("danfoss")]
+    public void Motor_recovers_from_reversal_without_hunting(string motor)
+    {
+        var route = Routes.Single(r => r.Name == "Slope reversal");
+        var off = DriveRoute(route, false, motor: motor);
+        var on = DriveRoute(route, true, motor: motor);
+        Assert.That(off.Tractor, Is.Zero);
+        Assert.That(on.Tractor, Is.Positive);
+        Assert.That(on.Rms, Is.LessThan(off.Rms));
+        Assert.That(on.Recovery, Is.Not.Null);
+        Assert.That(on.Crossings, Is.LessThanOrEqualTo(3));
+    }
 }

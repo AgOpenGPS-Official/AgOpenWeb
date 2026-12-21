@@ -41,13 +41,28 @@ public class PassiveReplayTests
     public void Trim_is_bounded_and_resets_after_a_gap(int side)
     {
         var trim = new SlopeTrim();
-        double Sample(int ms) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(ms), side, 0, 100, 6, 2);
+        double Sample(int ms) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(ms),
+            new Vec3(side * ms * .0001, ms * .002, 0), 0, new Vec3(0,0,0), new Vec3(0,10,0), 100, 6, 2, 0, side * .1, 0);
         Assert.That(Sample(0), Is.Zero);
         Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
         Assert.That(Sample(100), Is.EqualTo(-side * .035).Within(1e-10));
-        for (int i = 2; i <= 10; i++) Sample(i * 100);
-        Assert.That(Sample(1100), Is.EqualTo(-side * .24));
-        Assert.That(Sample(2000), Is.Zero);
+        for (int i = 2; i <= 30; i++) Sample(i * 100);
+        Assert.That(Sample(3100), Is.EqualTo(-side * .24).Within(.001));
+        Assert.That(Sample(4000), Is.Zero);
+    }
+
+    [TestCase(1)]
+    [TestCase(-1)]
+    public void Slip_respects_pass_direction_and_existing_feedback(int direction)
+    {
+        var trim = new SlopeTrim();
+        double Sample(int i, double feedback = 0) => trim.Step(DateTime.UnixEpoch.AddMilliseconds(i * 100),
+            new Vec3(.005 * i, .2 * i, 0), 0, new Vec3(0,0,0), new Vec3(0,10 * direction,0),
+            100, 6, 2, feedback, 0, 0);
+        for (int i = 0; i < 20; i++) Sample(i);
+        Assert.That(Sample(20), Is.EqualTo(-direction * .15 * .82).Within(.001));
+        for (int i = 21; i < 30; i++) Sample(i, -direction * .15);
+        Assert.That(Sample(30, -direction * .15), Is.Zero);
     }
 
     [TestCase(-1)]
@@ -86,7 +101,7 @@ public class PassiveReplayTests
             double correction = service.Update(_guidance, pos, track, headingPlane, 0, 0,
                 driftedEasting, driftedNorthing, headingRad, toolPos, toolHeading,
                 supportedPass:true, tractorFixed:true, simulatorEnabled:true, virtualOnly:true,
-                hasToolPosition:true, isToolReady:true, autoSteerEngaged:true, reverse, isInYouTurn, false);
+                hasToolPosition:true, isToolReady:true, autoSteerEngaged:true, reverse, isInYouTurn, false, tractor);
             // Compare the pre-trim AB target with Globe and independently verify the final sum.
             if (side == 0)
             {

@@ -753,7 +753,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
             hasTrack && !contourOn && recordedPath == null,
             data.FixQuality == 4 && fixRejectionReason == null,
             simulatorEnabled, virtualOnly, _toolPositionService.HasPosition, isToolReady,
-            autoSteerEngaged, _poseStep.IsReverse, isInYouTurn, isYouTurnTriggered);
+            autoSteerEngaged, _poseStep.IsReverse, isInYouTurn, isYouTurnTriggered, hitchPos);
         _guidance.Run(pos, track, hasTrack, noPassOffset, driftedEasting, driftedNorthing, headingRad,
             _poseStep.IsReverse, _poseStep.Roll, _cycleCounter,
             ref passNumber, nudgeOffset, draftOffset,
