@@ -2,9 +2,26 @@
 
 **Active branch** · [D-T25/AgOpenWeb · feature/passive-guidance](https://github.com/D-T25/AgOpenWeb/tree/feature/passive-guidance)
 
-Experimental passive implement draft correction for AgOpenWeb. This document describes
-the current branch implementation, its GPS connection, settings, operating gates, tests, and
-known limits.
+Passive guidance keeps the selected pass fixed. It moves the tractor's steering target
+sideways as needed to bring a trailing implement back onto the pass. The controller does
+not steer the implement directly.
+
+> **Experimental.** Field validation is pending. Live guidance uses Twol feedback on
+> straight AB passes and supported saved curves. Predictive Curve Compensation,
+> hillside trim and two-sided calibration run only in software simulation.
+
+## Quick start
+
+1. With AutoSteer disengaged, open **File → Fork Extras** and check that **Passive Guidance** is on. This makes the controls available. Correction starts off.
+2. Open **Tool Configuration → Passive**. Check the implement geometry, antenna measurements and maximum correction under **Antenna and correction limits**.
+3. For a software trial, open the [drill simulator](#drill-simulator) with steering hardware disconnected. For receiver setup, see [GPS connection](#gps-connection). The implement uses UDP **9990**.
+4. Check the [conditions for correction](#when-correction-runs). On the display holding control, tap the **T wheel** below AutoSteer to toggle Passive. Hold it for about half a second to adjust aggressiveness.
+5. Watch the [implement lightbar](#lightbars) to see where the drill is relative to the pass. The antenna globe can appear with Passive off. It shows position availability, not RTK quality.
+
+**If the implement loses its fix**, Passive disengages. Tractor guidance can continue
+on its normal target while its own requirements are met. Once the implement signal
+is healthy, check the drill position and tap the T wheel to re-engage. Signal
+recovery alone leaves Passive off.
 
 ## Guidance diagnostics and simulator checks
 
@@ -41,21 +58,10 @@ Turning it back on preserves settings and leaves the T wheel disengaged.
 
 ## What it does
 
-The implement's GNSS receiver measures the implement working point relative to the selected
-guidance pass. The displayed pass stays fixed. AgOpenWeb adjusts only the tractor steering target to reduce that
-error. The controller does not steer the implement directly or change its geometry model.
-Correction is off by default and shares the Tool Config **Passive** switch.
-
-The map's right-side toolbar also has a **PASSIVE TOOL** button directly below the
-AutoSteer button. It toggles the same setting as Tool Config → Passive and is green when
-enabled. Like the other toolbar controls, it only accepts input from the client holding
-control.
-
-The blue and white antenna marker shows the configured mount on the modeled implement while Passive is enabled. It does not indicate fix quality.
-
-The feature supports straight AB passes and supported saved curves. Curve correction
-compares against the selected parallel curve, including pass offset and nudge. The current
-work has not been validated on a tractor or drill.
+The controller compares the implement working point against the selected pass,
+including the pass offset and nudge on saved curves. It adjusts only the tractor
+target. The T wheel and the Passive switch in Tool Configuration control the same
+setting. The [Fork Extras](#fork-extras) master controls whether those controls are available.
 
 ## Drill simulator
 
@@ -188,7 +194,7 @@ Open **Tool Config → Passive**:
 
 | Setting | Meaning | Default / range |
 |---|---|---|
-| Passive implement guidance | Master enable | Off by default |
+| Passive implement guidance | Engage or disengage correction, also controlled by the T wheel | Off by default |
 | Antenna forward / rearward | Signed distance from implement working point to antenna; forward is positive | −20 m to +20 m |
 | Antenna right / left | Signed distance; right is positive | −10 m to +10 m |
 | Height above working point | Vertical distance from working point to antenna; set to zero to disable tilt projection | 0 m to 10 m; default 0 |
@@ -252,7 +258,25 @@ protocol. Confirm heading direction, antenna offsets, and roll sign before field
 
 ## Tests and current validation
 
-The local validation run on [c9b8cf6](https://github.com/D-T25/AgOpenWeb/commit/c9b8cf6) passed 115 selected service and GPS tests, 15 course tests, the host-loop budget test and six architecture checks. The full upstream comparison and signed contribution report remain outstanding.
+After merging [develop at 62af248](https://github.com/D-T25/AgOpenWeb/commit/62af248),
+[734e373](https://github.com/D-T25/AgOpenWeb/commit/734e373) passed **911 local tests**.
+All 19 course results matched the pre-merge report exactly.
+
+| Local checks | Passed |
+|---|---:|
+| Models | 588 |
+| GPS, draft compensation and processing budgets | 115 |
+| Vehicle and Tool scenarios and host-loop budget | 16 |
+| Architecture and MainViewModel surface | 6 |
+| Remote server | 117 |
+| Passive browser scenario | 1 |
+| U-turn planner, steering loop timing and module messages | 68 |
+
+Two timing tests failed during concurrent builds and passed twice in isolation.
+The counts exclude duplicate runs. The full upstream harness comparison and signed
+contribution report remain outstanding.
+
+### Simulated hillside results
 
 The simulator met the provisional RMS tracking goals in 16 of 19 scenarios. The three motor models missed the one-inch goal during an abrupt reversal. Each used a 6 m drawbar at 2 m/s. Times below measure how long the drill took to return within one inch and stay there.
 
@@ -262,7 +286,9 @@ The simulator met the provisional RMS tracking goals in 16 of 19 scenarios. The 
 | Cytron | 1.74 | 6.35 | 7.0 | 4.4 |
 | Danfoss | 1.75 | 6.42 | 6.9 | 4.4 |
 
-The focused draft compensation test command is:
+### Reproduce the checks
+
+Run the focused draft compensation tests from the repository root.
 
 ```bash
 dotnet test Tests/AgOpenWeb.Services.Tests/AgOpenWeb.Services.Tests.csproj \
