@@ -58,6 +58,8 @@
   font: inherit; }
 .bm-tbtn:hover { background: rgba(var(--ov),0.12); }
 .bm-tbtn img { width: 32px; height: 32px; flex: none; }
+/* The wheel is 72 x 48 with room each side: shown whole in a 32 px square it was squashed */
+#bm-drivearound img { object-fit: cover; }
 .bm-tbtn:disabled { opacity: 0.35; cursor: default; }
 .bm-tlbl { font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .bm-plus { position: absolute; left: calc(50% + 9px); top: 22px; color: #F5F54D; font-weight: 700; font-size: 15px;
