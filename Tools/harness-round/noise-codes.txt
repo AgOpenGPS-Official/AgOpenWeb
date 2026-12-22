@@ -1,0 +1,10 @@
+# Finding codes a harness round lists as noise and never counts as the PR's
+# (Plans/CONTRIBUTION_GATE_PLAN.md, "Known noise listed, not counted"). One code per line; a code
+# that carries what it is about after a space ("SETTING-NO-EFFECT tool.lookAheadOn") is matched by
+# its first word. A maintainer adds a code here only after a develop-against-develop round shows it
+# coming and going on unchanged code; the PR that adds one is reviewed as a tooling change.
+
+# The host loop on a shared GitHub runner: a late tick is the runner's, not the code's.
+HOST-LOOP-SLOW
+# A known trade-off of the 100 Hz control tick on two cores (no allocation tuning for it).
+CONTROL-TICK-OVER-10-MS

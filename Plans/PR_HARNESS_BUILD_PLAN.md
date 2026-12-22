@@ -113,6 +113,20 @@ Python, standard library only, like `compare-reports.py`. It reuses `combine-job
   without GitHub.
 - **Tests:** `Tools/harness-round/tests/`, Python `unittest`, with small report fixtures. Run in CI
   by a new step in `build-and-release.yml` (seconds).
+- **Done 2026-12-22.** As built:
+  - The tool reads the run's artifacts by name (`<side>-<harness>-scenarios-report[-<job>]`) and the
+    workflow's `toJSON(needs)`, whose jobs are named `fix-<h>`, `base-<h>` and `confirm-<h>`: the
+    contract `pr-harness.yml` keeps.
+  - `compare` writes `confirm.json`, the matrix of each `confirm-<h>` job (`side`, `only`). A job new
+    with the PR has no base reruns; its finding is confirmed on fix 3 of 3.
+  - The tooling is hashed as git blob ids, read from the tree, so the check compares it without a
+    checkout. The list adds `.github/actions/`, `.github/scripts/` and `harness-report.yml`.
+  - The report's shape is checked in `verify` itself (standard library only, no JSON schema file).
+  - `verify` recomputes the merge with `git merge-tree --write-tree`; the round must make its fix
+    commit the same way (`merge-tree` and `commit-tree`), so the trees are equal by construction.
+  - The noise list starts with `HOST-LOOP-SLOW` and `CONTROL-TICK-OVER-10-MS`. `SWEEP-PROBE-NOISY` is
+    the spot runner's (`runner-compare.sh`), never in a GitHub report, so it is not listed.
+  - 30 tests; breaking each rule (confirmation, age, tooling, the package's shape) fails one.
 
 The report, `harness-report.json`:
 
@@ -121,7 +135,8 @@ The report, `harness-report.json`:
   "schema": 1,
   "head": "<sha>", "base": "<sha>", "fix": "<sha>", "fix_tree": "<tree sha>",
   "repository": "<owner>/AgOpenWeb", "run": "<run url>",
-  "tooling": { "<path>": "<sha256>", … },
+  "tooling": { "<path>": "<git blob id>", … },
+  "problems": [ "…" ],
   "harnesses": [
     { "harness": "job-scenarios", "job": "rig",
       "confirmed": [ { "code": "…", "severity": "…", "text": "…",
@@ -175,6 +190,11 @@ same file on the maintainers' own branches.
 
 Runs on `pull_request` (opened, synchronize, reopened) for every PR into `develop`: read-only, no
 secrets, reading only the PR. It fails, naming the reason, unless all of these hold:
+
+(Found in Phase 1: on `pull_request` GitHub runs the workflow file and the tools as the PR has them, so a
+PR could soften the check itself. The check runs `develop`'s own `harness-report.yml` and `round.py`:
+`pull_request_target`, which runs the base branch's file, reading the PR's commits only as git objects
+(`round.py verify` runs no code from the PR). Phase 3 settles which, and tests the tampering case.)
 
 1. **The package's shape.** The head commit adds only `HarnessReports/<parent>/` with the two files.
    Reason: "no report", "the last commit is not a report commit", "the report is not for this code".
