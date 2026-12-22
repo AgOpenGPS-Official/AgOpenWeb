@@ -1,6 +1,6 @@
 # Contribution gate: a PR arrives with a clean harness round
 
-**Status:** agreed 2026-12-02, not started. The first work after Release 1, in place before the
+**Status:** agreed 2026-12-02. The rules were made public on 2026-12-21. The build is planned in [PR_HARNESS_BUILD_PLAN.md](PR_HARNESS_BUILD_PLAN.md). The first work after Release 1, in place before the
 sprints of [SPRINTS_AFTER_R1_PLAN.md](SPRINTS_AFTER_R1_PLAN.md) take PRs.
 
 ## Why
@@ -50,7 +50,7 @@ the `NIGHTLY_ALWAYS` variable), or upstream for the maintainer's branches.
 - **New findings confirmed.** Each finding new on the fix side is run again, that job only, twice
   on each side. It counts only when it comes back on the fix and not on the base; a one-off is
   listed as noise, not as the PR's.
-- **Known noise listed, not counted.** A checked-in list (`Tools/harness-runner/noise-codes.txt`)
+- **Known noise listed, not counted.** A checked-in list (`Tools/harness-round/noise-codes.txt`)
   of findings that come and go on develop with nothing changed: `HOST-LOOP-SLOW`,
   `CONTROL-TICK-OVER-10-MS`, `SWEEP-PROBE-NOISY` today. Shown in the report, never failing it.
   The list shrinks by fixing the cause; adding a code to it is a maintainer's change.
@@ -63,7 +63,7 @@ the `NIGHTLY_ALWAYS` variable), or upstream for the maintainer's branches.
 
 ## The package
 
-The PR's last commit adds only the two files, under `HarnessReports/<fix commit>/`:
+The PR's last commit adds only the two files (the round's workflow adds and pushes it when the round is clean, decided 2026-12-21), under `HarnessReports/<fix commit>/`:
 `harness-report.json` and `harness-report.sigstore.json`. The fix commit is that commit's parent:
 the code the round ran on. The reports are kept in the repository when the PR merges, a record of
 what each change was tested with. A PR that changes code after its report needs a new round and a
