@@ -34,6 +34,7 @@
    red flashes so a missing module is noticed without reading the strip. */
 #statusbar .dot.flash { animation: sb-flash 1s steps(1, end) infinite; }
 @keyframes sb-flash { 50% { opacity: 0.15; } }
+#clock { flex: none; color: var(--text-2); font: 700 clamp(13px, 1.35vw, 18px) ui-monospace, monospace; }
 #sb-pause { font-size: 12px; color: var(--text-2); }
 /* The fix (a button, with the correction age) and the rotating field line (tappable too) side by
    side, each the bar's 40 px tall: stacked, neither could be a finger's height. 500px wide so the
