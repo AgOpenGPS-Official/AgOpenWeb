@@ -105,3 +105,6 @@ AuthKey_*.p8
 
 # Tools/harness-runner/runner-compare.sh output
 harness-out/
+
+# Python bytecode (Tools/harness-round/tests)
+__pycache__/
