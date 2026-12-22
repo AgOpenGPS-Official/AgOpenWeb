@@ -1,0 +1,20 @@
+# Temporary: checks that the harness workflows can be called (Phase 0). Removed before merge.
+name: zz call test
+on:
+  push:
+    branches: [ci/harness-workflow-call]
+permissions:
+  contents: read
+jobs:
+  fix:
+    uses: ./.github/workflows/field-scenarios.yml
+    with: { ref: '${{ github.sha }}', side: fix }
+  base:
+    uses: ./.github/workflows/field-scenarios.yml
+    with: { ref: 'develop', side: base }
+  vt:
+    uses: ./.github/workflows/vehicle-tool-scenarios.yml
+    with: { ref: '${{ github.sha }}', side: fix, only: 'careful,sweep-zones' }
+  job:
+    uses: ./.github/workflows/job-scenarios.yml
+    with: { ref: '${{ github.sha }}', side: fix, only: 'turn' }
