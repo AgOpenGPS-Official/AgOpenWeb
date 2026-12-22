@@ -1728,6 +1728,8 @@
        Each row toggles its own
        visibility; the column re-flows. -->
   <div id="bottomstack">
+    <!-- Section buttons and the corresponding ISOBUS states. -->
+    <div id="sectionbar"></div>
     <button id="sim-launch" title="Open simulator">SIM</button>
     <!-- Simulator bar. Toggled open by
          #sim-launch; drives the host sim via client->host commands. Sim is Tier-1
@@ -1753,11 +1755,6 @@
       <button id="sim-reverse" class="sim-btn" data-cmd="sim.reverseDir" title="Reverse direction (flip 180°)">⇅</button>
       <button id="sim-close" class="sim-btn sim-closebtn" title="Close">✕</button>
     </div>
-    <!-- Section bar: per-section colour buttons (rebuilt to match the
-         section count); each tap cycles that section Off->Auto->On (Tier-2, gated).
-         Shown whenever a field is open, as AgOpenGPS (#681). Rows are
-         built dynamically by renderSectionBar (≤16/row). -->
-    <div id="sectionbar"></div>
     <!-- Bottom nav: field-tools toolbar.
          Shown when a field is open; AB-dependent buttons (.bn-abdep) appear only with
          an active track. Two flyouts (Flags / AB-line) pop up above the bar. Tier-2

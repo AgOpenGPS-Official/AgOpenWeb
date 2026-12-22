@@ -18,9 +18,9 @@
 /* Card pane (CardPane in js/card-pane.js): the split layout's VT and web cards beside the map, two
    to a tab. Its outer side takes the window's safe-area inset; the divider is on the map's. */
 #cardpane { position: fixed; top: 0; bottom: 0; left: 0; display: none; flex-direction: column; z-index: 29;
-  box-sizing: border-box; padding: var(--sat) 0 var(--sab) var(--win-sal); background: var(--bg-raised);
+  box-sizing: border-box; padding: var(--bar-bottom) 0 var(--sab) var(--win-sal); background: var(--bg-raised);
   border-right: 1px solid var(--border-2); }
-#cardpane.right { left: auto; right: 0; padding: var(--sat) var(--win-sar) var(--sab) 0; border-right: 0; border-left: 1px solid var(--border-2); }
+#cardpane.right { left: auto; right: 0; padding: var(--bar-bottom) var(--win-sar) var(--sab) 0; border-right: 0; border-left: 1px solid var(--border-2); }
 #cardpane.show { display: flex; }
 #cardpane .cp-tabs { display: flex; gap: 4px; padding: 6px 6px 0; flex: none; }
 #cardpane .cp-tab { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px;

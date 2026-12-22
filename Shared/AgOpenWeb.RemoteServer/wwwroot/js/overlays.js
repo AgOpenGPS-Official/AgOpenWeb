@@ -679,12 +679,18 @@ function renderIsobusSections() {
     row.className = 'sec-iso'; row.dataset.n = iso.reported.length;
     const label = document.createElement('span');
     label.className = 'sec-iso-label'; label.textContent = 'ISOBUS';
-    const cells = document.createElement('div');
-    cells.className = 'sec-iso-cells';
-    for (let i = 0; i < iso.reported.length; i++) {
-      const c = document.createElement('div'); c.className = 'sec-iso-cell'; cells.appendChild(c);
+    const sectionRows = Array.from(sectionBar.querySelectorAll('.sec-row'), r => r.querySelectorAll('[data-idx]').length);
+    const aligned = sectionRows.reduce((sum, n) => sum + n, 0) === iso.reported.length;
+    row.classList.toggle('aligned', aligned);
+    row.appendChild(label);
+    for (const count of aligned ? sectionRows : [iso.reported.length]) {
+      const cells = document.createElement('div');
+      cells.className = 'sec-iso-cells';
+      for (let i = 0; i < count; i++) {
+        const c = document.createElement('div'); c.className = 'sec-iso-cell'; cells.appendChild(c);
+      }
+      row.appendChild(cells);
     }
-    row.appendChild(label); row.appendChild(cells);
     sectionBar.appendChild(row);
   }
   const cells = row.querySelectorAll('.sec-iso-cell');
