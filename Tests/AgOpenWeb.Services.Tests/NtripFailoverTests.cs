@@ -251,10 +251,18 @@ public class NtripFailoverTests
         using var main = new NtripFakeCaster((_, _, s) => NtripFakeCaster.SendAsync(s, Denied));
         using var fallback = new NtripFakeCaster((_, _, s) => Accept(s));
         var (svc, _) = Client();
+        // No wait between background tries: one that goes on after the disconnect shows within the 500 ms below
+        // (the app's 30 s first wait would hide it).
+        svc.ProbeBackoff = [0];
         await svc.ConnectAsync(Config(main.Port, fallback.Port, autoSwitch: true));
         Assert.That(WaitFor(() => svc.Using == NtripService.Fallback), Is.True);
+        // The background try has started: the session's try, then at least one of its own (#1134: disconnecting
+        // as the fallback came in raced its first try).
+        Assert.That(WaitFor(() => main.Accepted >= 2), Is.True);
 
         await svc.DisconnectAsync();
+        // A try already connecting when the disconnect came reaches the caster a moment later (#1134): count after it.
+        Thread.Sleep(100);
         int after = main.Accepted;
         Thread.Sleep(500);
 
