@@ -98,3 +98,35 @@ html.home-app { min-height: calc(100% + env(safe-area-inset-top, 0px)); }
 .fs-no-agshare .fs-agshare,
 .fs-no-planner .fs-planner,
 .fs-no-oldturn .fs-oldturn { display: none !important; }
+/* Icons drawn for AgOpenGPS's light buttons, dark on the night theme's dark buttons (seen 21 Dec 2026):
+   lit up at night, as they are by day (the AutoSteer page's four teal tabs are drawn again in colours instead,
+   Tools/hires-icons.py). The teal ones brighter; the black ones turned light; those with
+   colours that must stay (a red dot, the boundary's red) get a light halo instead. */
+:root:not([data-theme="day"]) img[src$="/Con_UTurnMenu.png"] {
+  filter: brightness(2.3) saturate(0.85);
+}
+:root:not([data-theme="day"]) :is(img[src$="/ConD_HeadlandDistance.png"], img[src$="/ConD_Grid.png"]) {
+  filter: invert(0.88);
+}
+:root:not([data-theme="day"]) :is(img[src$="/BoundaryRecord.png"], img[src$="/RecPathRecord.png"],
+  img[src$="/Boundary.png"]) {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.6));
+}
+/* The map bars' icons still dark on the night theme's dark buttons (21 Dec 2026): dark greens, reds and blues, and
+   Contour off's greys. Made brighter at night only, their drawing and colours as they are (a halo would blur their
+   edges); by day as drawn. The grey AutoSteer wheel stays as it is: grey says it can't be used. */
+:root:not([data-theme="day"]) :is(img[src$="/SectionMasterOff.png"], img[src$="/SectionMasterOn.png"],
+  img[src$="/YouTurnNo.png"], img[src$="/YouTurnYes.png"], img[src$="/ABLineCycle.png"], img[src$="/ABLineCycleBk.png"],
+  img[src$="/YouSkipOn.png"], img[src$="/TrashContourRef.png"], img[src$="/ABSmooth.png"],
+  img[src$="/HeadlandSectionOn.png"], img[src$="/HeadlandSectionOff.png"], img[src$="/IsobusSectionControlOn.png"],
+  img[src$="/IsobusSectionControlOff.png"], img[src$="/APlusMinusB.png"], img[src$="/APlusPlusB.png"],
+  img[src$="/ContourOn.png"], img[src$="/ContourOff.png"], img[src$="/TrackOn.png"], img[src$="/SnapToPivot.png"],
+  img[src$="/FlagRed.png"], img[src$="/ABSnapNudgeMenuRef.png"], img[src$="/AutoTrack.png"],
+  img[src$="/ABTrackAB.png"], img[src$="/ABTrackAPlus.png"], img[src$="/ABTrackCurve.png"],
+  img[src$="/AutoSteerOn.png"]) {
+  filter: brightness(1.45) saturate(1.15);
+}
+/* The skip button's grey dashed lines: brighter still, as their grey is already light. */
+:root:not([data-theme="day"]) :is(img[src$="/YouSkipOff.png"], img[src$="/YouSkipWorkedTracks.png"]) {
+  filter: brightness(1.8) saturate(1.15);
+}
