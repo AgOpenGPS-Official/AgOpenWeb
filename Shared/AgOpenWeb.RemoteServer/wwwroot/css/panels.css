@@ -137,7 +137,9 @@
 .as-tabrow { display: flex; gap: 6px; margin-bottom: 12px; }
 .as-tabrow .cfg-tab { width: 58px; height: 52px; margin: 0; padding: 0; border: 1px solid var(--border);
   border-radius: 8px; background: rgba(var(--ov),0.04); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.as-tabrow .cfg-tab img { width: 38px; height: 38px; object-fit: contain; }
+/* The 72 x 48 pictures (wheel, wheel and gear, gauge) are cropped to the square at their height, as the boundary
+   menu's wheel: fitted whole, each drawing was some 20 px tall beside the bars' 38 px icons. Every drawing is inside the crop. */
+.as-tabrow .cfg-tab img { width: 38px; height: 38px; object-fit: cover; }
 .as-tabrow .cfg-tab.active { border-color: #4A90D9; background: var(--sel); }
 .as-content .cfg-body { display: block; }
 .as-content .cfg-body[hidden] { display: none; }
