@@ -233,7 +233,7 @@ jobs:
   compare:
     name: Compare the sides
     needs: [resolve, fix-dump-replay, fix-field, fix-gps-ntrip, fix-isobus, fix-job, fix-machine-module, fix-steer-wizard, fix-update, fix-vehicle-tool, fix-web-client, fix-working-day, base-dump-replay, base-field, base-gps-ntrip, base-isobus, base-job, base-machine-module, base-steer-wizard, base-update, base-vehicle-tool, base-web-client, base-working-day]
-    if: always() && needs.resolve.result == 'success'
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       confirm: ${{ steps.c.outputs.confirm }}
@@ -265,7 +265,7 @@ jobs:
 
   confirm-dump-replay:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['dump-replay'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['dump-replay'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -279,7 +279,7 @@ jobs:
 
   confirm-field:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['field'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['field'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -292,7 +292,7 @@ jobs:
 
   confirm-gps-ntrip:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['gps-ntrip'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['gps-ntrip'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -305,7 +305,7 @@ jobs:
 
   confirm-isobus:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['isobus'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['isobus'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -318,7 +318,7 @@ jobs:
 
   confirm-job:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['job'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['job'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -332,7 +332,7 @@ jobs:
 
   confirm-machine-module:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['machine-module'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['machine-module'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -345,7 +345,7 @@ jobs:
 
   confirm-steer-wizard:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['steer-wizard'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['steer-wizard'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -358,7 +358,7 @@ jobs:
 
   confirm-update:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['update'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['update'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -371,7 +371,7 @@ jobs:
 
   confirm-vehicle-tool:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['vehicle-tool'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['vehicle-tool'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -385,7 +385,7 @@ jobs:
 
   confirm-web-client:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['web-client'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['web-client'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -398,7 +398,7 @@ jobs:
 
   confirm-working-day:
     needs: [resolve, compare]
-    if: needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['working-day'] != null
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['working-day'] != null }}
     strategy:
       fail-fast: false
       matrix:
@@ -412,7 +412,7 @@ jobs:
   report:
     name: The report
     needs: [resolve, compare, confirm-dump-replay, confirm-field, confirm-gps-ntrip, confirm-isobus, confirm-job, confirm-machine-module, confirm-steer-wizard, confirm-update, confirm-vehicle-tool, confirm-web-client, confirm-working-day]
-    if: always() && needs.compare.result == 'success'
+    if: ${{ !cancelled() && needs.compare.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       verdict: ${{ steps.r.outputs.verdict }}
@@ -455,7 +455,8 @@ jobs:
   package:
     name: Sign and push the report
     needs: [resolve, report]
-    if: needs.report.outputs.verdict == 'clean'
+    # !cancelled(): a skipped rerun job before it would skip it otherwise.
+    if: ${{ !cancelled() && needs.report.result == 'success' && needs.report.outputs.verdict == 'clean' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write       # the report commit, on this branch of this fork
@@ -498,7 +499,7 @@ jobs:
   not-clean:
     name: Not clean
     needs: [resolve, compare, report]
-    if: always() && needs.resolve.result == 'success' && needs.report.outputs.verdict != 'clean'
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.report.outputs.verdict != 'clean' }}
     runs-on: ubuntu-latest
     steps:
       - run: |

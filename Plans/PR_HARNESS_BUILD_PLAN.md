@@ -52,7 +52,7 @@ public on 2026-12-21 (CONTRIBUTING.md, Discussions #1122). Until the workflow ex
 ```
 pr-harness.yml (workflow_dispatch, in the fork, on the branch)
  ├─ resolve      head = the branch head; base = upstream develop's tip; fix = head merged into base,
- │               pushed to a temporary branch harness-round/<run id> (deleted at the end)
+ │               made by every job itself (.github/scripts/round-checkout.sh), never pushed
  ├─ fix-<h>      ┐ each of the 11 harness workflows called with ref=fix, side=fix
  ├─ base-<h>     ┘ and with ref=base, side=base: 22 calls, side by side
  ├─ compare      the reports per harness and job: new / gone / both, the noise list applied;
@@ -163,11 +163,15 @@ The tooling hashed (the list the check compares):
 Run from the fork's Actions tab on the branch (`workflow_dispatch`, no inputs). Upstream runs the
 same file on the maintainers' own branches.
 
-- **resolve:** fetches upstream `develop` (public, no token) and takes its tip as the base. It merges
-  the branch head into it and pushes the merge to `harness-round/<run id>` in the fork, so the called
-  workflows can check it out; the package job deletes that branch, whatever the outcome. It stops at
-  once if the merge conflicts ("conflicts with develop: merge or rebase first") or if the branch's
+- **resolve:** fetches upstream `develop` (public, no token) and takes its tip as the base. It stops
+  at once if the merge conflicts ("conflicts with develop: merge or rebase first") or if the branch's
   last commit is already a report commit.
+- **The merge is never pushed** (found building it): a workflow's token may not push commits that
+  change workflow files, and develop's newer workflows are in the merge. Each harness job, given the
+  head and the base, makes the merge itself (`.github/scripts/round-checkout.sh`, after its checkout):
+  `git merge-tree --write-tree` and `git commit-tree` with a fixed author and date, so every job, and
+  resolve, makes the same commit, and the check's recomputed tree is the same. The base side checks
+  out the base. Each harness workflow takes a `base` input for it.
 - **fix and base:** the 22 calls. Both sides run with the harness definitions of the
   workflow's own commit; the check makes sure those are develop's.
 - **compare, confirm, report:** as in Phase 1. A matrix over one reusable workflow is allowed
@@ -184,7 +188,17 @@ same file on the maintainers' own branches.
     round; run it again".
 - **Summary:** each harness's new, gone, both and noise, so an author reads the result without
   downloading anything. Each confirmed finding's evidence dump (`evidence/<job>.zip`) is an
-  artifact, as the nightly keeps it.
+  artifact, as the nightly keeps it. Only three harnesses upload one today (field, field job,
+  Vehicle & Tool); the report names the artifact for every harness, so the others need theirs added.
+- **Job conditions:** the jobs after the reruns are `!cancelled()`: GitHub skips a job when a job
+  before it in the chain was skipped, and the reruns are skipped when nothing is new.
+- **Tried 2026-12-22 on upstream** (a temporary push trigger, three harnesses: field, ISOBUS, machine
+  module; removed before merge):
+  - clean: the report was signed and pushed as the branch's last commit;
+  - a planted machine module finding: rerun twice on each side, confirmed `fix [1,1,1]`,
+    `base [0,0,0]`, verdict `findings`, nothing pushed, the run failed with "Not clean";
+  - a branch behind develop that conflicts with it: stopped in resolve with the conflict message.
+  The full eleven run first in Phase 4, which measures the wall time.
 
 ## Phase 3: `harness-report.yml`, the check upstream
 
