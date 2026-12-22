@@ -19,9 +19,9 @@ that come and go on unchanged code are listed as noise from the start
 ([`Tools/harness-round/noise-codes.txt`](../Tools/harness-round/noise-codes.txt)).
 
 When the round is clean, it signs its report and pushes it to your branch as the last commit. Upstream,
-the `harness-report` check on your PR verifies that report.
+the `harness-report` check on your PR verifies that report when you mark the PR ready for review.
 
-A round takes 3 to 4 hours.
+A round takes about 3 hours (2 h 20 to 2 h 50 in the trials).
 
 ## Before the first round
 
@@ -33,7 +33,8 @@ Nothing else: the round needs no secret, token or setting.
 
 ## Running it
 
-1. Push your branch to your fork, with everything the PR will contain.
+1. Push your branch to your fork, with everything the PR will contain, and open the PR as a **draft**
+   (**Create draft pull request**; `gh pr create --draft`).
 2. In your fork's **Actions** tab, pick **Harness Round**, then **Run workflow**, choose your branch and
    run it. With the `gh` command line: `gh workflow run pr-harness.yml --ref <your branch>`.
 3. Don't push to the branch while it runs. If the branch moves, the round tested code that is no longer
@@ -45,8 +46,10 @@ The run's summary says what happened: the first runs, side by side; what was run
 report. The report is also an artifact of the run (`harness-report`).
 
 **Clean.** Your branch has a new last commit, *Harness round: clean (... merged into ...)*, adding
-`HarnessReports/<your last commit>/`. Pull it (`git pull`) before you do anything else on the branch,
-then open the PR, or let the push update it. The report covers exactly the commit before it: **any
+`HarnessReports/<your last commit>/`. Pull it (`git pull`) before you do anything else on the branch.
+The push updates your draft PR, but GitHub does not start the check for a push made by a workflow: click
+**Ready for review** on the PR (`gh pr ready`), and the `harness-report` check runs on the report. If the
+PR is not a draft, close it and reopen it. The report covers exactly the commit before it: **any
 commit after the report needs a new round**, and so does GitHub's **Update branch** button, which adds a
 merge commit.
 
@@ -97,6 +100,12 @@ are your PR's.
   `.github/scripts/round-checkout.sh`; the counting and the check's logic are
   `Tools/harness-round/round.py` (with its tests). The check is `.github/workflows/harness-report.yml` and
   `.github/scripts/harness-report-check.sh`, on `pull_request_target`, so a PR cannot change its own check.
+- GitHub blocks `pull_request_target` in public repositories by default since 2 December 2026. The
+  repository's Actions policy *allow pull_request_target: harness-report* (**Settings > Actions >
+  Policies**) allows it for `harness-report.yml` only; a new `pull_request_target` workflow needs its own
+  place in it, or it ends in `startup_failure`.
+- A report pushed by the round starts no workflow upstream: the check runs when the author marks the PR
+  ready for review (or reopens it), and the PR's CI may wait for your approval as any fork PR's does.
 - Until the repository variable `HARNESS_REPORT_REQUIRED` is `true`, a PR with no report passes the check
   with a note. Set it, and make `harness-report` a required check on `develop`, the day the first sprint
   after Release 1 opens: `gh variable set HARNESS_REPORT_REQUIRED --body true`.
