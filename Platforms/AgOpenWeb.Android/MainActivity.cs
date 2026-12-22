@@ -62,7 +62,9 @@ public class MainActivity : Activity
     private const int MaxAttempts = 10;
 
     private WebView? _web;
-    private TextView? _splash;
+    private View? _splash;
+    private View? _splashLogo;
+    private TextView? _splashText;
     private FrameLayout? _root;
     // Android's status and navigation bars shown by the operator (the full screen button, WebScreenBridge).
     // Written by the web view's bridge thread, read on the UI thread.
@@ -109,16 +111,26 @@ public class MainActivity : Activity
 #endif
         var web = CreateWebView();
 
-        var splash = new TextView(this)
-        {
-            Text = "Starting AgOpenWeb…",
-            Gravity = GravityFlags.Center,
-        };
-        splash.SetTextColor(global::Android.Graphics.Color.White);
-        splash.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 16);
-        splash.SetBackgroundColor(global::Android.Graphics.Color.ParseColor("#0b1020"));
+        // The app's logo above the text, as on iOS and the desktop window (StartupSplash).
+        var splash = new LinearLayout(this) { Orientation = global::Android.Widget.Orientation.Vertical };
+        splash.SetGravity(GravityFlags.Center);
+        splash.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(AgOpenWeb.RemoteServer.StartupSplash.Background));
         splash.SetPadding(48, 48, 48, 48);
         splash.Clickable = true; // taps must not fall through to the page behind
+        var logo = SplashLogo();
+        if (logo != null)
+        {
+            int size = Dp(AgOpenWeb.RemoteServer.StartupSplash.LogoSize);
+            splash.AddView(logo, new LinearLayout.LayoutParams(size, size) { BottomMargin = Dp(AgOpenWeb.RemoteServer.StartupSplash.LogoGap) });
+        }
+        var splashText = new TextView(this)
+        {
+            Text = AgOpenWeb.RemoteServer.StartupSplash.StartingText,
+            Gravity = GravityFlags.Center,
+        };
+        splashText.SetTextColor(global::Android.Graphics.Color.White);
+        splashText.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 16);
+        splash.AddView(splashText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
         var match = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
         var root = new FrameLayout(this);
@@ -131,7 +143,32 @@ public class MainActivity : Activity
 
         _web = web;
         _splash = splash;
+        _splashLogo = logo;
+        _splashText = splashText;
     }
+
+    /// <summary>The app's logo for the splash (StartupSplash.Logo), or null when it can't be read or
+    /// decoded: the splash then shows its text alone, and the app starts as before.</summary>
+    private ImageView? SplashLogo()
+    {
+        try
+        {
+            var png = AgOpenWeb.RemoteServer.StartupSplash.Logo;
+            if (png == null) return null;
+            var bitmap = global::Android.Graphics.BitmapFactory.DecodeByteArray(png, 0, png.Length);
+            if (bitmap == null) return null;
+            var logo = new ImageView(this) { ContentDescription = "AgOpenWeb" };
+            logo.SetImageBitmap(bitmap); // ImageView fits it in its box (FIT_CENTER)
+            return logo;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Launcher] splash logo not shown: {ex.Message}");
+            return null;
+        }
+    }
+
+    private int Dp(int dp) => (int)Math.Round(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
 
     private WebView CreateWebView()
     {
@@ -277,8 +314,11 @@ public class MainActivity : Activity
     // user (or a bug report) anything actionable.
     private void ShowSplashError(string? reason)
     {
-        if (_splash == null) return;
-        _splash.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        if (_splash == null || _splashText == null) return;
+        _splashText.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        // The reason without the logo: the splash is centred with nothing holding it on the screen, and
+        // the logo above a long reason pushed the text off it (StartupSplash).
+        if (_splashLogo != null) _splashLogo.Visibility = ViewStates.Gone;
         _splash.Visibility = ViewStates.Visible;
     }
 

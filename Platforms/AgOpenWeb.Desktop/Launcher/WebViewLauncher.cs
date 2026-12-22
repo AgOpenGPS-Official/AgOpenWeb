@@ -52,7 +52,7 @@ internal sealed class WebViewLauncher
             .RegisterWebMessageReceivedHandler(OnWebMessage)
             .RegisterWindowClosingHandler((_, _) => OnClosing())
             .RegisterWindowCreatedHandler((_, _) => { FitToScreens(); _ = StartAsync(); })
-            .LoadRawString(LauncherEntry.SplashHtml("Starting AgOpenWeb…"));
+            .LoadRawString(LauncherEntry.SplashHtml(AgOpenWeb.RemoteServer.StartupSplash.StartingText));
     }
 
     private WindowPlacement? _saved;
@@ -105,7 +105,7 @@ internal sealed class WebViewLauncher
         {
             try { await backend.StopAsync(); } catch { /* best effort */ }
             var msg = LauncherEntry.LogStartFailure(ex);
-            _window.Invoke(() => _window.LoadRawString(LauncherEntry.SplashHtml($"AgOpenWeb failed to start.\n\n{msg}")));
+            _window.Invoke(() => _window.LoadRawString(LauncherEntry.SplashHtml($"AgOpenWeb failed to start.\n\n{msg}", showLogo: false)));
             return;
         }
 

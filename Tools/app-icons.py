@@ -20,6 +20,9 @@ out of the white (the white connected to the picture's corners; the white inside
                                                                 maskable icon keeps
            wwwroot/icons/apple-touch-icon.png                   180 px, the iOS icon as it is (iOS
                                                                 fills a transparent one with black)
+  Start    wwwroot/icons/startup-logo.png                       512 px, the whole pin, its point drawn
+                                                                on (the square cuts it off): the logo
+                                                                every head shows while it starts
 
 Usage: Tools/app-icons.py [--source <1024 px png>]    (needs Pillow and numpy)
 """
@@ -43,6 +46,11 @@ MAC_PX, MAC_CONTENT_PX = 1024, 860        # Apple's grid leaves a margin round t
 LINUX_PX, PLAIN_SHARE = 256, 0.92         # Linux and the web app's "any": the logo's larger side
 MASKABLE_PX, MASKABLE_RADIUS = 512, 0.38  # within the 40 % circle every mask keeps, a little to spare
 TOUCH_PX = 180
+STARTUP_PX, STARTUP_SHARE = 512, 0.96     # the start-up logo: the whole pin's height within its square
+PIN_FIT_ROWS = 240                        # the pin's sides are straight over its last rows: measured there
+PIN_RIM_PX = 14                           # the rim along each edge of the pin, kept at its width
+PIN_TIP_RADIUS = 14.0                     # the point a little rounded, as a pin's is
+PIN_REDRAWN_ROWS = 8                      # the cut's own last rows, drawn again with the point
 
 
 def cut_out(path):
@@ -93,6 +101,83 @@ def cut_out(path):
     return img.crop(img.getbbox())
 
 
+def whole_pin(logo):
+    """The logo with its pin whole. The icon's square cuts the pin's point off (its bottom row is the
+    picture's), so the point is drawn on: the pin's two sides, straight over its last PIN_FIT_ROWS rows,
+    carried on until they meet (the point rounded to PIN_TIP_RADIUS), and each row below the cut
+    coloured as the last rows are across the pin, the rim along each edge at its width and the middle
+    squeezed between them, so the pin's light and dark halves and its rim run on to the point. A logo
+    whose bottom is not cut (its last row narrow already) is left as it is."""
+    a = np.array(logo).astype(np.float64)
+    h, w = a.shape[:2]
+    alpha = a[..., 3] / 255.0
+    if alpha[-1].sum() < 0.1 * w:
+        return logo
+    cx = w // 2
+    rows = np.arange(h - PIN_FIT_ROWS, h)
+    # Each side's x against the row (a pixel x covers x to x + 1; the edge to a fraction of a pixel).
+    left = np.polyfit(rows, cx - alpha[rows, :cx].sum(axis=1), 1)
+    right = np.polyfit(rows, cx + alpha[rows, cx:].sum(axis=1), 1)
+    if left[0] <= 0 or right[0] >= 0:
+        raise SystemExit("the pin's sides do not close below the picture: no point to draw")
+    cos_l, cos_r = 1.0 / np.hypot(1.0, left[0]), 1.0 / np.hypot(1.0, right[0])
+    l_in = left + np.array([0.0, PIN_TIP_RADIUS / cos_l])    # the sides moved in by the tip's radius
+    r_in = right - np.array([0.0, PIN_TIP_RADIUS / cos_r])
+    apex_y = (r_in[1] - l_in[1]) / (l_in[0] - r_in[0])
+    apex_x = np.polyval(l_in, apex_y)
+    height = int(np.ceil(apex_y + PIN_TIP_RADIUS + 1))
+    up_l = np.array([-left[0], -1.0]) * cos_l                 # up each side from the point
+    up_r = np.array([-right[0], -1.0]) * cos_r
+
+    xs = np.arange(w) + 0.5
+    rim = np.linspace(0.0, PIN_RIM_PX, PIN_RIM_PX * 4 + 1)
+    mid = np.linspace(0.0, 1.0, 256)
+
+    def across(y, at):
+        return np.stack([np.interp(at, xs, a[y, :, c]) for c in range(3)], axis=1)
+
+    lefts, rights, middles = [], [], []
+    for y in range(h - PIN_REDRAWN_ROWS - 32, h - PIN_REDRAWN_ROWS):
+        l, r = np.polyval(left, y), np.polyval(right, y)
+        lefts.append(across(y, l + rim))
+        rights.append(across(y, r - rim))
+        middles.append(across(y, l + PIN_RIM_PX + mid * (r - l - 2 * PIN_RIM_PX)))
+    rim_l, rim_r, middle = (np.median(p, axis=0) for p in (lefts, rights, middles))
+    across_all = np.concatenate([rim_l, middle, rim_r[::-1]])  # a row too narrow for both rims
+
+    out = np.zeros((height, w, 4))
+    out[:h] = a
+    ys = np.arange(h - PIN_REDRAWN_ROWS, height)[:, None]
+    l, r = np.polyval(left, ys), np.polyval(right, ys)
+    span = r - l
+    d_l, d_r = xs[None, :] - l, r - xs[None, :]
+    wide = span >= 2 * PIN_RIM_PX + 1
+    for c in range(3):
+        in_rim_l = np.interp(np.clip(d_l, 0, PIN_RIM_PX), rim, rim_l[:, c])
+        in_rim_r = np.interp(np.clip(d_r, 0, PIN_RIM_PX), rim, rim_r[:, c])
+        in_mid = np.interp((d_l - PIN_RIM_PX) / np.maximum(span - 2 * PIN_RIM_PX, 1.0), mid, middle[:, c])
+        narrow = np.interp(np.clip(d_l / np.maximum(span, 1e-6), 0, 1),
+                           np.linspace(0.0, 1.0, len(across_all)), across_all[:, c])
+        out[ys[:, 0], :, c] = np.where(wide, np.where(d_l < PIN_RIM_PX, in_rim_l,
+                                                     np.where(d_r < PIN_RIM_PX, in_rim_r, in_mid)), narrow)
+    cover = np.zeros(d_l.shape)
+    steps = (np.arange(4) + 0.5) / 4 - 0.5
+    for oy in steps:
+        py = ys + oy
+        for ox in steps:
+            px = xs[None, :] + ox
+            inside = ((px - np.polyval(l_in, py)) * cos_l >= 0) & ((np.polyval(r_in, py) - px) * cos_r >= 0)
+            dx, dy = px - apex_x, py - apex_y
+            dist = np.full(d_l.shape, np.inf)
+            for up in (up_l, up_r):                            # to the nearer side of the moved-in point
+                t = np.maximum(dx * up[0] + dy * up[1], 0.0)
+                dist = np.minimum(dist, np.hypot(dx - t * up[0], dy - t * up[1]))
+            cover += inside | (dist <= PIN_TIP_RADIUS)
+    out[ys[:, 0], :, 3] = cover / 16 * 255
+    img = Image.fromarray(out.round().clip(0, 255).astype(np.uint8), "RGBA")
+    return img.crop(img.getbbox())
+
+
 def placed(logo, size, scale):
     """The logo scaled by `scale`, centred on a transparent square of `size` px."""
     lw, lh = max(1, round(logo.width * scale)), max(1, round(logo.height * scale))
@@ -131,6 +216,9 @@ def main():
     maskable.convert("RGB").save(os.path.join(WEB_ICONS, "appicon-maskable-512.png"), optimize=True)
     Image.open(args.source).convert("RGB").resize((TOUCH_PX, TOUCH_PX), Image.LANCZOS).save(
         os.path.join(WEB_ICONS, "apple-touch-icon.png"), optimize=True)
+    pin = whole_pin(logo)
+    placed(pin, STARTUP_PX, STARTUP_PX * STARTUP_SHARE / max(pin.size)).save(
+        os.path.join(WEB_ICONS, "startup-logo.png"), optimize=True)
     print("Icons in", ANDROID_RES, ICNS, LINUX_PNG, "and", WEB_ICONS)
 
 
