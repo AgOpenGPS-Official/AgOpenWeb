@@ -29,7 +29,8 @@ report   writes the round's report, harness-report.json, and OUT.json's .md besi
          GIT_DIR at the fix tree (the round need not have the fix commit).
 verify   is the upstream check (harness-report.yml): the PR's last commit is a clean report of
          a round that tested this PR merged into develop, with develop's tooling, signed (by
-         Sigstore's log, SIGNED_AT, checked by the workflow) in the last 2 days. Exit 1 with the
+         Sigstore's log, SIGNED_AT, checked by the workflow; "-" when the signature
+         did not hold) in the last 2 days. Exit 1 with the
          reasons when it is not.
 tooling  prints the tooling files at REV and their blob ids.
 
@@ -357,7 +358,7 @@ def verify(git_dir, pr_head, develop, signed_at, now=None):
     # 1. The package: the PR's last commit adds the report of the commit before it, and nothing else.
     parents = git(git_dir, "rev-list", "--parents", "-n", "1", pr_head).stdout.split()[1:]
     if len(parents) != 1:
-        return ["the last commit is not a report commit (it is a merge)"], notes
+        return ["no report: the last commit is a merge, not a report commit"], notes
     parent = parents[0]
     changes = git(git_dir, "diff-tree", "-r", "--no-commit-id", "--name-status", parent, pr_head).stdout.splitlines()
     expected = {f"A\tHarnessReports/{parent}/{f}" for f in REPORT_FILES}
@@ -389,11 +390,15 @@ def verify(git_dir, pr_head, develop, signed_at, now=None):
         tree = None
     elif tree != r["fix_tree"]:
         reasons.append("the round did not test this merge (the code it tested is not this PR merged into its base)")
-    age = now - _parse_time(signed_at)
-    if age > MAX_AGE:
-        reasons.append(f"round older than 2 days ({age.days} days): run it again")
-    elif age < -datetime.timedelta(minutes=10):
-        reasons.append("the signature's time is in the future")
+    if signed_at == "-":  # the workflow could not verify the signature
+        reasons.append("signature does not hold: the report was not signed by this repository's "
+                       "pr-harness.yml run on this PR's code, or it was changed after")
+    else:
+        age = now - _parse_time(signed_at)
+        if age > MAX_AGE:
+            reasons.append(f"round older than 2 days ({age.days} days): run it again")
+        elif age < -datetime.timedelta(minutes=10):
+            reasons.append("the signature's time is in the future")
 
     # 3. The tooling is develop's, now.
     if tree:

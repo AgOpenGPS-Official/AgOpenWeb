@@ -202,13 +202,12 @@ same file on the maintainers' own branches.
 
 ## Phase 3: `harness-report.yml`, the check upstream
 
-Runs on `pull_request` (opened, synchronize, reopened) for every PR into `develop`: read-only, no
-secrets, reading only the PR. It fails, naming the reason, unless all of these hold:
-
-(Found in Phase 1: on `pull_request` GitHub runs the workflow file and the tools as the PR has them, so a
-PR could soften the check itself. The check runs `develop`'s own `harness-report.yml` and `round.py`:
-`pull_request_target`, which runs the base branch's file, reading the PR's commits only as git objects
-(`round.py verify` runs no code from the PR). Phase 3 settles which, and tests the tampering case.)
+Runs on `pull_request_target` (opened, synchronize, reopened) for every PR into `develop`: read-only, no
+secrets. On `pull_request` GitHub would run the workflow and the tools as the PR has them, so a PR could
+soften the check that judges it; on `pull_request_target` they are develop's. It never checks out or
+runs the PR's code: it fetches `pull/<n>/head` and reads the commits as git objects
+(`.github/scripts/harness-report-check.sh`, then `round.py verify`). It fails, naming the reason, unless
+all of these hold:
 
 1. **The package's shape.** The head commit adds only `HarnessReports/<parent>/` with the two files.
    Reason: "no report", "the last commit is not a report commit", "the report is not for this code".
@@ -231,6 +230,23 @@ PR could soften the check itself. The check runs `develop`'s own `harness-report
 
 It is made required on `develop` the day Sprint 1 opens, for every PR, the maintainers' included.
 Before then it runs as a check that is not required, so contributors can try it.
+
+**Built 2026-12-22.** As built:
+- Until the repository variable `HARNESS_REPORT_REQUIRED` is `true` (set the day Sprint 1 opens, with
+  the branch protection), a PR with no report passes with "Not required yet". A report that is there is
+  checked all the same. A merge as the PR's last commit (GitHub's "Update branch") is no report.
+- The signature: `gh attestation verify --repo <head repo> --signer-workflow
+  github.com/<head repo>/.github/workflows/pr-harness.yml --source-digest <parent>
+  --deny-self-hosted-runners`; the round's time is the earliest of Sigstore's verified timestamps. When it
+  does not hold, `round.py verify` names it ("signature does not hold") after the package's shape.
+- Tried on the report a short round signed on upstream (d9ee5670, Phase 2): against develop it fails
+  with "tooling changed in this PR: maintainer review" (that branch is the tooling); against the
+  branch's own tooling it holds. The report edited after signing, the same report claimed from another
+  repository, and a report commit carrying new code all fail with their reasons.
+- Not yet tried: whether the push of the report commit, made with a workflow's token, starts the
+  check on the PR (GitHub does not start workflows on events made with a workflow's token in its own
+  repository). Phase 4 tries it from a fork; if it does not, the author closes and reopens the PR, or
+  the check also listens for another event.
 
 ## Phase 4: trial in a test fork
 

@@ -233,6 +233,16 @@ class ReportAndVerifyTests(unittest.TestCase):
         reasons, _ = self.verify(sha)
         self.assertEqual(reasons, ["no report: the last commit is not a report commit"])
 
+    def test_a_merge_as_the_last_commit_is_no_report(self):
+        self.r.write("Shared/app.cs", "app v2\n")
+        self.r.commit("develop moves")
+        self.r.git("checkout", "-q", "pr")
+        self.r.git("merge", "-q", "--no-edit", "develop")
+        sha = self.r.git("rev-parse", "HEAD")
+        self.r.git("checkout", "-q", "develop")
+        reasons, _ = self.verify(sha)
+        self.assertEqual(reasons, ["no report: the last commit is a merge, not a report commit"])
+
     def test_a_report_commit_that_changes_more(self):
         reasons, _ = self.verify(self.package(self.round_report(), extra="Shared/sneaky.cs"))
         self.assertIn("changes more than the report", reasons[0])
@@ -269,6 +279,18 @@ class ReportAndVerifyTests(unittest.TestCase):
     def test_a_round_older_than_two_days(self):
         reasons, _ = self.verify(self.package(self.round_report()), signed="2026-12-19T11:00:00Z")
         self.assertTrue(any(x.startswith("round older than 2 days") for x in reasons), reasons)
+
+    def test_a_signature_that_does_not_hold(self):
+        reasons, _ = self.verify(self.package(self.round_report()), signed="-")
+        self.assertEqual(len(reasons), 1)
+        self.assertTrue(reasons[0].startswith("signature does not hold"), reasons)
+
+    def test_no_report_is_named_before_the_signature(self):
+        self.r.git("checkout", "-q", "pr")
+        self.r.write("Shared/more.cs", "x\n")
+        sha = self.r.commit("more")
+        reasons, _ = self.verify(sha, signed="-")
+        self.assertEqual(reasons, ["no report: the last commit is not a report commit"])
 
     def test_develop_moved_on_but_not_its_tooling(self):
         sha = self.package(self.round_report())
