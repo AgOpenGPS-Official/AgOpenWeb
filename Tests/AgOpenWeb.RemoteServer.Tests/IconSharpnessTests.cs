@@ -12,7 +12,8 @@ namespace AgOpenWeb.RemoteServer.Tests;
 /// were squashed into square boxes (seen on a Windows screen at 150 %, 21 Dec 2026). The icons shown large are drawn
 /// again 4 times larger (<c>Tools/hires-icons.py</c>), each with the original's width-to-height ratio, so every place
 /// that sizes them is unchanged; the wheel pictures in square boxes are cropped, not squashed; and the icons that were
-/// dark on the night theme show there.
+/// dark on the night theme show there. The map bars' icons are made 4 times larger with the same drawing
+/// (<c>Tools/hires-bar-icons.py</c>).
 /// </summary>
 [TestFixture]
 public class IconSharpnessTests
@@ -34,18 +35,61 @@ public class IconSharpnessTests
     public void The_icons_shown_large_are_four_times_their_old_size_and_keep_their_shape()
     {
         foreach (var (name, w, h) in Redrawn)
-        {
-            using var icon = SKBitmap.Decode(Path.Combine(WwwRoot(), "icons", name));
-            Assert.That(icon, Is.Not.Null, name);
-            Assert.That((icon.Width, icon.Height), Is.EqualTo((w * 4, h * 4)), name);
-            // not blank: something drawn, with room left round it
-            int ink = 0;
-            for (var y = 0; y < icon.Height; y += 2)
-                for (var x = 0; x < icon.Width; x += 2)
-                    if (icon.GetPixel(x, y).Alpha > 128) ink++;
-            int all = (icon.Width / 2) * (icon.Height / 2);
-            Assert.That(ink, Is.InRange(all / 50, all * 95 / 100), name + " has a drawing in it");
-        }
+            AssertFourTimes(name, w, h);
+    }
+
+    private static void AssertFourTimes(string name, int w, int h)
+    {
+        using var icon = SKBitmap.Decode(Path.Combine(WwwRoot(), "icons", name));
+        Assert.That(icon, Is.Not.Null, name);
+        Assert.That((icon.Width, icon.Height), Is.EqualTo((w * 4, h * 4)), name);
+        // not blank: something drawn, with room left round it
+        int ink = 0;
+        for (var y = 0; y < icon.Height; y += 2)
+            for (var x = 0; x < icon.Width; x += 2)
+                if (icon.GetPixel(x, y).Alpha > 128) ink++;
+        int all = (icon.Width / 2) * (icon.Height / 2);
+        Assert.That(ink, Is.InRange(all / 50, all * 95 / 100), name + " has a drawing in it");
+    }
+
+    // the map bars' icons (left, right and bottom), made 4 times larger with the same drawing by
+    // Tools/hires-bar-icons.py (Real-ESRGAN, then corrected until a 4 x 4 average gives back the original's pixels)
+    private static readonly (string Name, int W, int H)[] BarIcons =
+    {
+        ("FieldTools.png", 64, 64), ("JobActive.png", 64, 64), ("ST_NerdAdv.png", 72, 48), ("SpecialFunctions.png", 64, 64),
+        ("ABLineCycle.png", 64, 64), ("ABLineCycleBk.png", 64, 64), ("ABDraw.png", 90, 90),
+        ("ABSmooth.png", 64, 64), ("ABSnapNudgeMenuRef.png", 90, 90), ("ABTrackAB.png", 80, 80), ("ABTrackAPlus.png", 80, 80),
+        ("ABTrackCurve.png", 80, 80), ("ABTracks.png", 90, 90), ("APlusMinusA.png", 72, 48), ("APlusMinusB.png", 72, 48),
+        ("APlusPlusA.png", 72, 48), ("APlusPlusB.png", 72, 48), ("AutoSteerGray.png", 64, 64), ("AutoSteerOff.png", 64, 64),
+        ("AutoSteerOn.png", 64, 64), ("AutoTrack.png", 64, 64), ("AutoTrackOff.png", 64, 64), ("ColorLocked.png", 64, 64),
+        ("ColorUnlocked.png", 64, 64), ("ContourOff.png", 64, 64), ("ContourOn.png", 64, 64), ("FlagRed.png", 64, 64),
+        ("HeadlandOff.png", 60, 60), ("HeadlandOn.png", 60, 60), ("HeadlandSectionOn.png", 64, 64),
+        ("IsobusSectionControlOff.png", 64, 64), ("IsobusSectionControlOn.png", 64, 64), ("ManualOff.png", 64, 64),
+        ("ManualOn.png", 64, 64), ("ResetTool.png", 64, 55), ("SectionMapping.png", 64, 55), ("SectionMasterOff.png", 64, 64),
+        ("SectionMasterOn.png", 64, 64), ("SnapToPivot.png", 64, 64), ("TrackOn.png", 64, 64), ("TramAll.png", 80, 55),
+        ("TramOff.png", 80, 55), ("TramOuter.png", 80, 55), ("TrashContourRef.png", 64, 64), ("YouSkipOff.png", 64, 64),
+        ("YouSkipOn.png", 64, 64), ("YouSkipWorkedTracks.png", 64, 64), ("YouTurnNo.png", 64, 64), ("YouTurnYes.png", 64, 64),
+        // the AutoSteer page's gauge tab, shown larger since its tabs are cropped to the square
+        ("ST_GainTab.png", 72, 48),
+    };
+
+    [Test]
+    public void The_map_bars_icons_are_four_times_their_old_size_and_keep_their_shape()
+    {
+        foreach (var (name, w, h) in BarIcons)
+            AssertFourTimes(name, w, h);
+        // its letters are pixels on or off, and came out beaded: left as it was
+        using var idle = SKBitmap.Decode(Path.Combine(WwwRoot(), "icons", "IsobusSectionControlIdle.png"));
+        Assert.That((idle.Width, idle.Height), Is.EqualTo((64, 64)));
+    }
+
+    [Test]
+    public void The_tool_that_made_the_bar_icons_lists_the_same_icons()
+    {
+        var dir = new DirectoryInfo(WwwRoot()).Parent!.Parent!.Parent!;
+        var tool = File.ReadAllText(Path.Combine(dir.FullName, "Tools", "hires-bar-icons.py"));
+        foreach (var (name, w, h) in BarIcons)
+            Assert.That(tool, Does.Contain($"\"{name}\": ({w}, {h})"), name);
     }
 
     [Test]
@@ -53,11 +97,14 @@ public class IconSharpnessTests
     {
         var html = File.ReadAllText(Path.Combine(WwwRoot(), "index.html"));
         var css = File.ReadAllText(Path.Combine(WwwRoot(), "css", "tool-panels.css"));
-        // the Steer Wizard button's 72 x 48 picture in a 22 px square
-        Assert.That(html, Does.Contain("src=\"/icons/ST_NerdAdv.png\" alt=\"\" style=\"width:22px;height:22px;object-fit:cover\""));
+        // the Steer Wizard button's 72 x 48 picture in a 30 px square
+        Assert.That(html, Does.Contain("src=\"/icons/ST_NerdAdv.png\" alt=\"\" style=\"width:30px;height:30px;object-fit:cover\""));
         // Drive round field's 72 x 48 wheel in the boundary menu's 32 px square
         Assert.That(html, Does.Contain("id=\"bm-drivearound\" class=\"bm-tbtn\""));
         Assert.That(css, Does.Contain("#bm-drivearound img { object-fit: cover; }"));
+        // the AutoSteer page's tabs: the 72 x 48 pictures fill the 38 px square at their height
+        var panels = File.ReadAllText(Path.Combine(WwwRoot(), "css", "panels.css"));
+        Assert.That(panels, Does.Contain(".as-tabrow .cfg-tab img { width: 38px; height: 38px; object-fit: cover; }"));
     }
 
     [Test]
