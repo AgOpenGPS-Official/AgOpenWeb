@@ -202,7 +202,7 @@ same file on the maintainers' own branches.
 
 ## Phase 3: `harness-report.yml`, the check upstream
 
-Runs on `pull_request_target` (opened, synchronize, reopened) for every PR into `develop`: read-only, no
+Runs on `pull_request_target` (opened, synchronize, reopened, ready for review) for every PR into `develop`: read-only, no
 secrets. On `pull_request` GitHub would run the workflow and the tools as the PR has them, so a PR could
 soften the check that judges it; on `pull_request_target` they are develop's. It never checks out or
 runs the PR's code: it fetches `pull/<n>/head` and reads the commits as git objects
@@ -243,10 +243,17 @@ Before then it runs as a check that is not required, so contributors can try it.
   with "tooling changed in this PR: maintainer review" (that branch is the tooling); against the
   branch's own tooling it holds. The report edited after signing, the same report claimed from another
   repository, and a report commit carrying new code all fail with their reasons.
-- Not yet tried: whether the push of the report commit, made with a workflow's token, starts the
-  check on the PR (GitHub does not start workflows on events made with a workflow's token in its own
-  repository). Phase 4 tries it from a fork; if it does not, the author closes and reopens the PR, or
-  the check also listens for another event.
+- **It never ran on a PR until 22 Dec 2026.** GitHub blocks `pull_request_target` in public
+  repositories by default since 2 Dec 2026: every run ended in `startup_failure`, a one-step workflow
+  too, in the fork as upstream. The repository's Actions policy "allow pull_request_target:
+  harness-report" (Settings > Actions > Policies, made by the maintainer 22 Dec) allows it for
+  `.github/workflows/harness-report.yml` only. A new `pull_request_target` workflow needs its own place
+  in that policy. The trigger always takes the workflow from the default branch, so trying a change to
+  it means changing `develop`.
+- **The report's push starts nothing upstream** (Phase 4): pushed with the fork's workflow token, it
+  left upstream CI waiting for a maintainer's approval and the check not started at all. So the author
+  opens the PR as a draft, runs the round, and marks the PR ready for review when the report is in; the
+  check also runs on `ready_for_review`. Closing and reopening the PR does the same.
 
 ## Phase 4: trial in a test fork
 
@@ -266,6 +273,24 @@ Before then it runs as a check that is not required, so contributors can try it.
    - a report for a different commit
 
    Each must fail with its reason.
+
+**Run 22 Dec 2026** in chriskinal/AgOpenWeb, a fork under the maintainer's personal account:
+- **Three rounds of develop against develop**, all clean, nothing confirmed:
+  - `round-trial-1`, develop at de6cbf74: `BACKEND-NOT-FREED-AFTER-EXIT` (working day) on the first fix
+    run only; the reruns gave fix 0 of 2 and base 0 of 3, so it was noise.
+  - `round-trial-2`, develop 2b7a79dd plus a blank line, for the draft PR #1137:
+    `WORK-STOPPED-WITH-THE-LINK-UP` (web client) on the base side only.
+  - `round-trial-3`, develop 2b7a79dd: nothing.
+  - `CONTROL-TICK-OVER-10-MS` on the base side in all three (on the noise list). No other code came and
+    went, so the list stays as it is.
+- **Wall time:** 2 h 49 alone (`round-trial-1`: 2 h 06 for both sides of the eleven, 41 min for the
+  working day's reruns, 1 min for the report); 2 h 19 and 2 h 49 for two rounds side by side. A
+  personal account runs 20 jobs at once, so jobs queue. 1,312 runner-minutes a round, free on a public
+  fork.
+- **The check on a real report from the fork:** "The harness report holds" on #1137 (dcc38bb7), after
+  the PR was reopened.
+- **The report's push starts no check** upstream (see Phase 3): hence the draft and "Ready for review".
+- The planted bug (Phase 2) and the tampering cases (Phase 3) were tried before, on upstream and locally.
 
 ## Phase 5: the guide and the rules
 
