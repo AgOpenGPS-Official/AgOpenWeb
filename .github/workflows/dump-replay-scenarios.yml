@@ -46,6 +46,10 @@ on:
         description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
         type: string
         required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
       only:
         description: 'The jobs to run, as the dispatch input of the same name; empty = all'
         type: string
@@ -75,6 +79,8 @@ jobs:
           # The whole history: the harness asks git whether a dump's build predates the pass
           # model change (1cf8ba17) before it moves an old track's line back.
           fetch-depth: 0
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh

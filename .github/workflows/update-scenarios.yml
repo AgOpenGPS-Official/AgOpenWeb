@@ -44,6 +44,10 @@ on:
         description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
         type: string
         required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -67,6 +71,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 300
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh
