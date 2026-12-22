@@ -26,7 +26,7 @@ compare  writes OUT_DIR/candidates.json (the round's state and the new findings 
          matrix of each confirm-<h> job), and OUT_DIR/compare.md for the run's summary.
 report   writes the round's report, harness-report.json, and OUT.json's .md beside it.
          META.json holds head, base, fix, fix_tree, repository and run; the tooling is read from
-         GIT_DIR at the fix commit.
+         GIT_DIR at the fix tree (the round need not have the fix commit).
 verify   is the upstream check (harness-report.yml): the PR's last commit is a clean report of
          a round that tested this PR merged into develop, with develop's tooling, signed (by
          Sigstore's log, SIGNED_AT, checked by the workflow) in the last 2 days. Exit 1 with the
@@ -262,7 +262,7 @@ def report(artifacts, needs_path, candidates_path, meta_path, git_dir, out_path)
         "schema": SCHEMA,
         "head": meta["head"], "base": meta["base"], "fix": meta["fix"], "fix_tree": meta["fix_tree"],
         "repository": meta["repository"], "run": meta["run"],
-        "tooling": tooling(git_dir, meta["fix"]),
+        "tooling": tooling(git_dir, meta["fix_tree"]),
         "harnesses": harnesses,
         "problems": problems,
         "verdict": "incomplete" if problems else ("findings" if confirmed else "clean"),

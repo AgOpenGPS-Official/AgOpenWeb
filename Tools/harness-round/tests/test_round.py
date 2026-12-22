@@ -337,7 +337,7 @@ class ReportAndVerifyTests(unittest.TestCase):
         rnd.compare(a.root, a.write_needs(), out, NOISE)
         meta = os.path.join(self.tmp.name, "meta.json")
         with open(meta, "w") as f:
-            json.dump({"head": self.head, "base": self.base, "fix": self.base, "fix_tree": "t" * 40,
+            json.dump({"head": self.head, "base": self.base, "fix": "f" * 40, "fix_tree": self.fix_tree(),
                        "repository": "someone/AgOpenWeb", "run": "r"}, f)
         report_path = os.path.join(self.tmp.name, "harness-report.json")
         r = rnd.report(a.root, a.needs_path, os.path.join(out, "candidates.json"), meta, self.r.dir, report_path)
@@ -362,7 +362,7 @@ class ReportAndVerifyTests(unittest.TestCase):
         rnd.compare(a.root, a.write_needs(), out, NOISE)
         meta = os.path.join(self.tmp.name, "meta.json")
         with open(meta, "w") as f:
-            json.dump({"head": self.head, "base": self.base, "fix": self.base, "fix_tree": "t" * 40,
+            json.dump({"head": self.head, "base": self.base, "fix": "f" * 40, "fix_tree": self.fix_tree(),
                        "repository": "r", "run": "r"}, f)
         r = rnd.report(a.root, a.needs_path, os.path.join(out, "candidates.json"), meta, self.r.dir,
                        os.path.join(self.tmp.name, "harness-report.json"))

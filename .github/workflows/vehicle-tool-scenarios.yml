@@ -38,6 +38,10 @@ on:
         description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
         type: string
         required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
       only:
         description: 'The jobs to run, as the dispatch input of the same name; empty = all'
         type: string
@@ -68,6 +72,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
       - id: m
         env:
           ONLY: ${{ inputs.only }}   # a round's confirming run: only the parts named, comma-separated
@@ -93,6 +99,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 300
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh
