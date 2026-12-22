@@ -1,0 +1,348 @@
+{
+  "schema": 1,
+  "head": "1c38b218718df338198b4c1e4e0c05bd50bd502f",
+  "base": "2b7a79dd4f93ac5f3b2c5f5c2798dffee5fe03e4",
+  "fix": "21dec7f23e8af0d26d8fa51e28c59b4e1540ea7c",
+  "fix_tree": "90f37aeb1be71abd2a88e15210aa8ebddb4be1de",
+  "repository": "chriskinal/AgOpenWeb",
+  "run": "https://github.com/chriskinal/AgOpenWeb/actions/runs/51137355493",
+  "tooling": {
+    ".github/actions/sharpisoterm-cache/action.yml": "2b8e92929e9ef8551300646cd33bdcf7b95bba61",
+    ".github/scripts/harness-report-check.sh": "560171f62087464b63ce6ec4c706dd71534c6443",
+    ".github/scripts/nightly-fresh.sh": "a34a4f8cf90198f85cabbcd0056b8c15d7cb66ba",
+    ".github/scripts/round-checkout.sh": "fd8ba2b9fe3b6d2ad095277f9be5414a92c03c97",
+    ".github/workflows/dump-replay-scenarios.yml": "b4e6279e020d94470503098b8c827d5385aff19f",
+    ".github/workflows/field-scenarios.yml": "f3dc1245dd6af8fea205ece3fe0db9abaf992e5c",
+    ".github/workflows/gps-ntrip-scenarios.yml": "fafa90de75c2a480adfa552e72765e4c823050f2",
+    ".github/workflows/harness-report.yml": "a74cf02adc005ffd22aaeb374ea53e56a6dc4e41",
+    ".github/workflows/isobus-scenarios.yml": "9ca240d89c740ef0b84aff85fce342d3a39ab119",
+    ".github/workflows/job-scenarios.yml": "27246109811303c8c7ffb69568713e11944f5764",
+    ".github/workflows/machine-module-scenarios.yml": "aad49b0f9dd85d9fc2efb98033d3a1231d12c7fb",
+    ".github/workflows/pr-harness.yml": "48b77dd51468e01228ec15cfcc11f9c619f7b5c3",
+    ".github/workflows/steer-wizard-scenarios.yml": "938c6c7dc978d710a0e29e9a4f2ac71be269c32a",
+    ".github/workflows/update-scenarios.yml": "fedc0d1a5c166e4286d38843da731967b6889651",
+    ".github/workflows/vehicle-tool-scenarios.yml": "e37f337c8acbe65cb2d76638554dbfafa3181526",
+    ".github/workflows/web-client-scenarios.yml": "461e2369c5e024cdc96b60621d91909ed29e6c2d",
+    ".github/workflows/working-day-scenarios.yml": "6629480fcaf8db8e7e7f0ee6c10318da5a17e141",
+    "Tests/ScenarioShared/Evidence.cs": "598756c04cac7df0eba5e9c01f461664f39888a4",
+    "Tests/ScenarioShared/PortGuard.cs": "75c77454d5064b2e7d107f3c1986eaa6bb19c0c7",
+    "Tests/ScenarioShared/ReportPath.cs": "eaad8909fdf253da9cea0607e6f0ac22014ad597",
+    "Tools/combine-job-reports.py": "47e6c2d7e82a9656441ec15468a9f89f0d2e403f",
+    "Tools/compare-reports.py": "f29b893cbc7dd91c96cbfecdcec3c9cca163f094",
+    "Tools/harness-round/noise-codes.txt": "965795625e2f74ad44a321648e0fc8e44cfe3549",
+    "Tools/harness-round/round.py": "d0563e64821492bd4c7f8a0d6619e65633f06566",
+    "Tools/harness-round/tests/test_round.py": "763d84e86100f4948f11c78df2a3dd40e1d0c362",
+    "Tools/harness-runner/sweep-shards.py": "a556834f14aa902da403c842e8fac220aceb09d2",
+    "Tools/harness-runner/sweep-shards.txt": "4ceff8360f61542026f3d1fb8a6c081434898b05"
+  },
+  "harnesses": [
+    {
+      "harness": "dump-replay",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "field",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "BND-DEGENERATE",
+        "BND-FAR",
+        "BND-SELFX",
+        "BND-TINY",
+        "CHECK",
+        "INNER-CROSSES-OUTER",
+        "INNER-OUTSIDE",
+        "SILENT",
+        "TRAM-WIDTH-SMALL",
+        "TRK-FAR"
+      ]
+    },
+    {
+      "harness": "gps-ntrip",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "MOUNT-CASE-HINT"
+      ]
+    },
+    {
+      "harness": "isobus",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "ISOBUS-REQUEST-REFUSED-SILENT",
+        "ISOBUS-SECTION-COUNT-MISMATCH-SILENT"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "field-careful",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "DOUBLE-SPRAYED",
+        "END-OF-FIELD-FIELD-LEFT",
+        "FIELD-LEFT-UNDONE",
+        "MISSED-STRIPS",
+        "TURN-ENDS-LATE",
+        "TURN-REFUSED"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "field-careless",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "MISSED-STRIPS",
+        "TURN-ENDS-LATE"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "imperial",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "TURN-ENDS-LATE",
+        "WRONG-UNIT-ACCEPTED"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "path",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "EDGE-NOT-SPRAYED"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "rig",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "DOUBLE-SPRAYED",
+        "END-OF-FIELD-FIELD-LEFT",
+        "MISSED-STRIPS",
+        "REVERSIBLE-PLOUGH-NO-SETTING",
+        "TURN-ENDS-LATE",
+        "TURN-EXIT-OFF-PASS",
+        "TURN-ONTO-WORKED-PASS",
+        "TURN-REFUSED"
+      ]
+    },
+    {
+      "harness": "job",
+      "job": "turn",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "MISSED-STRIPS",
+        "TURN-ENDS-LATE",
+        "TURN-LANDED-ELSEWHERE"
+      ]
+    },
+    {
+      "harness": "machine-module",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "PGN235-16-WIDTHS"
+      ]
+    },
+    {
+      "harness": "steer-wizard",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "update",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "OLD-BUILD-FILE-INCONSISTENT",
+        "OLD-BUILD-SAVE-ERROR",
+        "OLD-BUILD-SETTING-NOT-SAVED"
+      ]
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "careful",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "careless",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-drive",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-hitch",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": [
+        "SWEEP-BASELINE-DRIFT"
+      ]
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-lookahead",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-module",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-pivot",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-shifted",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-switches",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-trailed",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-type",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "vehicle-tool",
+      "job": "sweep-zones",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [],
+      "both": []
+    },
+    {
+      "harness": "web-client",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [
+        "WORK-STOPPED-WITH-THE-LINK-UP"
+      ],
+      "both": [
+        "CAB-SCREEN-LOCKED-OUT",
+        "FIELD-NAME-EMPTY-SILENT",
+        "HEADLAND-ZERO-SILENT",
+        "LATLON-FAR-AWAY-ACCEPTED",
+        "READOUT-CUT",
+        "TRACK-NAME-SAYS-360"
+      ]
+    },
+    {
+      "harness": "working-day",
+      "job": "",
+      "confirmed": [],
+      "noise": [],
+      "listed_noise": [],
+      "gone": [
+        "CONTROL-TICK-OVER-10-MS"
+      ],
+      "both": []
+    }
+  ],
+  "problems": [],
+  "verdict": "clean"
+}
