@@ -42,8 +42,9 @@ One workflow, `workflow_dispatch`, run in the repository the branch is in: the a
 public fork runs GitHub Actions free; none of the harness workflows needs a secret, they read only
 the `NIGHTLY_ALWAYS` variable), or upstream for the maintainer's branches.
 
-- **Both sides, one place.** The fix is the branch's code; the base is its merge base with
-  upstream `develop`. Every harness runs on both, on the same kind of runner at the nightly's pace
+- **Both sides, one place.** The base is upstream `develop`'s tip when the round starts;
+  the fix is the branch merged into it, so the round tests what the PR merges into (decided
+  2026-12-21, replacing the branch's merge base). Every harness runs on both, on the same kind of runner at the nightly's pace
   (8 ms a fix, for two cores), so a difference is the branch's and not the machine's.
 - **Every harness, every time.** The path filter the nightly uses for the slow harnesses
   (`nightly-fresh.sh`) is not used: a PR does not get to say what it touches.
@@ -80,17 +81,18 @@ reads nothing but the PR itself. It passes only when:
   the one signed;
 - at the parent commit, **the round's tooling is develop's**: `pr-harness.yml`,
   `Tools/harness-runner/`, `Tools/compare-reports.py`, `Tools/combine-job-reports.py`,
-  `Tests/ScenarioShared/` and the noise list are identical to the base's. Otherwise the check
+  `Tests/ScenarioShared/` and the noise list are identical to `develop`'s at the time of the check. Otherwise the check
   fails with "tooling changed: maintainer review": a PR could pass its own round by changing how
   findings are judged, or what its workflow signs;
-- the report's **base is recent**: a `develop` commit of the last 7 days;
+- the round **tested the merge and is recent**: the PR merged into a `develop` commit, signed in
+  the last 2 days;
 - the report has **no confirmed new finding**.
 
 A PR that adds or edits scenario jobs in a harness project (rule 4) passes the check, but the
 check lists the harness files it changed, so the review sees them. A new job has no base side: its
 findings all count as the PR's.
 
-When it fails it says why ("no report", "signature does not hold", "base older than 7 days",
+When it fails it says why ("no report", "signature does not hold", "round older than 2 days",
 "tooling changed", "3 new findings"). The author fixes it; the maintainer is not involved.
 
 ## What the maintainer still does

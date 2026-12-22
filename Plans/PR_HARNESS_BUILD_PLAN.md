@@ -8,11 +8,15 @@ public on 2026-12-21 (CONTRIBUTING.md, Discussions #1122). Until the workflow ex
 
 ## Decisions (2026-12-21)
 
-- **Both sides of a round run in the fork**, on the same kind of runner. The base is the branch's
-  merge base with upstream `develop`. No results are taken from upstream's nightly runs. GitHub
-  Actions is free for public forks, and a round depends on nothing outside the fork's own run.
+- **Both sides of a round run in the fork**, on the same kind of runner. No results are taken from
+  upstream's nightly runs. GitHub Actions is free for public forks, and a round depends on nothing
+  outside the fork's own run.
+- **A round tests the merge.** The base is upstream `develop`'s tip when the round starts; the fix
+  side is the PR's branch merged into it. What was tested is what the PR would merge into, so a
+  branch that is behind `develop` is not tested against old code. The check accepts a round signed
+  in the last 2 days.
 - **The workflow pushes the package itself.** When the round is clean, it adds the report commit
-  (`HarnessReports/<fix>/`, two files) to the branch. It needs `contents: write` in the author's
+  (`HarnessReports/<head>/`, two files) to the branch. It needs `contents: write` in the author's
   own fork and no secret, so every package arrives in the right shape.
 - **A new finding counts only when it is confirmed.** It is counted when it comes back on both
   reruns of the fix and on neither rerun of the base. Anything else is listed as noise, with its
@@ -47,7 +51,8 @@ public on 2026-12-21 (CONTRIBUTING.md, Discussions #1122). Until the workflow ex
 
 ```
 pr-harness.yml (workflow_dispatch, in the fork, on the branch)
- ├─ resolve      fix = the branch head; base = merge-base(fix, upstream develop); base age ≤ 7 days
+ ├─ resolve      head = the branch head; base = upstream develop's tip; fix = head merged into base,
+ │               pushed to a temporary branch harness-round/<run id> (deleted at the end)
  ├─ fix-<h>      ┐ each of the 11 harness workflows called with ref=fix, side=fix
  ├─ base-<h>     ┘ and with ref=base, side=base: 22 calls, side by side
  ├─ compare      the reports per harness and job: new / gone / both, the noise list applied;
@@ -55,8 +60,8 @@ pr-harness.yml (workflow_dispatch, in the fork, on the branch)
  ├─ confirm-<h>  only the harnesses with a candidate: a matrix of fix-1, fix-2, base-1, base-2,
  │               each running only the jobs that had a candidate (the `only` input)
  ├─ report       harness-report.json: confirmed / noise / gone / both, with the tooling hashes
- └─ package      clean: attest the report (Sigstore), commit HarnessReports/<fix>/ and push it to
-                 the branch, but only if the branch still points at fix. Not clean: no commit; the
+ └─ package      clean: attest the report (Sigstore), commit HarnessReports/<head>/ and push it to
+                 the branch, but only if the branch still points at head. Not clean: no commit; the
                  summary lists the findings, and the evidence dumps are kept as artifacts.
 
 harness-report.yml (upstream, pull_request, read-only): verifies the package; a required check
@@ -108,7 +113,7 @@ The report, `harness-report.json`:
 ```json
 {
   "schema": 1,
-  "fix": "<sha>", "base": "<sha>", "base_date": "2026-12-20T…Z",
+  "head": "<sha>", "base": "<sha>", "fix": "<sha>", "fix_tree": "<tree sha>",
   "repository": "<owner>/AgOpenWeb", "run": "<run url>",
   "tooling": { "<path>": "<sha256>", … },
   "harnesses": [
@@ -137,11 +142,13 @@ The tooling hashed (the list the check compares):
 Run from the fork's Actions tab on the branch (`workflow_dispatch`, no inputs). Upstream runs the
 same file on the maintainers' own branches.
 
-- **resolve:** fetches upstream `develop` (public, no token) and takes the merge base. It stops at
-  once if the base is older than 7 days ("rebase onto develop first") or if the branch's last commit
-  is already a report commit.
-- **fix and base:** the 22 calls, `full: true`. The base side runs the base commit's code with the
-  fix's harness definitions; the check makes sure those definitions are develop's.
+- **resolve:** fetches upstream `develop` (public, no token) and takes its tip as the base. It merges
+  the branch head into it and pushes the merge to `harness-round/<run id>` in the fork, so the called
+  workflows can check it out; the package job deletes that branch, whatever the outcome. It stops at
+  once if the merge conflicts ("conflicts with develop: merge or rebase first") or if the branch's
+  last commit is already a report commit.
+- **fix and base:** the 22 calls, `full: true`. Both sides run with the harness definitions of the
+  workflow's own commit; the check makes sure those are develop's.
 - **compare, confirm, report:** as in Phase 1. A matrix over one reusable workflow is allowed
   (`uses` is fixed, `with` takes the matrix), so the confirm stage is one job per harness, skipped
   when the harness has no candidate.
@@ -149,10 +156,10 @@ same file on the maintainers' own branches.
   - Permissions: `id-token: write`, `attestations: write`, `contents: write`.
   - `actions/attest-build-provenance` attests `harness-report.json`. Its bundle is saved as
     `harness-report.sigstore.json`.
-  - The commit adds only `HarnessReports/<fix>/harness-report.json` and
-    `HarnessReports/<fix>/harness-report.sigstore.json`. Its message is
-    "Harness round: clean (<fix> against <base>)".
-  - It is pushed only if the branch still points at `fix`. Otherwise: "the branch moved during the
+  - The commit adds only `HarnessReports/<head>/harness-report.json` and
+    `HarnessReports/<head>/harness-report.sigstore.json`. Its message is
+    "Harness round: clean (<head> merged into <base>)".
+  - It is pushed only if the branch still points at `head`. Otherwise: "the branch moved during the
     round; run it again".
 - **Summary:** each harness's new, gone, both and noise, so an author reads the result without
   downloading anything. Each confirmed finding's evidence dump (`evidence/<job>.zip`) is an
@@ -167,14 +174,17 @@ secrets, reading only the PR. It fails, naming the reason, unless all of these h
    Reason: "no report", "the last commit is not a report commit", "the report is not for this code".
 2. **The signature.** `gh attestation verify harness-report.json --bundle harness-report.sigstore.json
    --repo <the PR's head repository> --signer-workflow <head repository>/.github/workflows/pr-harness.yml
-   --source-digest <parent>`. The report was made by that workflow, in that repository, at the fix
-   commit, and it is the report that was signed. Reason: "signature does not hold".
+   --source-digest <parent>`. The report was made by that workflow, in that repository, run on the
+   PR's code, and it is the report that was signed. Reason: "signature does not hold".
 3. **The tooling is develop's.** The tooling files at `<parent>` must be identical to `develop`'s now,
-   not just the base's. Reasons:
-   - "tooling changed on develop since your base: rebase and run again" when develop moved on.
+   not just the base's: a round is judged by what the PR merges into (decided 2026-12-21). Reasons:
+   - "tooling changed on develop since your round: run it again" when develop moved on.
    - "tooling changed in this PR: maintainer review" when the PR changes them.
-4. **The base.** It is an ancestor of `develop`, it is the merge base of `<parent>`, and it was
-   committed within the last 7 days. Reason: "base older than 7 days".
+4. **The merge tested, and recent.** The report's `head` is `<parent>`, its `base` is a commit of
+   `develop`, and merging `<parent>` into `base` again gives the report's `fix_tree`: the code tested
+   is the PR merged into develop. The signature's time (Sigstore's transparency log, not the
+   author's clock) is within the last 2 days. Reasons: "the round did not test this merge",
+   "round older than 2 days: run it again".
 5. **The verdict.** `clean`, with no confirmed finding. Reason: "3 new findings".
 6. **Harness changes are listed.** Changes to scenario projects (`Tests/*Scenarios.Tests/`) pass, but
    the check lists them in its summary so the review sees them.
@@ -184,7 +194,8 @@ Before then it runs as a check that is not required, so contributors can try it.
 
 ## Phase 4: trial in a test fork
 
-1. **Fork set-up:** a fork under a second account, Actions enabled, the workflow run on an unchanged
+1. **Fork set-up:** a fork under the maintainer's personal account (outside the upstream org, as a
+   contributor's would be), Actions enabled, the workflow run on an unchanged
    copy of `develop`. All eleven harnesses run, no secret is missing, and the wall time is measured.
 2. **Develop against develop, three times:** what still comes and goes is the noise left. The list is
    seeded with `HOST-LOOP-SLOW`, `CONTROL-TICK-OVER-10-MS` and `SWEEP-PROBE-NOISY`. Any other code is
