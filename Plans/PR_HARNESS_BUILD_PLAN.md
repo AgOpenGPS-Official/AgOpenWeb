@@ -75,20 +75,26 @@ nightly run the same definition. Nothing about a harness is written twice.
 - **Inputs:**
   - `ref`: the commit to check out.
   - `side`: empty for the nightly; `fix`, `base`, `fix-1` and so on for a round.
-  - `only`: the jobs or shards to run. Every harness takes it, not just the field job one: the Vehicle
-    & Tool shards by name, and the single-job harnesses ignore it.
-  - `full`: run everything. It makes Vehicle & Tool run its settings sweep whatever changed.
+  - `only`: the jobs or shards to run, in the harnesses with more than one: the field job ones by key,
+    the Vehicle & Tool parts by name, the dump replay by dump id. The single-job harnesses don't take it.
+  - No `full` input: a call leaves `nightly` unset, and a run that is not a nightly already runs
+    everything, the Vehicle & Tool settings sweep included.
 - **Artifact names start with the side** when one is given (`fix-field-scenarios-report`). Inside one
   run an artifact name must be unique, and the nightly's names stay as they are, so the bug report
   Worker and `github-compare.sh` keep working.
 - **Concurrency.** Today the group is `<harness>-${{ github.ref }}`. A round's 22 calls share one
   `github.ref`, so the fix and the base calls would cancel each other. The group takes the side
-  (`<harness>-${{ github.ref }}-${{ inputs.side || 'nightly' }}`).
-- **The "anything new" step** is skipped when the workflow is called. A round always runs.
+  (`<harness>-${{ github.ref }}-${{ inputs.side || 'run' }}`).
+- **The "anything new" step** passes when the workflow is called: `nightly` is unset. A round always runs.
 - **Dump replay** keeps reading public dumps only. A fork has no private ones, and
   `AGOPENWEB_REPLAY_PRIVATE` is never set in a workflow.
 - **The check:** one nightly before and one after the change. The same jobs run, the artifacts have
   the same names, and the findings match.
+- **Done 2026-12-22.** The eleven, dispatched on the branch, matched the nightlies of e0562f4f and
+  2a9ac7b0 (no new finding; one working-day finding gone against one night only, the noise). A
+  temporary caller ran field on the fix and on `develop` side by side (neither cancelled, artifacts
+  `fix-` and `base-`), Vehicle & Tool with `only: careful,sweep-zones` (two parts) and the field job
+  with `only: turn`.
 
 ## Phase 1: the round's tool, `Tools/harness-round/round.py`
 
@@ -147,7 +153,7 @@ same file on the maintainers' own branches.
   workflows can check it out; the package job deletes that branch, whatever the outcome. It stops at
   once if the merge conflicts ("conflicts with develop: merge or rebase first") or if the branch's
   last commit is already a report commit.
-- **fix and base:** the 22 calls, `full: true`. Both sides run with the harness definitions of the
+- **fix and base:** the 22 calls. Both sides run with the harness definitions of the
   workflow's own commit; the check makes sure those are develop's.
 - **compare, confirm, report:** as in Phase 1. A matrix over one reusable workflow is allowed
   (`uses` is fixed, `with` takes the matrix), so the confirm stage is one job per harness, skipped
