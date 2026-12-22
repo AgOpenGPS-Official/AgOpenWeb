@@ -508,7 +508,7 @@ still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a f
 Every PR follows the rules in `CONTRIBUTING.md` ("Before you open a pull request"), the maintainers' included:
 an accepted issue first, the whole feature in one PR, its own tests (a fix's test fails on develop), no budget
 raised, and the author fixes what review finds. After Release 1 a PR also carries a signed, clean harness round
-as its last commit (`Plans/CONTRIBUTION_GATE_PLAN.md`). An agent working for a contributor tells its user
+as its last commit (`Docs/HARNESS_ROUND.md`). An agent working for a contributor tells its user
 these rules before it opens a PR.
 
 ## Testing
@@ -572,6 +572,8 @@ every rule is there with its reason. The ones most easily broken:
 - `build-deploy-bundles.yml`: packaging. A `v*` tag publishes a Release (marked prerelease); a
   daily run refreshes the rolling `beta` when `develop` has moved.
 - Eleven nightly harness workflows, started by the bug report Worker (`Tools/bugreport-worker`).
+- `pr-harness.yml`: a PR's harness round, run in the author's fork; `harness-report.yml` checks its signed report
+  on every PR (`Docs/HARNESS_ROUND.md`).
 
 Details: `Docs/CI.md`. To cut a release (about weekly): bump `sys/version.h` and the three heads'
 display versions, then push a tag (`git tag v26.7.x && git push origin v26.7.x`).
