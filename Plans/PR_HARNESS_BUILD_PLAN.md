@@ -275,6 +275,8 @@ Before then it runs as a check that is not required, so contributors can try it.
   - what to do with an incomplete round, a moved branch or an old base
 - CONTRIBUTING.md rule 3 links the guide in place of the preview. Discussions #1122 gets an update.
   CLAUDE.md, `Docs/CI.md` and `Docs/HARNESSES.md` name the workflow and the check.
+- **Written 2026-12-22**, while Phase 4 ran; its wall time and whether the report's push starts the
+  check go into the guide when Phase 4 has measured them.
 
 ## Order and PRs
 

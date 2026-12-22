@@ -15,7 +15,7 @@
 - [ ] `dotnet test` passes
 - [ ] A fix: a unit test that fails on `develop` and passes with the fix. A feature: unit tests and a harness scenario that drives it
 - [ ] No budget in `TestData/ArchitectureBudgets.txt` or the hot-path tests raised to pass
-- [ ] After Release 1: the signed report of a clean harness round is the last commit
+- [ ] After Release 1: the signed report of a clean harness round is the last commit ([how](https://github.com/AgOpenGPS-Official/AgOpenWeb/blob/develop/Docs/HARNESS_ROUND.md))
 - [ ] Tested on: <!-- platform(s) -->
 
 ## Screenshots

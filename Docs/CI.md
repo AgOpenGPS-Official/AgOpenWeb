@@ -37,6 +37,13 @@ GitHub Actions workflows, split by purpose:
   or `gh variable set NIGHTLY_ALWAYS --body true`), every harness runs every night whether or not anything changed: for a
   freeze, when `develop` has no commits and the nightly must keep running on it. Delete it afterwards
   (`gh variable delete NIGHTLY_ALWAYS`); it needs no commit either way.
+- **The harness round, for a PR** — `pr-harness.yml`, run by a PR's author from their fork's Actions tab on
+  the PR's branch: the eleven harness workflows called on two sides, `develop`'s tip and the branch merged into it
+  (each harness workflow takes `workflow_call` with `ref`, `side` and `base`; the side starts its artifact names and
+  its concurrency group), the jobs with a new finding run again twice per side, and a clean report signed and pushed
+  as the branch's last commit. `harness-report.yml` (`pull_request_target`, develop's own copy) verifies it on
+  every PR; until the repository variable `HARNESS_REPORT_REQUIRED` is `true` (Sprint 1) a PR with no report passes
+  with a note. For contributors: `Docs/HARNESS_ROUND.md`.
 - **The U-turn planner's corpus, nightly** — `corpus-nightly.yml`: the whole-corpus sweeps of the Services tests
   (`Category("Corpus")`: the corpus's fields walked, a sample of its turns and manual turns judged, every stretch checked,
   and the tests that build a planner on a whole field of the corpus and drive or fill it; about 20 minutes on GitHub,
