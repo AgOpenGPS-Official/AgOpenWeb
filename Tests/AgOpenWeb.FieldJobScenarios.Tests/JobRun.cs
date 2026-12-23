@@ -674,6 +674,8 @@ public sealed class JobRun : IAsyncDisposable
         }
         else
         {
+        // From here AgOpenWeb's time is the job's (a path job steps it above).
+        SimTime?.Step();
         var (pivot, hdg, k0) = StartPose();
         Truth.Place(pivot.E, pivot.N, hdg);
         S.Step(F($"tractor put at the start of pass {k0} ({pivot.E:0},{pivot.N:0}), 12 m before the boundary, heading {(hdg * 180 / Math.PI + 360) % 360:0}°"));
@@ -683,7 +685,7 @@ public sealed class JobRun : IAsyncDisposable
             EndedBy = F($"a run from pass {StartedAtPass} on (AGOPENWEB_SCENARIO_FROM_PASS), the passes before it not worked");
             Did(EndedBy);
         }
-        for (int i = 0; i < 30; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await Task.Delay(PaceMs); }
+        for (int i = 0; i < 30; i++) { Truth.Advance(FixSeconds, 0); SimTime?.AdvanceMs(100); SendFix(); await Task.Delay(PaceMs); }
         await Rig.WaitForVmAsync();
         await SendAsync("autosteer.toggle");
         if (!await Rig.ReadAsync(() => Rig.Vm.IsAutoSteerEngaged)) { Harness("AutoSteer did not engage at the start: " + string.Join(" | ", Collect())); return false; }
@@ -1054,7 +1056,7 @@ public sealed class JobRun : IAsyncDisposable
         S.Step(F($"drove {Seconds / 60:0.0} simulated minutes, {Turns.Count} U-turns, passes {_passEdges.Keys.DefaultIfEmpty(0).Min()}..{_passEdges.Keys.DefaultIfEmpty(0).Max()}; {(FieldDone ? (EndedBy.Length > 0 ? EndedBy : "AgOpenWeb reported the end of the field") : "the field was not reported done")}"));
         if (await Rig.ReadAsync(() => Rig.Vm.IsSectionMasterOn)) await SendAsync("section.master");
         if (await Rig.ReadAsync(() => Rig.Vm.IsAutoSteerEngaged)) await SendAsync("autosteer.toggle");
-        for (int i = 0; i < 10; i++) { Truth.Advance(FixSeconds, 0); SendFix(); await Task.Delay(PaceMs); }
+        for (int i = 0; i < 10; i++) { Truth.Advance(FixSeconds, 0); SimTime?.AdvanceMs(100); SendFix(); await Task.Delay(PaceMs); }
         foreach (var e in Collect()) Said.Add(F($"{Seconds:0.0} s: {e}"));
         return true;
     }
