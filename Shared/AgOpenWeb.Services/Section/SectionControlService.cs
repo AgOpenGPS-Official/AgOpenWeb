@@ -519,7 +519,13 @@ public class SectionControlService : ISectionControlService
                 StartMapping(index, leftEdge, rightEdge, toolHeading);
             }
         }
-        else if (shouldBeOff && section.IsOn)
+        // An off request runs its phase until the section should be on again, not until the first
+        // tick that does not read "off": a reading at its threshold (a section half in a headland
+        // whose line runs nearly along the pass, a band just at full coverage) flickers, and each
+        // such tick cancelled the request, told the module on again and started the phase over,
+        // so the valve chattered and the section never went off on the screen (#1146, field job
+        // J3: the relay on and off every 0.3–0.6 s for 5 s).
+        else if (section.IsOn && (shouldBeOff || (section.SectionOffRequest && !shouldBeOn)))
         {
             section.SectionOffRequest = true;
             section.SectionOnRequest = false;
