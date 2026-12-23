@@ -228,4 +228,26 @@ public class PassOrderTests
         Assert.That(next.Candidates, Is.Empty);
         Assert.That(next.End, Is.EqualTo(OrderEnd.FieldDone));
     }
+
+    [Test]
+    public void With_no_ground_left_to_work_a_pass_in_the_headland_is_not_ground_left([Values(TurnOrder.Normal, TurnOrder.Alternate, TurnOrder.Snake)] TurnOrder order)
+    {
+        // #1145, job J1: at the last pass the planner offered the passes along the side fence, every metre of them in
+        // the headland, searched for a turn onto them across the field until its time ran out, and told the operator
+        // "No turn was found in the time allowed" with the field done. A headland 30 m wide: passes -3 to 0 (5 to
+        // 23 m east, 6 m wide) and 42 to 45 (275 to 293 m) have nothing in the work area. Pass 1's line (29 m) is in the
+        // headland, but the east half of its width (to 32 m) is cultivated ground no other pass covers (J11, a 21 m
+        // cultivator): passes 1 to 41 are the field's.
+        var planner = Box(workArea: Ring((30, 30), (270, 30), (270, 270), (30, 270)));
+        var got = Order(planner, 2, new TurnMode(order), +1);
+        Assert.That(got.Passes, Is.SupersetOf(Enumerable.Range(1, 41)), "every pass with ground in the work area");
+        Assert.That(got.Passes[^1], Is.InRange(1, 41), "the field ends on a pass with ground: none in the headland after the last");
+        Assert.That(got.End, Is.EqualTo(OrderEnd.FieldDone));
+
+        // While ground is left a pass in the headland is offered as before: driven, it can be the way to pieces that
+        // are otherwise too far off (J14, Baetas).
+        var worked = Enumerable.Range(2, 40).Select(k => new StretchId(k, 0)).ToHashSet();
+        var next = planner.Next(new StretchId(41, 0), Along.WithTrack, new TurnMode(TurnOrder.Normal), new DriveState(worked, +1, 39));
+        Assert.That(next.Candidates[0].Stretch, Is.EqualTo(new StretchId(42, 0)), "pass 1 is left: the order goes on as it did");
+    }
 }

@@ -37,7 +37,9 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// is not offered: the turn would be longer than the ground it opens. A stretch with the landing
 /// room at neither end (a pocket between two obstacles) has no turn onto it: rounding an obstacle
 /// it is passed over for the stretch beyond, and such stretches come last in the answer, after
-/// every pass that can be landed on, for their reason.</para>
+/// every pass that can be landed on, for their reason. A stretch with nothing of it in the work
+/// area is in the headland: offered while ground is left to work, and once none is, not ground
+/// left (#1145).</para>
 /// <para><b>Thread.</b> Nothing changes once made; the answers are lookups over the table.</para>
 /// </summary>
 internal sealed class PassOrder
@@ -47,11 +49,18 @@ internal sealed class PassOrder
 
     private readonly PassTable _table;
     private readonly PlannerInputs _in;
+    private readonly IReadOnlySet<StretchId> _noWork;
 
-    public PassOrder(PassTable table)
+    /// <param name="noWork">The stretches with nothing of them in the work area: in the headland, worked by the
+    /// passes round the field, not by these. Offered as any other while there is ground left to work (driven, such
+    /// a pass is the way to pieces that are otherwise too far off: J14, Baetas); once there is none, they are not
+    /// ground left and the field is done (#1145: at the end of a field the passes along the side fence were
+    /// searched across the field until the time ran out).</param>
+    public PassOrder(PassTable table, IReadOnlySet<StretchId>? noWork = null)
     {
         _table = table;
         _in = table.Inputs;
+        _noWork = noWork ?? new HashSet<StretchId>();
     }
 
     /// <summary>How many passes on from one to the next in a mode: the rows skipped and one; the
@@ -84,6 +93,16 @@ internal sealed class PassOrder
         return covered > st.Length / 2;
     }
 
+    /// <summary>Whether any stretch with ground in the work area is not yet worked.</summary>
+    private bool WorkLeft(IReadOnlySet<StretchId> worked)
+    {
+        if (_table.PassRange is not { } range) return false;
+        for (int pass = range.Lowest; pass <= range.Highest; pass++)
+            foreach (var st in _table.Stretches(pass))
+                if (st.Low.Cause != EndCause.NoEnd && !_noWork.Contains(st.Id) && !IsWorked(st, worked)) return true;
+        return false;
+    }
+
     /// <summary>The next stretch of the same pass the way it is driven, of those that may be driven that way.</summary>
     private Stretch? Beyond(Stretch from, Along way)
     {
@@ -104,6 +123,9 @@ internal sealed class PassOrder
             return new NextAnswer(Array.Empty<NextStretch>(), OrderEnd.NoPassThatWay);
         var exit = _table.PointOn(fromId.Pass, from.Exit(way), way);
         var list = new List<NextStretch>();
+        // With no ground left to work, the stretches in the headland are not offered: they count as worked.
+        if (_noWork.Count > 0 && !WorkLeft(drive.Worked))
+            drive = drive with { Worked = new HashSet<StretchId>(drive.Worked.Concat(_noWork)) };
 
         // Round the obstacle: the rest of this pass, the same way.
         // A pocket between two obstacles too short to land on is passed over: the stretch beyond it is next.

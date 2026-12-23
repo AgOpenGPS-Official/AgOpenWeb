@@ -25,8 +25,9 @@ public enum Along
 /// <param name="Obstacles">The inner boundaries that are not drive-through. The tractor always
 /// keeps the U-turn distance from one, and in a turn the whole implement does too.</param>
 /// <param name="WorkArea">The operator's headland line, where there is one: the ground that is
-/// worked. It decides the first turn's side and nothing else: a turn is laid out against the fence
-/// and <see cref="TurnSettings.DistanceFromBoundary"/>, never against the headland.</param>
+/// worked. It decides the first turn's side, and when the field is done: a stretch with nothing of it inside is
+/// not ground left (#1145); nothing else: a turn is laid out against the fence and
+/// <see cref="TurnSettings.DistanceFromBoundary"/>, never against the headland.</param>
 public sealed record PlannerField(
     IReadOnlyList<Vec2> Fence,
     bool FenceIsHard,

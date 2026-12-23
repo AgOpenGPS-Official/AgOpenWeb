@@ -40,18 +40,25 @@ public sealed class TurnPlanner : ITurnPlanner
         _table = PassTable.Build(inputs, area);
         _search = new TurnSearch(_table);
         _rig = new RigFit(inputs, area);
-        _order = new PassOrder(_table);
-        _workedParts = WorkedParts();
+        var noWork = new HashSet<StretchId>();
+        _workedParts = WorkedParts(noWork);
+        _order = new PassOrder(_table, noWork);
     }
 
     /// <summary>How far apart along a stretch its place in the work area is looked for, metres.</summary>
     public const double WorkedPartSpacing = 5.0;
 
+    /// <summary>How far in from the edges of a pass's width the work area is looked for, metres: a pass with only a
+    /// sliver of the work area along its edge (J1, Olival: 0.5 m deep beside the pass next to it, which the
+    /// implement on that pass covers) has no ground of its own to work.</summary>
+    private const double NoWorkEdgeMargin = 1.0;
+
     // The part of every stretch inside the work area, found as the planner is made (off the GPS cycle: the
-    // headland's edges are walked for each point): from each end inwards to the first point inside.
+    // headland's edges are walked for each point): from each end inwards to the first point inside. A stretch with
+    // no point inside goes in noWork: it lies in the headland, and is not ground to work (#1145).
     private readonly Dictionary<StretchId, (double From, double To)>? _workedParts;
 
-    private Dictionary<StretchId, (double From, double To)>? WorkedParts()
+    private Dictionary<StretchId, (double From, double To)>? WorkedParts(HashSet<StretchId> noWork)
     {
         if (Inputs.Field.WorkArea is not { Count: >= 3 } area || PassRange is not { } range) return null;
         var parts = new Dictionary<StretchId, (double From, double To)>();
@@ -61,11 +68,12 @@ public sealed class TurnPlanner : ITurnPlanner
                 var way = s.Only ?? Along.WithTrack;
                 // The tool's line: the pass's own, which a tool to one side is beside the tractor's.
                 double shift = Inputs.PassOffset(pass) - Inputs.SteerOffset(pass, way), side = way == Along.WithTrack ? 1 : -1;
-                bool Inside(double at)
+                bool Inside(double at, double across = 0)
                 {
                     var p = _table.PointOn(pass, at, way);
+                    double o = shift + across;
                     return GeometryMath.IsPointInPolygon(area,
-                        new Vec2(p.Easting + side * Math.Cos(p.Heading) * shift, p.Northing - side * Math.Sin(p.Heading) * shift));
+                        new Vec2(p.Easting + side * Math.Cos(p.Heading) * o, p.Northing - side * Math.Sin(p.Heading) * o));
                 }
                 int samples = (int)(s.Length / WorkedPartSpacing) + 1;
                 double step = samples > 1 ? s.Length / (samples - 1) : 0;
@@ -73,6 +81,16 @@ public sealed class TurnPlanner : ITurnPlanner
                 while (i <= j && !Inside(s.From + i * step)) i++;
                 while (j > i && !Inside(s.From + j * step)) j--;
                 parts[s.Id] = i > j ? (s.From, s.To) : (s.From + i * step, s.From + j * step);
+                // No work on it only when no part of its width is inside either: a wide implement whose line runs in the
+                // headland still covers cultivated ground with its inner half, ground no other pass covers (J11, 21 m).
+                if (i > j)
+                {
+                    double half = Math.Max(0, Inputs.Rig.PassSpacing / 2 - NoWorkEdgeMargin);
+                    bool any = false;
+                    for (int k = 0; k < samples && !any; k++)
+                        any = Inside(s.From + k * step, half) || Inside(s.From + k * step, -half);
+                    if (!any) noWork.Add(s.Id);
+                }
             }
         return parts;
     }

@@ -355,6 +355,18 @@ pattern to lose (the snake's order thrown away after a turn off it was the spike
   offered. Measured both ways on 47 fields: without the rule 687 moves by hand in place of 695,
   and the turns longer (99 % under 127 m in place of 117 m, the longest 398 m in place of 368 m).
   The rule stays; it decides little.
+- *A stretch in the headland is not ground left* (#1145): with a work area, a stretch with nothing of it
+  inside (sampled every 5 m along the tool's line and both edges of the pass's width, 1 m in) is not ground
+  to work. The passes along a side fence that runs with the track lie in the headland band, worked by the
+  passes round the field; offered at the last pass (J1, Olival), the turn across the field to them was
+  searched until the time ran out, and the operator was told "No turn was found in the time allowed" with the
+  field done. Now, once no stretch with ground is left, they are not offered and it is "End of field reached".
+  - While ground is left they are offered as before: driven, they are the way to pieces otherwise too far
+    off (J14, Baetas: passes 29 to 33, then back to the far ends of passes 0 to 14). Left out at once, the
+    order from pass 28 had only a pass across the field, and the field ended 4.5 points short.
+  - The edges count: a 21 m cultivator's edge pass has its line in the headland and its inner half on
+    cultivated ground no other pass covers (J11). 1 m in: a sliver along the edge beside the next pass (J1,
+    0.5 m deep) is covered by the implement on that pass.
 
 The plain walk now runs on the planner (`PlannerWalkTests`: 47 fields in the test run, one case
 in thirteen by hand). 426 fields, all four modes, with the order and the landing as 1.8 left

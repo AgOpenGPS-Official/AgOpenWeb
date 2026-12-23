@@ -290,6 +290,17 @@ public sealed class JobRun : IAsyncDisposable
     /// "End of field reached - no room on the next pass at this end" (an older build, the update harness).
     /// Not when it goes on "The turn goes to a pass further on." (#1084): that turn is made, and the operator
     /// drives on to it.</summary>
+    /// <summary>
+    /// The last pass driven to its end after "End of field reached". Once the implement has worked on it: done when it is
+    /// out of the cultivated area with none of it within 40 m ahead, or after 45 s out of it (a bite of headland crossed).
+    /// Before: the operator drives on while any cultivated ground lies ahead on the way through the field, however far
+    /// from the landing (#1145: a 42 m headland on a slanted end, J11); done 6 s after the landing with none.
+    /// </summary>
+    public static bool LastPassDone(bool inWorkSinceEnd, double outOfWorkS, bool workWithin40m, bool workAheadInField) =>
+        inWorkSinceEnd
+            ? outOfWorkS > 45 || !workWithin40m
+            : !workAheadInField && outOfWorkS > 6;
+
     public static bool IsNoRoom(string text) =>
         (text.Contains("No U-turn onto the next pass", StringComparison.Ordinal)
          || text.Contains("no room on the next pass at this end", StringComparison.Ordinal))
@@ -1035,14 +1046,14 @@ public sealed class JobRun : IAsyncDisposable
                 // The operator drives the last pass to its end: AgOpenWeb says it as the last turn ends,
                 // the implement still in the headland (a front boom with a tight turn, a drill behind its
                 // tank take a while to come back in), and the pass may cross a bit of headland (round a
-                // bite in the boundary) and go on. Done when the implement is out of the cultivated area
-                // with none of it ahead (40 m), or after 45 s out of it.
+                // bite in the boundary) and go on, or begin in the cultivated area far from the landing. When it
+                // is done: LastPassDone.
                 if (inWork) { inWorkSinceEnd = true; leftWorkAt = -1; }
                 else
                 {
                     if (leftWorkAt < 0) leftWorkAt = Seconds;
-                    if (Seconds - leftWorkAt > 45) break;
-                    if (!WorkAhead(tc, 40) && (inWorkSinceEnd || Seconds - leftWorkAt > 6)) break;
+                    bool near = WorkAhead(tc, 40);
+                    if (LastPassDone(inWorkSinceEnd, Seconds - leftWorkAt, near, near || (!inWorkSinceEnd && WorkAheadInField(tc)))) break;
                 }
             }
             if (TookOverAt >= 0) break;
@@ -1100,6 +1111,19 @@ public sealed class JobRun : IAsyncDisposable
         double fe = Math.Sin(tc.Heading), fn = Math.Cos(tc.Heading);
         for (double d = 2; d <= m; d += 2)
             if (Ring.Inside((tc.E + fe * d, tc.N + fn * d), Work ?? Outer)) return true;
+        return false;
+    }
+
+    /// <summary>Cultivated ground anywhere ahead of the implement, straight on until the outer boundary.</summary>
+    private bool WorkAheadInField((double E, double N, double Heading) tc)
+    {
+        double fe = Math.Sin(tc.Heading), fn = Math.Cos(tc.Heading);
+        for (double d = 2; d <= 5000; d += 2)
+        {
+            var p = (tc.E + fe * d, tc.N + fn * d);
+            if (!Ring.Inside(p, Outer)) return false;
+            if (Ring.Inside(p, Work ?? Outer)) return true;
+        }
         return false;
     }
 
