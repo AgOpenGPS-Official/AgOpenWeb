@@ -49,6 +49,8 @@ public class MainViewModelBuilder
     /// <summary>Wires the map's 30 Hz render pull (none without one, as before).</summary>
     public IAudioService AudioService { get; } = Substitute.For<IAudioService>();
     public IPositionEstimator? PositionEstimator { get; set; }
+    /// <summary>The view model's thread; inline (the caller's) when not set.</summary>
+    public IUiDispatcher? Dispatcher { get; set; }
     /// <summary>Every timer the view model makes; none fires until a test calls <c>Fire</c>.</summary>
     public List<AgOpenWeb.Services.Threading.ManualUiTimer> Timers { get; } = new();
 
@@ -68,7 +70,7 @@ public class MainViewModelBuilder
     public MainViewModel Build()
     {
         var battery = new NullBatteryService();
-        var dispatcher = new AgOpenWeb.Services.Threading.InlineUiDispatcher();
+        var dispatcher = Dispatcher ?? new AgOpenWeb.Services.Threading.InlineUiDispatcher();
         var timers = new RecordingTimerFactory(Timers);
         var appState = new ApplicationState();
         // Made before the view model, so its timer is the first 30 Hz timer in Timers, as the
