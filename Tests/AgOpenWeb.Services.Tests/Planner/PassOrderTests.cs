@@ -234,11 +234,13 @@ public class PassOrderTests
     {
         // #1145, job J1: at the last pass the planner offered the passes along the side fence, every metre of them in
         // the headland, searched for a turn onto them across the field until its time ran out, and told the operator
-        // "No turn was found in the time allowed" with the field done. A headland 30 m wide: passes -3 to 1 (5 to
-        // 29 m east) and 42 to 45 (275 to 293 m) have nothing in the work area; passes 2 to 41 are the field's.
+        // "No turn was found in the time allowed" with the field done. A headland 30 m wide: passes -3 to 0 (5 to
+        // 23 m east, 6 m wide) and 42 to 45 (275 to 293 m) have nothing in the work area. Pass 1's line (29 m) is in the
+        // headland, but the east half of its width (to 32 m) is cultivated ground no other pass covers (J11: a 21 m
+        // spreader's edge passes were left, 8.4 % of the field): passes 1 to 41 are the field's.
         var planner = Box(workArea: Ring((30, 30), (270, 30), (270, 270), (30, 270)));
         var got = Order(planner, 2, new TurnMode(order), +1);
-        Assert.That(got.Passes.OrderBy(k => k), Is.EqualTo(Enumerable.Range(2, 40)), "every pass of the work area once, none in the headland");
+        Assert.That(got.Passes.OrderBy(k => k), Is.EqualTo(Enumerable.Range(1, 41)), "every pass with ground in the work area once, none in the headland");
         Assert.That(got.End, Is.EqualTo(OrderEnd.FieldDone));
 
         // Without a work area every pass is ground.

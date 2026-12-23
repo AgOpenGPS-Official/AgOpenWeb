@@ -356,7 +356,9 @@ pattern to lose (the snake's order thrown away after a turn off it was the spike
   and the turns longer (99 % under 127 m in place of 117 m, the longest 398 m in place of 368 m).
   The rule stays; it decides little.
 - *A stretch in the headland is not ground left* (#1145): with a work area, a stretch with nothing of it
-  inside (sampled every 5 m along the tool's line, as `WorkedPart`) is never offered. The passes along a
+  inside (sampled every 5 m along the tool's line and both edges of the pass's width, 0.25 m in) is never
+  offered. The edges count: a 21 m spreader's edge pass has its line in the headland and its inner half on
+  cultivated ground no other pass covers (J11, where the line alone left 8.4 % of the field). The passes along a
   side fence that runs with the track lie in the headland band, worked by the passes round the field; offered
   at the last pass (J1, Olival), the turn across the field to them was searched until the time ran out, and the
   operator was told "No turn was found in the time allowed" with the field done. Now it is "End of field reached".
