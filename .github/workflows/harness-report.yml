@@ -1,0 +1,50 @@
+name: Harness Report
+
+# Does the PR carry a clean, signed report of a harness round (pr-harness.yml, run in the author's
+# fork) that tested it merged into develop? Plans/PR_HARNESS_BUILD_PLAN.md, Phase 3; the rule is
+# CONTRIBUTING.md's "Before you open a pull request", 3. Required from the first sprint after
+# Release 1; until then it runs and is not required.
+#
+# pull_request_target, not pull_request: on pull_request GitHub runs the workflow and the tools as
+# the PR has them, and a PR could soften the check that judges it. Here the workflow and
+# Tools/harness-round/round.py are develop's. It never checks out or runs the PR's code: it fetches
+# the PR's commits and reads them as git objects, and holds no secret and no write permission.
+#
+# A report pushed by the round (the fork's workflow token) starts no workflow here, so the author opens the
+# PR as a draft, runs the round, and marks it ready for review: that event is the author's, and the check
+# runs on the report (Phase 4, 22 Dec 2026). GitHub blocks pull_request_target in public repositories by
+# default since 2 Dec 2026; the repository's Actions policy "allow pull_request_target: harness-report"
+# allows it for this file only (Settings > Actions > Policies).
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  harness-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4      # develop, as of this event: never the PR's
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The PR's commits, as objects
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch -q --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "pull/${NUMBER}/head"
+      - name: Verify the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HARNESS_REPORT_REQUIRED: ${{ vars.HARNESS_REPORT_REQUIRED }}   # true from Sprint 1
+        run: .github/scripts/harness-report-check.sh "$PR_HEAD" "$HEAD_REPO" HEAD

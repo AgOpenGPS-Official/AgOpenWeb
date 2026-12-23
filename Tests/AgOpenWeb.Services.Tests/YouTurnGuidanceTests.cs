@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.YouTurn;
@@ -216,5 +217,64 @@ public class YouTurnGuidanceTests
                 $"Compensation should scale steer angle by 1.5x. " +
                 $"comp=1.0: {output1.SteerAngle:F2}, comp=1.5: {output2.SteerAngle:F2}, ratio={ratio:F2}");
         }
+    }
+
+    /// <summary>The planner's turn at the tip of G19 for a 6 m rig with a 6 m radius, from pass -1 onto pass 0: it
+    /// goes left round a loop and comes back over its own first metres onto the next pass.</summary>
+    private static List<Vec3> LoopingTurnPath()
+    {
+        var c = Planner.PlannerCorpus.AllCases().Single(x => x.Id == "G19 tip|AB 30 deg|6m-r6|hard|normal");
+        var planner = AgOpenWeb.Services.YouTurn.Planner.TurnPlanner.Make(c.Inputs);
+        var turn = planner.Turn(new AgOpenWeb.Services.YouTurn.Planner.TurnRequest(
+            new AgOpenWeb.Services.YouTurn.Planner.StretchId(-1, 0), AgOpenWeb.Services.YouTurn.Planner.Along.WithTrack,
+            new AgOpenWeb.Services.YouTurn.Planner.StretchId(0, 0), AgOpenWeb.Services.YouTurn.Planner.Along.AgainstTrack));
+        Assert.That(turn.Path, Is.Not.Null, "the planner's turn");
+        return turn.Path!.ToList();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void A_turn_that_crosses_itself_is_followed_in_its_order(bool stanley)
+    {
+        // At 18 km/h on G19's tip the tractor, coming back over the turn's first metres, was steered at them (the
+        // nearest point of the whole path), went to full lock and then straight on, out of the field.
+        var service = new YouTurnGuidanceService();
+        var path = LoopingTurnPath();
+        const double speed = 5.0, dt = 0.1, wheelbase = 2.9;
+        double heading = path[0].Heading, easting = path[0].Easting, northing = path[0].Northing;
+        int progress = 0;
+        double worst = 0;
+
+        for (int fix = 0; fix < 400 && progress < path.Count - 9; fix++)
+        {
+            var output = service.CalculateGuidance(new YouTurnGuidanceInput
+            {
+                TurnPath = path,
+                Progress = progress,
+                PivotPosition = new Vec3(easting, northing, heading),
+                SteerPosition = new Vec3(easting + Math.Sin(heading) * wheelbase, northing + Math.Cos(heading) * wheelbase, heading),
+                FixHeading = heading,
+                Wheelbase = wheelbase,
+                MaxSteerAngle = 40,
+                UseStanley = stanley,
+                StanleyHeadingErrorGain = 1.0,
+                StanleyDistanceErrorGain = 0.8,
+                GoalPointDistance = 7.05,
+                UTurnCompensation = 1.0,
+                AvgSpeed = speed * 3.6,
+            });
+            Assert.That(output.IsTurnComplete, Is.False, $"the follower gave the turn up on fix {fix}, at point {progress} of {path.Count}");
+            Assert.That(output.Progress, Is.InRange(progress - 2, progress + 20), $"fix {fix}: the tractor's place on the path");
+            progress = output.Progress;
+            worst = Math.Max(worst, GeometryMath.Distance(new Vec3(easting, northing, 0), path[progress]));
+
+            heading += speed * dt / wheelbase * Math.Tan(output.SteerAngle * Math.PI / 180.0);
+            easting += Math.Sin(heading) * speed * dt;
+            northing += Math.Cos(heading) * speed * dt;
+        }
+
+        Assert.That(progress, Is.GreaterThanOrEqualTo(path.Count - 9), "the tractor came to the end of the turn");
+        // Stanley's gains here are not tuned for a 6 m radius at this speed: it is held to the order only.
+        if (!stanley) Assert.That(worst, Is.LessThan(2.0), "metres off the part of the path it was on");
     }
 }

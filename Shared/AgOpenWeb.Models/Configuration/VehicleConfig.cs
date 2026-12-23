@@ -11,7 +11,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Vehicle physical configuration.
 /// Replaces: Vehicle.cs, VehicleConfiguration.cs (physical parts)
 /// </summary>
-public class VehicleConfig : ObservableObject
+public class VehicleConfig : SettingsObject
 {
     // Identity
     private string _name = string.Empty;
@@ -28,9 +28,7 @@ public class VehicleConfig : ObservableObject
         get => _type;
         set
         {
-            var oldValue = _type;
-            SetProperty(ref _type, value);
-            if (oldValue != value)
+            if (Set(ref _type, value))
             {
                 // Notify computed properties that depend on Type
                 OnPropertyChanged(nameof(VehicleTypeDisplayName));
@@ -45,9 +43,7 @@ public class VehicleConfig : ObservableObject
         get => _wheelbase;
         set
         {
-            var oldValue = _wheelbase;
-            SetProperty(ref _wheelbase, value);
-            if (oldValue != value)
+            if (Set(ref _wheelbase, value))
             {
                 OnPropertyChanged(nameof(MinTurningRadius));
             }
@@ -58,7 +54,7 @@ public class VehicleConfig : ObservableObject
     public double TrackWidth
     {
         get => _trackWidth;
-        set => SetProperty(ref _trackWidth, value);
+        set => Set(ref _trackWidth, value);
     }
 
     // Antenna position
@@ -66,21 +62,21 @@ public class VehicleConfig : ObservableObject
     public double AntennaHeight
     {
         get => _antennaHeight;
-        set => SetProperty(ref _antennaHeight, value);
+        set => Set(ref _antennaHeight, value);
     }
 
     private double _antennaPivot = 0.0;
     public double AntennaPivot
     {
         get => _antennaPivot;
-        set => SetProperty(ref _antennaPivot, value);
+        set => Set(ref _antennaPivot, value);
     }
 
     private double _antennaOffset = 0.0;
     public double AntennaOffset
     {
         get => _antennaOffset;
-        set => SetProperty(ref _antennaOffset, value);
+        set => Set(ref _antennaOffset, value);
     }
 
     // IMU position, same axes as the antenna: pivot = ahead of the rear axle (+), height =
@@ -91,21 +87,21 @@ public class VehicleConfig : ObservableObject
     public double ImuPivot
     {
         get => _imuPivot;
-        set => SetProperty(ref _imuPivot, value);
+        set => Set(ref _imuPivot, value);
     }
 
     private double _imuHeight = 0.0;
     public double ImuHeight
     {
         get => _imuHeight;
-        set => SetProperty(ref _imuHeight, value);
+        set => Set(ref _imuHeight, value);
     }
 
     private double _imuOffset = 0.0;
     public double ImuOffset
     {
         get => _imuOffset;
-        set => SetProperty(ref _imuOffset, value);
+        set => Set(ref _imuOffset, value);
     }
 
     // The tractor's hitch points, distances from the centre of the rear axle (ISO 11783-10: the
@@ -116,7 +112,7 @@ public class VehicleConfig : ObservableObject
     public double HitchLength
     {
         get => _hitchLength;
-        set => SetProperty(ref _hitchLength, value);
+        set => Set(ref _hitchLength, value);
     }
 
     // Rear 3-point hitch: the centre of the lower link points, behind the axle (ISO 11783-10's CRP
@@ -125,7 +121,7 @@ public class VehicleConfig : ObservableObject
     public double ThreePointHitchLength
     {
         get => _threePointHitchLength;
-        set => SetProperty(ref _threePointHitchLength, Math.Max(0, value));
+        set => Set(ref _threePointHitchLength, value);
     }
 
     // Front 3-point hitch: the centre of its lower link points, ahead of the axle. Front-fixed tools
@@ -134,7 +130,7 @@ public class VehicleConfig : ObservableObject
     public double FrontHitchLength
     {
         get => _frontHitchLength;
-        set => SetProperty(ref _frontHitchLength, Math.Max(0, value));
+        set => Set(ref _frontHitchLength, value);
     }
 
     // ISO 11783 hitch/coupling type code on the tractor side (-1 = not available,
@@ -144,7 +140,7 @@ public class VehicleConfig : ObservableObject
     public int HitchType
     {
         get => _hitchType;
-        set => SetProperty(ref _hitchType, value);
+        set => Set(ref _hitchType, value);
     }
 
     // Steering limits
@@ -154,9 +150,7 @@ public class VehicleConfig : ObservableObject
         get => _maxSteerAngle;
         set
         {
-            var oldValue = _maxSteerAngle;
-            SetProperty(ref _maxSteerAngle, value);
-            if (oldValue != value)
+            if (Set(ref _maxSteerAngle, value))
             {
                 OnPropertyChanged(nameof(MinTurningRadius));
             }
@@ -167,7 +161,7 @@ public class VehicleConfig : ObservableObject
     public double MaxAngularVelocity
     {
         get => _maxAngularVelocity;
-        set => SetProperty(ref _maxAngularVelocity, value);
+        set => Set(ref _maxAngularVelocity, value);
     }
 
     // Computed properties

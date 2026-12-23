@@ -33,16 +33,39 @@ on:
         type: string
         default: ''
 
+  # A harness round (pr-harness.yml, Plans/PR_HARNESS_BUILD_PLAN.md) calls it once per side, several
+  # times in one run: the side names the artifacts and the concurrency group, so the calls stay apart.
+  # Called, nightly is unset, so it always runs.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'The commit to test'
+        type: string
+        required: true
+      side:
+        description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
+        type: string
+        required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
+      only:
+        description: 'The jobs to run, as the dispatch input of the same name; empty = all'
+        type: string
+        default: ''
+
 permissions:
   contents: read
 
 env:
+  SIDE: ${{ inputs.side && format('{0}-', inputs.side) || '' }}   # '' outside a round
   DOTNET_VERSION: '10.0.404'   # as build-and-release.yml
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 concurrency:
-  group: dump-replay-scenarios-${{ github.ref }}  # by branch: a round's run must not cancel develop's
+  group: dump-replay-scenarios-${{ github.ref }}-${{ inputs.side || 'run' }}  # by branch: a round's run must not cancel develop's
   cancel-in-progress: true
 
 jobs:
@@ -52,9 +75,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           # The whole history: the harness asks git whether a dump's build predates the pass
           # model change (1cf8ba17) before it moves an old track's line back.
           fetch-depth: 0
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh
@@ -123,7 +149,7 @@ jobs:
         if: always() && steps.fresh.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: dump-replay-scenarios-report
+          name: ${{ env.SIDE }}dump-replay-scenarios-report
           path: ${{ runner.temp }}/dump-replay-scenarios-report.md
           if-no-files-found: ignore
           retention-days: 30

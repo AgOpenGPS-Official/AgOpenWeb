@@ -120,9 +120,10 @@ function drawSatelliteSk(canvas) {
   for (const [img, tx, ty] of ready) drawSatTileSk(canvas, img, tx, ty, z);
 }
 // Coverage offscreen → SkImage, re-snapshotted only when the cell grid changed
-// (cov.dirty). The world blit uses Linear (bilinear) sampling so the cell-grid edge
-// reads smooth instead of stair-stepped; see the blit call below for the mip-free
-// rationale. The snapshot lives on the cov object so a new coverage-init naturally
+// (cov.dirty). The world blit uses Linear (bilinear) sampling, cut where half painted
+// (drawCoverageSharpSk), so the cell-grid edge reads smooth and sharp instead of
+// stair-stepped; see the blit call below for the mip-free rationale. The snapshot
+// lives on the cov object so a new coverage-init naturally
 // starts with a fresh (null) image.
 // Fallback-path throttle (2D canvas → full re-upload): cap the expensive whole-texture
 // rebuild at ~4 Hz. The GPU render-target path below has no such cost.
@@ -204,8 +205,8 @@ function reanchorCoverage(init) {
 
   // Carry queued (not-yet-drained) delta batches, shifted into the new grid coords.
   for (const b of oldCov.pending) {
-    const c = b.cells;
-    for (let i = 0; i + 2 < c.length; i += 3) { c[i] += offX; c[i + 1] += offY; }
+    const c = b.cells, st = b.stride || 3;
+    for (let i = 0; i + st - 1 < c.length; i += st) { c[i] += offX; c[i + 1] += offY; }
     nc.pending.push(b);
   }
 
@@ -229,15 +230,15 @@ function drawCoverageSk(canvas) {
       let lastRgb = -1, drained = 0, budget = COV_DRAIN_BUDGET;
       for (const batch of cov.pending) {
         if (batch.t > cutoff) break;
-        const c = batch.cells;
+        const c = batch.cells, st = batch.stride || 3; // cells (x, y, argb) or runs (x, y, length, argb)
         let i = batch.off || 0; // resume a batch we ran out of budget on last frame
-        for (; i + 2 < c.length && budget > 0; i += 3) {
-          const x = c[i], y = c[i + 1], v = c[i + 2] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
+        for (; i + st - 1 < c.length && budget > 0; i += st) {
+          const x = c[i], y = c[i + 1], len = st === 4 ? c[i + 2] : 1, v = c[i + st - 1] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
           if (v !== lastRgb) { paint.setColor(CK.Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, ((v >>> 24) & 0xFF) / 255)); lastRgb = v; covEdgeRgb = v & 0xFFFFFF; }
-          sk.drawRect(CK.XYWHRect(x, H - 1 - y, 1, 1), paint); // flip: high northing at top
-          covCells++; budget--;
+          sk.drawRect(CK.XYWHRect(x, H - 1 - y, len, 1), paint); // flip: high northing at top
+          covCells += len; budget--;
         }
-        if (i + 2 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
+        if (i + st - 1 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
         drained++;
       }
       cov.pending.splice(0, drained);
@@ -257,21 +258,21 @@ function drawCoverageSk(canvas) {
       let lastRgb = -1, drained = 0, budget = COV_DRAIN_BUDGET;
       for (const batch of cov.pending) {
         if (batch.t > cutoff) break;
-        const c = batch.cells;
+        const c = batch.cells, st = batch.stride || 3; // cells (x, y, argb) or runs (x, y, length, argb)
         let i = batch.off || 0; // resume a batch we ran out of budget on last frame
-        for (; i + 2 < c.length && budget > 0; i += 3) {
-          const x = c[i], y = c[i + 1], v = c[i + 2] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
+        for (; i + st - 1 < c.length && budget > 0; i += st) {
+          const x = c[i], y = c[i + 1], len = st === 4 ? c[i + 2] : 1, v = c[i + st - 1] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
           if (v !== lastRgb) {
             cctx.fillStyle = 'rgba(' + ((v >> 16) & 0xFF) + ',' + ((v >> 8) & 0xFF) + ',' + (v & 0xFF) + ',' + (((v >>> 24) & 0xFF) / 255) + ')';
             lastRgb = v;
           }
           // clear+fill = replace (the 2D analogue of BlendMode.Src) so re-emitted edge
           // cells set their exact alpha instead of blending toward opaque.
-          cctx.clearRect(x, H - 1 - y, 1, 1);
-          cctx.fillRect(x, H - 1 - y, 1, 1); // flip: high northing at offscreen top
-          covCells++; budget--;
+          cctx.clearRect(x, H - 1 - y, len, 1);
+          cctx.fillRect(x, H - 1 - y, len, 1); // flip: high northing at offscreen top
+          covCells += len; budget--;
         }
-        if (i + 2 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
+        if (i + st - 1 < c.length) { batch.off = i; break; } // budget hit mid-batch; finish next frame
         drained++;
       }
       cov.pending.splice(0, drained);
@@ -288,19 +289,97 @@ function drawCoverageSk(canvas) {
   const cs = cov.cellSize;
   const minE = cov.originE, minN = cov.originN;
   const maxE = cov.originE + cov.width * cs, maxN = cov.originN + cov.height * cs;
-  // Bilinear (Linear), mip-free: smooths the cell-grid stair-step at the worked-area edge
-  // without the per-update mip-regen cost. The surface is cleared to premultiplied
-  // TRANSPARENT, so the boundary fades cleanly to transparent (no dark fringe).
+  if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;
+  // A screen that draws on the CPU, or no shader: bilinear (Linear), mip-free: smooths the
+  // cell-grid stair-step at the worked-area edge without the per-update mip-regen cost. The
+  // surface is cleared to premultiplied TRANSPARENT, so the boundary fades cleanly to
+  // transparent (no dark fringe).
   drawImageWorldSk(canvas, cov.skImg, minE, minN, maxE, maxN, CK.FilterMode.Linear, CK.MipmapMode.None);
 }
+
+// ---- A sharp edge on the painted area ----
+// Each cell of the coverage image holds the share of it painted as its alpha (an edge cell under 1,
+// CoverageMapService.GetDisplayCellAlpha255), and drawn with bilinear sampling the painted area faded
+// out over one to two cells along every edge. The cell grows with the field (0.2 m and more past
+// 25 ha, more again on a tablet's quality), so on a big field every side of a pass had a blurred band
+// about half a metre wide (a tester's seed drill in the simulator, 1 Dec 2026). The crisp stroke
+// (drawCoverageEdgeSk) covers only the band's inner half, and only in a job painted since it opened.
+// The painted area is now cut where the ground is half painted (COV_HALF), smoothed over about one
+// screen pixel, so the edge is sharp wherever the cells fall, in a job opened again too. A screen
+// that draws on the CPU keeps the fade: a shader over the whole painted area costs it frames.
+const COV_HALF = 0.5 / 0.75; // the alpha of a cell half painted (a cell 75 % painted is drawn whole)
+// Half the width of the cut, in alpha: about one device pixel at this zoom (the alpha changes by up
+// to one a cell), no wider than COV_HALF is from 1, so a whole cell stays whole; zoomed out, a cell
+// under a pixel, it is that.
+function covEdgeSoftness() {
+  const pxPerCell = cov.cellSize * pxPerM * dpr;
+  return Math.min(1 - COV_HALF, Math.max(0.005, 0.5 / Math.max(pxPerCell, 1e-6)));
+}
+// cov is the coverage image (premultiplied, sampled bilinearly); its alpha is cut at COV_HALF,
+// `soft` either side, and its colour kept.
+const COV_SHARP_SKSL = `
+uniform shader cov;
+uniform float soft;
+half4 main(float2 p) {
+  half4 c = cov.eval(p);
+  if (c.a <= 0.0) { return half4(0.0); }
+  half s = half(soft);
+  half a = smoothstep(half(${COV_HALF}) - s, half(${COV_HALF}) + s, c.a);
+  return half4(c.rgb / c.a * a, a);
+}`;
+let covSharpFx, covSharpPaint = null, covSharpFailed = false;
+// The shader, made once (null when this CanvasKit can't make it: the painted area is then drawn as before).
+function covSharpEffect() {
+  if (covSharpFx === undefined) {
+    try { covSharpFx = CK.RuntimeEffect.Make(COV_SHARP_SKSL); } catch (e) { covSharpFx = null; }
+    if (!covSharpFx) console.warn('painted area: no shader for the sharp edge, drawn as before');
+  }
+  return covSharpFx;
+}
+// The painted area cut sharp. False when the screen draws on the CPU, the shader is not there, or
+// making or drawing it fails this frame: then the image is drawn with bilinear sampling, as before.
+function drawCoverageSharpSk(canvas, minE, minN, maxE, maxN) {
+  if (drawnByCpu() || !covSharpEffect()) return false;
+  const img = cov.skImg, w = img.width(), h = img.height();
+  if (!covSharpPaint) { covSharpPaint = new CK.Paint(); covSharpPaint.setAntiAlias(false); }
+  // The canvas, the paint and the shaders are put back whatever happens: a throw that left this
+  // draw would end the frame with renderSkia's own save still on the canvas, and skFrame draws the
+  // next frame on the same canvas; a shader not deleted stays in CanvasKit's memory.
+  const saves = canvas.getSaveCount();
+  let covSh = null, sh = null;
+  try {
+    covSh = img.makeShaderOptions(CK.TileMode.Decal, CK.TileMode.Decal, CK.FilterMode.Linear, CK.MipmapMode.None);
+    sh = covSh && covSharpFx.makeShaderWithChildren([covEdgeSoftness()], [covSh]);
+    if (!sh) return false; // no shader this frame: a paint without one would fill the whole image
+    covSharpPaint.setShader(sh);
+    canvas.save();
+    canvas.concat(perspM);
+    // Image px to camera-relative world, as drawImageWorldSk.
+    canvas.concat([(maxE - minE) / w, 0, minE - camE, 0, -(maxN - minN) / h, maxN - camN, 0, 0, 1]);
+    canvas.drawRect(CK.LTRBRect(0, 0, w, h), covSharpPaint);
+    return true;
+  } catch (e) {
+    if (!covSharpFailed) {
+      covSharpFailed = true; // said once: a failure that stays would say it every frame
+      console.warn('painted area: the sharp edge failed, drawn as before: ' + (e && e.message || e));
+    }
+    return false;
+  } finally {
+    canvas.restoreToCount(saves);
+    covSharpPaint.setShader(null);
+    if (sh) sh.delete();
+    if (covSh) covSh.delete();
+  }
+}
+
 // Crisp worked-area edge — the server-fed vector perimeter (only segments that don't adjoin
 // another pass), stroked in the coverage colour over the raster so the soft alpha-AA feather
 // is replaced by a sharp boundary. Bounded by perimeter length, so cost is ~flat regardless
 // of field size. Stroke width 0.6 m (covers the feather): the host sends the line 0.3 m inside
 // the swept edge (EDGE_STROKE_WIDTH in CoverageMapService), so the stroke ends at the edge of the
 // tool, and the caps are butt so it doesn't run past the ends of a pass either (#325). Polylines
-// are broken at the near plane per vertex (see below). Reloaded fields have no perimeter
-// (graceful fall back to feather).
+// are broken at the near plane per vertex (see below). Reloaded fields have no perimeter: the
+// painted area's own cut (drawCoverageSharpSk) keeps their edge sharp, a CPU screen's feathers.
 // Tilted, the 0.6 m are on the ground: drawn in screen pixels, 0.6 m times pxPerM, the stroke
 // was 0.6 m only where pxPerM holds; in 3D the ground further away is smaller on the screen,
 // and there it reached metres past the worked area and the field's edge (a tester's tablet,

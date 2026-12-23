@@ -22,16 +22,35 @@ on:
         type: boolean
         default: false
 
+  # A harness round (pr-harness.yml, Plans/PR_HARNESS_BUILD_PLAN.md) calls it once per side, several
+  # times in one run: the side names the artifacts and the concurrency group, so the calls stay apart.
+  # Called, nightly is unset, so it always runs.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'The commit to test'
+        type: string
+        required: true
+      side:
+        description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
+        type: string
+        required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
+
 permissions:
   contents: read
 
 env:
+  SIDE: ${{ inputs.side && format('{0}-', inputs.side) || '' }}   # '' outside a round
   DOTNET_VERSION: '10.0.404'   # as build-and-release.yml
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 concurrency:
-  group: steer-wizard-scenarios-${{ github.ref }}  # by branch: a round's run must not cancel develop's
+  group: steer-wizard-scenarios-${{ github.ref }}-${{ inputs.side || 'run' }}  # by branch: a round's run must not cancel develop's
   cancel-in-progress: true
 
 jobs:
@@ -40,6 +59,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh
@@ -82,7 +105,7 @@ jobs:
         if: always() && steps.fresh.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: steer-wizard-scenarios-report
+          name: ${{ env.SIDE }}steer-wizard-scenarios-report
           path: ${{ runner.temp }}/steer-wizard-scenarios-report.md
           if-no-files-found: ignore
           retention-days: 30

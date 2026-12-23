@@ -8,38 +8,13 @@ using AgOpenWeb.Models.State;
 namespace AgOpenWeb.Services.Tests;
 
 /// <summary>
-/// Tests that config (AppSettings) and persistent-state (PersistentAppState)
-/// validation catches and clamps corrupt values. Window geometry and simulator
-/// position moved to PersistentAppState; AppSettings keeps GPS-rate / NTRIP-port
-/// range checks.
+/// Tests that persistent-state (PersistentAppState) validation catches and clamps corrupt values.
+/// The settings of AppSettings that go to the ConfigurationStore are refused there
+/// (SettingRefusalTests).
 /// </summary>
 [TestFixture]
 public class SettingsValidationTests
 {
-    [Test]
-    public void ValidateAndFix_ValidSettings_NoFixes()
-    {
-        var settings = new AppSettings();
-        var fixes = settings.ValidateAndFix();
-        Assert.That(fixes, Is.Empty);
-    }
-
-    [Test]
-    public void ValidateAndFix_NegativeGpsRate_ResetsToDefault()
-    {
-        var settings = new AppSettings { GpsUpdateRate = -5 };
-        settings.ValidateAndFix();
-        Assert.That(settings.GpsUpdateRate, Is.EqualTo(10));
-    }
-
-    [Test]
-    public void ValidateAndFix_InvalidPort_ResetsToDefault()
-    {
-        var settings = new AppSettings { NtripCasterPort = 999999 };
-        settings.ValidateAndFix();
-        Assert.That(settings.NtripCasterPort, Is.EqualTo(2101));
-    }
-
     // ── Persistent state: simulator position is clamped in the setters ──
 
     [Test]

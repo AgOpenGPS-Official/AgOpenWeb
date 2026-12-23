@@ -351,6 +351,17 @@ Port = 5123<br>
     </tbody>
 </table>
 
+In PGN 229, **Lspeed** and **Rspeed** are the speeds of the implement's left tip (the left edge of section 1) and right
+tip (the right edge of the last section), in tenths of a metre a second, as AgOpenGPS sends them (`tool.farLeftSpeed`,
+`farRightSpeed`): a rate controller or a planter drive reads them for turn compensation, as the outer tip goes faster
+than the tractor in a bend and the inner one slower. Each is the tip's way over 0.1 s on the control tick, at most 1.62
+times the tractor's speed, a tip standing, going backwards or slower than 0.1 m/s sent as 1 (0.1 m/s), and averaged
+with 0.3 of each new sample (`ToolTipSpeeds`); a tip moved across the implement (the section widths or the tool
+offset changed) or a gap over 1 s starts again from there, the first sample after it taken whole, and before the first
+sample (or with no pose or no sections) both are 0. Example: a 12 m boom round a 10 m bend at 8 km/h sends 35 (3.56 m/s) on
+the outside and 8 (0.89 m/s) on the inside, 22 and 22 on a straight line. Before #1094 both were the tractor's speed
+in km/h × 10.
+
 
 <br>
 <br>

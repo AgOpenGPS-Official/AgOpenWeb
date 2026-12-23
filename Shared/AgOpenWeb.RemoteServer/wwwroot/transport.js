@@ -16,6 +16,7 @@ window.RemoteTransport = {
    *           onTick?:  (tick:object)=>void,
    *           onCoverageInit?: (init:object)=>void,
    *           onCoverageCells?: (cells:object)=>void,
+   *           onCoverageRuns?: (runs:object)=>void,
    *           onStatusBar?:(status:object)=>void,
    *           onHello?:(clientId:string, features:number)=>void,
    *           onControlState?:(state:object)=>void,
@@ -70,7 +71,7 @@ window.RemoteTransport = {
     window.addEventListener('offline', () => note('the device is offline'));
     window.addEventListener('online', () => note('the device is online'));
 
-    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29 };
+    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, COVERAGE_RUNS: 30 };
     const td = new TextDecoder();
 
     function decode(buffer) {
@@ -269,6 +270,11 @@ window.RemoteTransport = {
           const dataQuality = [];
           for (let k = u8(); k > 0; k--)
             dataQuality.push({ name: str(), finding: u8(), faulty: !!u8(), rateHz: f32(), nominalHz: f32(), amount: f32() });
+          // The host control loop's delivered rate (append-only): measured Hz, requested Hz, the
+          // worst gap between ticks in the last second (ms), and whether it is running but silent.
+          // 0 Hz means "not measured yet" unless that last flag says otherwise.
+          const controlLoopHz = f32(), controlLoopTargetHz = f32(), controlLoopWorstMs = f32();
+          const controlLoopStalled = !!u8();
           handlers.onStatusBar && handlers.onStatusBar({
             fixQuality, fixText, age, sats, isMetric,
             gpsOk, imuOk, autoSteerOk, machineOk, imuIp, autoSteerIp, machineIp,
@@ -281,6 +287,7 @@ window.RemoteTransport = {
             simPanelVisible, driftEasting, driftNorthing, unsavedCoveragePrompt,
             devOverlay, gpsToPgnLatencyMs, gpsSentence, dualHeadingMissing, ntripRtcm, systemData,
             gpsLost, isobus, fieldData, sendCorrectedPosition, scanReplySubnet, ntripSession, dataQuality,
+            controlLoopHz, controlLoopTargetHz, controlLoopWorstMs, controlLoopStalled,
           });
           break;
         }
@@ -409,7 +416,7 @@ window.RemoteTransport = {
             isWorkSwitchEnabled: !!u8(), isWorkSwitchActiveLow: !!u8(), isWorkSwitchManualSections: !!u8(),
             isSteerSwitchEnabled: !!u8(), isSteerSwitchManualSections: !!u8(), totalWidth: f64(),
           };
-          const uturn = { style: i32(), extension: f64(), smoothing: i32(), radius: f64(), distanceFromBoundary: f64() };
+          const uturn = { style: i32(), extension: f64(), smoothing: i32(), radius: f64(), distanceFromBoundary: f64(), maxTurnLength: f64() };
           const tram = { passes: i32(), display: !!u8(), line: i32(), width: f64(), outerInverted: !!u8() };
           const machine = {
             hydraulicLiftEnabled: !!u8(), raiseTime: i32(), lookAhead: f64(), lowerTime: i32(), invertRelay: !!u8(),
@@ -489,6 +496,14 @@ window.RemoteTransport = {
           // view over `buffer` would throw on the alignment requirement).
           const cells = new Int32Array(buffer.slice(o, o + n * 4));
           handlers.onCoverageCells && handlers.onCoverageCells({ cells });
+          break;
+        }
+        case TYPE.COVERAGE_RUNS: {
+          // The seed (#1105): flat [cellX, cellY, length, packedRgb, ...] int32 quads, a run of
+          // painted cells going east from (cellX, cellY). Copied for alignment, as the cells.
+          const n = i32();
+          const runs = new Int32Array(buffer.slice(o, o + n * 4));
+          handlers.onCoverageRuns && handlers.onCoverageRuns({ runs });
           break;
         }
         case TYPE.SOUND: {

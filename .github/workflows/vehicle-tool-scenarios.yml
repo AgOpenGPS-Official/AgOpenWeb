@@ -25,17 +25,40 @@ on:
         type: boolean
         default: false
 
+  # A harness round (pr-harness.yml, Plans/PR_HARNESS_BUILD_PLAN.md) calls it once per side, several
+  # times in one run: the side names the artifacts and the concurrency group, so the calls stay apart.
+  # Called, nightly is unset, so it always runs, the settings sweep included.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'The commit to test'
+        type: string
+        required: true
+      side:
+        description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
+        type: string
+        required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
+      only:
+        description: 'The jobs to run, as the dispatch input of the same name; empty = all'
+        type: string
+        default: ''
+
 permissions:
   contents: read
 
 env:
+  SIDE: ${{ inputs.side && format('{0}-', inputs.side) || '' }}   # '' outside a round
   DOTNET_VERSION: '10.0.404'   # as build-and-release.yml
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 concurrency:
   # By branch: a run on a branch (a refactor round) must not cancel develop's, nor the other way.
-  group: vehicle-tool-scenarios-${{ github.ref }}
+  group: vehicle-tool-scenarios-${{ github.ref }}-${{ inputs.side || 'run' }}
   cancel-in-progress: true
 
 jobs:
@@ -47,8 +70,20 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
       - id: m
-        run: echo "matrix=$(python3 Tools/harness-runner/sweep-shards.py matrix Tests/AgOpenWeb.VehicleToolScenarios.Tests/SettingsSweep.cs)" >> "$GITHUB_OUTPUT"
+        env:
+          ONLY: ${{ inputs.only }}   # a round's confirming run: only the parts named, comma-separated
+        run: |
+          m=$(python3 Tools/harness-runner/sweep-shards.py matrix Tests/AgOpenWeb.VehicleToolScenarios.Tests/SettingsSweep.cs)
+          if [ -n "$ONLY" ]; then
+            m=$(echo "$m" | jq -c --arg only ",${ONLY// /}," '.part |= map(select(.name as $n | $only | contains("," + $n + ",")))')
+            if [ "$(echo "$m" | jq '.part | length')" = 0 ]; then echo "::error::No part named in only: $ONLY"; exit 1; fi
+          fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
 
   scenarios:
     # Each part on its own runner, side by side.
@@ -62,7 +97,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 300
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - name: Anything new since the last night?
         id: fresh
@@ -128,7 +166,7 @@ jobs:
         if: always() && steps.fresh.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: vehicle-tool-scenarios-report-${{ matrix.part.name }}
+          name: ${{ env.SIDE }}vehicle-tool-scenarios-report-${{ matrix.part.name }}
           path: ${{ runner.temp }}/vehicle-tool-scenarios-report.md
           if-no-files-found: ignore
           retention-days: 30
@@ -140,7 +178,7 @@ jobs:
         if: always() && steps.fresh.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: vehicle-tool-scenarios-evidence-${{ matrix.part.name }}
+          name: ${{ env.SIDE }}vehicle-tool-scenarios-evidence-${{ matrix.part.name }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: ignore
           retention-days: 30

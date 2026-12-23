@@ -68,8 +68,8 @@ echo "==> Staging launcher run wrapper, .desktop entry, installer + README…"
 cp "$SCRIPT_DIR/run.sh" "$SCRIPT_DIR/install.sh" \
    "$SCRIPT_DIR/AgOpenWeb.desktop" "$SCRIPT_DIR/README.md" "$STAGE/"
 chmod +x "$STAGE/run.sh" "$STAGE/install.sh"
-# App icon for the menu entry (cosmetic).
-cp "$REPO_ROOT/Platforms/AgOpenWeb.Desktop/Assets/Images/TractorAoG.png" "$STAGE/AgOpenWeb.png" 2>/dev/null || true
+# App icon for the menu entry (cosmetic): the logo, as the window and the other systems show it.
+cp "$REPO_ROOT/Platforms/AgOpenWeb.Desktop/Assets/agopenweb.png" "$STAGE/AgOpenWeb.png" 2>/dev/null || true
 
 # Strip debug symbols — not needed at runtime. SkiaSharp ships an ~84 MB native
 # libSkiaSharp.so.pdb that would otherwise dominate the tarball.

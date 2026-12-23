@@ -106,14 +106,17 @@ public class CoverageSnapshotLockTests
             svc.StopMapping(0);
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        // A count of snapshots, not a time: how many fit in a few seconds is the machine's speed
+        // (5 in 3 s on a loaded one). The limit is far off; reached, the snapshots were starved.
+        const int Wanted = 10;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         Exception? failure = null;
         int snapshots = 0;
         var reader = Task.Run(() =>
         {
             try
             {
-                while (!cts.IsCancellationRequested)
+                while (!cts.IsCancellationRequested && snapshots < Wanted)
                 {
                     // Every snapshot holds the painted passes, whichever grid it was taken on.
                     int cells = svc.GetPaintedDisplayCells().Count;
@@ -126,7 +129,7 @@ public class CoverageSnapshotLockTests
         // Regrids that keep the coverage (a plain SetFieldBounds starts a new field): the
         // display resolution switched back and forth, repainted from the detection bits.
         int k2 = 0;
-        while (!cts.IsCancellationRequested && failure == null)
+        while (!reader.IsCompleted)
         {
             store.Display.DisplayResolutionMultiplier = k2++ % 2 == 0 ? 2.0 : 1.0;
             svc.RebuildDisplayForResolutionChange();
@@ -136,6 +139,7 @@ public class CoverageSnapshotLockTests
 
         TestContext.Out.WriteLine($"snapshots {snapshots}, regrids {k2}");
         Assert.That(failure, Is.Null, $"a snapshot failed while the field was regridded ({snapshots} taken): {failure}");
-        Assert.That(snapshots, Is.GreaterThan(5));
+        Assert.That(snapshots, Is.EqualTo(Wanted), $"snapshots starved: {snapshots} in 60 s of regrids");
+        Assert.That(k2, Is.GreaterThan(Wanted), "the field must be regridded while the snapshots are taken");
     }
 }

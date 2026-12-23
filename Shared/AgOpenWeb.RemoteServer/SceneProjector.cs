@@ -60,6 +60,10 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<SystemDataDto?>? SystemDataProvider { get; set; }
     // How each stream from the modules arrives (System Data card, the status bar's rate).
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
+    // The control loop's delivered rate, the rate it asks for and its worst gap in the last
+    // second (Hz, Hz, ms) — the dev overlay's TICK readout and the bug report dump. 0 = not
+    // measured. Host-supplied; null when there is no timed loop (tests, a manual one).
+    public System.Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? ControlLoopProvider { get; set; }
 
     /// <summary>Host-supplied projector for the generated tram lines (ITramLineService's
     /// ParallelTramLines — pipeline state, but the service isn't injected here). Set by the
@@ -440,6 +444,7 @@ public sealed class SceneProjector : System.IDisposable
         var cfg = _config.Connections;
         var sw = _smartWas.GetSnapshot();
         var gpsSource = GpsSourceProvider?.Invoke() ?? ("", false);
+        var (loopHz, loopTargetHz, loopWorstMs, loopStalled) = ControlLoopProvider?.Invoke() ?? (0, 0, 0, false);
         // With the data lost, the last fix is history: read "No Fix", not a stale "RTK Fixed".
         bool gpsLost = c.IsGpsLost;
         return new StatusDto(
@@ -511,7 +516,9 @@ public sealed class SceneProjector : System.IDisposable
             cfg.SendCorrectedPosition,
             c.ScanReplySubnet ?? "",
             BuildNtripSession(cfg.NtripProfilePerField, c),
-            DataQualityProvider?.Invoke());
+            DataQualityProvider?.Invoke(),
+            // The control loop's delivered rate (dev overlay TICK, the dump).
+            loopHz, loopTargetHz, loopWorstMs, loopStalled);
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.
@@ -747,16 +754,9 @@ public sealed class SceneProjector : System.IDisposable
 
     public AppInfoDto BuildAppInfo()
     {
-        // Version + git hash from AssemblyInformationalVersion ("26.x.y+<hash>").
-        string version = "", git = "";
-        var info = System.Reflection.Assembly.GetEntryAssembly()?
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrEmpty(info))
-        {
-            var parts = info.Split('+', 2);
-            version = parts[0];
-            git = parts.Length > 1 ? parts[1] : "";
-        }
+        // Version + git hash from the head's AssemblyInformationalVersion ("26.x.y+<hash>"): AppBuild finds the
+        // head on Android too, which has no entry assembly.
+        var (version, git) = AppBuild.Read();
 
         var langs = _langCodes.Select(code =>
         {
@@ -871,7 +871,7 @@ public sealed class SceneProjector : System.IDisposable
                 t.IsSectionOffWhenOut, t.IsHeadlandSectionControl, t.MinCoverage, t.SlowSpeedCutoff,
                 t.CoverageMargin, t.IsWorkSwitchEnabled, t.IsWorkSwitchActiveLow, t.IsWorkSwitchManualSections,
                 t.IsSteerSwitchEnabled, t.IsSteerSwitchManualSections, _config.ActualToolWidth),
-            new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary),
+            new UturnConfigDto(g.UTurnStyle, g.UTurnExtension, g.UTurnSmoothing, g.UTurnRadius, g.UTurnDistanceFromBoundary, g.MaxTurnLength),
             // Line = the field's actual start pass (tram settings live with the field), 1-based.
             new TramConfigDto(g.TramPasses, g.TramDisplay, _config.Tram.StartPass + 1, _config.Tram.TramWidth,
                 _config.Tram.IsOuterInverted),
@@ -973,7 +973,7 @@ public sealed class SceneProjector : System.IDisposable
         foreach (var d in new[] { t.WorkingPointFromHitch, t.TrailingHitchLength, t.TankTrailingHitchLength, t.Length,
                                   t.LookAheadOnSetting, t.LookAheadOffSetting, t.TurnOffDelay, t.Offset, t.Overlap,
                                   t.TrailingToolToPivotLength, t.DefaultSectionWidth, t.SlowSpeedCutoff, t.CoverageMargin,
-                                  g.UTurnExtension, g.UTurnRadius, g.UTurnDistanceFromBoundary, mc.LookAhead })
+                                  g.UTurnExtension, g.UTurnRadius, g.UTurnDistanceFromBoundary, g.MaxTurnLength, mc.LookAhead })
             h = h * 31 + d.GetHashCode();
         for (int i = 0; i < 16; i++) h = h * 31 + t.GetSectionWidth(i).GetHashCode() + (int)t.GetSectionColor(i);
         for (int i = 0; i < 9; i++) h = h * 31 + t.GetZoneEndSection(i);

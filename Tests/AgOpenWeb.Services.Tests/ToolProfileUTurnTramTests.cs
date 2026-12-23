@@ -43,6 +43,7 @@ public class ToolProfileUTurnTramTests
         s.Guidance.UTurnDistanceFromBoundary = 6.5;
         s.Guidance.UTurnStyle = (int)YouTurnType.KStyle;
         s.Guidance.UTurnSmoothing = 22;
+        s.Guidance.MaxTurnLength = 250;
         s.Tram.TramWidth = 21.0;
         s.Guidance.TramPasses = 7;
         s.Guidance.TramDisplay = false;
@@ -58,6 +59,7 @@ public class ToolProfileUTurnTramTests
         Assert.That(d.Guidance.UTurnDistanceFromBoundary, Is.EqualTo(6.5));
         Assert.That(d.Guidance.UTurnStyle, Is.EqualTo((int)YouTurnType.KStyle));
         Assert.That(d.Guidance.UTurnSmoothing, Is.EqualTo(22));
+        Assert.That(d.Guidance.MaxTurnLength, Is.EqualTo(250));
         Assert.That(d.Tram.TramWidth, Is.EqualTo(21.0));
         Assert.That(d.Tram.IsOuterInverted, Is.True);
         Assert.That(d.Guidance.TramPasses, Is.EqualTo(7));
@@ -127,6 +129,7 @@ public class ToolProfileUTurnTramTests
             Assert.That(dst.Guidance.UTurnDistanceFromBoundary, Is.EqualTo(def.UTurnDistanceFromBoundary));
             Assert.That(dst.Guidance.UTurnStyle, Is.EqualTo(def.UTurnStyle));
             Assert.That(dst.Guidance.UTurnSmoothing, Is.EqualTo(def.UTurnSmoothing));
+            Assert.That(dst.Guidance.MaxTurnLength, Is.EqualTo(GuidanceConfig.DefaultMaxTurnLength));
             Assert.That(dst.Tram.TramWidth, Is.EqualTo(new TramConfig().TramWidth));
             Assert.That(dst.Guidance.TramPasses, Is.EqualTo(def.TramPasses));
             Assert.That(dst.Guidance.TramDisplay, Is.EqualTo(def.TramDisplay));
@@ -154,37 +157,6 @@ public class ToolProfileUTurnTramTests
             Assert.That(tram.TramWidth, Is.EqualTo(21.0));
             Assert.That(tram.StartPass, Is.EqualTo(3));
             Assert.That(tram.IsOuterInverted, Is.True);
-        });
-    }
-
-    [Test]
-    public void UTurnRadiusAndExtension_OutOfRangeOrNoNumberInAFile_AreReadInsideTheirLimits()
-    {
-        // The settings page holds the radius to 2-100 m and the extension to 3-50 m (AgOpenGPS's
-        // boxes, VehicleToolLimits); a profile edited by hand, or written by a build with other
-        // limits, was read as it was. The files may hold NaN and the infinities too.
-        var odd = new ConfigurationStore();
-        odd.Guidance.UTurnRadius = 0.5;
-        odd.Guidance.UTurnExtension = 900;
-        ToolProfileJsonService.Save(_tools, "Odd", odd);
-
-        var d = new ConfigurationStore();
-        Assert.That(ToolProfileJsonService.Load(_tools, "Odd", d), Is.True);
-        Assert.Multiple(() =>
-        {
-            Assert.That(d.Guidance.UTurnRadius, Is.EqualTo(2.0));
-            Assert.That(d.Guidance.UTurnExtension, Is.EqualTo(50.0));
-        });
-
-        odd.Guidance.UTurnRadius = double.PositiveInfinity;
-        odd.Guidance.UTurnExtension = double.NaN;
-        ToolProfileJsonService.Save(_tools, "Odd", odd);
-        var defaults = new GuidanceConfig();
-        Assert.That(ToolProfileJsonService.Load(_tools, "Odd", d), Is.True);
-        Assert.Multiple(() =>
-        {
-            Assert.That(d.Guidance.UTurnRadius, Is.EqualTo(defaults.UTurnRadius));
-            Assert.That(d.Guidance.UTurnExtension, Is.EqualTo(defaults.UTurnExtension));
         });
     }
 }

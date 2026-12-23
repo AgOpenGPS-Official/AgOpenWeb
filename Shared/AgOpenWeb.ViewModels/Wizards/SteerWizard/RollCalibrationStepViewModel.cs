@@ -11,6 +11,7 @@ using AgOpenWeb.Services.Interfaces;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using AgOpenWeb.Models.Configuration;
 
 namespace AgOpenWeb.ViewModels.Wizards.SteerWizard;
 
@@ -56,6 +57,7 @@ public class RollCalibrationStepViewModel : WizardStepViewModel
     }
 
     private double _rollZero;
+    [SettingOf(typeof(AhrsConfig), nameof(AhrsConfig.RollZero))]
     public double RollZero
     {
         get => _rollZero;
@@ -157,7 +159,15 @@ public class RollCalibrationStepViewModel : WizardStepViewModel
         // matches the WAS Zero accumulator bug (#385 F/G). The
         // invert sign is already baked in upstream, so the Zero
         // formula here is plain addition.
-        RollZero = _configService.Store.Ahrs.RollZero + roll;
+        double zero = _configService.Store.Ahrs.RollZero + roll;
+        // A zero no setting takes (an IMU mounted on its side) is refused by the store (#1098): say so here.
+        if (SettingRules.For(typeof(AhrsConfig), nameof(AhrsConfig.RollZero)) is { } rule
+            && SettingRules.Why(rule, zero) is { } why)
+        {
+            TestResult = why + ". Check that the IMU is mounted level.";
+            return;
+        }
+        RollZero = zero;
         _zeroPending = true;
         _zeroSentUtc = now;
         TestResult = "Level set: the roll now reads 0° here.";

@@ -106,6 +106,11 @@ jobs:
       - name: Check licence headers
         run: python3 Tools/license-headers.py --check
 
+      # The harness round's tool (Tools/harness-round/round.py): what a round counts and what the
+      # upstream check accepts. Seconds.
+      - name: Test the harness round tool
+        run: python3 -W ignore::ResourceWarning -m unittest discover -s Tools/harness-round/tests
+
       # Language files are translated on Weblate; a PR edits only the English source.
       # Weblate's own PRs (from its fork, as the weblate user) are how they arrive.
       # HEAD is the PR's merge commit; its first parent is the base branch as merged,
@@ -141,9 +146,11 @@ jobs:
       - name: Run Model Tests
         run: dotnet test Tests/AgOpenWeb.Models.Tests/ --verbosity normal
 
-      # The hot-path budgets run in their own job (below), in Release.
+      # The hot-path budgets run in their own job (below), in Release. The U-turn planner's whole-corpus
+      # sweeps and the tests on its whole fields (Category Corpus, some 20 minutes) run nightly (corpus-nightly.yml): a planner PR runs them before
+      # it is merged.
       - name: Run Service Tests
-        run: dotnet test Tests/AgOpenWeb.Services.Tests/ --verbosity normal --filter "TestCategory!=HotPath"
+        run: dotnet test Tests/AgOpenWeb.Services.Tests/ --verbosity normal --filter "TestCategory!=HotPath&TestCategory!=Corpus"
 
       - name: Run ViewModels Tests
         run: dotnet test Tests/AgOpenWeb.ViewModels.Tests/ --verbosity normal

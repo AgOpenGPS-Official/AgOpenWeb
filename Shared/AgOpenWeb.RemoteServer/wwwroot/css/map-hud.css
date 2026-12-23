@@ -72,6 +72,7 @@ body.fs-on #sb-role { margin-left: 75px; }
 #sb-fs { flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 8px;
   background: rgba(var(--ov),0.06); color: var(--text-2); font-size: 18px; cursor: pointer; }
 #sb-fs:hover { background: rgba(var(--ov),0.14); }
+#sb-fs svg { display: block; margin: auto; } /* the Android app's drawn icons */
 /* GPS-detail card — popup toggled by the fix dot. */
 #sb-fixbtn { padding: 0; }
 #sb-gpscard { display: none; position: absolute; top: calc(100% + 8px); left: 0; min-width: 180px;
@@ -119,9 +120,20 @@ body.fs-on #sb-role { margin-left: 75px; }
 }
 /* The distance stays centred: the average hangs off its right, so its coming and going
    moves nothing (#479). The probe, never seen, measures the widest readout. */
-#lb .lb-core { position: relative; display: inline-block; white-space: nowrap; }
+#lb .lb-core { position: relative; display: inline-block; white-space: nowrap; isolation: isolate; text-shadow: none; }
+/* The distance on a background in the panel's colour, as AgOpenGPS draws it on a box (DrawLightBarText): in the
+   heading-up and 3D views the guidance line runs up the middle of the screen, through the digits, and in day mode the
+   dark digits were lost on it. Drawn by ::after, so the readout's own width, which places the light bar's cells
+   (updateLightbarText), stays as it was; the yellow average beside it keeps its shadow and no background. */
+#lb .lb-core::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: calc(-1px * var(--hud-s)) calc(-7px * var(--hud-s));
+  border-radius: calc(7px * var(--hud-s)); border: 1px solid var(--border);
+  background: var(--panel); background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
 #lb .lb-avg { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
-  margin-left: calc(10px * var(--hud-s)); white-space: nowrap; color: #f2f366; font: 600 calc(12px * var(--hud-s)) system-ui, sans-serif; }
+  margin-left: calc(10px * var(--hud-s)); white-space: nowrap; color: #f2f366; font: 600 calc(12px * var(--hud-s)) system-ui, sans-serif;
+  text-shadow: 0 1px 2px #000; }
 #lb .lb-probe { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; }
 #lb .lb-probe .lb-avg { display: inline; position: static; transform: none; margin: 0; }
 /* Guidance bar (#479), as AgOpenGPS. Light bar: the cells either side of the readout, on

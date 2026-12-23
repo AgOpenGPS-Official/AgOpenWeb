@@ -86,6 +86,10 @@ public record CoverageInitDto(double CellSize, double OriginE, double OriginN, i
 
 /// <summary>Flat triples: [cellX, cellY, packedRgb, ...] where packedRgb = (R&lt;&lt;16)|(G&lt;&lt;8)|B.</summary>
 public record CoverageCellsDto(int[] Cells);
+/// <summary>Painted display cells as runs along a row: (x, y, length, argb) per run, the run going east from
+/// (x, y). A screen's seed (#1105): a worked field is long runs of one colour, about 60 times smaller than
+/// one entry per cell.</summary>
+public record CoverageRunsDto(int[] Runs);
 
 /// <summary>~10 Hz dynamic feed the client extrapolates/draws from.</summary>
 public record TickDto(
@@ -335,7 +339,17 @@ public record StatusDto(
     NtripSessionDto? NtripSession = null,
     // How each stream from the modules arrives (gaps, bursts): the GPS fixes first. null before
     // the first judgement.
-    IReadOnlyList<DataStreamDto>? DataQuality = null);
+    IReadOnlyList<DataStreamDto>? DataQuality = null,
+    // The control loop's delivered rate over its last measured second (Hz), the rate it asks for,
+    // and the worst gap between ticks in that second (ms); 0 = not measured yet (or no timer).
+    // Windows' default 15.6 ms timer granularity runs a requested 100 Hz at ~65 Hz, which
+    // stretches every seconds-based section delay by the same factor — this is that number.
+    double ControlLoopHz = 0,
+    double ControlLoopTargetHz = 0,
+    double ControlLoopWorstMs = 0,
+    // Running but not ticking (a subscriber blocking or thrown): 0 Hz would otherwise read as
+    // "not measured yet", which is not a fault at all.
+    bool ControlLoopStalled = false);
 
 /// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
 /// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>
@@ -491,7 +505,7 @@ public record ToolConfigDto(
     double TotalWidth);
 
 /// <summary>U-Turn tab (ConfigStore.Guidance). Style: 0 Omega, 1 Sagitta.</summary>
-public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary);
+public record UturnConfigDto(int Style, double Extension, int Smoothing, double Radius, double DistanceFromBoundary, double MaxTurnLength);
 
 /// <summary>Tram Lines tab (ConfigStore.Guidance tram fields).</summary>
 public record TramConfigDto(int Passes, bool Display, int Line, double Width, bool OuterInverted);

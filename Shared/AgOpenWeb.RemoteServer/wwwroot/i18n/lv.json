@@ -349,7 +349,6 @@
   "Drive AB": "Braukt AB",
   "Drive around field to record boundary": "Apbraukt lauku, lai ierakstītu robežu",
   "Drive around obstacle (inner boundary)": "Apbraukt šķērsli (iekšējā robeža)",
-  "Drive at >2 kph with autosteer engaged. Keep the cross-track error within ±0.5 m. Click Apply once confidence reaches 40%+.": "Brauciet ar ātrumu >2 km/h, ieslēgtu automātisko stūrēšanu. Saglabājiet šķērskļūdu ±0,5 m robežās. Noklikšķiniet uz Pielietot, kad pārliecība sasniedz 40% vai vairāk.",
   "Drive from A to B": "Braukt no A uz B",
   "Drive the curve to B, then Set Point B": "Izbrauciet līkni līdz B, pēc tam iestatiet B punktu",
   "Drive to A, then Set Point": "Brauciet uz A, pēc tam iestatiet punktu",

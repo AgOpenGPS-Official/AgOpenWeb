@@ -2,7 +2,10 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.Json.Nodes;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
@@ -13,6 +16,7 @@ using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Coverage;
 using AgOpenWeb.Services.Interfaces;
 using AgOpenWeb.Services.Pipeline;
+using AgOpenWeb.Services.Profile;
 using AgOpenWeb.Services.Section;
 using AgOpenWeb.Services.Tool;
 using AgOpenWeb.Services.Track;
@@ -133,5 +137,34 @@ public class ToolOffsetGuidanceTests
     public void Tractor_steers_so_the_tool_runs_on_the_pass(bool curve, double headingDeg, double lineX)
     {
         Assert.That(Xte(NorthLine(lineX, curve), headingDeg), Is.EqualTo(0).Within(0.05));
+    }
+
+    // A tool profile edited by hand may hold NaN or an infinity for the offset (the reader takes the
+    // named literals). Read as it was, NaN made every GPS cycle on a curve throw (Math.Sign in
+    // CurveProcessing.SharpInsideBend), so the guidance stopped, and an infinity put the line at
+    // infinity (#1095, found by renatorgr). The store refuses it and the offset before keeps guiding.
+    [TestCase("NaN")]
+    [TestCase("Infinity")]
+    [TestCase("-Infinity")]
+    public void A_tool_profile_with_an_offset_that_is_no_number_still_guides_on_a_curve(string written)
+    {
+        var config = ConfigurationStore.Instance;
+        var dir = Path.Combine(Path.GetTempPath(), "aow-tooloffset-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            ToolProfileJsonService.Save(dir, "Drill", config);
+            var path = Path.Combine(dir, "Drill.json");
+            var root = JsonNode.Parse(File.ReadAllText(path))!;
+            root["tool"]!["offset"] = written;
+            File.WriteAllText(path, root.ToJsonString());
+            Assert.That(ToolProfileJsonService.Load(dir, "Drill", config), Is.True, "the profile opens");
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+
+        double xte = Xte(NorthLine(-2.2, curve: true), headingDeg: 0);
+
+        Assert.That(_results, Has.Count.EqualTo(3), "every GPS cycle completed");
+        Assert.That(xte, Is.EqualTo(0).Within(0.05), "the tool is on the pass with the 0.8 m it had");
+        Assert.That(config.Tool.Offset, Is.EqualTo(0.8));
     }
 }

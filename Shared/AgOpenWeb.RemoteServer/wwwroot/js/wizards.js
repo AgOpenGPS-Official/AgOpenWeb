@@ -118,7 +118,9 @@ function buildWizardContent(w) {
       return head + '<div class="wz-panels"><div class="wz-panel"><img class="dia" src="/icons/' + ['AntennaTractorTop', 'AntennaHarvesterTop', 'AntennaArticulatedTop'][ty] + '.png">' +
         wzNum(tr('Pivot distance'), tr('Antenna to rear axle (+ = ahead)'), 'vehicle.antennaPivot', '0.01', 'm') + wzNum(tr('Antenna height'), tr('Above ground level'), 'vehicle.antennaHeight', '0.01', 'm') + '</div>' +
         '<div class="wz-panel"><img class="dia" src="/icons/' + ['AntennaTractorOffset', 'AntennaHarvesterOffset', 'AntennaArticulatedOffset'][ty] + '.png"><div class="wz-fld"><label>Lateral Offset</label><div class="sub">From centerline (+ = right)</div><div class="wz-seg">' +
-        ['left', 'center', 'right'].map(v => '<button data-cfg="vehicle.antennaSide:' + v + '" data-activekey="vehicle.antennaSide" data-activeval="' + v + '">' + v[0].toUpperCase() + v.slice(1) + '</button>').join('') + '</div></div></div></div>';
+        ['left', 'center', 'right'].map(v => '<button data-cfg="vehicle.antennaSide:' + v + '" data-activekey="vehicle.antennaSide" data-activeval="' + v + '">' + v[0].toUpperCase() + v.slice(1) + '</button>').join('') + '</div></div>' +
+        // How far from the centre line: Left and Right alone set 0.5 m on a centred antenna, and the step had no box to type it.
+        wzNum(tr('Distance from centerline'), tr('+ = right, - = left'), 'vehicle.antennaOffset', '0.01', 'm') + '</div></div>';
     case 'hwconfig':
       return head + '<div class="wz-rows">' +
         wzSeg(tr('Steer enable method'), null, 'autosteer.externalEnable', [[tr('None'), 0], [tr('Switch'), 1], [tr('Button'), 2]]) +
@@ -147,10 +149,10 @@ function buildWizardContent(w) {
         '<div class="wz-row"><div class="lbl">WAS Offset</div><div class="lbl"><span data-live="wasoffset">—</span> counts</div></div></div>' +
         '<div class="wz-desc" data-live="result"></div>';
     case 'motor':
-      return head + wzLive(tr('Live Steer Angle'), 'angle') + '<div class="wz-center"><button class="wz-testbtn" data-act="StartTest">Start Motor Test</button>' +
+      return head + wzLive(tr('Live Steer Angle'), 'angle') + '<div class="wz-center wz-testcol"><button class="wz-testbtn" data-act="StartTest">Start Motor Test</button>' +
         '<div class="wz-hint" data-live="hint"></div><div class="wz-desc" data-live="phase"></div><div class="wz-desc" data-live="result"></div></div>';
     case 'maxangle':
-      return head + wzLive(tr('Live Steer Angle'), 'angle') + '<div class="wz-center"><button class="wz-testbtn" data-act="StartTest">Start Max Angle Test</button>' +
+      return head + wzLive(tr('Live Steer Angle'), 'angle') + '<div class="wz-center wz-testcol"><button class="wz-testbtn" data-act="StartTest">Start Max Angle Test</button>' +
         '<div class="wz-hint" data-live="hint"></div><div class="wz-desc" data-live="phase"></div><div class="wz-desc" data-live="result"></div></div>';
     case 'cpd':
       return head + '<div class="wz-testtop"><div class="wz-prereq"><div class="ttl">Prerequisites</div><div class="it">GPS: <b data-live="fix">—</b> (RTK Fixed recommended)</div><div class="it">Speed: <b data-live="speed">—</b> ' + esc(tr('(aim for ~{speed})', { speed: fmtUnit(5, 'kmh', 0) })) + '</div></div>' +
@@ -253,7 +255,7 @@ function renderSettings() {
   wizardDirty = false;
   if (wzOverlay.classList.contains('open')) renderWizard();
   // Re-read the hub when a fresh profiles frame arrives.
-  if (profilesDirty) { profilesDirty = false; if (document.getElementById('vehtoolhub').classList.contains('open')) refreshHub(); }
+  if (profilesDirty) { profilesDirty = false; if (document.getElementById('vehtoolhub').classList.contains('open')) refreshHub(true); }
   // Network IO panel: module/NTRIP readouts ride the Status frame → refresh each frame.
   if (nioPanel.classList.contains('open')) renderNetworkIo();
   if (ntsPanel.classList.contains('open')) renderNtripSettings();
@@ -313,7 +315,9 @@ const HUB = {
   status: document.getElementById('vth-status'), load: document.getElementById('vth-load'),
 };
 function hubSend(cmd, arg) { transport.send(arg == null ? cmd : cmd + '|' + arg); }
-function fillHubList(sel, entries, activeName) {
+// keepPick: the name picked stays picked (a profiles frame while the hub is open); otherwise the
+// list shows the profile in use.
+function fillHubList(sel, entries, activeName, keepPick) {
   const prev = sel.value;
   sel.innerHTML = '';
   for (const e of entries) {
@@ -321,7 +325,7 @@ function fillHubList(sel, entries, activeName) {
     o.value = e.name; o.textContent = e.name + (e.name === activeName ? '  ●' : '');
     sel.appendChild(o);
   }
-  sel.value = entries.some(e => e.name === prev) ? prev : activeName;
+  sel.value = keepPick && entries.some(e => e.name === prev) ? prev : activeName;
 }
 function hubPreview(entries, name) { const e = entries.find(x => x.name === name); return e ? e.preview : ''; }
 function hubUpdatePreviews() {
@@ -332,16 +336,33 @@ function hubUpdatePreviews() {
     ' / ' + (HUB.toolList.value || profiles.activeTool) });
   HUB.load.disabled = (HUB.vehList.value === profiles.activeVehicle && HUB.toolList.value === profiles.activeTool);
 }
-function refreshHub() {
+// The lists show the profiles in use each time the hub opens (refreshHub(), lnOpen's call), and go
+// to the one in use again when it changes while the hub is open (refreshHub(true) on a profiles
+// frame: New, a rename, another screen's load). Configure Vehicle… and Configure Tool… load the name
+// picked, and a name picked on an earlier visit, or the one in use before New, stayed picked: the
+// operator configured, and put in use, another profile than the one shown as Current.
+let hubShownVeh = null, hubShownTool = null;   // the profiles in use when the lists were last filled
+function refreshHub(keepPick) {
   if (!profiles) return;
+  const keepVeh = keepPick === true && profiles.activeVehicle === hubShownVeh;
+  const keepTool = keepPick === true && profiles.activeTool === hubShownTool;
+  hubShownVeh = profiles.activeVehicle; hubShownTool = profiles.activeTool;
   HUB.curVeh.textContent = 'Current: ' + profiles.activeVehicle;
   HUB.curTool.textContent = 'Current: ' + profiles.activeTool;
-  fillHubList(HUB.vehList, profiles.vehicles, profiles.activeVehicle);
-  fillHubList(HUB.toolList, profiles.tools, profiles.activeTool);
+  fillHubList(HUB.vehList, profiles.vehicles, profiles.activeVehicle, keepVeh);
+  fillHubList(HUB.toolList, profiles.tools, profiles.activeTool, keepTool);
+  hubNameFollows(HUB.vehName, HUB.vehList.value);
+  hubNameFollows(HUB.toolName, HUB.toolList.value);
   hubUpdatePreviews();
 }
-HUB.vehList.addEventListener('change', () => { HUB.vehName.value = HUB.vehList.value; hubUpdatePreviews(); });
-HUB.toolList.addEventListener('change', () => { HUB.toolName.value = HUB.toolList.value; hubUpdatePreviews(); });
+// A name box filled by a pick follows the list when the list moves, as New and Rename read it; once
+// the operator types in it, what is there is theirs and is left as it is, even the same name.
+const hubNameFromList = new Set();
+function hubNameFollows(box, now) { if (hubNameFromList.has(box)) box.value = now; }
+function hubNameFromPick(box, list) { box.value = list.value; hubNameFromList.add(box); hubUpdatePreviews(); }
+HUB.vehList.addEventListener('change', () => hubNameFromPick(HUB.vehName, HUB.vehList));
+HUB.toolList.addEventListener('change', () => hubNameFromPick(HUB.toolName, HUB.toolList));
+for (const box of [HUB.vehName, HUB.toolName]) box.addEventListener('input', () => hubNameFromList.delete(box));
 for (const b of document.querySelectorAll('#vehtoolhub .hub-cbtn'))
   b.addEventListener('pointerdown', e => {
     e.stopPropagation();

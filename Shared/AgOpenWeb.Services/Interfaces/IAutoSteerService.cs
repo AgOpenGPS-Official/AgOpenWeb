@@ -101,9 +101,13 @@ public interface IAutoSteerService
     /// Process simulated position data (bypass NMEA parsing).
     /// Used by simulator which already has parsed GPS data.
     /// </summary>
+    /// <param name="measuredBy">The place is where the receiver puts the tractor, so Smart WAS may judge its path on it:
+    /// false for a fix the fix checks turned down for its quality, HDOP or satellites (the cycle goes on with it) and for
+    /// the first one after the Offset Fix or the plane changed; true for one turned down only for its corrections' age
+    /// (<c>GpsFixQualityValidator.TurnedDownOnlyForCorrectionsAge</c>).</param>
     void ProcessSimulatedPosition(double latitude, double longitude, double altitude,
         double headingDegrees, double speedMps, int fixQuality, int satellites, double hdop,
-        double easting, double northing);
+        double easting, double northing, bool measuredBy);
 
     /// <summary>
     /// Send PGN 100 (corrected position) to the module subnet and to AgIO's loopback
@@ -249,6 +253,13 @@ public interface IAutoSteerService
     /// edge decided between two GPS fixes goes out with that tick's PGNs (#311).
     /// </summary>
     void SetSectionBits(ulong sectionBits);
+
+    /// <summary>
+    /// How fast the implement's left and right tips go, m/s, for PGN 229's bytes 13 and 14 (Lspeed, Rspeed), which a
+    /// rate controller's turn compensation reads. Called by the host control loop on every tick, after section control
+    /// ran (<c>ToolTipSpeeds</c>).
+    /// </summary>
+    void SetToolTipSpeeds(double leftMps, double rightMps);
 
     // ═══════════════════════════════════════════════════════════════════════
     // Module Feedback (PGN 253, 250)

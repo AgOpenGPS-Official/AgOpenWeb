@@ -24,7 +24,9 @@ public sealed class LauncherViewController : UIViewController
     private const int RetryDelayMs = 1000;
 
     private WKWebView? _web;
-    private UILabel? _splash;
+    private UIView? _splash;
+    private UIView? _splashLogo;
+    private UILabel? _splashText;
     private AgOpenWeb.RemoteWiring.WebBackend? _backend;
     private int _port;
     private int _attempts;
@@ -68,25 +70,76 @@ public sealed class LauncherViewController : UIViewController
 #endif
         view.AddSubview(web);
 
-        var splash = new UILabel(view.Bounds)
+        // The app's logo above the text, as on Android and the desktop window (StartupSplash).
+        var splash = new UIView(view.Bounds)
         {
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
             BackgroundColor = Splash,
+        };
+        var splashText = new UILabel
+        {
             TextColor = UIColor.White,
             Font = UIFont.SystemFontOfSize(16)!,
             TextAlignment = UITextAlignment.Center,
             Lines = 0,
-            Text = "Starting AgOpenWeb…",
+            Text = AgOpenWeb.RemoteServer.StartupSplash.StartingText,
         };
+        var stack = new UIStackView
+        {
+            Axis = UILayoutConstraintAxis.Vertical,
+            Alignment = UIStackViewAlignment.Center,
+            Spacing = AgOpenWeb.RemoteServer.StartupSplash.LogoGap,
+            TranslatesAutoresizingMaskIntoConstraints = false,
+        };
+        var logo = SplashLogo();
+        if (logo != null) stack.AddArrangedSubview(logo);
+        stack.AddArrangedSubview(splashText);
+        splash.AddSubview(stack);
+        NSLayoutConstraint.ActivateConstraints(new[]
+        {
+            stack.CenterXAnchor.ConstraintEqualTo(splash.CenterXAnchor),
+            stack.CenterYAnchor.ConstraintEqualTo(splash.CenterYAnchor),
+            stack.LeadingAnchor.ConstraintGreaterThanOrEqualTo(splash.LeadingAnchor, 24),
+            stack.TrailingAnchor.ConstraintLessThanOrEqualTo(splash.TrailingAnchor, -24),
+        });
         view.AddSubview(splash);
 
         _web = web;
         _splash = splash;
+        _splashLogo = logo;
+        _splashText = splashText;
 
         _ = StartBackendThenNavigateAsync();
     }
 
-    private static UIColor Splash => UIColor.FromRGB(0x0b, 0x10, 0x20);
+    private static UIColor Splash => UIColor.FromRGB(0x0b, 0x10, 0x20); // StartupSplash.Background
+
+    /// <summary>The app's logo for the splash (StartupSplash.Logo), or null when it can't be read or
+    /// decoded: the splash then shows its text alone, and the app starts as before.</summary>
+    private static UIImageView? SplashLogo()
+    {
+        try
+        {
+            var png = AgOpenWeb.RemoteServer.StartupSplash.Logo;
+            if (png == null) return null;
+            var image = UIImage.LoadFromData(NSData.FromArray(png));
+            if (image == null) return null;
+            var logo = new UIImageView(image)
+            {
+                ContentMode = UIViewContentMode.ScaleAspectFit,
+                TranslatesAutoresizingMaskIntoConstraints = false,
+                AccessibilityLabel = "AgOpenWeb",
+            };
+            logo.WidthAnchor.ConstraintEqualTo(AgOpenWeb.RemoteServer.StartupSplash.LogoSize).Active = true;
+            logo.HeightAnchor.ConstraintEqualTo(AgOpenWeb.RemoteServer.StartupSplash.LogoSize).Active = true;
+            return logo;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[App] Splash logo not shown: {ex.Message}");
+            return null;
+        }
+    }
 
     private async Task StartBackendThenNavigateAsync()
     {
@@ -145,8 +198,12 @@ public sealed class LauncherViewController : UIViewController
     // bug report) something actionable instead of a frozen "Starting…".
     private void ShowSplashError(string? reason)
     {
-        if (_splash == null) return;
-        _splash.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        if (_splash == null || _splashText == null) return;
+        _splashText.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        // The reason without the logo: the stack is centred with nothing holding it on the screen, and the
+        // logo above a long reason pushed the text off it (StartupSplash). A hidden arranged view leaves
+        // the stack, so the text alone is centred.
+        if (_splashLogo != null) _splashLogo.Hidden = true;
         _splash.Hidden = false;
     }
 

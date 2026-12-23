@@ -51,16 +51,39 @@ on:
         type: string
         default: '0'
 
+  # A harness round (pr-harness.yml, Plans/PR_HARNESS_BUILD_PLAN.md) calls it once per side, several
+  # times in one run: the side names the artifacts and the concurrency group, so the calls stay apart.
+  # Called, nightly is unset, so it always runs.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'The commit to test'
+        type: string
+        required: true
+      side:
+        description: 'fix, base, fix-1 and so on: the prefix of the artifact names'
+        type: string
+        required: true
+      base:
+        description: 'The round''s base, upstream develop''s tip: a fix side tests the head merged into it'
+        type: string
+        required: true
+      only:
+        description: 'The jobs to run, as the dispatch input of the same name; empty = all'
+        type: string
+        default: ''
+
 permissions:
   contents: read
 
 env:
+  SIDE: ${{ inputs.side && format('{0}-', inputs.side) || '' }}   # '' outside a round
   DOTNET_VERSION: '10.0.404'   # as build-and-release.yml
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 concurrency:
-  group: job-scenarios-${{ github.ref }}
+  group: job-scenarios-${{ github.ref }}-${{ inputs.side || 'run' }}
   cancel-in-progress: true
 
 jobs:
@@ -71,6 +94,10 @@ jobs:
       run: ${{ steps.fresh.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
       - id: fresh
         run: |
           if [ "${{ inputs.nightly }}" != "true" ] || [ "${{ vars.NIGHTLY_ALWAYS }}" = "true" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi  # NIGHTLY_ALWAYS (repo variable): every night, commit or not (Docs/CI.md)
@@ -122,6 +149,11 @@ jobs:
 
       - uses: actions/checkout@v4
         if: steps.picked.outputs.run == 'true'
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        if: steps.picked.outputs.run == 'true'
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
 
       - uses: ./.github/actions/sharpisoterm-cache
         if: steps.picked.outputs.run == 'true'
@@ -183,7 +215,7 @@ jobs:
         if: always() && steps.picked.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: job-scenarios-report-${{ matrix.key }}
+          name: ${{ env.SIDE }}job-scenarios-report-${{ matrix.key }}
           path: ${{ runner.temp }}/job-scenarios-report-${{ matrix.key }}.md
           if-no-files-found: ignore
           retention-days: 30
@@ -194,7 +226,7 @@ jobs:
         if: always() && steps.picked.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: job-scenarios-evidence-${{ matrix.key }}
+          name: ${{ env.SIDE }}job-scenarios-evidence-${{ matrix.key }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: ignore
           retention-days: 30
@@ -206,9 +238,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The round's side (nothing outside a round)
+        run: .github/scripts/round-checkout.sh "${{ inputs.base }}" "${{ inputs.side }}"
       - uses: actions/download-artifact@v4
         with:
-          pattern: job-scenarios-report-*
+          pattern: ${{ env.SIDE }}job-scenarios-report-*
           path: reports
       - name: Combine the reports
         run: |
@@ -216,13 +252,13 @@ jobs:
           for k in field-careful field-careless path rig turn imperial; do
             only="${{ inputs.only }}"
             if [ -n "$only" ] && ! echo ",${only// /}," | grep -q ",$k,"; then continue; fi
-            args+=("$k=reports/job-scenarios-report-$k/job-scenarios-report-$k.md")
+            args+=("$k=reports/${SIDE}job-scenarios-report-$k/job-scenarios-report-$k.md")
           done
           python3 Tools/combine-job-reports.py "${{ runner.temp }}/job-scenarios-combined.md" "${args[@]}"
           head -c 900000 "${{ runner.temp }}/job-scenarios-combined.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the combined report
         uses: actions/upload-artifact@v4
         with:
-          name: job-scenarios-combined
+          name: ${{ env.SIDE }}job-scenarios-combined
           path: ${{ runner.temp }}/job-scenarios-combined.md
           retention-days: 30

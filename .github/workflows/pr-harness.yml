@@ -1,0 +1,507 @@
+name: Harness Round
+
+# A harness round (Plans/PR_HARNESS_BUILD_PLAN.md, Plans/CONTRIBUTION_GATE_PLAN.md): run it from the
+# Actions tab of your fork, on your PR's branch. It runs every harness on two sides, develop's tip
+# (the base) and your branch merged into it (the fix), runs again, twice on each side, only the jobs
+# where the fix had a finding the base did not, and counts a finding as your PR's only when it came
+# back on all three fix runs and on none of the base's. When the round is clean it signs its report
+# and pushes it to your branch as the last commit: the PR's harness-report check verifies it.
+# A round takes 3-4 hours and is free on a public fork. Push nothing to the branch while it runs.
+#
+# The jobs that call the harness workflows are named fix-<h>, base-<h> and confirm-<h>, <h> the
+# workflow's name without -scenarios.yml: Tools/harness-round/round.py reads their results by name.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-round-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM: AgOpenGPS-Official/AgOpenWeb
+
+jobs:
+  resolve:
+    name: The two sides
+    runs-on: ubuntu-latest
+    outputs:
+      head: ${{ steps.sides.outputs.head }}
+      base: ${{ steps.sides.outputs.base }}
+      fix: ${{ steps.merge.outputs.fix }}
+      tree: ${{ steps.merge.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Not a report already
+        run: |
+          if [ "$(git rev-list --count HEAD)" -gt 1 ] && git diff-tree -r --no-commit-id --name-only HEAD^ HEAD | grep -q '^HarnessReports/'; then
+            echo "::error::The branch's last commit is a harness report: the round has run on this code. Push your next change, then run it again."
+            exit 1
+          fi
+          if [ "${{ github.ref_type }}" != branch ]; then echo "::error::Run the round on a branch."; exit 1; fi
+      - id: sides
+        name: The base, develop's tip
+        run: |
+          git fetch -q --no-tags "https://github.com/$UPSTREAM.git" develop
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+      - id: merge
+        name: The fix, the branch merged into it
+        run: .github/scripts/round-checkout.sh "${{ steps.sides.outputs.base }}" fix "$UPSTREAM"
+
+  fix-dump-replay:
+    needs: resolve
+    uses: ./.github/workflows/dump-replay-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-field:
+    needs: resolve
+    uses: ./.github/workflows/field-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-gps-ntrip:
+    needs: resolve
+    uses: ./.github/workflows/gps-ntrip-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-isobus:
+    needs: resolve
+    uses: ./.github/workflows/isobus-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-job:
+    needs: resolve
+    uses: ./.github/workflows/job-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-machine-module:
+    needs: resolve
+    uses: ./.github/workflows/machine-module-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-steer-wizard:
+    needs: resolve
+    uses: ./.github/workflows/steer-wizard-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-update:
+    needs: resolve
+    uses: ./.github/workflows/update-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-vehicle-tool:
+    needs: resolve
+    uses: ./.github/workflows/vehicle-tool-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-web-client:
+    needs: resolve
+    uses: ./.github/workflows/web-client-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  fix-working-day:
+    needs: resolve
+    uses: ./.github/workflows/working-day-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: fix
+
+  base-dump-replay:
+    needs: resolve
+    uses: ./.github/workflows/dump-replay-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-field:
+    needs: resolve
+    uses: ./.github/workflows/field-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-gps-ntrip:
+    needs: resolve
+    uses: ./.github/workflows/gps-ntrip-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-isobus:
+    needs: resolve
+    uses: ./.github/workflows/isobus-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-job:
+    needs: resolve
+    uses: ./.github/workflows/job-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-machine-module:
+    needs: resolve
+    uses: ./.github/workflows/machine-module-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-steer-wizard:
+    needs: resolve
+    uses: ./.github/workflows/steer-wizard-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-update:
+    needs: resolve
+    uses: ./.github/workflows/update-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-vehicle-tool:
+    needs: resolve
+    uses: ./.github/workflows/vehicle-tool-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-web-client:
+    needs: resolve
+    uses: ./.github/workflows/web-client-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  base-working-day:
+    needs: resolve
+    uses: ./.github/workflows/working-day-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: base
+
+  compare:
+    name: Compare the sides
+    needs: [resolve, fix-dump-replay, fix-field, fix-gps-ntrip, fix-isobus, fix-job, fix-machine-module, fix-steer-wizard, fix-update, fix-vehicle-tool, fix-web-client, fix-working-day, base-dump-replay, base-field, base-gps-ntrip, base-isobus, base-job, base-machine-module, base-steer-wizard, base-update, base-vehicle-tool, base-web-client, base-working-day]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      confirm: ${{ steps.c.outputs.confirm }}
+      complete: ${{ steps.c.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+      - name: The round's tooling
+        run: .github/scripts/round-checkout.sh "${{ needs.resolve.outputs.base }}" fix "$UPSTREAM"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-scenarios-report*'
+          path: ${{ runner.temp }}/artifacts
+      - id: c
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs-first.json"
+          python3 Tools/harness-round/round.py compare "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/needs-first.json" "$RUNNER_TEMP/round" >> "$GITHUB_STEP_SUMMARY"
+          echo "confirm=$(jq -c . "$RUNNER_TEMP/round/confirm.json")" >> "$GITHUB_OUTPUT"
+          echo "complete=$(jq -r .complete "$RUNNER_TEMP/round/candidates.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: round-compare
+          path: |
+            ${{ runner.temp }}/round/
+            ${{ runner.temp }}/needs-first.json
+
+  confirm-dump-replay:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['dump-replay'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['dump-replay'] }}
+    uses: ./.github/workflows/dump-replay-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+      only: ${{ matrix.only }}
+
+  confirm-field:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['field'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['field'] }}
+    uses: ./.github/workflows/field-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-gps-ntrip:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['gps-ntrip'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['gps-ntrip'] }}
+    uses: ./.github/workflows/gps-ntrip-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-isobus:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['isobus'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['isobus'] }}
+    uses: ./.github/workflows/isobus-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-job:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['job'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['job'] }}
+    uses: ./.github/workflows/job-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+      only: ${{ matrix.only }}
+
+  confirm-machine-module:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['machine-module'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['machine-module'] }}
+    uses: ./.github/workflows/machine-module-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-steer-wizard:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['steer-wizard'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['steer-wizard'] }}
+    uses: ./.github/workflows/steer-wizard-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-update:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['update'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['update'] }}
+    uses: ./.github/workflows/update-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-vehicle-tool:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['vehicle-tool'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['vehicle-tool'] }}
+    uses: ./.github/workflows/vehicle-tool-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+      only: ${{ matrix.only }}
+
+  confirm-web-client:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['web-client'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['web-client'] }}
+    uses: ./.github/workflows/web-client-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  confirm-working-day:
+    needs: [resolve, compare]
+    if: ${{ !cancelled() && needs.compare.result == 'success' && fromJSON(needs.compare.outputs.confirm)['working-day'] != null }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.compare.outputs.confirm)['working-day'] }}
+    uses: ./.github/workflows/working-day-scenarios.yml
+    with:
+      ref: ${{ needs.resolve.outputs.head }}
+      base: ${{ needs.resolve.outputs.base }}
+      side: ${{ matrix.side }}
+
+  report:
+    name: The report
+    needs: [resolve, compare, confirm-dump-replay, confirm-field, confirm-gps-ntrip, confirm-isobus, confirm-job, confirm-machine-module, confirm-steer-wizard, confirm-update, confirm-vehicle-tool, confirm-web-client, confirm-working-day]
+    if: ${{ !cancelled() && needs.compare.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      verdict: ${{ steps.r.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+      - name: The round's tooling
+        run: .github/scripts/round-checkout.sh "${{ needs.resolve.outputs.base }}" fix "$UPSTREAM"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-scenarios-report*'
+          path: ${{ runner.temp }}/artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: round-compare
+          path: ${{ runner.temp }}/compare
+      - id: r
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          BASE_SHA: ${{ needs.resolve.outputs.base }}
+          FIX_SHA: ${{ needs.resolve.outputs.fix }}
+          FIX_TREE: ${{ needs.resolve.outputs.tree }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs-confirm.json"
+          jq -n --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --arg fix "$FIX_SHA" --arg tree "$FIX_TREE" \
+                --arg repo "$GITHUB_REPOSITORY" --arg run "$RUN_URL" \
+                '{head: $head, base: $base, fix: $fix, fix_tree: $tree, repository: $repo, run: $run}' > "$RUNNER_TEMP/meta.json"
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 Tools/harness-round/round.py report "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/needs-confirm.json" \
+            "$RUNNER_TEMP/compare/round/candidates.json" "$RUNNER_TEMP/meta.json" . "$RUNNER_TEMP/report/harness-report.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "verdict=$(jq -r .verdict "$RUNNER_TEMP/report/harness-report.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness-report
+          path: ${{ runner.temp }}/report/
+
+  package:
+    name: Sign and push the report
+    needs: [resolve, report]
+    # !cancelled(): a skipped rerun job before it would skip it otherwise.
+    if: ${{ !cancelled() && needs.report.result == 'success' && needs.report.outputs.verdict == 'clean' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # the report commit, on this branch of this fork
+      id-token: write       # the signature (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: harness-report
+          path: ${{ runner.temp }}/report
+      - id: attest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/report/harness-report.json
+      - name: Commit and push the report
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          BASE_SHA: ${{ needs.resolve.outputs.base }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          dir="HarnessReports/$HEAD_SHA"
+          mkdir -p "$dir"
+          cp "$RUNNER_TEMP/report/harness-report.json" "$dir/harness-report.json"
+          cp "$BUNDLE" "$dir/harness-report.sigstore.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dir/harness-report.json" "$dir/harness-report.sigstore.json"
+          git commit -q -m "Harness round: clean ($HEAD_SHA merged into $BASE_SHA)"
+          # Only onto the code the round tested: if the branch moved during the round, nothing is pushed.
+          if ! git push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" origin "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::The branch moved during the round: run it again on the new code."
+            exit 1
+          fi
+          echo "Clean. The signed report is the last commit of \`$BRANCH\`: open or update the PR." >> "$GITHUB_STEP_SUMMARY"
+
+  not-clean:
+    name: Not clean
+    needs: [resolve, compare, report]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.report.outputs.verdict != 'clean' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::The round is ${{ needs.report.outputs.verdict || 'incomplete' }}: no report is pushed. Its summary lists why; each confirmed finding's evidence dump is an artifact of this run (fix-<harness>-scenarios-evidence)."
+          exit 1

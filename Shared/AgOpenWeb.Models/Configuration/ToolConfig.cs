@@ -10,7 +10,7 @@ namespace AgOpenWeb.Models.Configuration;
 /// Tool/implement configuration.
 /// Consolidates tool-related settings from ToolConfiguration.
 /// </summary>
-public class ToolConfig : ObservableObject
+public class ToolConfig : SettingsObject
 {
     /// <summary>
     /// Maximum number of sections supported across the app. Section on/off
@@ -26,8 +26,8 @@ public class ToolConfig : ObservableObject
         get => _width;
         set
         {
-            SetProperty(ref _width, value);
-            OnPropertyChanged(nameof(HalfWidth));
+            if (Set(ref _width, value))
+                OnPropertyChanged(nameof(HalfWidth));
         }
     }
 
@@ -37,14 +37,14 @@ public class ToolConfig : ObservableObject
     public double Overlap
     {
         get => _overlap;
-        set => SetProperty(ref _overlap, value);
+        set => Set(ref _overlap, value);
     }
 
     private double _offset;
     public double Offset
     {
         get => _offset;
-        set => SetProperty(ref _offset, value);
+        set => Set(ref _offset, value);
     }
 
     // Rigid (front/rear fixed) tool: its working point (e.g. a tiller's rotor, a boom) from the
@@ -58,7 +58,7 @@ public class ToolConfig : ObservableObject
     public double WorkingPointFromHitch
     {
         get => _workingPointFromHitch;
-        set => SetProperty(ref _workingPointFromHitch, value);
+        set => Set(ref _workingPointFromHitch, value);
     }
 
     // Fore-aft length of the implement body, from its attachment (hitch for rigid
@@ -70,7 +70,7 @@ public class ToolConfig : ObservableObject
     public double Length
     {
         get => _length;
-        set => SetProperty(ref _length, Math.Max(0, value));
+        set => Set(ref _length, value);
     }
 
     // Distance from hitch to trailing tool, measured behind the hitch.
@@ -81,14 +81,14 @@ public class ToolConfig : ObservableObject
     public double TrailingHitchLength
     {
         get => _trailingHitchLength;
-        set => SetProperty(ref _trailingHitchLength, value);
+        set => Set(ref _trailingHitchLength, value);
     }
 
     private double _tankTrailingHitchLength = 3.0;
     public double TankTrailingHitchLength
     {
         get => _tankTrailingHitchLength;
-        set => SetProperty(ref _tankTrailingHitchLength, value);
+        set => Set(ref _tankTrailingHitchLength, value);
     }
 
     private double _trailingToolToPivotLength;
@@ -98,7 +98,7 @@ public class ToolConfig : ObservableObject
     public double TrailingToolToPivotLength
     {
         get => _trailingToolToPivotLength;
-        set => SetProperty(ref _trailingToolToPivotLength, value);
+        set => Set(ref _trailingToolToPivotLength, value);
     }
 
     // ISO 11783 hitch/coupling type code (-1 = not available, 0 = unknown/default,
@@ -108,7 +108,7 @@ public class ToolConfig : ObservableObject
     public int HitchType
     {
         get => _hitchType;
-        set => SetProperty(ref _hitchType, value);
+        set => Set(ref _hitchType, value);
     }
 
     // Tool type flags
@@ -151,21 +151,21 @@ public class ToolConfig : ObservableObject
     public double LookAheadOnSetting
     {
         get => _lookAheadOnSetting;
-        set => SetProperty(ref _lookAheadOnSetting, value);
+        set => Set(ref _lookAheadOnSetting, value);
     }
 
     private double _lookAheadOffSetting = DefaultLookAheadOff;
     public double LookAheadOffSetting
     {
         get => _lookAheadOffSetting;
-        set => SetProperty(ref _lookAheadOffSetting, value);
+        set => Set(ref _lookAheadOffSetting, value);
     }
 
     private double _turnOffDelay;
     public double TurnOffDelay
     {
         get => _turnOffDelay;
-        set => SetProperty(ref _turnOffDelay, value);
+        set => Set(ref _turnOffDelay, value);
     }
 
     // Section configuration
@@ -173,7 +173,7 @@ public class ToolConfig : ObservableObject
     public int MinCoverage
     {
         get => _minCoverage;
-        set => SetProperty(ref _minCoverage, value);
+        set => Set(ref _minCoverage, value);
     }
 
     private bool _isMultiColoredSections;
@@ -222,7 +222,7 @@ public class ToolConfig : ObservableObject
     public uint[] SectionColors
     {
         get => _sectionColors;
-        set => SetProperty(ref _sectionColors, value);
+        set => Set(ref _sectionColors, value);
     }
 
     /// <summary>
@@ -239,7 +239,7 @@ public class ToolConfig : ObservableObject
     /// </summary>
     public void SetSectionColor(int index, uint color)
     {
-        if (index < 0 || index >= MaxSections) return;
+        if (index < 0 || index >= MaxSections || !Good(nameof(SectionColors), color)) return;
         _sectionColors[index] = color;
         OnPropertyChanged(nameof(SectionColors));
     }
@@ -252,7 +252,7 @@ public class ToolConfig : ObservableObject
     public uint SingleCoverageColor
     {
         get => _singleCoverageColor;
-        set => SetProperty(ref _singleCoverageColor, value);
+        set => Set(ref _singleCoverageColor, value);
     }
 
     // On by default, as AgOpenGPS (ToolSettings setTool_isSectionOffWhenOut = true) and as a
@@ -289,7 +289,7 @@ public class ToolConfig : ObservableObject
     {
         get => _defaultSectionWidth;
         // No number (a profile may hold "NaN"): the initial 100 cm, not the last tool's width.
-        set => SetProperty(ref _defaultSectionWidth, double.IsFinite(value) ? value : InitialSectionWidthCm);
+        set => Set(ref _defaultSectionWidth, value);
     }
 
     // Cutoff is stored and edited in km/h to match the UI label and user
@@ -299,7 +299,7 @@ public class ToolConfig : ObservableObject
     public double SlowSpeedCutoff
     {
         get => _slowSpeedCutoff;
-        set => SetProperty(ref _slowSpeedCutoff, value);
+        set => Set(ref _slowSpeedCutoff, value);
     }
 
     /// <summary>
@@ -311,7 +311,7 @@ public class ToolConfig : ObservableObject
     public double CoverageMargin
     {
         get => _coverageMargin;
-        set => SetProperty(ref _coverageMargin, value);
+        set => Set(ref _coverageMargin, value);
     }
 
     /// <summary>
@@ -336,7 +336,7 @@ public class ToolConfig : ObservableObject
     public double[] SectionWidths
     {
         get => _sectionWidths;
-        set => SetProperty(ref _sectionWidths, value);
+        set => Set(ref _sectionWidths, value);
     }
 
     /// <summary>
@@ -354,7 +354,7 @@ public class ToolConfig : ObservableObject
     /// </summary>
     public void SetAllSectionWidths(double cm)
     {
-        if (!double.IsFinite(cm)) cm = DefaultSectionWidth; // as SetSectionWidth
+        if (!Good(nameof(SectionWidths), cm)) return;
         var widths = new double[MaxSections];
         Array.Fill(widths, cm);
         SectionWidths = widths;
@@ -366,12 +366,9 @@ public class ToolConfig : ObservableObject
     /// </summary>
     public void SetSectionWidth(int index, double value)
     {
-        // A width that is no number is not taken, wherever it comes from (a screen, a profile):
-        // the implement's width, the pass spacing and every section's place are sums of these.
-        // The default width takes its place, so a profile loaded with one does not keep the
-        // last tool's width for that section.
-        if (index < 0 || index >= MaxSections) return;
-        _sectionWidths[index] = double.IsFinite(value) ? value : DefaultSectionWidth;
+        // The implement's width, the pass spacing and every section's place are sums of these.
+        if (index < 0 || index >= MaxSections || !Good(nameof(SectionWidths), value)) return;
+        _sectionWidths[index] = value;
         OnPropertyChanged(nameof(SectionWidths));
         OnPropertyChanged(nameof(TotalSectionWidth));
     }
@@ -397,7 +394,7 @@ public class ToolConfig : ObservableObject
     public int Zones
     {
         get => _zones;
-        set => SetProperty(ref _zones, value);
+        set => Set(ref _zones, value);
     }
 
     // Zone end sections - which section each zone ends at (up to 8 zones)
@@ -410,7 +407,7 @@ public class ToolConfig : ObservableObject
     public int[] ZoneRanges
     {
         get => _zoneRanges;
-        set => SetProperty(ref _zoneRanges, value);
+        set => Set(ref _zoneRanges, value);
     }
 
     /// <summary>
@@ -427,7 +424,7 @@ public class ToolConfig : ObservableObject
     /// </summary>
     public void SetZoneEndSection(int zoneIndex, int endSection)
     {
-        if (zoneIndex < 1 || zoneIndex > 8) return;
+        if (zoneIndex < 1 || zoneIndex > 8 || !Good(nameof(ZoneRanges), endSection)) return;
         _zoneRanges[zoneIndex] = endSection;
         OnPropertyChanged(nameof(ZoneRanges));
     }

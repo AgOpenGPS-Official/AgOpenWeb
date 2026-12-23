@@ -1,0 +1,516 @@
+file	test	cases	kind	what it asserts
+AbHeadingLogTests.cs	The_AB_heading_is_logged_once_while_it_stays_the_same	1	W	Logging: the AB heading debug line is written once per heading over 600 ticks, again once when the line changes.
+AbLineAcrossFieldTests.cs	A_short_AB_line_turns_at_both_ends_of_a_long_field	2	P	200x800 m field, 100 m A+ line, 8 m tool, radius 8: a turn at both ends, 1.9 m inside the fence. Mixed: UsedFallback R.
+AbLineAcrossFieldTests.cs	The_line_is_laid_across_the_field_unchanged	1	R	Internal helper YouTurnCreationService.AbLineAcrossField: a short AB line is extended past both fences on the same easting.
+AlternateSkipPatternTests.cs	SkipTwoRows_CoversEveryPass_OutAndBack	1	P	Alternate order, skip 2, from pass 0: 0,3,1,4,2,5,8,6,9,7,10. Mixed: driven through internal AdvanceAlternate.
+AlternateSkipPatternTests.cs	SkipOneRow_Pattern	1	P	Alternate order, skip 1, from pass 0: 0,2,1,3,5,4,6. Mixed: driven through internal AdvanceAlternate.
+AutoTurnHardBoundaryTests.cs	SoftBoundary_ProducesATurn_SoSetupIsValid	1	P	100 m square, soft fence, 16 m rear-fixed sprayer, radius 8, 1 m from boundary, pass on the AB line: a turn is found.
+AutoTurnHardBoundaryTests.cs	HardBoundary_ImplementNeverCrossesTheFence	1	P	Same rig, hard fence: either refused, or every swept implement corner (16 m wide, 3.5 m long, 4.5 m back) stays inside the fence.
+AutoTurnMatchesAgOpenGpsTests.cs	A_turn_with_a_large_tool_offset_lands_on_the_next_line	3	P	120 m square, 3 m tool offset 2.5/-2.5/0.5, radius 6: the turn ends within 0.3 m of the line steered on the next pass.
+AutoTurnMatchesAgOpenGpsTests.cs	Edge_pass_with_the_tractor_in_the_headland_plans_a_turn	1	P	Side-shift mower (offset 2.5): tractor at x -45.5 in the headland, tool on the edge pass: a turn is found at its end.
+AutoTurnMatchesAgOpenGpsTests.cs	In_the_headland_heading_out_with_no_turn_the_operator_is_told_once	1	W	Past the headland line heading out with no turn: sound and "No U-turn... Take over manually" once, not on later ticks.
+AutoTurnMatchesAgOpenGpsTests.cs	Too_close_to_the_headland_to_plan_a_turn_the_operator_is_told_once	1	W	8/6/4 m before the headland line: no turn, "U-turn missed" and sound once. Mixed: planner's too-late-to-start is the P part.
+AutoTurnMatchesAgOpenGpsTests.cs	A_pass_crossing_a_corner_of_the_field_is_not_a_missed_turn	1	W	Notch in the headland line only: 6 m before it no missed-turn warning or sound, the pass goes on in the field.
+AutoTurnMatchesAgOpenGpsTests.cs	A_pass_that_leaves_the_field_before_coming_back_is_a_missed_turn	1	P	Bay in the fence across the pass: the stretch ends at the bay, not beyond it. Mixed: asserted through the "U-turn missed" message (W).
+AutoTurnMatchesAgOpenGpsTests.cs	Skip_worked_passes_judges_a_short_pass_at_its_end_not_as_a_missed_turn	1	W	Snake order 13 then 12, short pass: no missed-turn warning before the headland; a turn or a told refusal at its end.
+AutoTurnMatchesAgOpenGpsTests.cs	A_turn_planned_in_time_says_nothing_near_the_headland	1	W	A turn planned at y -20 is kept while driving to y 40: no failed sound near the headland.
+AutoTurnMatchesAgOpenGpsTests.cs	A_curved_pass_bending_into_the_field_is_not_heading_out	1	W	Curve running in the east headland then bending into the field: no "No U-turn" warning or sound.
+AutoTurnMatchesAgOpenGpsTests.cs	Entering_the_field_from_the_headland_says_nothing	1	W	Heading south from the north headland into the field: no warning or sound.
+AutoTurnMatchesAgOpenGpsTests.cs	DistanceFromBoundaryIsKept	12	P	120 m square, 12 rigs (6/21 m, radius 5-12, setback 1-5): never nearer the fence than the setback. Mixed: oracle apex/closeness compares are R.
+AutoTurnMatchesAgOpenGpsTests.cs	TurnRadiusSetsTheTurn	12	P	Same 12 rigs: tightest bend about the set radius, starts on pass 0, ends on the next pass. Mixed: oracle, K-turn tail are R.
+AutoTurnMatchesAgOpenGpsTests.cs	SameShape_PathsLieOnEachOther	5	R	Wide turn and K-turn paths lie within 0.3 m of the AgOpenGPS oracle's path.
+AutoTurnMatchesAgOpenGpsTests.cs	Report	1	R	Explicit: prints both apps' figures per rig; asserts nothing.
+BoundaryPassArmingTests.cs	FenceHuggingPass_IsInsideTurnLine_AndArms	1	P	100 m square, NoPassOffset curve 3 m from the west fence, radius 3, 6 m tool: a turn onto the inward pass. Mixed: zone/arming W.
+BoundaryPassArmingTests.cs	A_fallback_turn_that_would_leave_the_field_is_refused_with_a_status_line	1	P	Same pass with radius 8: no turn, and the operator is told no turn fits inside the boundary. Mixed: sound is W.
+ClosedLoopEntryTests.cs	EntryHandoff_NoSteeringSpike	1	W	Closed-loop bicycle sim on a curve: steering stays under 15 degrees around the handoff from track guidance to turn guidance.
+CurveEndOfFieldTests.cs	On_a_curve_the_end_is_where_the_pass_leaves_the_field_not_where_a_straight_line_does	1	P	Arc of radius 150, 8 m passes, slanted south end: pass 0 ends 180-240 m along the pass; the turn is within 12 m of it.
+CurveTurnAlignmentTests.cs	NorthEnd_CurveCrossesBoundary_RunsCurvePath_NotFallback	1	P	S-curve pass, 100 m square, 8 m tool, radius 4, north end: a turn is found, starting on the pass. Mixed: UsedFallback is R.
+CurveTurnAlignmentTests.cs	SouthEnd_CurveCrossesBoundary_RunsCurvePath_NotFallback	1	P	Same at the south end, driving against the track: a turn is found and starts on the pass. Mixed: UsedFallback is R.
+CurveTurnAlignmentTests.cs	CurveEndsAtFieldEdge_RunsCurvePath_Aligned	4	P	Curve recorded only -45..45 inside the field: a turn at both ends, starting on the pass. Mixed: omega/sagitta style and UsedFallback are R.
+CurveTurnAlignmentTests.cs	NextTrackCurve_IsExtended_ToMeetExitLeg	1	W	The next-pass line shown (ComputeNextTrack) reaches 60 m past both ends of a curve recorded -45..45.
+CurveTurnAlignmentTests.cs	ExitLeg_LiesOnNextPass	8	P	S-curve, both ends, tool offset 0 and 0.5: the turn ends within 0.3 m of the next pass's steer line. Style dimension is R.
+CurveTurnAlignmentTests.cs	ExitLeg_CurveEndsInside_LandsOnNextPass	8	P	Curve ending 20 m short of the fence, end headings 0 or 20 degrees off: the turn ends within 0.3 m of the next pass.
+CurveTurnAlignmentTests.cs	CurvedTrack_MeetsCurvedBoundary_RunsCurvePath_Aligned	4	P	S-curve in a lobed (wavy) boundary, both ends: a turn is found, starting on the pass. Mixed: style and UsedFallback are R.
+CurveTurnRobustnessTests.cs	Generates_NotFallback_Aligned	60	P	Top edge straight/convex/concave x approach 90..30 degrees x AB/curve: a turn is found, starting on the pass. Mixed: style x2 and UsedFallback are R.
+DirectionSwapTests.cs	Normal_Swap_TurnsTheOtherWayOntoTheOtherNeighbour	1	P	120 m square, 6 m tool, pass 0: arrow to the other side gives pass 1, the turn ends there. Mixed: override consumed W.
+DirectionSwapTests.cs	Normal_SwapTowardsTheFence_KeepsThePlannedTurn	1	P	On last pass 6, arrow towards the fence: next stays pass 5 (pass 7 not in the field). Mixed: "not changed" message is W.
+DirectionSwapTests.cs	Normal_Swap_HoldsWhenTheSkipChanges	2	W	The swapped side is held when the skip buttons replan the turn. P part: east with skip N from pass -1 gives pass N.
+DirectionSwapTests.cs	Normal_SkipChangedDuringTheTurn_LandsOnThePassTheTurnWasBuiltFor	2	W	Completion: skip or mode changed while driving the turn; guidance lands on the pass the turn was built for.
+DirectionSwapTests.cs	Normal_SkipChangedDuringTheTurn_AppliesFromTheNextTurn	1	W	Completion: the skip changed mid-turn applies from the next turn (one pass).
+DirectionSwapTests.cs	ReversedOutOfTheTurn_StaysOnThePass_AndPlansTheTurnAgain	1	W	Reversing out of a turn being driven: not completed, stays on the pass, the same turn is planned again going forward.
+DirectionSwapTests.cs	KTurn_InReverse_StillCompletes	1	W	Completion: a K-turn completes although guidance reports reverse.
+DirectionSwapTests.cs	Normal_Swap_IsForTheOneTurn	1	W	State: after a swapped turn completes, the held side and the override are cleared.
+DirectionSwapTests.cs	Normal_NoPassToTurnOnto_SoundsOnce_UntilUTurnIsSwitchedOff	1	W	Skip 20, no pass in the field: sound once, again after U-turn off/on. P part: no next pass, "End of field".
+DirectionSwapTests.cs	Normal_FromTheFieldEdge_KeepsSteppingAcrossTheField	1	P	Normal order from westmost pass -7: -6, -5, -4; never back onto the pass just worked.
+DirectionSwapTests.cs	Normal_AfterASwappedTurn_CarriesOnToTheNewSide	1	P	From -3 west to -4, arrow east back to -3, then on east to -2: the order follows the arrow's side.
+DirectionSwapTests.cs	Snake_Swap_TurnsOntoTheNearestPassOnTheOtherSide	1	P	Snake on pass 0, arrow to the other side: the neighbour on that side, 6 m over. Mixed: NextTrack drawing is W.
+DirectionSwapTests.cs	Snake_Swap_SkipsAWorkedPass_LikeGetNextNotWorkedTrack	1	P	Snake on pass 0, arrow to the other side whose neighbour is worked: the next unworked pass, two over.
+DirectionSwapTests.cs	Snake_SwapToThePlannedSide_ChangesNothing	1	P	Snake: arrow to the side already planned leaves the target pass the same. Mixed: override consumed is W.
+DirectionSwapTests.cs	Snake_AfterASwappedTurn_TheSnakeIsPlannedAgainFromTheNewPass	1	W	Completion lands on the swapped pass. Mixed: SnakeSequence cleared is the present method's internal state (R).
+DirectionSwapTests.cs	Snake_AfterAPlannedTurn_TheSnakeGoesOn	1	W	Completion lands on the planned pass. Mixed: same SnakeSequence, index 1 are internals (R).
+DirectionSwapTests.cs	Alternative_Swap_TurnsOntoThePatternPassOnTheOtherSide	1	P	Alternate skip 1 on pass 0, arrow to the other side: two passes over on that side. Mixed: AltSign is internal.
+DirectionSwapTests.cs	PlannedPass_NextPassShown_HasTheNudge	2	P	Snake and alternate, skip 1, nudge 2 m: the turn ends on the target pass plus 2 m. Mixed: next pass shown is W.
+DirectionSwapTests.cs	DrivingTheTurn_TheDirectionIsHeldUntilItCompletes	1	W	While a turn is driven and the heading has reversed, IsHeadingSameWay stays as it was.
+DirectionSwapTests.cs	AfterTheTurn_TheNewDirectionIsTaken	1	W	With no turn being driven, heading 180 makes IsHeadingSameWay false.
+DirectionSwapTests.cs	Snake_NextPassOfTheOrderOutsideTheField_PlansTheOrderAgain	1	R	A stored snake sequence naming pass 9 (outside) is rebuilt. Stored sequence is the present method's; P part: target inside -7..6.
+DirectionSwapTests.cs	Normal_LastPass_EndsTheFieldInsteadOfTurningBackOntoTheWorkedPass	1	P	Normal, 5 to 6 (last pass inside): no turn back onto worked pass 5, "End of field reached".
+DirectionSwapTests.cs	Normal_LastPass_TheArrowStillTurnsBack	1	P	On last pass 6 after 5: the arrow towards pass 5 still gives a turn.
+DirectionSwapTests.cs	SkipRows_LastPass_EndsTheFieldToo	1	P	Skip 1, 4 to 6 (last): no turn back onto worked pass 4, "End of field reached".
+DirectionSwapTests.cs	Normal_MovedToTheLastPass_TurnsInward	1	P	After turn 4 to 5 the operator moves to last pass 6 (not by a turn): next is pass 5, inward.
+DirectionSwapTests.cs	Normal_StartingOnTheLastPass_TurnsInward	1	P	Starting on last pass 6 with no turn made: first turn goes to pass 5, the side with ground.
+DirectionSwapTests.cs	Alternate_SwitchedOnMidField_KeepsTheDirectionTheTurnsWereGoing	1	P	Turn -5 east to -4, then alternate skip 1 switched on: its first turn goes on east, not back over -5.
+EdgePassTurnTests.cs	Along_a_fence_with_2m_of_room_no_turn_fits_and_the_shortfall_is_told	1	R	Olival pass -8: sagitta then omega fail, OutsideTurnLineBy 2-3 m, log "the omega turn instead". Outcome depends on the present shapes.
+EdgePassTurnTests.cs	Along_a_fence_with_5m_of_room_the_omega_turn_is_built_where_the_sagitta_cannot_be	1	R	Omega chosen after sagitta fails (log line). P part: 5 m room beside a fence, a turn is found and stays inside x < 9.
+EdgePassTurnTests.cs	Along_a_fence_with_3m_of_room_no_turn_fits_and_the_shortfall_is_told	1	R	Omega's bulb against 3 m of room: no path, OutsideTurnLineBy 0.5-2.5 m.
+EdgePassTurnTests.cs	Towards_the_fence_no_turn_fits_either	1	P	Olival pass -8, 4 m from the fence, turning towards the fence: no turn. Mixed: OutsideTurnLineBy is R.
+EdgePassTurnTests.cs	One_pass_in_the_sagitta_turn_is_built	1	P	Olival pass -6 driven with the track, 8 m tool, radius 8, turning left: a turn is found. Mixed: UsedFallback/OutsideTurnLineBy are R.
+EdgePassTurnTests.cs	The_message_says_by_how_much	1	R	Static NoTurnFitsMessage text with the shortfall figure the present builders report.
+EndOfFieldMessageTests.cs	No_room_at_this_end_but_the_next_pass_goes_on_in_the_field_is_not_the_end_of_the_field	1	P	Hourglass, 4 m passes, pass 6 north: pass 7 has 19 m, refused "19 m, 20 m needed"; not end of field, not back onto 5.
+EndOfFieldMessageTests.cs	Stepped_back_at_the_real_edge_of_the_field_is_the_end_of_the_field	1	P	Hourglass: -9 west onto -10, the last pass inside: the order ends, "End of field reached".
+FailedEndRetryTests.cs	Tried_again_every_second_and_a_half	2	W	An end with no turn is built again only after 15 cycles, silently; the operator is told once. Normal and alternate.
+FailedEndRetryTests.cs	The_retry_keeps_the_arrow_s_side	2	W	The retry after 1.5 s still turns the arrow's way. Normal and alternate.
+FailedEndRetryTests.cs	Normal_mode_an_end_where_no_turn_built_is_tried_again_at_once_when_something_changes	1	W	Arrow, another pass, mode, fence made soft: each triggers a new build at once.
+FailedEndRetryTests.cs	Normal_mode_a_heading_flickering_off_the_line_does_not_build_the_turn_again	1	W	Heading flicker past 20 degrees does not rebuild; 1.5 s off the line does.
+FailedEndRetryTests.cs	Normal_mode_a_turn_radius_lowered_to_make_it_fit_is_built_at_once	1	W	Radius changed 16 to 4: tried again at once. P part: hard fence, skip 1, radius 16 no turn, radius 4 a turn.
+FallbackTurnAnchorTests.cs	OntoPassLine_moves_the_anchor_sideways_onto_the_pass	1	R	Internal helper OntoPassLine: position 2 m off pass -3 is moved onto it, northing unchanged.
+FallbackTurnAnchorTests.cs	Fallback_turn_legs_sit_on_the_pass_lines_despite_cross_track_error	1	R	SimpleFallback: legs on pass -3 and -2 with the tractor 2 m off the line.
+FallbackTurnAnchorTests.cs	Fallback_turn_that_would_leave_the_field_is_not_made	1	R	SimpleFallback with a 45 m step 4 m from the fence returns no path (LeavesField).
+FallbackTurnAnchorTests.cs	Fallback_turn_with_room_in_the_field_is_still_made	1	R	SimpleFallback with a 12 m step and room is made and LeavesField is false.
+FirstTurnSideTests.cs	A_pass_with_a_sliver_in_the_work_area_does_not_draw_the_first_turn	1	P	100x300 field, 8 m tool: pass -1 has 12 m in the work area, pass 1 all: first turn onto pass 1. Mixed: InsideLength helper.
+FirstTurnSideTests.cs	Alternate_skip_starts_its_pattern_the_way_the_work_is	1	P	Same field, alternate skip 1: pass -2 landable but outside the work area, pass 2 in it: first turn onto pass 2.
+HeadlandTooNarrowTests.cs	A_16_m_headland_is_too_narrow_for_the_loop_and_says_how_far_inside_it_starts	1	W	Notice: the turn leaves its pass 6-10 m inside a 16 m headland line; message text. Mixed: sagitta's leave point is R.
+HeadlandTooNarrowTests.cs	A_headland_deeper_than_the_loop_says_nothing	1	W	Notice: with a 30 m headland the turn leaves its pass in the headland; distance inside is 0.
+HeadlandTooNarrowTests.cs	No_headland_line_says_nothing	1	W	Notice: no headland line gives 0.
+KeyholeTurnDepthTests.cs	Stays_inside_the_turn_line_and_lands_on_the_next_pass	2	P	200 m square, 6 m passes, radius 8, pass 1 to 2: stays inside the turn line, ends on pass 2. Mixed: styles, "reaches 96.5" R.
+KeyholeTurnDepthTests.cs	Sagitta_keeps_its_one_sided_shape	1	R	Sagitta leaves the pass at 76.5 m and rejoins the next at 91.3 m.
+KeyholeTurnDepthTests.cs	Keyhole_leaves_later_and_rejoins_level	1	R	Keyhole leaves later than 76.5 m and rejoins within 1 m of the same northing.
+LandingLengthTests.cs	Pass_inside_only_at_the_far_lobe_is_not_landable_from_here	1	P	Hourglass, 4 m passes, from pass 5 heading south: pass 7 has 18.8 m at that end, no landing; pass 6 has 22.4 m, landable.
+LandingLengthTests.cs	A_full_length_pass_lands_with_its_whole_run	1	P	Hourglass: pass -2 has its whole 80 m at the end ahead and is landable.
+LandingLengthTests.cs	The_run_at_the_end_ahead_counts_not_the_notch_abreast_of_the_tractor	1	P	Hourglass, pass 5 north beside the notch: pass 6 lands with 22.4 m at the north end; pass 8 (15.3 m) does not.
+LandingLengthTests.cs	A_pass_with_nothing_inside_within_reach_has_no_landing	1	P	Hourglass: pass 12 on the fence has 0 m and no landing.
+LandingLengthTests.cs	The_next_line_choice_skips_a_side_whose_pass_cannot_be_landed_on	1	P	Hourglass, pass 6 south working east: pass 7 (18.8 m) not landable, so west onto pass 5; from pass 7 only pass 6.
+LandingLengthTests.cs	A_shorter_pass_is_landable_from_a_pass_shorter_still_a_widening_corner	1	P	Hourglass: from pass 9 (11.8 m) pass 8 (15.3 m) is landable; from pass 7 (18.8 m) it is not; pass 12 never.
+LandingLengthTests.cs	A_pass_that_leaves_the_field_before_its_cultivated_stretch_is_not_landable	1	P	Bay in the east fence: pass 8's pocket by the south fence is no landing (pass leaves the field after it); pass 4 is landable.
+LandingOfAWideTurnTests.cs	A_wide_turn_lands_on_the_next_pass_this_side_of_a_slit_in_the_fence	4	P	200 m square, slanting 3 m slit, 8 m passes, AB and curve: pass -1 this side of the slit is landable. Mixed: wide-turn rule R.
+LandingOfAWideTurnTests.cs	A_U_turn_lands_abreast_of_the_end_on_the_sliver_and_is_refused	2	R	Radius 6: the present U-turn lands abreast of the end, across the slit, under 20 m, refused. Follows from the present shape.
+ManualTurnHardBoundaryTests.cs	SoftBoundary_ImplementSwingsPast_TractorInside_PlotsTurn	1	P	100 m square, soft fence, 16 m rear tool, manual left turn 14 m before the edge: turn given, tractor's path stays inside.
+ManualTurnHardBoundaryTests.cs	SoftBoundary_TractorWouldLeaveTheField_RefusesTurn	1	P	Same field, manual turn 5 m before the edge: the tractor itself would leave the field, so refused (no room to turn here).
+ManualTurnHardBoundaryTests.cs	HardBoundary_NearEdge_RefusesTurn	1	P	Hard fence, 16 m tool, manual turn 5 m before the edge: refused, the implement would swing through the fence.
+ManualTurnHardBoundaryTests.cs	HardBoundary_WellInside_StillPlotsTurn	1	P	Hard fence, manual turn at the field centre: a turn is given, not refused falsely.
+ManualTurnNarrowPassCompletionTests.cs	ManualTurn_IsDrivenToItsLastMetres	7	W	Completion: a manual turn onto a pass 1-8 m over is not completed until under 4.5 m of its path is left (#272).
+ManualTurnRadiusTests.cs	ManualTurn_keeps_the_configured_radius_and_lands_on_the_next_pass	5	P	No fence, radius 8 m, passes 6-20 m: manual turn never tighter than 7.5 m, ends on next pass heading back, near entry row.
+ManualTurnRadiusTests.cs	ManualTurn_at_exactly_twice_the_radius_is_one_semicircle_not_loops	1	P	Pass 16 m = twice the 8 m radius: manual turn under 35 m long, no extra loop. Named semicircle; asserts only length.
+ManualTurnRadiusTests.cs	ManualTurn_from_off_the_line_still_ends_on_the_target_pass	1	P	Tractor 0.9 m off its pass, 12 m passes: manual left turn ends on the target pass (x -12) tangent to it, radius kept.
+ManualTurnRadiusTests.cs	ManualTurn_ends_on_a_planned_pass_further_over	1	P	Target pass 30 m over (skip-worked/snake/alternate plan): the manual turn ends on that pass, not one pass over.
+ManualTurnRadiusTests.cs	ManualTurn_ignores_a_target_pass_on_the_other_side	1	R	CreateManualArcPath falls back to one offset over when the target given is on the other side: a contract of the present builder's arguments.
+ManualTurnRadiusTests.cs	ManualTurn_heading_the_opposite_way_turns_back_toward_the_tractor_side	1	P	Driving south against a north line, manual left turn: lands 12 m east (the driver's left) heading north, radius kept.
+ManualTurnRadiusTests.cs	ManualTurn_wider_than_the_radius_still_lands_on_the_pass	1	P	20 m pass, 8 m radius, heading east, right turn: ends on the pass 20 m south heading west.
+ManualTurnTargetTests.cs	SkipWorked_ManualTurn_EndsOnThePassGuidanceMovesTo	1	P	76x120 m field, 8 m passes, skip-worked, skip 1, -1 worked: manual right turn from -3 ends on the order's pass. Mixed: via completion.
+ManualTurnTargetTests.cs	Snake_TurnFromHere_ThatWouldLeaveTheField_IsMissedWithAWarning	1	W	Trigger: past the arc start, 2 m beside the pass, a turn from here would leave the field: missed, operator told. Mixed (P kernel).
+ManualTurnTargetTests.cs	ToolOffset_ManualTurn_EndsOnTheLineSteeredAfterIt	1	P	Tool offset 2.5 m right, 8 m passes: manual right turn from pass 0 ends on the line steered on pass 1 (x 14.5).
+ManualTurnTargetTests.cs	ToolOffset_WithoutAPlannedPass_TheTurnIsTwiceTheOffsetWiderOrNarrower	2	P	Tool offset 2.5 m: manual turn right ends at x 14.5, left at x -1.5 (pass width plus or minus twice the offset).
+ManualTurnTargetTests.cs	ToolOffset_OverHalfThePass_TurnAwayFromTheTool_WithoutAPlannedPass_IsBuilt	1	P	Tool offset 5 m on 8 m passes, manual left turn: turn given, ends at x 1 (right of the start), not refused.
+ManualTurnTargetTests.cs	ToolOffset_OverHalfThePass_ManualTurnAwayFromTheTool_EndsOnTheLineSteeredAfterIt	1	P	Same rig through the manual trigger: next line is x 1 and the turn ends on it.
+NoLandingMessageTests.cs	The_next_pass_along_the_fence_nearer_than_the_U_turn_distance_says_how_near_and_how_much_is_needed	1	P	Next pass has 16 m at this end, then runs 1.0 m from the fence (2.0 needed): refused with those numbers. Exact text is wiring.
+NoLandingMessageTests.cs	The_next_pass_cut_short_by_the_field_says_how_long_it_is_and_how_much_is_needed	1	P	Next pass cut off by the fence after 16 m: refused, no room to land, 16 m of 20 m needed.
+NoLandingMessageTests.cs	None_of_the_next_pass_at_this_end_is_said_so_not_as_0_m	1	W	Wording only: a landing of 0 m reads "none of it is in the field at this end", not "0 m".
+NoLandingMessageTests.cs	A_pass_with_room_has_no_message	1	P	A next pass with 96 m inside the turn line: no refusal.
+PassEndRigFitsTests.cs	Beside_a_hard_fence_the_pass_ends_before_a_tip_the_rig_does_not_fit_past	1	P	Hard fence bay tip 0.7 m from the pass, 3 m drill: the stretch ends before the tip (y -2), not at the north end.
+PassEndRigFitsTests.cs	Beside_a_soft_fence_the_same_pass_is_driven_through	1	P	Same tip, soft fence: the stretch runs on to the north end (implement may hang over).
+PassEndRigFitsTests.cs	A_tip_that_leaves_the_rig_room_is_driven_through	1	P	Hard tip 1.8 m from the pass, 3 m drill (1.5 m reach): stretch runs to the north end.
+PassEndRigFitsTests.cs	A_wider_implement_ends_the_pass_at_the_tip_a_narrower_one_passes	1	P	Same tip 1.8 m off, 6 m implement: the stretch ends before the tip.
+PassEndRigFitsTests.cs	A_thin_spike_between_two_points_of_the_pass_is_found	1	P	Hard spike 0.2 m wide, tip 0.5 m from the pass between two pass points: stretch ends before it. Mixed (also the RigFits helper).
+PassEndRigFitsTests.cs	The_next_pass_of_a_turn_is_asked_the_same	1	P	The next pass too ends at a hard tip the rig does not fit past. Mixed: asked through PassEnds.IsDrivenThrough.
+PassEndRigFitsTests.cs	No_fence_no_width_no_test	1	R	PassEnds.RigFits returns null for no fence, zero/NaN/negative reach, empty outline: helper contract.
+PassEndRigFitsTests.cs	How_far_the_rig_reaches_either_side_of_the_line	15	R	PassEnds.RigSides: left/right reach of tool and wheels for widths, offsets, track, on tool line or tractor line. Helper; planner needs its own.
+PassEndRigFitsTests.cs	An_offset_implement_is_driven_past_a_tip_on_the_side_away_from_the_tractor	1	P	3 m implement offset 1.5 m right, hard tip 2 m to the right: stretch runs to the north end.
+PassEndRigFitsTests.cs	An_offset_implement_ends_the_pass_at_a_tip_on_the_tractor_s_side	1	P	Same implement offset to the left (wheels 2.45 m out on the tip's side): the stretch ends at the tip.
+PassEndRigFitsTests.cs	Walked_the_other_way_the_sides_change_places	1	R	RigReach.Mirrored with IsDrivenThrough walked against the driving direction: how the present walk tests sides.
+PlannedTargetExitLegTests.cs	SkipAndFill_AdjacentTarget_ExitsOnTheAdjacentPass	1	P	8 m passes, radius 8, skip setting 1 but planned target one pass over: the turn ends on the adjacent pass (#411).
+PlannedTargetExitLegTests.cs	Normal_Skip1_StillExitsTwoPassesOver	1	P	Skip 1, target two passes over: the turn ends two passes over.
+PlannedTargetExitLegTests.cs	Normal_Skip0_ExitsOnTheNextPass	1	P	Skip 0: the turn ends on the next pass.
+SkipWorkedPassesTests.cs	TheTwoPassesBesideAreWorked_TheTurnGoesToAnUnworkedPass	1	P	6 passes (-3..2), skip 1, skip-worked, on -3 with -2 and -1 worked: next is pass 1, to the east, with a turn path.
+SkipWorkedPassesTests.cs	PassesCoveredOnTheMap_CountAsWorked	1	P	Passes -3..-1 covered on the coverage map only: they count as worked, next is pass 1.
+SkipWorkedPassesTests.cs	APassCoveredForLessThanHalfItsLength_IsNotWorked	1	P	Pass -1 covered only at its end (under half): not worked, next is -1.
+SkipWorkedPassesTests.cs	MovingToAnotherPassMidway_PlansFromThatPass	1	P	Operator moves from -2 to -3 and works it: order starts from -3, next is 1 (not -3, nor worked -1). Mixed: plan discard.
+SkipWorkedPassesTests.cs	EveryPassWorked_NoTurn	1	P	All six passes worked: no next pass, no turn, reason "Field complete". Mixed: the sound is wiring.
+SkipWorkedPassesTests.cs	AfterATurnOverWorkedPasses_TheOrderGoesOnFromThePassItLandedOn	1	P	After a turn from -3 to 1 over worked passes, the order continues from 1 to 2. Mixed: via completion.
+SkipWorkedPassesTests.cs	AtTheEndOfAFinishedField_PassesAreNotTestedOnEveryCycle	1	W	Per-cycle cost: with a finished field the coverage map is sampled once per plan, not on every tick.
+SkipWorkedPassesTests.cs	APassOutsideTheOrder_IsPlannedOnce	1	P	Tractor on pass -4, outside the turn line: the order starts from it and its next is -3, the order's first pass.
+SkipWorkedPassesTests.cs	OnACurve_APassCoveredOnTheMap_IsWorked	1	P	On a curve track, a pass covered on the map is worked and an uncovered one is not.
+SnakeFenceLineTests.cs	LineOnTheWestFence_PlansEveryPassInside	1	P	100x200 m field, turn line 10 m in, 6 m passes, AB line on the west fence: order holds passes 2..14, starting on the tractor's.
+SnakeFenceLineTests.cs	LineOnTheEastFence_PlansEveryPassInside	1	P	AB line on the east fence: order holds passes -15..-3.
+SnakeFenceLineTests.cs	LineMidField_Unchanged	1	P	AB line mid-field: order holds passes -7..6.
+SnakeFieldStampTests.cs	A_boundary_corner_moved_between_the_points_once_read_changes_the_stamp	1	R	YouTurnStateMachine.SnakeFieldStamp changes when any boundary corner moves: the present cache key.
+SnakeFieldStampTests.cs	A_headland_point_moved_between_the_points_once_read_changes_the_stamp	1	R	SnakeFieldStamp changes when any headland point moves.
+SnakeFieldStampTests.cs	The_same_field_gives_the_same_stamp	1	R	SnakeFieldStamp is stable for the same field.
+SnakeOpenPassTests.cs	The_order_s_next_pass_with_no_room_here_turns_onto_the_nearest_pass_still_to_do	1	P	Hourglass field, 4 m passes, on 6 heading south; order's next (8) has 15.3 m here: turn onto 4, nearest open pass with room.
+SnakeOpenPassTests.cs	The_arrow_pointing_the_order_s_way_keeps_the_nearest_pass_on_that_side	1	P	Same, operator's side = east where no pass has room: no turn, reason no room to land; side west gives pass 4. Mixed: retry timing.
+SnakeOpenPassTests.cs	No_pass_still_to_do_with_room_here_is_still_no_room_at_this_end	1	P	Passes -10..5 worked, only short passes left: no turn, "only 15 m of it at this end, 20 m needed".
+SnakeOpenPassTests.cs	A_pass_still_to_do_far_across_the_field_is_the_end_of_the_field_here	1	P	Nearest open pass with room is ten passes over (over twice the skip step): no turn, no-landing reason.
+SnakeOpenPassTests.cs	The_order_is_planned_again_when_the_headland_changes	1	W	Replanning: after the headland is rebuilt the order is for the new one (next 4, pass -10 gone). The planner gets the field each time.
+SnakeOpenPassTests.cs	Landed_in_the_headland_facing_the_field_is_not_the_end_of_the_pass	1	W	After completion, 0.5 m outside the turn line facing the field: no end of field, no sound; turn planned at the far end. Mixed.
+SnakeOpenPassTests.cs	The_same_headland_sent_again_keeps_the_order	1	W	The same headland sent as a new list keeps the order object and where it has got to.
+SnakeOpenPassTests.cs	An_end_where_no_turn_builds_is_tried_again_every_second_and_a_half_silently_not_on_every_cycle	1	W	Retry cadence: a failed end is rebuilt every 1.5 s (3 builds), silently, not every cycle.
+SnakeOpenPassTests.cs	An_end_where_no_turn_built_is_tried_again_when_something_changes	1	W	A failed end is tried again on arrow, other pass, other direction, gate re-entry, smaller radius.
+SnakeRangeTests.cs	LShapedField_ThePassesOfTheArmArePlanned	1	P	L-shaped field, 16 m turn line, 6 m passes: the order includes the arm's passes -7..6 that do not reach the middle.
+SnakeSkipRowsTests.cs	OneRow_IsTheSnakeOrderAsBefore	1	P	Skip 1 in snake mode gives the old snake order for every range and start pass. Oracle is SwathOrderingService.GeneratePathSequence: needs literals.
+SnakeSkipRowsTests.cs	ThreeRows_FromTheEdge_EveryFourthPassOutAndBack	1	P	Passes 0..11, 3 rows skipped, from 0: order 0,4,8,9,5,1,2,6,10,11,7,3.
+SnakeSkipRowsTests.cs	EveryPassIsInTheOrderOnce	1	P	Steps 2..10, 1..30 passes, any start: the order starts on the tractor's pass and holds every pass once.
+SnakeSkipRowsTests.cs	AStepLongerThanTheField_IsTheSameOrderAsOneAsLongAsIt	1	P	A step of int.MaxValue gives the same order as a step equal to the pass count (and terminates).
+SnakeSkipRowsTests.cs	FromAnEdge_NoMoveIsLongerThanTheStep	1	P	From either edge no move between consecutive passes is longer than the step.
+SnakeSkipRowsTests.cs	TheMovesAlongALaneAreTheStep	1	P	40 passes, step 5, from 0: 35 of the moves are exactly 5 passes.
+SnakeSkipRowsTests.cs	ThreeRows_TheTurnGoesFourPassesOver	1	P	240x120 m field, 8 m passes, snake, 3 rows, on -13: next is -9, order -13,-9,-5,-1, a turn path exists.
+SnakeSkipRowsTests.cs	TheRowButtonTapped_TheTurnIsPlannedForTheNewCount	1	P	Rows changed 1 to 3: next goes from -11 to -9 and the turn ends two passes further. Mixed: the reset is wiring.
+SnakeSkipRowsTests.cs	InTheMiddleOfTheField_TheTurnGoesTheSkipOver	1	P	Snake, 3 rows, on pass 0 mid-field: the next pass is 4 over.
+TurnReferenceAheadTests.cs	The_reference_is_the_crossing_ahead_not_the_closer_one_behind	1	P	Turn line with a bay; at y -35 heading north the stretch ends at -27 ahead, heading south at -40; never the crossing behind.
+TurnReferenceAheadTests.cs	Driving_into_the_field_the_crossing_under_the_tractor_is_not_the_end	3	P	Entering across the turn line (0.5 m before, on, after): the stretch end is where the pass leaves the area ahead (y -27).
+TurnReferenceAheadTests.cs	Driving_into_the_field_on_a_curve_the_crossing_under_the_tractor_is_not_the_end	3	P	The same on a curve track.
+TurnReferenceAheadTests.cs	Driving_into_the_field_the_turn_is_built_at_the_far_end	4	P	100 m square, 2 m turn line: from mid-field or just entering at the south, turn is at the north end, not the entry.
+TurnReferenceAheadTests.cs	Past_the_last_crossing_there_is_no_end_ahead	1	P	Past the north edge heading out: no stretch end ahead.
+TurnReferenceAheadTests.cs	A_stretch_outside_the_turn_line_inside_the_fence_is_driven_through	1	P	Pass 1 m outside the turn line for 17 m but inside the fence: driven through, stretch ends at the north edge.
+TurnReferenceAheadTests.cs	A_stretch_that_leaves_the_fence_is_the_end_of_the_pass	1	P	Pass that leaves the fence in the bay: the stretch ends at the turn line crossing before it.
+TurnReferenceAheadTests.cs	A_long_stretch_inside_the_fence_is_driven_through_too	1	P	30 m outside the turn line but inside the fence: still driven through.
+TurnReferenceAheadTests.cs	A_stretch_is_driven_through_only_when_the_pass_then_goes_on_inside_the_turn_line	2	P	Back inside the turn line for 10 m only: stretch ends at the first crossing; for 25 m: driven through to the north edge.
+TurnReferenceAheadTests.cs	Without_the_fence_every_point_outside_the_turn_line_is_an_end	1	R	PassEndAhead with no fence argument ends at the first exit: default of the present helper's optional argument.
+TurnReferenceAheadTests.cs	The_turn_builder_drives_through_a_stretch_inside_the_fence_and_builds_the_turn_at_the_far_end	1	P	Notch 3 m outside the turn line, 1 m inside the fence: the turn is at the north end, not at the notch.
+TurnReferenceAheadTests.cs	A_turn_seated_back_behind_the_tractor_to_clear_a_hard_boundary_is_refused	1	P	16 m rear tool, hard fence: asked 20 m before the end the turn starts 2 m or more ahead; asked too late, refused.
+TurnSeatedBackBesideFenceTests.cs	A_turn_onto_the_pass_beside_a_side_fence_is_made	1	P	Hard fence, 6 m tool, radius 6, 1 m from boundary, next pass 4 m from west fence: turn given, implement 1 m off fences.
+TurnSeatedBackBesideFenceTests.cs	A_fence_beside_the_pass_is_not_cleared_by_seating_the_turn_back	1	P	Next pass 3.5 m from the hard west fence: no turn fits, refused. Mixed: also counts tries in the log.
+TurnSeatedBackBesideFenceTests.cs	The_wall_stands_the_setback_before_the_end_of_the_pass	1	R	PassSeatWall.At places the wall the setback before the pass end, either direction; none at or behind the tractor.
+TurnSeatedBackBesideFenceTests.cs	On_the_stretch_from_the_tractor_s_point_the_wall_is_judged_by_where_the_tractor_is	1	R	PassSeatWall.At on a sparse curve judges the wall by the tractor's position, not its nearest point.
+TurnSeatedBackBesideFenceTests.cs	The_turn_area_is_cut_off_at_the_wall_and_keeps_its_sides	1	R	PassSeatWall.Cut clips the turn area at the wall; HeadingsAlongWall.
+TurnSetbackStaysAtEndTests.cs	A_turn_seated_back_from_a_hard_fence_stays_at_the_end_of_the_pass	2	P	8 m boom (front or rear), hard fence with a bulge beside the pass: turn is at the pass end as without the bulge.
+UTurnSagittaDefaultTests.cs	DefaultUTurnStyle_IsSagitta	1	R	The U-turn style setting defaults to Sagitta: a style of the present builders.
+UTurnSagittaDefaultTests.cs	DefaultTurn_AtBorderlineRig_DoesNotLoop	1	P	16 m tool, 0.5 m overlap, radius 8 (pass just under 2R): the turn turns under 230 degrees in all and does not cross itself.
+WideTurnAcuteCornerTests.cs	The_wide_turn_walks_the_turn_line_towards_the_next_pass	2	P	Real field with an acute tip, 3 m passes, 5 rows skipped: lands 6 passes over, under 90 m, not into the tip. Mixed: log.
+WideTurnFollowsTurnLineTests.cs	AngledHeadland_BothArcsReachTheTurnLine	1	P	21 m passes, radius 8, north edge 18 degrees skew: never nearer the edge than 2 m, lands on next pass. Mixed: tangency (R).
+WideTurnFollowsTurnLineTests.cs	SquareHeadland_StillAWholeTurn	1	R	Wide turn shape: tangent to the turn line and running along it between the two arcs, legs on the passes.
+WideTurnNextPassEndTests.cs	The_next_pass_is_driven_past_a_bulge_of_the_fence	2	P	8 m front boom, radius 5.4, 6.3 m from boundary, skip 1, fence bulge beside next pass: turn at the end, lands on next pass.
+WideTurnNextPassEndTests.cs	AgOpenGPS_makes_the_same_turn_with_the_bulge_or_without	1	R	AgOpenGPS oracle: its path is the same with or without the bulge, and ours reaches as far north as theirs.
+WideTurnOnGraemesFieldTests.cs	BothEnds_TheWideTurnIsBuilt	15	P	Real field, 21 m spreader, radius 8, 10.5 m from boundary, skips 5-9: turn in field, lands skip+1 over. Mixed: wide-turn log, touches line (R).
+WideTurnRoundTipTests.cs	The_wide_turn_rounds_the_tip	4	P	Wedge field with a tip, 20 m passes, radius 5.4, skip 2: lands three passes over, no bend under 0.9 radius, inside the turn line.
+YouTurnApproachAlarmTests.cs	AFastApproach_ThatSkipsThe18to20mBand_StillAlarms	1	W	Approach alarm sounds when a fast approach steps over the 18-20 m band.
+YouTurnApproachAlarmTests.cs	ItAlarmsOnlyOncePerTurn	1	W	Approach alarm sounds once per turn.
+YouTurnDistanceToTriggerTests.cs	Tick_with_armed_path_far_from_trigger_publishes_actual_distance	1	W	Tick publishes the distance to the path start (10 m) and does not trigger.
+YouTurnDistanceToTriggerTests.cs	Tick_with_tractor_at_trigger_point_publishes_near_zero_distance	1	W	On the path start heading along it: distance 0, turn triggered and executing.
+YouTurnDistanceToTriggerTests.cs	Tick_with_direction_override_set_applies_it_then_clears	1	W	The arrow's side (left) is used for the next turn and the override is then cleared.
+YouTurnDistanceToTriggerTests.cs	Tick_with_direction_override_false_applies_right_turn	1	W	The arrow's side (right) is used and cleared.
+YouTurnDistanceToTriggerTests.cs	Tick_with_override_set_and_path_rendered_drops_path_for_recompute	1	W	Arrow tapped with a path shown and not started: the path is dropped for a new one.
+YouTurnDistanceToTriggerTests.cs	Tick_with_override_set_during_execution_does_not_clear_path	1	W	Arrow tapped during a turn: the path being driven is kept.
+YouTurnDistanceToTriggerTests.cs	Tick_without_armable_turn_keeps_distance_to_trigger_zero	1	W	With no path, the distance to trigger is 0.
+YouTurnEarlyCompletionTests.cs	V12Path_PivotAtPathStart_HighCounter_DoesNotComplete	1	W	Completion: at the start of a recorded omega path (start and end 3 m apart) the turn is not completed.
+YouTurnEarlyCompletionTests.cs	V12Path_PivotMidArc_DoesNotComplete	1	W	Completion: at the apex of the recorded path the turn is not completed.
+YouTurnEarlyCompletionTests.cs	V12Path_PivotOnLastSegment_DoesComplete	1	W	Completion: on the last segment the turn completes.
+YouTurnEarlyCompletionTests.cs	Replay_v12DriveOverPath_CompletionFiresBeforeGoalCollapse	1	W	Replay of a recorded drive: completion comes before the goal point collapses.
+YouTurnEarlyCompletionTests.cs	ShortPath_FreshlyPlotted_DoesNotImmediateComplete	1	W	A short path just made, tractor at its start: not completed at once.
+YouTurnEarlyCompletionTests.cs	Regression_ClosestApproachStillFires_OnPivotOvershoot	1	W	Driving past the end of a straight path completes the turn within 15 ticks.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_TurnExecutes_AtLeastOnce	1	W	Simulated drive through state machine and guidance: the turn reaches executing.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_NoIllegalStateTransitions	1	W	Executing and triggered flags do not come back after the turn completed.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_GoalNeverJumpsMoreThan2m	1	W	[Ignore] Goal point never jumps over 2 m between cycles.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_LookaheadInvariantHolds	1	W	While executing the goal stays at least 0.4 of the look-ahead from the pivot.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_GoalAlwaysForwardOfPivot	1	W	While executing the goal is ahead of the pivot.
+YouTurnEndToEndSimulationTests.cs	EndToEnd_PathsAwayChangesAtCompletion	1	W	[Ignore] The pass number changes once, on the cycle the turn completes.
+YouTurnLookaheadSweepTests.cs	Lookahead_GoalStaysAheadOfPivot	125	W	Pure pursuit on half circles (5 look-aheads x 5 radii x 5 places): not complete mid-arc, goal ahead and at least 0.4 look-ahead away.
+YouTurnOmegaLookaheadWrapTests.cs	OmegaLoop_PivotAtStart_GoalIsForward	1	W	Pure pursuit at the start of a 356 degree loop path: goal ahead of the pivot.
+YouTurnOmegaLookaheadWrapTests.cs	OmegaLoop_PivotMidArc_GoalIsForward	5	W	Pure pursuit at five places on the loop: not complete, goal ahead.
+YouTurnOmegaLookaheadWrapTests.cs	OmegaLoop_MidArc_ClosestSegmentSearchReturnsAdjacent	1	W	A copy of the closest-point search inside the test gives adjacent indices; calls no product code.
+YouTurnOmegaPathFoldingTests.cs	Pivot_on_ExitLeg_NearFold_GoalIsForward	1	W	Pure pursuit on the exit leg 1 m from the entry leg: follows the exit leg, goal ahead.
+YouTurnOmegaPathFoldingTests.cs	Pivot_on_EntryLeg_NearFold_GoalIsForward	1	W	Pure pursuit on the entry leg 1 m from the exit leg: goal ahead.
+YouTurnOmegaPathFoldingTests.cs	Pivot_AtFoldMidpoint_HeadingPicksSegmentByTangent	1	W	Midway between the two legs the leg matching the heading is followed.
+YouTurnOmegaPathFoldingTests.cs	PivotSweep_OnLegInteriors_GoalAlwaysForward	4	W	Along both legs for gaps 0.5-4 m the goal is never behind the pivot.
+YouTurnOperatorNoticeTests.cs	AManualPressWithAutoSteerOff_IsToldToTheOperator	1	W	Manual turn pressed with AutoSteer off: no turn, operator told (toast flag, text has "autosteer").
+YouTurnOperatorNoticeTests.cs	AManualTurnThatStarts_IsNotANotice_ASecondPressDuringItIs	1	W	A turn that starts gives no notice; a second press during it says "already in progress" and leaves the turn.
+YouTurnOperatorNoticeTests.cs	AManualTurnRefusedAtAHardBoundary_SaysThereIsNoRoom	1	P	76x120 m hard fence, 8 m tool, manual right turn 10 m before the north fence: refused, "Not enough room". Mixed: toast flag is wiring.
+YouTurnOperatorNoticeTests.cs	AMissedAutomaticTurn_IsToldOnce_WithItsSound	1	W	A missed automatic turn is told once with its sound, not on the next cycle.
+YouTurnOperatorNoticeTests.cs	ATurnPlannedAndStarted_IsNotANotice	1	W	A turn that is planned gives no notice.
+YouTurnPurePursuitLookaheadInvariantTests.cs	StraightPath_GoalIsApproximatelyLookaheadFromPivot	1	W	Pure pursuit on a straight path: goal is the look-ahead (5 m) from the pivot.
+YouTurnPurePursuitLookaheadInvariantTests.cs	StraightPath_GoalAdvancesAsPivotAdvances	1	W	Pivot 1 m further on: the goal moves on over 0.5 m.
+YouTurnPurePursuitLookaheadInvariantTests.cs	HalfCircleArc_GoalStaysAtLeastHalfLookaheadFromPivot	1	W	On a 4 m half circle the goal stays over half the look-ahead away.
+YouTurnRealPathDriveOverTests.cs	Fixture_LoadsExpected56PointPath	1	W	The recorded turn path fixture has 56 points (guards the fixture of the following tests).
+YouTurnRealPathDriveOverTests.cs	Replay_ProductionPivot_NoSteerSpike	8	W	Replay of 8 recorded positions at the end of a turn path: not complete, steer under 25 degrees.
+YouTurnRealPathDriveOverTests.cs	Spike_Cycle_TriggersAntiTangentGuard	1	W	At the recorded spike position the guidance's collapsed-goal guard fires.
+YouTurnRealPathDriveOverTests.cs	HealthyMidArc_DoesNotTriggerGuard	1	W	Mid-arc the guard does not fire.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_IsEnabled_matches_working_state	1	W	Cycle snapshot IsEnabled equals the working state after the tick.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_IsTriggered_matches_working_state	1	W	Snapshot IsTriggered equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_IsExecuting_matches_working_state	1	W	Snapshot IsExecuting equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_TurnPath_is_same_reference_as_working_state	1	W	Snapshot TurnPath is the working state's list.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_NextTrack_is_same_reference_as_working_state	1	W	Snapshot NextTrack is the working state's track.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_PathIndex_matches_working_state	1	W	Snapshot PathIndex equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_YouTurnCounter_matches_working_state	1	W	Snapshot YouTurnCounter equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_IsTurnLeft_matches_working_state	1	W	Snapshot IsTurnLeft equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_DistanceToTrigger_matches_working_state	1	W	Snapshot DistanceToTrigger equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_DistanceToHeadland_matches_working_state	1	W	Snapshot DistanceToHeadland equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_CurrentZone_matches_working_state	1	W	Snapshot CurrentZone equals the working state.
+YouTurnSnapshotFreshnessTests.cs	GuidanceSnapshot_HowManyPathsAway_matches_working_state	1	W	Guidance snapshot pass number equals the working state.
+YouTurnSnapshotFreshnessTests.cs	GuidanceSnapshot_NudgeOffset_matches_working_state	1	W	Guidance snapshot nudge equals the working state.
+YouTurnSnapshotFreshnessTests.cs	GuidanceSnapshot_IsHeadingSameWay_matches_working_state	1	W	Guidance snapshot direction flag equals the working state.
+YouTurnSnapshotFreshnessTests.cs	Snapshot_AllSharedFields_Match_YouTurnWorkingState	1	W	By reflection every shared field of the U-turn snapshot equals the working state.
+YouTurnSnapshotFreshnessTests.cs	GuidanceSnapshot_AllSharedFields_Match_GuidanceWorkingState	1	W	By reflection every shared field of the guidance snapshot equals the working state.
+YouTurnTriggerOnPathTests.cs	OnTheEntryLeg_HeadingAlongIt_TheTurnStarts	1	W	Trigger: on the path's entry leg heading along it, the turn starts.
+YouTurnTriggerOnPathTests.cs	BesideThePath_NoTrigger	1	W	Trigger: 3 m beside the path, no start, path kept.
+YouTurnTriggerOnPathTests.cs	OnTheLineButHeadingTheOtherWay_NoTrigger	1	W	Trigger: on the line heading the other way, no start.
+YouTurnTriggerOnPathTests.cs	ShortOfThePath_NoTriggerYet_AndTheCountdownIsPublished	1	W	12 m short of the path: no start, distance 12 m published.
+YouTurnTriggerOnPathTests.cs	TheApproachAlarm_MeasuresToTheArc_NotToTheLegStart	1	W	Approach alarm measures to the arc start, not the leg start.
+YouTurnTriggerOnPathTests.cs	InTheHeadlandOffThePath_TheTurnIsDroppedWithAWarning	1	W	In the headland off the path: turn dropped, sound, "missed", map told.
+YouTurnTriggerOnPathTests.cs	ArcAlreadyBehindTheTractor_TurnsFromHereInstead	1	W	Past the arc start with room: a turn from here is made and started ("from here").
+YouTurnTriggerOnPathTests.cs	ArmedLate_OnTheLeg_TheTurnStartsBeforeTheHeadland	1	W	Turn planned late (path start behind the tractor): it still starts before the tractor reaches the headland.
+YouTurnTriggerOnPathTests.cs	PathStartsInsideTheHeadland_TheTurnIsKeptUntilTheTractorReachesIt	1	W	Path starting inside the headland is kept, not missed, and starts when reached.
+YouTurnTriggerOnPathTests.cs	PathStartsInsideTheHeadland_PassedBesideIt_IsStillAMiss	1	W	Path in the headland passed 20 m beside: missed with sound.
+YouTurnTriggerOnPathTests.cs	PlannerPathBeginningInsideTheHeadland_IsDrivenNotDropped	1	W	Real builder, headland line 30 m in: path beginning inside the headland is driven, not reported missed.
+YouTurnTriggerOnPathTests.cs	AMissedTurn_SoundsOnce_UntilATurnStartsOrUTurnIsSwitchedOff	1	W	Missed-turn sound once until a turn starts or U-turn is switched off.
+YouTurnGuidanceServiceTests.cs	EmptyPath_CompletesImmediately	1	W	Guidance on an empty path reports the turn complete.
+YouTurnGuidanceServiceTests.cs	PurePursuit_VehicleOnPath_ProducesValidSteering	1	W	Pure pursuit on the path: not complete, steer a number within 35 degrees.
+YouTurnGuidanceServiceTests.cs	PurePursuit_VehicleOffPath_ProducesSteeringCorrection	1	W	Pure pursuit 1 m off the path: steer a number within the limit.
+YouTurnGuidanceServiceTests.cs	PurePursuit_VehicleFarFromPath_CompletesTurn	1	W	Pure pursuit far from the path: turn complete.
+YouTurnGuidanceServiceTests.cs	Stanley_VehicleOnPath_ProducesValidSteering	1	W	Stanley on the path: not complete, steer within the limit.
+YouTurnGuidanceServiceTests.cs	Stanley_VehiclePastEnd_CompleteTurn	1	W	Stanley past the end of the path: complete.
+YouTurnGuidanceServiceTests.cs	KStyle_InReverse_CompletesImmediately	1	W	K-style in reverse: complete at once.
+YouTurnGuidanceServiceTests.cs	Output_ContainsPathCount	1	W	Guidance output carries the path's point count.
+YouTurnGuidanceServiceTests.cs	Output_SteerAngleClampedToMax	1	W	Steer angle held to the maximum (20 degrees).
+YouTurnGuidanceServiceTests.cs	StraightPath_VehicleOnLine_NearZeroSteering	1	W	On a straight path the distance from the line is under 0.5 m.
+YouTurnGuidanceTests.cs	YouTurnGuidance_ProducesNonZeroSteerAngle	1	W	Guidance at the start of a path gives output and is not complete.
+YouTurnGuidanceTests.cs	YouTurnGuidance_SteersThroughArc	1	W	At the arc entry the steer angle is over 1 degree.
+YouTurnGuidanceTests.cs	YouTurnGuidance_HeadingChangesAfterFollowingPath	1	W	Bicycle model following the path: heading changes over 45 degrees.
+YouTurnGuidanceTests.cs	YouTurnGuidance_CompensationAppliedOnce	1	W	U-turn compensation 1.5 scales the steer angle by about 1.5, once.
+YouTurnHeadlandIntersectionTests.cs	Returns_PointOnAbLine_WhenVehicleOnAbLine	1	P	Tractor on the AB line driving into an area 50 m deep: the stretch ends on the line where it leaves the area (0, 100).
+YouTurnHeadlandIntersectionTests.cs	Returns_PointOnAbLine_WhenVehiclePerpendicularOffsetFromAbLine	1	P	Tractor 10 m beside the line: the stretch end is still on the line (0, 100), not on the tractor's own ray (#354).
+YouTurnHeadlandIntersectionTests.cs	Returns_PointOnAbLine_WhenAbLineIsNotPerpendicularToHeadland	1	P	Diagonal line, tractor off it: the end is on the line where it leaves the area (25, 50).
+YouTurnHeadlandIntersectionTests.cs	HeadingOpposite_StillReturnsPointOnAbLine	1	P	Driving against the line, 10 m beside it: the end is on the line at the south edge (0, -100).
+AutoSteerUTurnNUnitTests.cs	DriveMultiplePasses_WithAutoUTurns	3	W	Whole pipeline with a bicycle model, E-W, N-S, diagonal: two passes with an automatic turn; tractor never over 10 m outside the 200 m field.
+AutoSteerUTurnNUnitTests.cs	UTurn_SectionsOffInTheHeadland_LiftUpAfterTheLineAndDownBeforeIt	1	W	Through a driven turn: no section on in the headland, lift down-up-down at the right places.
+AutoSteerUTurnNUnitTests.cs	DriveEntireField_EastWest_MeasureCoverage	1	W	Whole field driven: ends on its last pass, coverage over 50 %, tractor within 10 m of the field. Mixed (P kernel).
+AutoSteerUTurnNUnitTests.cs	ManualUTurn_CompletesAndFollowsNextPass	3	W	Manual turn with no boundary, U-turn toggle on or off, 24 degree steer limit: starts, completes, tractor follows the next pass.
+AutoSteerUTurnNUnitTests.cs	YouTurnToggleOff_ClearsTurnOnce_ThenManualTurnsStillRun	1	W	U-turn switched off mid-turn drops the turn and its path; a later manual turn still runs and completes.
+AutoSteerUTurnNUnitTests.cs	Snap_moves_to_the_drivers_side	3	W	Lateral snap left/right goes to the driver's side in both driving directions (#172); not a U-turn.
+ToolProfileUTurnTramTests.cs	UTurnAndTramSettings_RoundTripThroughTheToolProfile	1	W	Config: U-turn and tram settings save and load with the tool profile.
+ToolProfileUTurnTramTests.cs	LoadingAVehicle_LeavesTheToolsUTurnAndTramSettingsAlone	1	W	Config: loading a vehicle profile does not change the tool's U-turn and tram settings.
+ToolProfileUTurnTramTests.cs	SwitchingTools_OnOneTractor_BringsEachToolsSettings	1	W	Config: switching tool profiles brings each tool's settings.
+ToolProfileUTurnTramTests.cs	AToolFileWithoutTheSections_LoadsTheDefaults_NotThePreviousTool	1	W	Config: a tool file without the U-turn and tram sections loads the defaults.
+ToolProfileUTurnTramTests.cs	OpeningAField_LeavesTheToolsTramSettingsAlone	1	W	Config: opening a field keeps the tool's tram width, first pass and outer/inner.
+ToolProfileUTurnTramTests.cs	UTurnRadiusAndExtension_OutOfRangeOrNoNumberInAFile_AreReadInsideTheirLimits	1	W	Config: radius and extension out of range are read at their limits (2 m, 50 m); NaN/infinity as defaults.
+AsymmetricSectionTurnTests.cs	InnerSection_SharpTurn_CoveragePaints	1	W	Coverage: the inner 5 m section paints over 1 m2 in a sharp hand-steered turn; not a U-turn test.
+YouTurnCycleTests.cs	Drained_ManualYouTurn_intent_runs_state_machine_on_cycle_thread	1	W	Manual-turn intent drained on the cycle; with AutoSteer off no turn is made and the status message says autosteer.
+YouTurnCycleTests.cs	Drained_ClearYouTurn_intent_resets_cycle_working_state	1	W	Clear intent resets the cycle's turn working state (flags, path, next track, counter, zone).
+YouTurnCycleTests.cs	IGpsPipelineService_has_no_direct_YouTurn_writethrough_methods	1	W	Structural: the pipeline interface has no Set/Push/Apply method taking the turn working state or snapshot.
+YouTurnCycleTests.cs	YouTurnSnapshot_JustCompleted_round_trips_through_builder	1	W	YouTurnSnapshot keeps the JustCompleted flag it was built with.
+YouTurnCycleTests.cs	CompleteFromGuidance_completes_executing_turn_and_advances_pass	1	W	Completion: guidance reports path finished, turn ends and the pass number moves one over (left, same way = -1).
+YouTurnCycleTests.cs	CompleteFromGuidance_is_noop_when_no_turn_is_executing	1	W	Completion call with no turn executing changes nothing.
+YouTurnCycleTests.cs	TickExecutingTurn_completes_manual_turn_without_headland	1	W	Driving the pivot along a manual turn's path, no boundary or headland, completes the turn.
+YouTurnCycleTests.cs	ManualTurn_on_a_curve_follows_the_local_heading	1	P	Manual turn on a quarter-circle curve (R 100 m, tractor at 80 deg): path starts along tractor heading, ends reversed, square across. Mixed: reads path point 1.
+YouTurnCycleTests.cs	ManualTurn_after_discarded_planned_turn_ignores_stale_target_pass	1	W	Mixed: stale planned target pass 5 is dropped by a manual press; completion moves one pass, not to 5. State-machine bookkeeping.
+YouTurnCycleTests.cs	ClearState_drops_the_target_pass	1	W	ClearState nulls the path, next track and target pass.
+YouTurnDisableClearTests.cs	Cycle_WithYouTurnDisabled_ClearsActiveYouTurnSnapshot	1	W	Turning U-turn off mid-turn clears triggered/executing/path in the snapshot so the map drops the arc.
+YouTurnDisableClearTests.cs	Cycle_WithYouTurnEnabled_PublishesIsEnabledTrueOnSnapshot	1	W	Snapshot mirrors U-turn enabled = true.
+YouTurnDisableClearTests.cs	Cycle_WithYouTurnDisabled_PublishesIsEnabledFalseOnSnapshot	1	W	Snapshot mirrors U-turn enabled = false after a toggle.
+YouTurnDisableClearTests.cs	Cycle_WithYouTurnEnabled_DoesNotForceClearYouTurn	1	W	With U-turn and AutoSteer on, a seeded executing turn survives the cycle.
+YouTurnDisengageClearTests.cs	Cycle_WithAutoSteerDisengaged_ClearsActiveYouTurnSnapshot	1	W	AutoSteer off mid-turn clears the turn in the snapshot (map drops the arc).
+YouTurnDisengageClearTests.cs	Cycle_WithAutoSteerEngaged_DoesNotForceClearYouTurn	1	W	With AutoSteer on, a seeded executing turn survives the cycle.
+YouTurnNoticeCycleTests.cs	ARefusedManualPress_IsANoticeOnThatCycleOnly	1	W	A refused manual press (AutoSteer off) gives a YouTurnNotice on that cycle only.
+YouTurnNudgeReplanTests.cs	Without_a_nudge_the_planned_turn_is_kept	1	W	Control: a cycle alone keeps a planned turn and its target pass.
+YouTurnNudgeReplanTests.cs	Nudge_drops_a_planned_turn	1	W	A nudge drops a planned (not driven) turn, next track and target pass for a re-plan.
+YouTurnNudgeReplanTests.cs	Nudge_reset_drops_a_planned_turn	1	W	Resetting the nudge drops a planned turn.
+YouTurnNudgeReplanTests.cs	Nudge_mid_turn_leaves_the_executing_turn_alone	1	W	A nudge while the turn is driven leaves it alone.
+YouTurnNudgeReplanTests.cs	Skip_change_drops_a_planned_turn	1	W	Changing the skip count drops a planned turn.
+YouTurnNudgeReplanTests.cs	Skip_mode_change_drops_a_planned_turn	1	W	Changing to alternate skip mode drops a planned turn.
+YouTurnNudgeReplanTests.cs	Same_skip_sent_again_keeps_the_planned_turn	1	W	Re-sending the same skip config keeps the planned turn.
+YouTurnNudgeReplanTests.cs	Skip_change_mid_turn_leaves_the_executing_turn_alone	1	W	A skip change while the turn is driven leaves it alone.
+YouTurnShownPassTests.cs	A_turn_being_driven_shows_the_pass_it_lands_on	1	W	While a turn is driven the highlighted line, tool band and label show the landing pass; pass worked unchanged until completion.
+YouTurnShownPassTests.cs	A_turn_planned_but_not_driven_yet_keeps_the_pass_worked_shown	1	W	A planned, undriven turn keeps the present pass shown.
+YouTurnShownPassTests.cs	With_a_tool_offset_the_line_shown_is_the_one_steered_on_the_landing_pass	1	W	Tool offset 0.5 m: displayed line on landing pass is the steered one (12.5), tool band on the pass (12).
+YouTurnShownPassTests.cs	The_guidelines_lie_either_side_of_the_landing_pass	1	W	Extra guidelines during a driven turn sit either side of the landing pass.
+YouTurnShownPassTests.cs	With_a_tool_offset_the_guidelines_lie_where_their_passes_are_steered	1	W	With tool offset, guidelines round the landing pass are where those passes are steered.
+YouTurnSkipConfigTests.cs	SameConfig_KeepsTheSequence	1	W	Same skip config re-sent keeps the snake sequence and index in the snapshot.
+YouTurnSkipConfigTests.cs	NewSkipCount_DropsTheSequenceOnTheNextCycle	1	W	New skip count drops the snake sequence on the next cycle.
+YouTurnSkipConfigTests.cs	LeavingSkipWorkedMode_DropsTheSequence	1	W	Leaving skip-worked mode drops the snake sequence.
+YouTurnTrackSwitchTests.cs	AnotherTrack_DropsTheTurnPlannedOnTheOldOne	1	W	Switching track drops the planned turn, target pass, snake order and alternate sign; map drops the path.
+YouTurnTrackSwitchTests.cs	AnotherTrack_EndsATurnBeingDriven	1	W	Switching track ends a driven turn without completing onto the old track's pass.
+YouTurnTrackSwitchTests.cs	TheSameTrackAgain_KeepsThePlannedTurn	1	W	Re-sending the same track keeps the planned turn and snake order.
+OpenCurveEndTurnTests.cs	The_curve_has_facing_ends_and_its_pass_ends_there	1	P	#694 fixture field, boundary curve with a 47 m opening: pass 9 ends at A and B, no extension. Mixed: CurveEndOpening.Build non-null (R).
+OpenCurveEndTurnTests.cs	With_auto_U_turn_the_opening_is_turned_at_like_a_headland_at_both_ends	1	P	#694 field, 6 m tool offset 1.5, R 6: pass 9 ends at the opening; turns at A, B, A land on the adjacent pass. Closed-loop.
+OpenCurveEndTurnTests.cs	Without_a_U_turn_AutoSteer_goes_off_at_the_end_instead_of_looping_back	1	W	U-turn off: AutoSteer goes off with the past-end-of-curve reason at the pass's end, no loop back.
+OpenCurveEndTurnTests.cs	A_and_B_on_two_sides_of_a_corner_are_the_lines_ends	1	P	Corner fixture field: curve's A and B either side of a left-out corner; pass 4 ends at A and B. Mixed: CurveEndOpening.Build non-null (R).
+OpenCurveEndTurnTests.cs	With_A_and_B_on_two_sides_of_a_corner_the_tractor_keeps_its_pass_and_turns_at_B	1	P	Corner field, pass 4 towards B: stretch ends at B (turn starts before B, within 40 m), turn lands on adjacent pass. Closed-loop drive.
+OpenCurveEndTurnTests.cs	On_the_inner_passes_whose_ends_meet_a_turn_lands_on_the_next_pass	1	P	Inner-passes field, pass -11, no skip: turn at the corner lands on -12 and the tractor is on that pass after. Closed-loop.
+OpenCurveEndTurnTests.cs	On_the_inner_passes_a_turn_onto_a_pass_that_ends_before_this_end_is_not_made	1	P	Same field, skip 2 (-11 to -14, which ends 18 m further in): no turn, operator told 'the next pass ends before this end'.
+OpenCurveEndTurnTests.cs	At_the_corner_left_out_a_turn_whose_next_pass_starts_ahead_of_it_is_made	1	P	Wide-tool corner field, 16 m tool, R 8, 2 m from boundary, pass 1: turn at the left-out corner lands on pass 2.
+OpenCurveEndTurnTests.cs	An_outer_pass_in_the_headland_band_turns_at_the_turn_line	2	P	Inner field, pass -2 (9 m in, inside 12 m headland): turns at the turn line onto the adjacent pass, with or without a headland.
+OutOfBoundsTests.cs	Inside_TheField_IsInBounds	1	N	Out-of-bounds flag and PGN 239 geoStop: inside the field is in bounds.
+OutOfBoundsTests.cs	Outside_TheField_SteeringStaysOn_AndGeoStopIsSent	1	N	Outside the fence: out of bounds, geoStop 1, AutoSteer stays on.
+OutOfBoundsTests.cs	Inside_AnInnerBoundary_IsOutOfBounds_DriveThroughToo	1	N	Inside an inner boundary (drive-through too) is out of bounds.
+OutOfBoundsTests.cs	NoBoundary_IsNeverOutOfBounds	1	N	No boundary: never out of bounds.
+OutOfBoundsTests.cs	WithUTurnsOn_InsideTheTurnArea_IsInBounds_ButNotInsideAnInnerBoundary	1	W	Out-of-bounds flag with U-turns enabled: turn area and headland in bounds, pond and outside fence out. Alarm/geoStop, not planning.
+OutOfBoundsTests.cs	WithUTurnsOn_ADriveThroughInnerBoundary_IsOutOfBoundsToo	1	W	Out-of-bounds flag with U-turns enabled: drive-through inner boundary is out of bounds.
+PassEndAtFenceTipPipelineTests.cs	The_U_turn_is_made_before_the_tip_of_a_hard_fence_the_implement_does_not_fit_past	1	P	Hard field, bay tip 0.7 m from pass 0, 3 m rear-fixed implement: the stretch ends before the tip; the turn is there, not at the far end.
+PassEndAtFenceTipPipelineTests.cs	Beside_a_soft_fence_the_pass_goes_on_past_the_tip	1	P	Same field, soft fence: pass goes on past the tip; the turn is at the north end.
+PassEndAtFenceTipPipelineTests.cs	An_implement_offset_away_from_the_tip_is_driven_past_it_when_the_wheels_clear_it	1	P	Implement offset 1.5 m away from a tip 2 m from the tractor line (wheels clear by 1.05 m): the pass goes past the tip.
+PipelineIntentsTests.cs	Drain_returns_empty_when_no_requests	1	W	Intent channel: empty drain has no manual turn or clear request.
+PipelineIntentsTests.cs	RequestManualYouTurn_last_wins	1	W	Intent channel: the last manual-turn request wins.
+PipelineIntentsTests.cs	RequestManualYouTurn_encodes_direction_correctly	2	W	Intent channel carries the left/right direction.
+PipelineIntentsTests.cs	Drain_clears_state	1	W	Intent channel: a drain clears the pending requests.
+PipelineIntentsTests.cs	RequestClearYouTurn_is_idempotent_between_drains	1	W	Intent channel: repeated clear requests are one.
+PipelineIntentsTests.cs	Concurrent_request_and_drain_never_loses_all_events_or_throws	1	W	Intent channel thread safety under concurrent request and drain.
+ClosedPassSeamPipelineTests.cs	AutoSteer_engaged_at_the_seam_drives_on_round_the_lap	10	N	Line guidance at the seam of a closed boundary-curve lap (round field): AutoSteer drives on round, never turns back. No U-turn.
+GpsCycleCharacterizationTests.cs	The_cycle_puts_out_what_it_did_before_the_refactor	5	W	Golden record of all cycle outputs on five closed-loop drives with U-turns. Mixed: pins present turn path count/sum (R); files remade at wiring.
+PassModelTests.cs	LineOnTheFence_FirstPassIsHalfAWidthInside	1	N	Pass model in line guidance: pass 0 lies half a tool width right of the reference line. No U-turn.
+PassModelTests.cs	DrivenLine_HasAPassWhereTheTractorDrove	1	N	Pass model: tractor 3 m left of the reference is on pass -1, whose line is where it drives.
+PassModelTests.cs	BoundaryFollowTrack_IsDrivenOnTheLine	1	N	Pass model: a NoPassOffset track's pass 0 is the line itself.
+CurvePassCollapseTests.cs	A_pass_the_offset_removes_altogether_has_no_line	7	N	CurveProcessing: an inward pass wholly removed by the offset has no points, no steered line, nothing to land on (#694 fixture, 21 m tool).
+CurvePassCollapseTests.cs	A_pass_that_lost_the_references_end_has_no_tail_there	1	N	CurveProcessing: a pass that lost the reference's end gets no extension there; line stays in the field's extent.
+CurvePassCollapseTests.cs	The_first_passes_keep_their_tails	6	N	CurveProcessing: first passes of an open curve keep extensions at both ends.
+CurvePassCollapseTests.cs	Passes_of_a_curve_whose_ends_face_each_other_end_at_A_and_B	6	N	CurveProcessing: passes of a curve whose ends face each other are not extended at A or B.
+CurvePassCollapseTests.cs	No_U_turn_lands_on_a_pass_that_is_not_there	1	P	#694 d2 curve, 21 m tool: pass 4 exists, pass 5 collapsed; a turn onto pass 5 is not landable. Mixed: calls YouTurnPathingService helpers.
+CurvePassCollapseTests.cs	Each_end_is_extended_by_its_own_length	1	N	CurveProcessing.ExtendCurveEnds extends each end by its own length.
+CurvePassCollapseTests.cs	ExtendPass_extends_only_the_ends_the_offset_kept	1	N	CurveProcessing.ExtendPass extends only kept ends.
+CurvePassCollapseTests.cs	A_kept_end_facing_the_other_end_is_not_extended	1	N	CurveProcessing: an end facing the other end across a gap is not extended.
+LateralMoveTests.cs	Moving_a_pass_keeps_the_nudge	1	N	Lateral move (snap button, no turn) goes one pass over and keeps the nudge.
+LateralMoveTests.cs	A_lateral_move_is_logged	1	N	Lateral moves are logged with from/to pass labels.
+LateralMoveTests.cs	Pass_label_shows_the_way_you_drive_and_the_pass	4	N	Pass label text: arrow for direction and pass number counted from 1 each side.
+LateralMoveTests.cs	Pass_shown_is_picked_again_at_most_every_0_66_s	1	N	Free drive: nearest pass is re-picked at most every 0.66 s.
+LateralMoveTests.cs	Tool_pass_is_the_pass_centre_the_line_is_beside_it	1	N	With tool offset, ToolPass is the pass centre and the display line is shifted by the offset.
+HeadlandToggleTests.cs	HeadlandDistanceHud_FollowsTheToggle	2	N	Headland distance HUD is shown only with the headland on.
+HeadlandToggleTests.cs	HeadlandDistanceHud_TurnedOffWhileDriving_ShowsNoHeldDistance	1	N	Headland off mid-pass: no held distance; on again gives the distance from here.
+HeadlandToggleTests.cs	HeadlandDistanceHud_PastTheLineHeadingOut_KeepsTheLastDistance	1	N	Past the headland line heading out, the HUD keeps its last distance.
+HeadlandToggleTests.cs	HydraulicLift_IsOffWithTheHeadland	2	N	Hydraulic lift state is off when the headland is off.
+HeadlandToggleTests.cs	HydraulicLift_StaysDown_UntilTheToolHasCrossedTheLine	2	N	Lift stays down until the tool has crossed the headland line, whatever the look-ahead.
+HeadlandToggleTests.cs	HydraulicLift_Raises_OnceTheWholeToolIsPastTheLine	1	N	Lift raises once the whole tool is past the headland line.
+HeadlandToggleTests.cs	HydraulicLift_StaysDown_WhileHalfTheToolIsStillInTheField	1	N	Lift stays down while one tool corner is still in the field.
+HeadlandToggleTests.cs	HydraulicLift_ComingBackIn_LowersByTheLookAhead	2	N	Coming back in, the lift lowers early by the look-ahead.
+HeadlandToggleTests.cs	HydraulicLift_PastTheBoundary_IsStillUp	1	N	Past the outer boundary the lift is still up.
+HeadlandToggleTests.cs	HydraulicLift_Stopped_HoldsTheLastValue	1	N	Stopped, the lift byte holds its last value.
+HeadlandToggleTests.cs	HeadlandSectionControl_NeedsTheHeadlandOn	2	N	Headland section control only counts a point as headland with the headland on.
+HeadlandToggleTests.cs	HeadlandSectionControl_CountsOutsideTheBoundaryAsHeadland	1	N	Section control: outside the boundary counts as headland.
+HeadlandToggleTests.cs	ToolSwingingPastTheBoundary_KeepsSectionsOff_WithTheHeadlandOn	1	N	Sections stay off as a 16 m tool swings past the boundary at a turn's apex (replayed log frames); section control, not planning.
+ContourAndTurnSteeringMatchesAgOpenGpsTests.cs	Contour_Stanley_OneCycle_IsAgOpenGps	2	N	Contour following: Stanley steer angle matches the AgOpenGPS oracle.
+ContourAndTurnSteeringMatchesAgOpenGpsTests.cs	Contour_PurePursuit_OneCycle_IsAgOpenGps	2	N	Contour following: Pure Pursuit steer angle matches the AgOpenGPS oracle.
+ContourAndTurnSteeringMatchesAgOpenGpsTests.cs	Contour_PurePursuit_WholePass_IsAgOpenGps	2	N	Contour following: whole pass with the integral matches the AgOpenGPS oracle.
+ContourAndTurnSteeringMatchesAgOpenGpsTests.cs	UTurn_Stanley_OneCycle_IsAgOpenGps	1	W	Following: YouTurnGuidanceService Stanley steer angle on a given semicircle path matches the AgOpenGPS oracle.
+ContourAndTurnSteeringMatchesAgOpenGpsTests.cs	UTurn_PurePursuit_OneCycle_MidPath_IsAgOpenGps	1	W	Following: YouTurnGuidanceService Pure Pursuit steer angle mid-path matches the AgOpenGPS oracle.
+CurveEndOfTrackTests.cs	Mid_curve_is_not_the_end	1	N	TrackGuidanceService end-of-track flag: mid curve is not the end.
+CurveEndOfTrackTests.cs	Driving_north_the_last_point_is_the_end	4	N	End-of-track flag set when the goal point reaches or passes the curve's last point.
+CurveEndOfTrackTests.cs	Driving_south_the_first_point_is_the_end	2	N	End-of-track flag at the first point when driving the other way.
+CurveEndOfTrackTests.cs	Driving_south_the_far_end_behind_is_not_the_end	1	N	The end behind the tractor is not the end.
+CurveEndOfTrackTests.cs	Past_the_end_the_goal_point_is_ahead_of_the_tractor	3	N	Past a curve's end the goal point stays ahead; no turn back.
+CurveEndOfTrackTests.cs	Stanley_past_the_end_is_the_end	1	N	End-of-track flag with Stanley.
+CurveEndOfTrackTests.cs	Not_with_AutoSteer_off_reversing_or_in_a_U_turn	1	N	End-of-track flag not set with AutoSteer off, reversing or IsYouTurnTriggered (a guidance input flag).
+CurveEndOfTrackTests.cs	A_closed_loop_has_no_end	1	N	A closed curve has no end of track.
+CurveEndOfTrackTests.cs	An_AB_line_has_no_end	1	N	An AB line has no end of track.
+TractorPathTests.cs	StraightLine_NoDrift	1	N	GPS position path through GpsService: straight line has no lateral drift. YouTurn types only in pipeline set-up.
+TractorPathTests.cs	Turn20Deg_CircularArc	1	N	GPS heading tracks a bicycle model on a 20 degree steer arc (not a U-turn).
+TractorPathTests.cs	PositionOutput_TracksInput_WithinNmeaPrecision	1	N	GPS position output tracks input within NMEA precision.
+TractorPathTests.cs	Roll10Deg_ShiftsLaterally_ViaPipeline	1	N	Roll correction shifts the position laterally through the pipeline.
+TractorPathTests.cs	Turn20Deg_DumpCsv	1	N	Writes a CSV of a 20 degree arc drive; no assertion.
+TractorPathTests.cs	FixedRear_Turn20_WithAntennaOffset	1	N	Implement position drive (fixed rear, antenna offset): pipeline produces cycles, CSV written.
+TractorPathTests.cs	Trailing_Turn20_WithAntennaOffset	1	N	Implement position drive (trailing, antenna offset): cycles produced, CSV written.
+TractorPathTests.cs	Trailing_Straight	1	N	Implement position drive, trailing, straight.
+TractorPathTests.cs	Trailing_Turn20	1	N	Implement position drive, trailing, 20 degree arc.
+TractorPathTests.cs	FixedRear_Straight	1	N	Implement position drive, fixed rear, straight.
+TractorPathTests.cs	FixedRear_Turn20	1	N	Implement position drive, fixed rear, 20 degree arc.
+TractorPathTests.cs	AntennaOffset_ShiftsLaterally_ViaPipeline	1	N	Antenna offset shifts the position laterally through the pipeline.
+LookAheadSlitTests.cs	DriveOverAppliedSlit_SingleSection	3	N	Section look-ahead over an applied slit of 6/3/1 m. YouTurn types only in pipeline set-up.
+LookAheadSlitTests.cs	DriveOverSlit_DifferentLookAheadTimes	4	N	Section look-ahead on/off times over a slit.
+LookAheadSlitTests.cs	EdgeCase_AsymmetricLookAhead_SlowOpenFastClose	1	N	Section look-ahead: slow on, fast off.
+LookAheadSlitTests.cs	EdgeCase_LongLookAhead_NoFlicker	1	N	Section look-ahead: long look-ahead does not flicker.
+LookAheadSlitTests.cs	EdgeCase_MultipleSlits_NoStuckTimer	1	N	Section look-ahead: several slits, no stuck timer.
+LookAheadSlitTests.cs	EdgeCase_ManualOverride_DuringTurningOn	1	N	Section control: manual override while turning on.
+LookAheadSlitTests.cs	EdgeCase_MasterStateChange_DuringTurningOff	1	N	Section control: master state change while turning off.
+LookAheadSlitTests.cs	TurningOnState_DoesNotApplyCoverage	1	N	Section in turning-on state paints no coverage.
+LookAheadSlitTests.cs	DriveOverSlit_DifferentSpeeds	4	N	Section look-ahead timing at 5 to 25 km/h.
+LookAheadSlitTests.cs	DriveOverSlit_DifferentTurnOffDelays	4	N	Section turn-off delay overrun over a slit.
+LookAheadSlitTests.cs	DriveOverSlit_MultipleSections	2	N	Section look-ahead with 3 and 6 sections.
+LookAheadSlitTests.cs	DriveOverPartialSlit_OuterSectionsStayOn	1	N	Partial slit: outer sections stay on.
+LookAheadSlitTests.cs	DriveOverSlit_AtSubFrame100Hz_TransitionsLogPerTick	2	N	Section transitions at the 100 Hz control tick.
+RigGeometryTests.cs	The_hitch_point_is_where_the_tool_position_had_it	16	N	RigGeometry: hitch point and mount for every tool-type flag combination.
+RigGeometryTests.cs	The_tool_position_service_puts_the_hitch_there	4	N	ToolPositionService hitch position per tool type.
+RigGeometryTests.cs	Places_the_tool_only_through_RigGeometry	6	N	Source scan: files place the tool only through RigGeometry. Two cases name YouTurnCreationService.Orchestration.cs and YouTurnStateMachine.cs: those cases go with the files.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.PlainSemicircle_NoSagitta_LandsTwoRadiiAcross	1	R	SagittaTurnGeometry.BuildOffsetArc: plain semicircle ends 2R across, level with the start.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.PlainSemicircle_ReversesHeadingByPi	1	R	BuildOffsetArc: semicircle end heading is reversed.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.Sagitta_LandsExactlyOnTargetRow	4	R	BuildOffsetArc with a sagitta pullback ends on the target lateral offset, heading reversed. Mixed: lands-on-pass idea, but of the builder helper.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.Sagitta_AddsCounterArc_StartingTheOppositeWay	1	R	Sagitta path begins with a counter-arc the opposite way.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.Sagitta_NoSagitta_HaveDifferentPaths	1	R	Sagitta path has more points than the plain semicircle.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.LeftAndRight_AreMirrored	1	R	BuildOffsetArc left and right end at -2R and +2R.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.Points_AreFinelySpaced_NoLargeGaps	1	R	BuildOffsetArc point spacing under 0.15 R.
+SagittaTurnGeometryTests.cs	SagittaTurnGeometryTests.ZeroRadius_DoesNotThrow_ReturnsStartOnly	1	R	BuildOffsetArc with zero radius returns the start only.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.FullWidth_IsAPlainSemicircle	1	R	BuildKeyhole onto a pass 2R over is a plain semicircle of depth R.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.LandsOnTheTargetPass_LevelWithTheStart_HeadingBack	5	R	BuildKeyhole ends on the target lateral offset, level with the start, heading back.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.IsSymmetric_AboutTheMidline	2	R	Keyhole swings as far past the start pass as past the target (#418).
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.Report418_Rig_IsAbout20mDeep	1	R	Keyhole for 6 m passes, 8 m radius is 19.62 m deep, spans -5 to 11 m; KeyholeDepth agrees.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.StartsTheOppositeWay	1	R	Keyhole right turn onto a near pass first bends left.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.HeadingFollowsThePath	1	R	Keyhole point headings follow the path.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.LeftAndRight_AreMirrored	1	R	Keyhole left and right are mirrored.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.Points_AreFinelySpaced_NoLargeGaps	1	R	Keyhole point spacing under 0.15 R.
+SagittaTurnGeometryTests.cs	KeyholeTurnGeometryTests.ZeroRadius_DoesNotThrow_ReturnsStartOnly	1	R	BuildKeyhole with zero radius returns the start only.
+YouTurnWorkingStateTests.cs	Property_shape_mirrors_YouTurnState	1	W	YouTurnWorkingState has the same properties as YouTurnState.
+YouTurnWorkingStateTests.cs	Defaults_match_YouTurnState_defaults	1	W	Working state defaults equal the observable state's.
+YouTurnWorkingStateTests.cs	Reset_clears_the_same_fields_as_YouTurnState_Reset	1	W	Reset clears the same fields in both state classes.
+YouTurnWorkingStateTests.cs	CompleteTurn_matches_YouTurnState_CompleteTurn	1	W	CompleteTurn does the same in both state classes.
+GuidanceConfigTests.cs	UTurnCompensation_PercentRoundTrips	4	W	Config: U-turn compensation (steering on the turn) multiplier to percent and back.
+GuidanceConfigTests.cs	The_distance_from_the_boundary_is_never_negative_and_always_a_number	1	W	Config: UTurnDistanceFromBoundary clamps negatives to 0 and NaN/infinity to the default.
+GuidanceConfigTests.cs	ResetSteeringTuning_RestoresNewProfileDefaults_AndLeavesUTurnGeometry	1	N	Steering tuning reset restores defaults (incl. U-turn compensation) and leaves UTurnRadius.
+YouTurnTests.cs	UTurnCommand_WithNoTrack_SetsErrorStatus	1	W	U-turn command with no track sets a 'No track' status.
+YouTurnTests.cs	YouTurnState_ClearedWhenTrackDeselected	1	W	Deselecting the track clears the turn state.
+YouTurnTests.cs	IsYouTurnEnabled_CanBeToggled	1	W	The U-turn enabled flag toggles.
+YouTurnTests.cs	TriggerManualYouTurnLeft_posts_left_intent	1	W	Manual left posts the left intent.
+YouTurnTests.cs	TriggerManualYouTurnRight_posts_right_intent	1	W	Manual right posts the right intent.
+YouTurnTests.cs	ClearYouTurnState_posts_clear_intent	1	W	ClearYouTurnState posts the clear intent.
+YouTurnTests.cs	ApplyGpsCycleResult_mirrors_YouTurn_snapshot_onto_StateYouTurn	1	W	The cycle's YouTurn snapshot is mirrored onto State.YouTurn.
+YouTurnTests.cs	ApplyGpsCycleResult_JustCompleted_triggers_guidance_resync	1	W	JustCompleted makes the VM push the active track to the pipeline again.
+YouTurnTests.cs	SnapLeftCommand_posts_snap_left_intent	1	N	Lateral snap left posts its intent (not a U-turn).
+YouTurnTests.cs	SnapRightCommand_posts_snap_right_intent	1	N	Lateral snap right posts its intent.
+YouTurnTests.cs	NudgeLeftCommand_posts_negative_nudge_delta	1	N	Nudge left posts a negative delta.
+YouTurnTests.cs	ResetNudgeCommand_posts_reset_intent	1	N	Reset nudge posts its intent.
+YouTurnTests.cs	ApplyGpsCycleResult_mirrors_full_Guidance_snapshot_onto_StateGuidance	1	N	Guidance snapshot is mirrored onto State.Guidance.
+YouTurnTests.cs	ClosedTrack_HidesUTurnButton_AndFlagsClosed	1	W	On a closed (polygon) track the U-turn button is hidden.
+YouTurnTests.cs	ToggleYouTurn_OnClosedTrack_StaysDisabled	1	W	Toggling U-turn on a closed track stays off with a 'polygon' status.
+YouTurnTests.cs	SelectingClosedTrack_DisablesActiveYouTurn	1	W	Selecting a closed track turns U-turns off.
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_WhileArmed_PostsOverrideIntent_DoesNotMutateState	1	W	Arrow tap while a right turn is armed posts a left override; state not changed directly.
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_WhileArmedLeft_PostsRightOverride	1	W	Arrow tap while a left turn is armed posts a right override.
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_WhileExecuting_IsNoOp	1	W	Arrow tap while a turn is driven does nothing; status says executing.
+YouTurnDirectionToggleTests.cs	OverrideCache_StartsNull_NoPreference	1	W	Fresh VM has no direction override.
+YouTurnDirectionToggleTests.cs	OverrideCache_ClearedWhenSnapshotReportsConsumed	1	W	UI override cache clears when the snapshot shows the override consumed.
+YouTurnDirectionToggleTests.cs	OverrideCache_StaysSet_WhileWorkingStateStillHoldsValue	1	W	UI override cache stays while the snapshot still holds it.
+YouTurnDirectionToggleTests.cs	TwoArmedTurnsInSequence_SecondTurnDirection_NotBiasedByFirst	1	W	A consumed override does not carry to the next turn (no re-post between turns).
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_PlannedLeftTurn_PostsRight	1	W	Arrow tap on a planned left turn posts right (#411).
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_AfterTheCycleTookTheSwap_NextTapSwapsBack	1	W	After the cycle took a swap, the next tap swaps back.
+YouTurnDirectionToggleTests.cs	ToggleUTurnDirection_TwiceBeforeTheCycleTakesIt_EndsOnThePlannedSide	1	W	Two taps before a cycle end on the planned side.
+YouTurnDirectionToggleTests.cs	Pending_override_reaches_the_state_the_arrow_is_drawn_from	1	W	A pending override is mirrored to the state the arrow is drawn from; cleared once the plan takes it.
+YouTurnNoticeTests.cs	AYouTurnNotice_IsReportedToTheOperator	1	W	A YouTurnNotice in a cycle result is raised as FailureReported (toast); an empty cycle says nothing.
+UTurnSkipModeTests.cs	Skip_on_then_back_to_normal_turns_into_the_next_pass_again	1	W	Skip button cycles Normal, Alternative, Ignore worked; skip modes use at least 1 row; back in Normal rows are 0. UI/config.
+UTurnSkipModeTests.cs	The_operators_own_row_count_is_kept_through_the_modes	1	W	The operator's row count 2 is kept through the skip modes.
+UTurnSkipModeTests.cs	A_row_count_chosen_while_skipping_stays_in_normal	1	W	A row count chosen while in a skip mode stays in Normal.
+CycleTracksTests.cs	Forward_SkipsHiddenAndWraps	1	N	Cycle Lines forward skips hidden tracks and wraps.
+CycleTracksTests.cs	Back_SkipsHiddenAndWraps	1	N	Cycle Lines back skips hidden tracks and wraps.
+CycleTracksTests.cs	Cycle_TurnsAutoTrackOff	1	N	Cycling tracks turns auto track off.
+CycleTracksTests.cs	TrackChange_StopsAutoSteerAndUTurn	1	W	Mixed: a track change by Cycle Lines turns AutoSteer and auto U-turn (the enabled flag) off.
+CycleTracksTests.cs	OnlyOneVisibleTrack_NothingChanges	1	N	One visible track: cycling changes nothing, AutoSteer stays on.
+RecordedPathOnMapTests.cs	While_the_tractor_drives_to_the_recorded_path_the_way_to_it_is_on_the_map	1	N	Recorded path playback: the Dubins approach is sent in the Scene's UTurnPath layer and the path is drawn.
+RecordedPathOnMapTests.cs	On_the_route_the_way_to_it_goes_and_the_route_stays	1	N	Recorded path: on the route the approach goes, the route stays drawn.
+RecordedPathOnMapTests.cs	The_path_in_use_is_drawn_with_Rec_paths_off_and_goes_when_turned_off	1	N	Recorded path in use is drawn and removed when turned off.
+RecordedPathOnMapTests.cs	A_reversed_path_sends_the_Scene_again	1	N	Reversing a recorded path changes the Scene fingerprint.
+RecordedPathOnMapTests.cs	A_U_turn_path_left_from_before_Play_is_not_drawn_while_a_path_plays	1	W	Scene: a left-over U-turn path is not drawn during recorded-path playback and is again after it stops.
+RecordedPathOnMapTests.cs	A_U_turn_path_is_drawn_as_before	1	W	Scene: State.YouTurn.TurnPath is sent as UTurnPath.
+SwathOrderingTests.cs	Boustrophedon_ReturnsSequential	1	R	SwathOrderingService.GenerateSequence helper: boustrophedon is 0..4 in order. Helper API not used by the app's turns (only SkipAndFillFrom is).
+SwathOrderingTests.cs	Snake_5Tracks_CorrectPattern	1	P	Snake order over 5 passes works every pass exactly once.
+SwathOrderingTests.cs	Snake_10Tracks_CorrectPattern	1	P	Snake order over 10 passes: every pass once, at most one hop onto the adjacent pass (the turn-back).
+SwathOrderingTests.cs	Snake_6Tracks_AllVisited	1	P	Snake order over 6 passes works every pass once.
+SwathOrderingTests.cs	Snake_SingleTrack_ReturnsSingle	1	P	Snake order with one pass is that pass.
+SwathOrderingTests.cs	Snake_TwoTracks_ReturnsBoth	1	P	Snake order with two passes works both.
+SwathOrderingTests.cs	Spiral_Size2_6Tracks	1	R	GenerateSequence spiral (size 2) visits 6 tracks once. Spiral is not a mode of the planner or the app.
+SwathOrderingTests.cs	Spiral_Size3_9Tracks	1	R	GenerateSequence spiral (size 3) visits 9 tracks once.
+SwathOrderingTests.cs	GeneratePathSequence_OffsetsCorrectly	1	R	GeneratePathSequence helper maps a snake over passes -3..5 (9 entries, min -3, max 5).
+SwathOrderingTests.cs	Snake_WideTurns_MinimumSpacing	1	P	Snake order for 4 to 20 passes: at most one hop onto an adjacent pass in the whole field.
+GuidancePipelineIntegrationTests.cs	UTurn_CreateAndFollow_CompletesSuccessfully	1	W	Following: goal point keeps publishing at the path end; complete only once the pivot is off the path. (File's other 5 tests not listed.)
+SectionCutAtBoundaryInTurnTests.cs	The_edge_at_the_boundary_is_no_worse	2	N	Section control: area painted over/short of the boundary while a tool follows a recorded turn path (fixture turn_path.json from the present planner).
+ProfileJsonServiceV1Tests.cs	SaveAndLoad_YouTurnConfig_RoundTrip	1	N	Config storage: U-turn settings round-trip through the vehicle profile JSON. (Other tests in the file not listed.)
+ProfileJsonServiceV1Tests.cs	UTurnCompensation_RoundTrips	1	N	Config storage: U-turn compensation round-trips through the profile JSON.
+AgOpenGpsProfileImportTests.cs	Run_UTurnCompensationWithTheImplement_WinsOverTheEnvironment	1	N	AgOpenGPS profile import: the implement's U-turn compensation wins over the environment's. (Other tests in the file not listed.)
+TurnClearanceTests.cs	Inside_WellClear_IsClear	1	R	TurnClearance.Evaluate helper (used only by YouTurnCreationService): a point well inside a 100 m square is clear.
+TurnClearanceTests.cs	Inside_PointOutsideBoundary_IsNotClear	1	R	TurnClearance helper: a point 1 m outside with margin 5 intrudes 6 m.
+TurnClearanceTests.cs	Inside_WithinMarginOfEdge_IsNotClear	1	R	TurnClearance helper: 2 m inside with margin 5 intrudes 3 m.
+TurnClearanceTests.cs	Outside_ExclusionFarAway_IsClear	1	R	TurnClearance helper: far from an exclusion is clear.
+TurnClearanceTests.cs	Outside_PointInsideExclusion_IsNotClear	1	R	TurnClearance helper: inside an exclusion is not clear.
+TurnClearanceTests.cs	LargerMargin_ReducesClearance	1	R	TurnClearance helper: 4 m inside is clear at margin 2, not at margin 6.
+TurnClearanceTests.cs	SweptFootprint_RearCornerPokingOut_IsNotClear	1	R	TurnClearance on ImplementSweptPath: a front tool reaching past the boundary is not clear. Mixed: the outcome (implement stays inside) is P.
+TurnClearanceTests.cs	DegeneratePolygon_IsTreatedAsClear	1	R	TurnClearance helper: a two-point polygon is treated as clear.
+PassGeometryTests.cs	DrivenOtherWay_CountsFromTheTurnsTarget	8	W	Display: which passes are driven the other way is counted from a planned turn's target pass (#591). (File's other tests are N, not listed.)
+ManualTurnSpeedTests.cs	ManualTurn_SpeedLimit	3	W	Manual U-turns and lateral moves are refused above the manual-turns speed with a 'Too fast' message.

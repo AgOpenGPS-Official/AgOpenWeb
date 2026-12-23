@@ -161,6 +161,115 @@ public class GeoJsonFieldServiceTests
     }
 
     [Test]
+    public void SaveAndLoad_TheWidthATracksPassWasCountedIn_IsKept_AndLeftOutWhenNotKnown()
+    {
+        // nudgeDistance is the pass times this width plus the nudge (TrackPassPosition)
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Kept", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = -128, PassWidth = 8 },
+            new() { Name = "Not known", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 0.4 },
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(loaded[0].PassWidth, Is.EqualTo(8).Within(1e-9));
+        Assert.That(loaded[0].NudgeDistance, Is.EqualTo(-128).Within(1e-9));
+        Assert.That(loaded[0].UnknownProperties, Is.Null.Or.Empty, "a key the app reads is never kept as unknown");
+        Assert.That(loaded[1].PassWidth, Is.EqualTo(0));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"passWidth\"").Count, Is.EqualTo(1),
+            "written only where it is known: a file without it reads as before");
+    }
+
+    [Test]
+    public void SaveAndLoad_TheNudgeKeptBesideTheNumber_IsKept_AndLeftOutWithoutAWidth()
+    {
+        // a nudge of half a pass or more cannot be told from nudgeDistance alone (TrackPassPosition)
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Half a pass", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = 12, PassWidth = 8, Nudge = 4 },
+            new() { Name = "No width", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 0.4, Nudge = 0.4 },
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(loaded[0].Nudge, Is.EqualTo(4).Within(1e-9));
+        Assert.That(loaded[0].UnknownProperties, Is.Null.Or.Empty, "a key the app reads is never kept as unknown");
+        Assert.That(AgOpenWeb.Models.Track.TrackPassPosition.Read(loaded[0], 3).Nudge, Is.EqualTo(4).Within(1e-9));
+        Assert.That(loaded[1].Nudge, Is.Null);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"nudge\"").Count, Is.EqualTo(1),
+            "written only with the width it was counted in");
+    }
+
+    [Test]
+    public void SaveAndLoad_APassWidthOrANudgeOfAKilometreOrMore_IsNeitherWrittenNorRead()
+    {
+        // what is written is what is read: a number typed wrong is left out both ways, and the track is read from
+        // nudgeDistance alone, as a file without the keys
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "Nudge", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = 1016, PassWidth = 8, Nudge = 1000 },
+            new() { Name = "Width", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 3000, PassWidth = 1500, Nudge = 0 },
+            new() { Name = "Narrow", Type = MTrackType.ABLine, Points = new List<Vec3> { new(10, 0, 0), new(10, 100, 0) },
+                NudgeDistance = 0.2, PassWidth = 0.05, Nudge = 0.2 },   // under MinWidth: no width, as the app reads it
+        };
+
+        GeoJsonFieldService.Save(field, tracks);
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+        string text = File.ReadAllText(Path.Combine(_tempDir, "field.geojson"));
+
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"nudge\"").Count, Is.Zero);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(text, "\"passWidth\"").Count, Is.EqualTo(1), "the first track's 8 m");
+        Assert.That((loaded[0].PassWidth, loaded[0].Nudge), Is.EqualTo((8.0, (double?)null)), "the 8 m kept, its nudge not");
+        Assert.That((loaded[1].PassWidth, loaded[1].Nudge), Is.EqualTo((0.0, (double?)null)));
+        Assert.That((loaded[2].PassWidth, loaded[2].Nudge), Is.EqualTo((0.0, (double?)null)));
+        Assert.That(loaded.Select(t => t.NudgeDistance), Is.EqualTo(new[] { 1016.0, 3000.0, 0.2 }));
+    }
+
+    [Test]
+    public void Load_ANudgeWithoutItsPassWidth_OrNoNumberADoubleHolds_IsNotRead_AndTheFieldOpens()
+    {
+        // The two are written together: a nudge with no width (a file edited by hand, another program) is not read, as
+        // it would be put to a width worked out later. A number past what a double holds reads as infinity, and is not
+        // kept: the field opens.
+        var field = CreateTestField();
+        var tracks = new List<MTrack>
+        {
+            new() { Name = "No width", Type = MTrackType.ABLine, Points = new List<Vec3> { new(0, 0, 0), new(0, 100, 0) },
+                NudgeDistance = 12, PassWidth = 8, Nudge = 4 },
+            new() { Name = "Too big", Type = MTrackType.ABLine, Points = new List<Vec3> { new(5, 0, 0), new(5, 100, 0) },
+                NudgeDistance = 12, PassWidth = 8, Nudge = 4 },
+        };
+        GeoJsonFieldService.Save(field, tracks);
+        string path = Path.Combine(_tempDir, "field.geojson");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var features = json["features"]!.AsArray().Where(f => f!["properties"]?["passWidth"] is not null).ToList();
+        Assert.That(features, Has.Count.EqualTo(2));
+        features[0]!["properties"]!.AsObject().Remove("passWidth");
+        features[1]!["properties"]!["nudge"] = 4.123456;   // a mark, then written past what a double holds
+        File.WriteAllText(path, json.ToJsonString().Replace("4.123456", "1e9999"));
+        Assert.That(File.ReadAllText(path), Does.Contain("1e9999"), "the second track's nudge written past a double");
+
+        var (_, loaded) = GeoJsonFieldService.Load(_tempDir);
+
+        Assert.That((loaded[0].PassWidth, loaded[0].Nudge), Is.EqualTo((0.0, (double?)null)), "a nudge without its width");
+        Assert.That((loaded[1].PassWidth, loaded[1].Nudge), Is.EqualTo((8.0, (double?)null)), "a nudge no double holds");
+        Assert.That(loaded.Select(t => t.NudgeDistance), Is.EqualTo(new[] { 12.0, 12.0 }));
+    }
+
+    [Test]
     public void SaveAndLoad_TrackHeadings_AreSegmentHeadings()
     {
         // A track's headings are worked out again on load: each point takes the heading of the

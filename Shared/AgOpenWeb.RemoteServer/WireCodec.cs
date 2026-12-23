@@ -24,7 +24,7 @@ public static class WireCodec
         ControlState = 6, Hello = 7, Config = 8, Profiles = 9, Wizard = 10, NtripProfiles = 11,
         FieldOps = 12, AgShare = 13, AppInfo = 14, FieldTools = 15, RecordedPath = 16, Boundary = 17,
         Sound = 18, Pong = 19, CoverageEdge = 20, ViewPrefs = 21, Prompt = 22, Toast = 23, DrivePick = 24, HardwareMessage = 25,
-        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29;
+        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29, CoverageRuns = 30;
 
     /// <summary>One-shot alert: tells the client to play sound effect
     /// <paramref name="effectId"/> (the <c>SoundEffect</c> enum value). Pushed
@@ -418,6 +418,7 @@ public static class WireCodec
         w.Write(u.Smoothing);          // i32
         w.Write(u.Radius);             // f64
         w.Write(u.DistanceFromBoundary);
+        w.Write(u.MaxTurnLength);      // f64
         // Tram tab.
         var tr = c.Tram;
         w.Write(tr.Passes);            // i32
@@ -885,6 +886,13 @@ public static class WireCodec
             w.Write((float)dq[i].NominalHz);
             w.Write((float)dq[i].Amount);
         }
+        // The control loop's delivered rate (append-only): f32 measured Hz, f32 requested Hz,
+        // f32 worst tick gap ms. 0 = not measured yet.
+        w.Write((float)s.ControlLoopHz);
+        w.Write((float)s.ControlLoopTargetHz);
+        w.Write((float)s.ControlLoopWorstMs);
+        // Append-only: is the loop running but silent (as opposed to merely unmeasured yet)?
+        w.Write((byte)(s.ControlLoopStalled ? 1 : 0));
         return ms.ToArray();
     }
 
@@ -984,6 +992,18 @@ public static class WireCodec
         buf[0] = CoverageCells;
         BitConverter.TryWriteBytes(buf.AsSpan(1, 4), cells.Length);
         Buffer.BlockCopy(cells, 0, buf, 5, cells.Length * 4); // int[] → bytes, little-endian
+        return buf;
+    }
+
+    /// <summary>[u8 type][i32 intCount][i32 × intCount]: (x, y, length, argb) per run, as
+    /// <see cref="EncodeCoverageCells"/> lays out its cells.</summary>
+    public static byte[] EncodeCoverageRuns(CoverageRunsDto r)
+    {
+        var runs = r.Runs;
+        var buf = new byte[1 + 4 + runs.Length * 4];
+        buf[0] = CoverageRuns;
+        BitConverter.TryWriteBytes(buf.AsSpan(1, 4), runs.Length);
+        Buffer.BlockCopy(runs, 0, buf, 5, runs.Length * 4);
         return buf;
     }
 

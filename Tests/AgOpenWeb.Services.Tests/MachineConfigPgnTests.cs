@@ -98,17 +98,18 @@ public class MachineConfigPgnTests
     }
 
     [Test]
-    public void BuildMachineConfig_ClampsValues()
+    public void BuildMachineConfig_CarriesTheEndsOfTheRanges()
     {
+        // Each is one byte; the store refuses anything past it (SettingRules, #1098).
         var config = new MachineConfig
         {
-            RaiseTime = 999,   // Should clamp to 255
-            User1Value = -5    // Should clamp to 0
+            RaiseTime = 255,
+            User1Value = 0
         };
         var pgn = PgnBuilder.BuildMachineConfigPgn(config);
 
-        Assert.That(pgn[5], Is.EqualTo(255), "RaiseTime clamped");
-        Assert.That(pgn[9], Is.EqualTo(0), "User1 clamped to 0");
+        Assert.That(pgn[5], Is.EqualTo(255), "RaiseTime");
+        Assert.That(pgn[9], Is.EqualTo(0), "User1");
     }
 
     #endregion

@@ -19,14 +19,19 @@ public class RefNudgeDistanceTests
         Assert.That(new AutoSteerConfig().RefNudgeDistance, Is.EqualTo(5));
     }
 
-    [TestCase(20, 20)]
-    [TestCase(0, 1)]       // a broken saved value
-    [TestCase(-3, 1)]
-    [TestCase(9999, 500)]
-    public void RefNudgeDistance_IsKeptInRange(int set, int expected)
+    [TestCase(0)]       // a broken saved value
+    [TestCase(-3)]
+    [TestCase(9999)]
+    public void RefNudgeDistance_out_of_range_is_refused(int set)
     {
-        var a = new AutoSteerConfig { RefNudgeDistance = set };
-        Assert.That(a.RefNudgeDistance, Is.EqualTo(expected));
+        var store = new ConfigurationStore();
+        store.AutoSteer.RefNudgeDistance = 20;
+        using (var file = SettingSource.File(store, "test"))
+        {
+            store.AutoSteer.RefNudgeDistance = set;
+            Assert.That(file.Refused, Has.Count.EqualTo(1));
+        }
+        Assert.That(store.AutoSteer.RefNudgeDistance, Is.EqualTo(20));
     }
 
     [Test]

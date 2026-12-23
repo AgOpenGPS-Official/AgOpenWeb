@@ -87,13 +87,6 @@ namespace AgOpenWeb.Services
             {
                 Settings = result.Value;
 
-                // Validate loaded settings and fix out-of-range values
-                var fixes = Settings.ValidateAndFix();
-                foreach (var fix in fixes)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[Settings] Validation fix: {fix}");
-                }
-
                 // Ensure fields directory is set and points to the current data root.
                 // On iOS the app container path can change on reinstall; on the daemon the
                 // AGOPENWEB_DATA root governs — either way reinit if the saved path is stale.

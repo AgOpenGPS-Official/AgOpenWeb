@@ -27,7 +27,8 @@ namespace AgOpenWeb.Android;
 [Activity(
     Label = "AgOpenWeb",
     Theme = "@style/MyTheme.NoActionBar",
-    Icon = "@drawable/icon",
+    // The launcher icon: the logo (mipmap-*/icon.png, and over white from Android 8: icon.xml).
+    Icon = "@mipmap/icon",
     MainLauncher = true,
     // One copy, however it's started (an adb or shortcut launch, Samsung split screen or
     // pop-up): a second would load its own page and contend for control.
@@ -61,7 +62,13 @@ public class MainActivity : Activity
     private const int MaxAttempts = 10;
 
     private WebView? _web;
-    private TextView? _splash;
+    private View? _splash;
+    private View? _splashLogo;
+    private TextView? _splashText;
+    private FrameLayout? _root;
+    // Android's status and navigation bars shown by the operator (the full screen button, WebScreenBridge).
+    // Written by the web view's bridge thread, read on the UI thread.
+    private static volatile bool _barsShown;
     private bool _destroyed;
     private BackCallback? _backCallback;
 
@@ -69,6 +76,7 @@ public class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         Instance = this;
+        _barsShown = false; // each start of the window opens full screen, as before
 
         BuildContent();
 
@@ -103,26 +111,64 @@ public class MainActivity : Activity
 #endif
         var web = CreateWebView();
 
-        var splash = new TextView(this)
-        {
-            Text = "Starting AgOpenWeb…",
-            Gravity = GravityFlags.Center,
-        };
-        splash.SetTextColor(global::Android.Graphics.Color.White);
-        splash.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 16);
-        splash.SetBackgroundColor(global::Android.Graphics.Color.ParseColor("#0b1020"));
+        // The app's logo above the text, as on iOS and the desktop window (StartupSplash).
+        var splash = new LinearLayout(this) { Orientation = global::Android.Widget.Orientation.Vertical };
+        splash.SetGravity(GravityFlags.Center);
+        splash.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(AgOpenWeb.RemoteServer.StartupSplash.Background));
         splash.SetPadding(48, 48, 48, 48);
         splash.Clickable = true; // taps must not fall through to the page behind
+        var logo = SplashLogo();
+        if (logo != null)
+        {
+            int size = Dp(AgOpenWeb.RemoteServer.StartupSplash.LogoSize);
+            splash.AddView(logo, new LinearLayout.LayoutParams(size, size) { BottomMargin = Dp(AgOpenWeb.RemoteServer.StartupSplash.LogoGap) });
+        }
+        var splashText = new TextView(this)
+        {
+            Text = AgOpenWeb.RemoteServer.StartupSplash.StartingText,
+            Gravity = GravityFlags.Center,
+        };
+        splashText.SetTextColor(global::Android.Graphics.Color.White);
+        splashText.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 16);
+        splash.AddView(splashText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
         var match = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
         var root = new FrameLayout(this);
         root.AddView(web, match);
         root.AddView(splash, match);
+        // With Android's bars shown the page sits between them, not under them (WebScreenBridge).
+        root.SetOnApplyWindowInsetsListener(new BarsInsetsListener());
         SetContentView(root);
+        _root = root;
 
         _web = web;
         _splash = splash;
+        _splashLogo = logo;
+        _splashText = splashText;
     }
+
+    /// <summary>The app's logo for the splash (StartupSplash.Logo), or null when it can't be read or
+    /// decoded: the splash then shows its text alone, and the app starts as before.</summary>
+    private ImageView? SplashLogo()
+    {
+        try
+        {
+            var png = AgOpenWeb.RemoteServer.StartupSplash.Logo;
+            if (png == null) return null;
+            var bitmap = global::Android.Graphics.BitmapFactory.DecodeByteArray(png, 0, png.Length);
+            if (bitmap == null) return null;
+            var logo = new ImageView(this) { ContentDescription = "AgOpenWeb" };
+            logo.SetImageBitmap(bitmap); // ImageView fits it in its box (FIT_CENTER)
+            return logo;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Launcher] splash logo not shown: {ex.Message}");
+            return null;
+        }
+    }
+
+    private int Dp(int dp) => (int)Math.Round(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
 
     private WebView CreateWebView()
     {
@@ -142,6 +188,10 @@ public class MainActivity : Activity
         web.SetWebChromeClient(_chromeClient);
         // window.agnative.hideKeyboard(). Must be added before the first load.
         web.AddJavascriptInterface(new WebKeyboardBridge(), "agnative");
+        // window.agscreen: the full screen button shows and hides Android's bars. From Android 11 only, where the
+        // app hides them (EnableImmersiveMode); before it the button asks the web view, as before.
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            web.AddJavascriptInterface(new WebScreenBridge(), "agscreen");
         return web;
     }
 
@@ -264,8 +314,11 @@ public class MainActivity : Activity
     // user (or a bug report) anything actionable.
     private void ShowSplashError(string? reason)
     {
-        if (_splash == null) return;
-        _splash.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        if (_splash == null || _splashText == null) return;
+        _splashText.Text = $"AgOpenWeb could not start.\n\n{reason}\n\nClose the app and open it again.";
+        // The reason without the logo: the splash is centred with nothing holding it on the screen, and
+        // the logo above a long reason pushed the text off it (StartupSplash).
+        if (_splashLogo != null) _splashLogo.Visibility = ViewStates.Gone;
         _splash.Visibility = ViewStates.Visible;
     }
 
@@ -306,6 +359,45 @@ public class MainActivity : Activity
     }
 
     // ---- keyboard, permissions, lifecycle -----------------------------------------------------
+
+    /// <summary>Whether the operator has Android's bars shown (<see cref="WebScreenBridge"/>).</summary>
+    public static bool SystemBarsShown => _barsShown;
+
+    /// <summary>Show or hide Android's status and navigation bars, from the page's full screen button
+    /// (<see cref="WebScreenBridge"/>, called on the web view's bridge thread). Shown, they stay until the
+    /// button hides them again or the app's window starts again; hidden, as the app starts: full screen, a swipe from
+    /// the edge showing them for a moment.</summary>
+    public static void ShowSystemBars(bool show)
+    {
+        _barsShown = show;
+        var act = Instance;
+        if (act == null) return;
+        act.RunOnUiThread(() =>
+        {
+            act.EnableImmersiveMode();
+            act._root?.RequestApplyInsets();
+        });
+    }
+
+    // The root's padding: Android's bars and the camera cutout while the operator has the bars shown, none while they are
+    // hidden (a bar swiped in for a moment lies over the page, as before). Edge to edge is the rule from Android 15, so
+    // the window no longer makes room for the bars itself. The insets the padding takes are used up there: handed on,
+    // the web view gave them to the page as its safe-area insets too, and the page's bars moved in by as much again (a
+    // strip of map above the page's top bar on a tablet; the page also sets them to none, html.android-bars).
+    private sealed class BarsInsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
+        {
+            if (_barsShown && OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var i = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
+                v.SetPadding(i.Left, i.Top, i.Right, i.Bottom);
+                return WindowInsets.Consumed;
+            }
+            v.SetPadding(0, 0, 0, 0);
+            return insets;
+        }
+    }
 
     /// <summary>Lower the soft keyboard via the IME. A WebView input's JS blur() does NOT
     /// dismiss the Android keyboard — only InputMethodManager can — so the web app calls
@@ -425,13 +517,19 @@ public class MainActivity : Activity
     {
         if (Window == null) return;
 
-        // Enable immersive full-screen mode (requires Android 11+ / API 30+)
+        // Enable immersive full-screen mode (requires Android 11+ / API 30+), unless the operator has the bars shown
+        // (the full screen button, WebScreenBridge).
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
             Window.SetDecorFitsSystemWindows(false);
             var controller = Window.InsetsController;
             if (controller != null)
             {
+                if (_barsShown)
+                {
+                    controller.Show(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+                    return;
+                }
                 controller.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
                 controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
             }

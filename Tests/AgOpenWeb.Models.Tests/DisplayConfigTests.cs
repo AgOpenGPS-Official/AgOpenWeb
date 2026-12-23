@@ -7,7 +7,7 @@ using NUnit.Framework;
 
 namespace AgOpenWeb.Models.Tests;
 
-/// <summary>UI size (Screen &amp; Alerts): only the offered steps are kept.</summary>
+/// <summary>UI size (Screen &amp; Alerts): only the offered steps are taken.</summary>
 [TestFixture]
 public class DisplayConfigTests
 {
@@ -17,17 +17,28 @@ public class DisplayConfigTests
         Assert.That(new DisplayConfig().UiScale, Is.EqualTo(100));
     }
 
-    [TestCase(100, 100)]
-    [TestCase(115, 115)]
-    [TestCase(130, 130)]
-    [TestCase(150, 150)]
-    [TestCase(0, 100)]     // a missing or broken saved value
-    [TestCase(120, 115)]
-    [TestCase(125, 130)]
-    [TestCase(400, 150)]
-    public void UiScale_SnapsToAStep(int set, int expected)
+    [TestCase(100)]
+    [TestCase(115)]
+    [TestCase(150)]
+    public void UiScale_takes_a_step(int set)
     {
         var d = new DisplayConfig { UiScale = set };
-        Assert.That(d.UiScale, Is.EqualTo(expected));
+        Assert.That(d.UiScale, Is.EqualTo(set));
+    }
+
+    [TestCase(0)]     // a missing or broken saved value
+    [TestCase(120)]
+    [TestCase(125)]
+    [TestCase(400)]
+    public void UiScale_other_than_a_step_is_refused(int set)
+    {
+        var store = new ConfigurationStore();
+        store.Display.UiScale = 130;
+        using (var sent = SettingSource.Command(store, "test"))
+        {
+            store.Display.UiScale = set;
+            Assert.That(sent.Refused, Has.Count.EqualTo(1));
+        }
+        Assert.That(store.Display.UiScale, Is.EqualTo(130));
     }
 }

@@ -1,6 +1,6 @@
 # Contribution gate: a PR arrives with a clean harness round
 
-**Status:** agreed 2026-12-02, not started. The first work after Release 1, in place before the
+**Status:** agreed 2026-12-02. The rules were made public on 2026-12-21. The build is planned in [PR_HARNESS_BUILD_PLAN.md](PR_HARNESS_BUILD_PLAN.md). The first work after Release 1, in place before the
 sprints of [SPRINTS_AFTER_R1_PLAN.md](SPRINTS_AFTER_R1_PLAN.md) take PRs.
 
 ## Why
@@ -42,15 +42,16 @@ One workflow, `workflow_dispatch`, run in the repository the branch is in: the a
 public fork runs GitHub Actions free; none of the harness workflows needs a secret, they read only
 the `NIGHTLY_ALWAYS` variable), or upstream for the maintainer's branches.
 
-- **Both sides, one place.** The fix is the branch's code; the base is its merge base with
-  upstream `develop`. Every harness runs on both, on the same kind of runner at the nightly's pace
+- **Both sides, one place.** The base is upstream `develop`'s tip when the round starts;
+  the fix is the branch merged into it, so the round tests what the PR merges into (decided
+  2026-12-21, replacing the branch's merge base). Every harness runs on both, on the same kind of runner at the nightly's pace
   (8 ms a fix, for two cores), so a difference is the branch's and not the machine's.
 - **Every harness, every time.** The path filter the nightly uses for the slow harnesses
   (`nightly-fresh.sh`) is not used: a PR does not get to say what it touches.
 - **New findings confirmed.** Each finding new on the fix side is run again, that job only, twice
   on each side. It counts only when it comes back on the fix and not on the base; a one-off is
   listed as noise, not as the PR's.
-- **Known noise listed, not counted.** A checked-in list (`Tools/harness-runner/noise-codes.txt`)
+- **Known noise listed, not counted.** A checked-in list (`Tools/harness-round/noise-codes.txt`)
   of findings that come and go on develop with nothing changed: `HOST-LOOP-SLOW`,
   `CONTROL-TICK-OVER-10-MS`, `SWEEP-PROBE-NOISY` today. Shown in the report, never failing it.
   The list shrinks by fixing the cause; adding a code to it is a maintainer's change.
@@ -63,7 +64,7 @@ the `NIGHTLY_ALWAYS` variable), or upstream for the maintainer's branches.
 
 ## The package
 
-The PR's last commit adds only the two files, under `HarnessReports/<fix commit>/`:
+The PR's last commit adds only the two files (the round's workflow adds and pushes it when the round is clean, decided 2026-12-21), under `HarnessReports/<fix commit>/`:
 `harness-report.json` and `harness-report.sigstore.json`. The fix commit is that commit's parent:
 the code the round ran on. The reports are kept in the repository when the PR merges, a record of
 what each change was tested with. A PR that changes code after its report needs a new round and a
@@ -80,17 +81,18 @@ reads nothing but the PR itself. It passes only when:
   the one signed;
 - at the parent commit, **the round's tooling is develop's**: `pr-harness.yml`,
   `Tools/harness-runner/`, `Tools/compare-reports.py`, `Tools/combine-job-reports.py`,
-  `Tests/ScenarioShared/` and the noise list are identical to the base's. Otherwise the check
+  `Tests/ScenarioShared/` and the noise list are identical to `develop`'s at the time of the check. Otherwise the check
   fails with "tooling changed: maintainer review": a PR could pass its own round by changing how
   findings are judged, or what its workflow signs;
-- the report's **base is recent**: a `develop` commit of the last 7 days;
+- the round **tested the merge and is recent**: the PR merged into a `develop` commit, signed in
+  the last 2 days;
 - the report has **no confirmed new finding**.
 
 A PR that adds or edits scenario jobs in a harness project (rule 4) passes the check, but the
 check lists the harness files it changed, so the review sees them. A new job has no base side: its
 findings all count as the PR's.
 
-When it fails it says why ("no report", "signature does not hold", "base older than 7 days",
+When it fails it says why ("no report", "signature does not hold", "round older than 2 days",
 "tooling changed", "3 new findings"). The author fixes it; the maintainer is not involved.
 
 ## What the maintainer still does

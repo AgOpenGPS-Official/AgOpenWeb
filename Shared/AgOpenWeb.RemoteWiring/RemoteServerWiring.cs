@@ -85,9 +85,15 @@ public static partial class RemoteServerWiring
                         });
                     }
 
+                    var commandStore = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>();
                     server.CommandHandler = (cmd, arg) =>
                         dispatcher.Post(() =>
                         {
+                            // Whatever a command writes to the store is held to the settings' rules
+                            // (SettingRules, #1098): a value refused is said to the operator, and the
+                            // setting keeps its value. config.set answers for its own (below).
+                            using var sent = AgOpenWeb.Models.Configuration.SettingSource.Command(commandStore, cmd,
+                                refused => vm.ReportFailure(string.Join(". ", refused.Select(r => r.Reason))));
                             // A feature switched off (VT, web cards, AgShare) takes no
                             // commands: its controls are gone, and an old page can't reach it.
                             if (!AgOpenWeb.Models.FeatureSwitches.Allows(cmd, arg, AgOpenWeb.Models.FeatureSwitches.Enabled)) return;
@@ -468,7 +474,9 @@ public static partial class RemoteServerWiring
                                     vm.RemoteImportKmlBoundary(arg);
                                     return;
                                 case "boundary.fromMapPoints": // Phase MT — Draw boundary on map.
+                                case "boundary.obstacleFromMapPoints": // An obstacle drawn (#1082).
                                 {                              // arg = "e,n;e,n;…" (field E/N from s2w).
+                                    bool obstacle = cmd == "boundary.obstacleFromMapPoints";
                                     var bmp = new System.Collections.Generic.List<(double, double)>();
                                     foreach (var pair in arg.Split(';'))
                                     {
@@ -478,8 +486,10 @@ public static partial class RemoteServerWiring
                                             && FiniteNumber(en[1], out var pn))
                                             bmp.Add((pe, pn));
                                     }
-                                    vm.RemoteCreateBoundaryFromMapPoints(bmp);
-                                    CaptureBoundaryImagery(bmp);
+                                    vm.RemoteCreateBoundaryFromMapPoints(bmp, obstacle);
+                                    // The aerial is the field's, for its outer boundary: an
+                                    // obstacle leaves it as it is.
+                                    if (!obstacle) CaptureBoundaryImagery(bmp);
                                     return;
                                 }
                                 case "boundary.captureImagery": // Boundary menu: the aerial for the
@@ -646,12 +656,15 @@ public static partial class RemoteServerWiring
                                     wizardActive = false;
                                     return;
                                 case "wizard.hw": // arg = hardware level 0/1/2
-                                    SetWizardProp(vm.SteerWizardViewModel, "HardwareLevel", arg);
+                                    SetWizardProp(services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+                                        vm.SteerWizardViewModel, "HardwareLevel", arg);
                                     return;
                                 case "wizard.set": // arg = "Property:value" on the current step
                                 {
                                     var wi = arg.IndexOf(':');
-                                    if (wi > 0) SetWizardProp(vm.SteerWizardViewModel, arg[..wi], arg[(wi + 1)..]);
+                                    if (wi > 0 && SetWizardProp(services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>(),
+                                            vm.SteerWizardViewModel, arg[..wi], arg[(wi + 1)..]) is { } wizardRefused)
+                                        vm.ReportFailure(wizardRefused); // the field keeps its value
                                     return;
                                 }
                                 case "wizard.action": // arg = command base name on the current step
@@ -925,6 +938,9 @@ public static partial class RemoteServerWiring
 
                     // Refusals and failures (#109): shown as a short notification on the web.
                     vm.FailureReported += msg => server.ShowToast(msg);
+                    // A file's settings the store refused (a profile, appsettings.json): told once,
+                    // to the first screen when none is connected yet (#1098).
+                    services.GetRequiredService<AgOpenWeb.Services.SettingRefusalReporter>().Tell(server.ShowToastOrHold);
                     vm.NtripNoticeReported += msg => server.ShowToast(msg);
 
                     // AiO board messages (PGN 221), when "AiO Board Msgs" is on (#110).
@@ -1079,6 +1095,18 @@ public static partial class RemoteServerWiring
                         }
                         return list;
                     };
+                    // The control loop's delivered rate against the rate it asks for, and its
+                    // worst gap in the last second: the dev overlay's TICK readout, and the same
+                    // numbers in the bug report dump. A host whose timer cannot keep the 10 ms
+                    // period (Windows at 15.6 ms: ~65 Hz for a requested 100) is why a section
+                    // delay set to 2 s takes ~3 s there.
+                    var controlLoopSvc = services.GetService<AgOpenWeb.Services.Interfaces.ISteerMachineLoopService>();
+                    if (controlLoopSvc is not null)
+                    {
+                        server.ControlLoopProvider = () =>
+                            (controlLoopSvc.MeasuredHz, controlLoopSvc.FrequencyHz, controlLoopSvc.WorstTickMs,
+                             controlLoopSvc.IsStalled);
+                    }
                     server.SystemDataProvider = () =>
                     {
                         var d = gpsSvc.CurrentData;
