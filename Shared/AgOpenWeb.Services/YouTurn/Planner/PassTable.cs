@@ -91,7 +91,7 @@ public sealed class PassTable
         // depend on how they are shared out between threads.
         var (first, last) = maker.Passes();
         var middle = new (Line? Line, Stretch[] Stretches, bool InField)[Math.Max(0, last - first + 1)];
-        Parallel.For(0, middle.Length, i => middle[i] = One(maker, inputs, area, first + i));
+        Parallel.For(0, middle.Length, PlannerThreads.Options, i => middle[i] = One(maker, inputs, area, first + i));
 
         // Then outwards either way while passes still have ground in the field: a field is one piece,
         // so they come without a gap, but a track can lie where no point of the fence is beside its

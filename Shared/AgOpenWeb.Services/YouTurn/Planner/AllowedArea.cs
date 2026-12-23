@@ -136,7 +136,7 @@ public sealed class AllowedArea
         var grid = new short[nx * ny];
         const double reach2 = Reach * Reach;
 
-        Parallel.For(0, ny, iy =>
+        Parallel.For(0, ny, PlannerThreads.Options, iy =>
         {
             double n = n0 + iy * Cell;
             var d2 = new float[nx];
