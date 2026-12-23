@@ -1161,33 +1161,11 @@ public static partial class RemoteServerWiring
                     };
 
                     // Tram lines: the generated geometry lives in ITramLineService (pipeline
-                    // state, not injected into the projector), so project it here. Native draws
-                    // FOUR collections (SetTramLines): the outer + inner boundary tracks, the
-                    // parallel lines, and the boundary-extra passes — gather them all.
-                    var tramSvc = services.GetRequiredService<AgOpenWeb.Services.Interfaces.ITramLineService>();
-                    server.TramLinesProvider = () =>
-                    {
-                        var outLines = new System.Collections.Generic.List<System.Collections.Generic.IReadOnlyList<AgOpenWeb.RemoteServer.Vec2Dto>>();
-                        void Add(System.Collections.Generic.IReadOnlyList<AgOpenWeb.Models.Base.Vec2> line)
-                        {
-                            if (line == null || line.Count < 2) return;
-                            var pl = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.Vec2Dto>(line.Count);
-                            foreach (var p in line) pl.Add(new AgOpenWeb.RemoteServer.Vec2Dto(p.Easting, p.Northing));
-                            outLines.Add(pl);
-                        }
-                        // Display mode (#111): All, Lines only (parallel) or Outer only
-                        // (boundary tracks) — AgOpenGPS tram.displayMode. Off is gated client-side.
-                        var mode = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Tram.DisplayMode;
-                        bool bnd = mode != AgOpenWeb.Models.Configuration.TramDisplayMode.LinesOnly;
-                        bool par = mode != AgOpenWeb.Models.Configuration.TramDisplayMode.OuterOnly;
-                        if (bnd)
-                        {
-                            Add(tramSvc.OuterBoundaryTrack);
-                            Add(tramSvc.InnerBoundaryTrack);
-                            foreach (var line in tramSvc.BoundaryExtraLines) Add(line);
-                        }
-                        if (par) foreach (var line in tramSvc.ParallelTramLines) Add(line);
-                        return outLines;
-                    };
+                    // state, not injected into the projector), so project it here, once per change
+                    // of the lines (TramLinesProjection).
+                    var tramLines = new TramLinesProjection(
+                        services.GetRequiredService<AgOpenWeb.Services.Interfaces.ITramLineService>(),
+                        services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Tram);
+                    server.TramLinesProvider = tramLines.Lines;
     }
 }
