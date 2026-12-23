@@ -287,10 +287,13 @@ public sealed class JobRun : IAsyncDisposable
     /// <summary>AgOpenWeb's "no room on the next pass at this end": the field goes on, but no turn
     /// can land on the next pass here; the operator drives this pass to its end and takes over.
     /// Said with the reason since 2026-11-16 ("No U-turn onto the next pass: ..."), before that as
-    /// "End of field reached - no room on the next pass at this end" (an older build, the update harness).</summary>
+    /// "End of field reached - no room on the next pass at this end" (an older build, the update harness).
+    /// Not when it goes on "The turn goes to a pass further on." (#1084): that turn is made, and the operator
+    /// drives on to it.</summary>
     public static bool IsNoRoom(string text) =>
-        text.Contains("No U-turn onto the next pass", StringComparison.Ordinal)
-        || text.Contains("no room on the next pass at this end", StringComparison.Ordinal);
+        (text.Contains("No U-turn onto the next pass", StringComparison.Ordinal)
+         || text.Contains("no room on the next pass at this end", StringComparison.Ordinal))
+        && !text.Contains("The turn goes to a pass further on", StringComparison.Ordinal);
 
     public static bool IsTurnWarning(string text) =>
         text.Contains("U-turn missed", StringComparison.Ordinal) || text.Contains("No U-turn can be made", StringComparison.Ordinal);
