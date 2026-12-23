@@ -336,12 +336,13 @@ public partial class MainViewModel
 
     // ── Contours ──────────────────────────────────────────────────────────────────────────────────
 
-    private Task OpenContours(FieldOpening o)
+    private async Task OpenContours(FieldOpening o)
     {
-        var fieldPath = o.FieldPath;
-        // Contour strips (#110)
-        LoadContoursFromField(fieldPath);
-        return Task.CompletedTask;
+        // Contour strips (#110), read off the host loop: a 5.9 MB file held it for over a second on a
+        // CM4 (#1159). Strips read for a field closed or replaced meanwhile are dropped.
+        int session = _fieldSession;
+        var strips = await Task.Run(() => ReadContours(o.FieldPath));
+        if (session == _fieldSession) _gpsPipelineService.LoadContours(strips);
     }
 
     private void CloseContours()
@@ -350,7 +351,7 @@ public partial class MainViewModel
         // (AgOpenGPS FileSaveContour, ResetContour, isContourBtnOn = false).
         SaveContoursToField();
         ExportFieldIsoXml(); // AgOpenGPS ExportFieldAs_ISOXMLv4 on close (#110)
-        LoadContoursFromField(null);
+        _gpsPipelineService.LoadContours(new List<List<Vec3>>());
         IsContourModeOn = false;
     }
 

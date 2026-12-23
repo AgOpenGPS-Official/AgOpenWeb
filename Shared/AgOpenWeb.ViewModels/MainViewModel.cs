@@ -2179,16 +2179,11 @@ public partial class MainViewModel : ObservableObject
         StatusMessage = $"Active track: {track.Name}";
     }
 
-    /// <summary>Replace the contour strips with the field's (none when null) (#110).</summary>
-    private void LoadContoursFromField(string? fieldPath)
+    /// <summary>The field's contour strips (#110), none when the file does not read. Any thread.</summary>
+    private List<List<Vec3>> ReadContours(string fieldPath)
     {
-        var strips = new List<List<Vec3>>();
-        if (!string.IsNullOrEmpty(fieldPath))
-        {
-            try { strips = Services.GeoJson.GeoJsonFieldService.LoadContours(fieldPath); }
-            catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to load contours"); }
-        }
-        _gpsPipelineService.LoadContours(strips);
+        try { return Services.GeoJson.GeoJsonFieldService.LoadContours(fieldPath); }
+        catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to load contours"); return new(); }
     }
 
     /// <summary>Append contour strips finished since the last save to the field's contours (#110).</summary>
