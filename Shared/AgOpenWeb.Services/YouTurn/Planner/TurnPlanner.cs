@@ -48,9 +48,10 @@ public sealed class TurnPlanner : ITurnPlanner
     /// <summary>How far apart along a stretch its place in the work area is looked for, metres.</summary>
     public const double WorkedPartSpacing = 5.0;
 
-    /// <summary>How far in from the edges of a pass's width the work area is looked for, metres: a pass whose edge
-    /// only touches the headland line has no ground of its own in the work area.</summary>
-    private const double NoWorkEdgeMargin = 0.25;
+    /// <summary>How far in from the edges of a pass's width the work area is looked for, metres: a pass with only a
+    /// sliver of the work area along its edge (J1, Olival: 0.5 m deep beside the pass next to it, which the
+    /// implement on that pass covers) has no ground of its own to work.</summary>
+    private const double NoWorkEdgeMargin = 1.0;
 
     // The part of every stretch inside the work area, found as the planner is made (off the GPS cycle: the
     // headland's edges are walked for each point): from each end inwards to the first point inside. A stretch with
