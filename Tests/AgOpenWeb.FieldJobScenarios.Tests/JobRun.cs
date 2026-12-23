@@ -264,6 +264,10 @@ public sealed class JobRun : IAsyncDisposable
     /// <summary>AgOpenWeb's warning to take over "at the end of the field" (when it was said, its text,
     /// the pass): the operator drives the pass to its end first and takes over there.</summary>
     private (double At, string Text, int Pass)? _takeOverAtEnd;
+    // The implement has been in the cultivated area since that warning: the pass is being driven, so
+    // its end is where the implement leaves it. The warning can come as the turn onto the pass ends,
+    // the implement still swinging round in the headland with nothing ahead of it (field job J11).
+    private bool _workSinceTakeOverWarning;
     // After "no room on the next pass" (IsNoRoom): the implement left the cultivated area, then
     // came back into it on the same pass (a headland gap the pass crosses; field job J10).
     private bool _noRoomLeftWork, _noRoomCrossedGap;
@@ -781,7 +785,7 @@ public sealed class JobRun : IAsyncDisposable
                         else
                             EarlyEnds.Add(F($"\"{nr.Text}\" at {nr.At:0} s on pass {nr.Pass}, then U-turn {TurnsStarted + 1} at {Seconds:0} s"));
                         _takeOverAtEnd = null;
-                        _noRoomLeftWork = _noRoomCrossedGap = false;
+                        _noRoomLeftWork = _noRoomCrossedGap = _workSinceTakeOverWarning = false;
                     }
                     turn = new TurnRecord { Index = ++TurnsStarted, PassBefore = lastPassSeen, StartSeconds = Seconds, Left = yt!.IsTurnLeft, HeadingAtStart = Truth.Heading, UAtStart = U((Truth.E, Truth.N)), TangentAtStart = Frame.TangentHeading((Truth.E, Truth.N)), TruthPassBefore = TruthPass() };
                     saidAtTurnStart = Math.Max(0, Said.Count - 6);
@@ -1017,8 +1021,11 @@ public sealed class JobRun : IAsyncDisposable
             }
             // The end of the field the warning asked for: the implement out of the cultivated area
             // with none of it ahead (as the end of the job is judged), or the tractor itself at the
-            // boundary, whichever comes first.
-            if (_takeOverAtEnd is { } w && TookOverAt < 0 && ((!inWork && !WorkAhead(tc, 40)) || OutsideBoundaryM().Pivot > 0.5))
+            // boundary, whichever comes first. The implement out of the cultivated area counts once it
+            // has been on the pass since the warning (or 15 s after it, a pass with no work on it).
+            if (_takeOverAtEnd != null && inWork) _workSinceTakeOverWarning = true;
+            if (_takeOverAtEnd is { } w && TookOverAt < 0
+                && ((!inWork && !WorkAhead(tc, 40) && (_workSinceTakeOverWarning || Seconds - w.At > 15)) || OutsideBoundaryM().Pivot > 0.5))
                 TakeOver(w.Text, w.At, w.Pass, atEnd: true);
             if (FieldDone)
             {
