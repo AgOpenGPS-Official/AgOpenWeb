@@ -46,6 +46,17 @@ namespace AgOpenWeb.Services.Gps;
 /// raises <see cref="IsDualHeadingOffTravel"/>, and AutoSteer won't steer with it: guidance
 /// would steer for a tractor driving across its line. A 180° error reads as reversing.
 ///
+/// The dual heading lost with Dual GPS on (trees over one antenna, the second antenna's cable, a
+/// receiver that drops its heading solution): a fix without it that comes within
+/// <see cref="DualKeptGapSeconds"/> of one that had it goes on, on the Fix path, from the heading and
+/// the reverse state the antennas last gave, with the IMU's offset set on that heading. Started from
+/// nothing there, the first move after it was taken as forwards, so a vehicle backing just then faced
+/// the wrong way round, and with an IMU the heading until that first move was the IMU's own, from its
+/// own zero. Not after the fixes stopped for longer, nor from another position source
+/// (<see cref="AnotherSource"/>): started from nothing, as before (#157). And the dual heading
+/// standing in for the IMU (<see cref="ConnectionConfig.AutoDualFix"/>) is the first heading itself,
+/// never the first move's, and is not read with an offset learned for the IMU while it was missing.
+///
 /// Not ported: the forward/reverse steer-angle heading compensation. AgOpenGPS
 /// also corrects the fix for antenna offset and roll before taking the fix-to-fix
 /// heading; AgOpenWeb applies that transform after this stage, on the raw fixes.
@@ -83,6 +94,22 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
     private bool _isReverseWithImu;
     private bool _hasReverseFix;
     private double _reverseFixE, _reverseFixN;
+
+    // The dual heading lost with Dual GPS on.
+    private bool _lastFixDual;       // the last fix carried the dual-antenna heading, with Dual GPS on
+    private bool _hasFixStamp;       // a fix was fused before
+    private long _fixStamp;          // ... then, on the monotonic clock
+    private bool _anotherSource;     // the next fix comes from another position source than the last
+    private bool _imuOffsetOwed;     // the dual heading was kept at a fix with no IMU heading to set on it
+    private bool _offsetIsDuals;     // the IMU offset is the one of the dual heading standing in for it
+
+    /// <summary>A fix with no dual-antenna heading that comes within this long of one that had it goes
+    /// on from the heading the antennas last gave, s (the monotonic clock). After a longer silence (the
+    /// module off and on, the key off) the vehicle may have been moved: the heading is learned again.</summary>
+    public const double DualKeptGapSeconds = 2.0;
+
+    /// <inheritdoc/>
+    public void AnotherSource() => _anotherSource = true;
 
     /// <summary>Travel over which the dual heading is held against the direction moved, m.</summary>
     public const double DualCheckDistance = 2.0;
@@ -176,18 +203,41 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
         var con = Connections;
         double speedKmh = Math.Abs(speedMs) * 3.6;
 
+        // Did the fix before this one carry the dual heading, from this position source, a moment
+        // ago? That is what a fix without the dual heading goes on from.
+        var clock = Clock.Current;
+        long stamp = clock.GetTimestamp();
+        double since = _hasFixStamp ? clock.ElapsedSeconds(_fixStamp, stamp) : double.NaN;
+        bool dualJustBefore = _lastFixDual && !_anotherSource && since >= 0 && since <= DualKeptGapSeconds;
+        _fixStamp = stamp; _hasFixStamp = true;
+        _anotherSource = false;
+        _lastFixDual = con.IsDualGps && hasDualHeading;
+
+        // The IMU heading this fix, if any (radians).
+        double? imu = imuValid ? ToRad(imuHeading) : null;
+
         // Dual GPS on, but this fix has no antenna heading ($PANDA: the heading field
         // is the IMU's). Don't treat it as one: fall through to Fix, as with Dual off.
         bool wasMissing = IsDualHeadingMissing;
         IsDualHeadingMissing = con.IsDualGps && !hasDualHeading;
+        if (!IsDualHeadingMissing) _imuOffsetOwed = false;
         if (IsDualHeadingMissing && !wasMissing)
         {
-            // The dual path marked the heading as started without learning the IMU
-            // offset; restart Fix so the offset snaps onto the first fix-to-fix heading.
-            // Otherwise the raw IMU heading meets the travel heading and reads as reverse.
-            _hasReverseFix = false;
-            _isFirstHeadingSet = false;
-            Reset();
+            if (dualJustBefore && _hasHeading && _isFirstHeadingSet)
+            {
+                // The antennas said where the vehicle faces a moment ago: Fix goes on from there.
+                KeepDualHeading(imu);
+            }
+            else
+            {
+                // No dual heading to go on from (#157): restart Fix, so the IMU offset snaps onto
+                // the first fix-to-fix heading. Otherwise the raw IMU heading meets the travel
+                // heading and reads as reverse.
+                _hasReverseFix = false;
+                _isFirstHeadingSet = false;
+                _imuOffsetOwed = false;
+                Reset();
+            }
         }
 
         // Reset Direction (the operator tapped the vehicle): start over as if no heading
@@ -200,22 +250,34 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
                 _isFirstHeadingSet = false;
                 IsReverse = _isReverseWithImu = IsChangingDirection = false;
                 _filteredDelta = 0;
+                _imuOffsetOwed = false;
                 Reset();
             }
         }
 
-        // The IMU heading this fix, if any (radians).
-        double? imu = imuValid ? ToRad(imuHeading) : null;
+        // The dual heading was kept at a fix with no IMU heading, and here is the first one: its
+        // offset is set on the heading held since, as it would have been at that fix.
+        if (_imuOffsetOwed && imu is double owed)
+        {
+            _imuGpsOffset = Wrap(AngleDelta(owed, _fixHeading));
+            _isReverseWithImu = IsReverse;
+            _imuOffsetOwed = false;
+        }
+
         ImuCorrectedDeg = imu is double ir ? Wrap(ir + _imuGpsOffset) * 180.0 / Math.PI : double.NaN;
 
         bool useFix = true;
+        bool standsIn = false;            // the dual heading stands in for the IMU this fix
         if (!(con.IsDualGps && hasDualHeading)) ClearDualCheck();
         if (con.IsDualGps && hasDualHeading)
         {
             double dual = Wrap(ToRad(gpsHeading + con.DualHeadingOffset));
             CheckDualAgainstTravel(dual, easting, northing, speedKmh, con.DualHeadingOffset);
             if (con.AutoDualFix && speedKmh > con.DualSwitchSpeed)
+            {
                 imu = dual;                       // dual stands in for the IMU
+                standsIn = true;
+            }
             else
                 useFix = false;
 
@@ -236,6 +298,22 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
 
         // ── Fix ──────────────────────────────────────────────────────────
         _lastWasDual = false;
+        if (standsIn)
+        {
+            // The dual heading standing in for the IMU is where the vehicle faces: it is not read
+            // with an offset learned for the IMU itself while the dual heading was missing (the
+            // IMU's zero is its own, so the heading was that far out and forwards could read as
+            // reverse).
+            if (!_offsetIsDuals)
+            {
+                _imuGpsOffset = 0;
+                _offsetIsDuals = true;
+            }
+        }
+        else
+        {
+            _offsetIsDuals = false;
+        }
 
         // A position jump: the receiver changed its solution (another base, a re-fix) and the
         // reported position moved sideways while the tractor drove on. A heading taken across
@@ -254,6 +332,14 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
             Reset();
             PushStep(easting, northing);
             return ByPass(gpsHeading, imu);
+        }
+        if (standsIn && !_isFirstHeadingSet && imu is double facing)
+        {
+            // No first heading yet (started with the vehicle already above the switch speed, Reset
+            // Direction) and the antennas say where it faces: that is the first heading. The first
+            // move taken as forwards locked the offset half a turn out when the vehicle was backing.
+            StartFrom(facing, easting, northing, imu);
+            return Output(_fixHeading);
         }
         if (!_isFirstHeadingSet)
         {
@@ -472,6 +558,40 @@ public class GpsHeadingFusionService : IGpsHeadingFusionService
         }
         _isFirstHeadingSet = _hasHeading = true;
         return true;
+    }
+
+    // The dual heading has just stopped coming with Dual GPS on: the Fix path goes on from the
+    // heading and the reverse state the antennas last gave, instead of starting from nothing. The
+    // IMU's offset is set on that heading (the dual path never learned it: the IMU's zero is its
+    // own), or owed until the IMU's heading comes; without an IMU the filter that tells reverse
+    // starts in the state the antennas read. The stored fixes start again here, so no heading is
+    // taken across the fix the dual heading was lost at: where the receiver lost its position with
+    // it, that fix is nowhere.
+    private void KeepDualHeading(double? imu)
+    {
+        _gpsHeading = _fixHeading;
+        _filteredDelta = IsReverse ? Math.PI : 0;
+        _isReverseWithImu = IsReverse;
+        IsChangingDirection = false;
+        _offsetIsDuals = false;
+        _imuOffsetOwed = imu is null;
+        if (imu is double imuRad) _imuGpsOffset = Wrap(AngleDelta(imuRad, _fixHeading));
+        Reset();
+    }
+
+    // A first heading that is given, not learned from a first move: the IMU's offset is snapped
+    // onto it, the step history starts here, and the vehicle is taken as going forwards until a
+    // fix-to-fix heading says otherwise.
+    private void StartFrom(double headingRad, double easting, double northing, double? imu)
+    {
+        _gpsHeading = _fixHeading = Wrap(headingRad);
+        if (imu is double imuRad) _imuGpsOffset = Wrap(AngleDelta(imuRad, _fixHeading));
+        _filteredDelta = 0;
+        IsReverse = _isReverseWithImu = IsChangingDirection = false;
+        Reset();
+        PushStep(easting, northing);
+        _isFirstHeadingSet = _hasHeading = true;
+        _imuOffsetOwed = false;
     }
 
     // No new fix-to-fix heading this time. With an IMU, heading follows it (plus the
