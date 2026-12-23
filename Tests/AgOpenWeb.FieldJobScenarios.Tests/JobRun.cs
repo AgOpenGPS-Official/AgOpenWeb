@@ -554,6 +554,8 @@ public sealed class JobRun : IAsyncDisposable
     {
         // Before the app's recorder (3000 fixes) has gone round.
         if (++_fixesSent % 2000 == 0) Ev?.PullGpsLog();
+        // The planner's time moves with the job's (PlannerClock).
+        Rig.PlannerNextFix();
         var (ae, an) = Truth.Antenna;
         var w = Wgs(ae, an);
         var sys = Spec.Sys;
@@ -720,7 +722,8 @@ public sealed class JobRun : IAsyncDisposable
             Truth.Advance(FixSeconds, cmd);
             Module.TickNow(); Module.TickNow();   // the module's 50 ms loop, twice per 100 ms fix
             _pivotHistory[Fix % _pivotHistory.Length] = (Truth.E, Truth.N);
-            if (GpsOn) SendFix();
+            // With no fix the planner's worker goes on all the same (SendFix steps it otherwise).
+            if (GpsOn) SendFix(); else Rig.PlannerNextFix();
             bool onlineBefore = Module.IsOnline;
             int before239 = Module.Count(239);
             for (int t = 0; t < 10; t++) { SimTime?.AdvanceMs(10); Rig.TickLoop(1); SweepMapping(); }   // the 100 Hz section/steer loop, in simulated time
