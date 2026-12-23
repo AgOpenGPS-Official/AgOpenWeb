@@ -70,8 +70,11 @@ public sealed record JobSpec(
     /// <summary>U-turns switched on (AgOpenWeb refuses them on a closed track).</summary>
     public bool UTurns { get; init; } = true;
     /// <summary>AgOpenWeb's clock runs on the job's simulated time (<see cref="SimClock"/>), as
-    /// it must where AgOpenWeb times guidance itself (contour rebuilds its line every 2 s).</summary>
-    public bool SimulatedClock { get; init; }
+    /// it must where AgOpenWeb times guidance itself (contour rebuilds its line every 2 s), and
+    /// wherever the U-turn planner is on the job's clock (<see cref="PlannerClock"/>, the default):
+    /// a search runs inside a fix there, and a deep one holds the harness for seconds of wall time,
+    /// which the app's GPS watchdog on the wall clock took for the GPS lost (#1077).</summary>
+    public bool SimulatedClock { get; init; } = PlannerClock.Simulated;
     /// <summary>On an AB line too: the implement measured against the pass it should be on
     /// (<c>OFF-ITS-PASS</c>), from when it first reaches it, or 30 s after a turn at the latest.</summary>
     public bool PassCheck { get; init; }
