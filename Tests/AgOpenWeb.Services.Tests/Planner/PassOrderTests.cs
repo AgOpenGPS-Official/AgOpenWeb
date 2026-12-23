@@ -228,4 +228,20 @@ public class PassOrderTests
         Assert.That(next.Candidates, Is.Empty);
         Assert.That(next.End, Is.EqualTo(OrderEnd.FieldDone));
     }
+
+    [Test]
+    public void A_pass_with_nothing_of_it_in_the_work_area_is_not_ground_left([Values(TurnOrder.Normal, TurnOrder.Alternate, TurnOrder.Snake)] TurnOrder order)
+    {
+        // #1145, job J1: at the last pass the planner offered the passes along the side fence, every metre of them in
+        // the headland, searched for a turn onto them across the field until its time ran out, and told the operator
+        // "No turn was found in the time allowed" with the field done. A headland 30 m wide: passes -3 to 1 (5 to
+        // 29 m east) and 42 to 45 (275 to 293 m) have nothing in the work area; passes 2 to 41 are the field's.
+        var planner = Box(workArea: Ring((30, 30), (270, 30), (270, 270), (30, 270)));
+        var got = Order(planner, 2, new TurnMode(order), +1);
+        Assert.That(got.Passes.OrderBy(k => k), Is.EqualTo(Enumerable.Range(2, 40)), "every pass of the work area once, none in the headland");
+        Assert.That(got.End, Is.EqualTo(OrderEnd.FieldDone));
+
+        // Without a work area every pass is ground.
+        Assert.That(Order(Box(), 2, new TurnMode(order), +1).Passes, Has.Count.EqualTo(49));
+    }
 }

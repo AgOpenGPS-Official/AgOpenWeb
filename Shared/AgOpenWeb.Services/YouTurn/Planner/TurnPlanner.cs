@@ -40,18 +40,20 @@ public sealed class TurnPlanner : ITurnPlanner
         _table = PassTable.Build(inputs, area);
         _search = new TurnSearch(_table);
         _rig = new RigFit(inputs, area);
-        _order = new PassOrder(_table);
-        _workedParts = WorkedParts();
+        var noWork = new HashSet<StretchId>();
+        _workedParts = WorkedParts(noWork);
+        _order = new PassOrder(_table, noWork);
     }
 
     /// <summary>How far apart along a stretch its place in the work area is looked for, metres.</summary>
     public const double WorkedPartSpacing = 5.0;
 
     // The part of every stretch inside the work area, found as the planner is made (off the GPS cycle: the
-    // headland's edges are walked for each point): from each end inwards to the first point inside.
+    // headland's edges are walked for each point): from each end inwards to the first point inside. A stretch with
+    // no point inside goes in noWork: it lies in the headland, and is not ground to work (#1145).
     private readonly Dictionary<StretchId, (double From, double To)>? _workedParts;
 
-    private Dictionary<StretchId, (double From, double To)>? WorkedParts()
+    private Dictionary<StretchId, (double From, double To)>? WorkedParts(HashSet<StretchId> noWork)
     {
         if (Inputs.Field.WorkArea is not { Count: >= 3 } area || PassRange is not { } range) return null;
         var parts = new Dictionary<StretchId, (double From, double To)>();
@@ -73,6 +75,7 @@ public sealed class TurnPlanner : ITurnPlanner
                 while (i <= j && !Inside(s.From + i * step)) i++;
                 while (j > i && !Inside(s.From + j * step)) j--;
                 parts[s.Id] = i > j ? (s.From, s.To) : (s.From + i * step, s.From + j * step);
+                if (i > j) noWork.Add(s.Id);
             }
         return parts;
     }

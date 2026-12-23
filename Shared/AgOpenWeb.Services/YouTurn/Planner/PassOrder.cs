@@ -37,7 +37,8 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// is not offered: the turn would be longer than the ground it opens. A stretch with the landing
 /// room at neither end (a pocket between two obstacles) has no turn onto it: rounding an obstacle
 /// it is passed over for the stretch beyond, and such stretches come last in the answer, after
-/// every pass that can be landed on, for their reason.</para>
+/// every pass that can be landed on, for their reason. A stretch with nothing of it in the work
+/// area is in the headland and is never offered (#1145).</para>
 /// <para><b>Thread.</b> Nothing changes once made; the answers are lookups over the table.</para>
 /// </summary>
 internal sealed class PassOrder
@@ -47,11 +48,16 @@ internal sealed class PassOrder
 
     private readonly PassTable _table;
     private readonly PlannerInputs _in;
+    private readonly IReadOnlySet<StretchId> _noWork;
 
-    public PassOrder(PassTable table)
+    /// <param name="noWork">The stretches with nothing of them in the work area: in the headland, worked by the
+    /// passes round the field, not by these. Never offered, so they are not ground left (#1145: at the end of a
+    /// field the passes along the side fence were searched across the field until the time ran out).</param>
+    public PassOrder(PassTable table, IReadOnlySet<StretchId>? noWork = null)
     {
         _table = table;
         _in = table.Inputs;
+        _noWork = noWork ?? new HashSet<StretchId>();
     }
 
     /// <summary>How many passes on from one to the next in a mode: the rows skipped and one; the
@@ -73,10 +79,11 @@ internal sealed class PassOrder
     }
 
     /// <summary>Whether a stretch is worked: itself, or (with a tool to one side, where a pass has stretches
-    /// for one way only) the stretches of the other way that lie over more than half of it.</summary>
+    /// for one way only) the stretches of the other way that lie over more than half of it. A stretch with nothing in
+    /// the work area counts as worked: there is nothing on it to work.</summary>
     private bool IsWorked(Stretch st, IReadOnlySet<StretchId> worked)
     {
-        if (worked.Contains(st.Id)) return true;
+        if (worked.Contains(st.Id) || _noWork.Contains(st.Id)) return true;
         double covered = 0;
         foreach (var other in _table.Stretches(st.Id.Pass))
             if ((other.Only != null || st.Only != null) && other.Id != st.Id && worked.Contains(other.Id))
