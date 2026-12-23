@@ -256,27 +256,29 @@ internal sealed class UTurnStep
     }
 
     /// <summary>
-    /// The U-turn switch, this fix: switched off, a turn in progress is dropped. True when one was.
+    /// The U-turn switch, this fix: switched off, a turn planned ahead is dropped, the one being driven left to finish (#1147). True when one was dropped.
     /// </summary>
     public bool OnYouTurnSwitch(bool youTurnEnabled)
     {
         bool cleared = false;
-        // Switching the YouTurn toggle OFF drops any turn in progress so a stale
-        // arc doesn't linger on the map (the auto tick that would otherwise
-        // advance or reset it is gated on youTurnEnabled). Only on the on→off
-        // edge, like AgOpenGPS btnAutoYouTurn (ResetYouTurn when switched off):
-        // manual turns stay available with the toggle off while autosteer is
-        // engaged (AgOpenGPS draws/accepts them on isBtnAutoSteerOn ||
-        // isYouTurnBtnOn), and a manual turn started then completes through
-        // TickExecutingTurn above. Clearing every cycle while off used to kill
-        // manual turns the moment they were created.
+        // Switching automatic U-turns off stops the planning of further turns. A turn planned
+        // ahead is dropped, so it does not linger on the map. The turn being driven is left
+        // alone: it finishes and lands on its pass, as a manual turn does with the switch off
+        // (PlannedDrive.Tick, TickExecutingTurn above), and AutoSteer stays on. Dropped, the
+        // line went back to the pass the turn left and AutoSteer steered the tractor to it
+        // across the headland, 125 m with a turn 19 passes over (#1147). Many operators drive
+        // with the switch off and turn with the buttons: it is a mode, not a stop; a turn is
+        // stopped with AutoSteer off or the wheel. AgOpenGPS (btnAutoYouTurn, ResetYouTurn)
+        // drops the turn too, and steers onto the next pass: a short move with its turns one
+        // pass over. Only on the on→off edge: clearing every cycle while off killed manual
+        // turns the moment they were made.
         if (!youTurnEnabled && _youTurnWasEnabled)
         {
             _youTurnStateMachine.OnYouTurnSwitchedOff();
             _drive?.SwitchedOff();
         }
-        if (!youTurnEnabled && _youTurnWasEnabled
-            && (_youTurn.IsTriggered || _youTurn.IsExecuting || _youTurn.TurnPath != null))
+        if (!youTurnEnabled && _youTurnWasEnabled && !_youTurn.IsExecuting
+            && (_youTurn.IsTriggered || _youTurn.TurnPath != null))
         {
             Clear();
             cleared = true;
