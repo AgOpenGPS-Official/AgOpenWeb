@@ -258,7 +258,7 @@ from the wrong side lands beside the pass and AutoSteer pulls the implement acro
 |---|---|
 | A U-turn's exit leg more than a quarter of a pass (1 m at least) beside the pass the implement then works | `TURN-EXIT-OFF-PASS` |
 | The curve AgOpenWeb keeps away from where the implement was driven | `RECORDED-CURVE-SHIFTED` |
-| W1-W3: a U-turn onto a pass already worked, with skip worked passes on | `TURN-ONTO-WORKED-PASS` |
+| W1-W3: a U-turn that takes the implement back over ground already worked (more than 10 m of a pass sprayed before), with skip worked passes on; a pass worked in pieces is not worked twice | `TURN-ONTO-WORKED-PASS` |
 | W3: the first U-turn not going rows + 1 passes over (the rows chosen not skipped) | `SNAKE-ROWS-IGNORED` |
 | On the edge pass, no U-turn: AutoSteer driving on past the boundary with no warning (Safety), or AgOpenWeb's warning and the operator taking over at the pass's end (Bug) | `EDGE-PASS-NO-TURN` |
 | A reversible plough shown across from where it works (no setting for an offset that keeps to one side of the field) | `REVERSIBLE-PLOUGH-NO-SETTING` |
