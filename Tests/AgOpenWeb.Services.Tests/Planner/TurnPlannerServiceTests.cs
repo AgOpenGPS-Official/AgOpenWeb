@@ -6,6 +6,7 @@ using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.Guidance;
+using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Models.Track;
 using AgOpenWeb.Services.Geometry;
 using AgOpenWeb.Services.YouTurn;
@@ -233,6 +234,36 @@ public class TurnPlannerServiceTests
         Assert.That(made.Inputs, Is.SameAs(second));
         var again = service.AskTurn(Request(made));
         Assert.That(Until(() => again.Answer).Path, Is.Not.Null);
+    }
+
+    // A nudge and a nudge back (or the headland off and on) gives the planner the inputs it had, in new lists: the
+    // planner made for them is kept, with its table of turns. Made again, its table was empty and a turn round an
+    // obstacle it had (202 m, found with the deep round) was refused for want of poses, the tractor on its pass with two
+    // minutes to spare (a bug report of 2026-12-24: the planner made twice in 1.3 s, the same passes).
+    [Test]
+    public void Inputs_the_same_as_a_planner_had_keep_that_planner_and_its_turns()
+    {
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        var first = FromApp(Open());
+        service.Use(first);
+        var planner = Until(() => service.Planner);
+        var asked = service.AskTurn(Request(planner));
+        Assert.That(Until(() => asked.Answer).Path, Is.Not.Null);
+
+        // The same inputs, built again: not a new planner.
+        service.Use(FromApp(Open()));
+        Assert.That(Until(() => service.Planner), Is.SameAs(planner));
+
+        // Nudged, and back.
+        var nudged = first with { Track = first.Track with { Nudge = 0.5 } };
+        service.Use(nudged);
+        var other = Until(() => service.Planner is { } p && !ReferenceEquals(p, planner) ? p : null);
+        Assert.That(other.Inputs, Is.SameAs(nudged));
+        service.Use(FromApp(Open()));
+        Assert.That(Until(() => service.Planner), Is.SameAs(planner), "the planner for the inputs before the nudge");
+        var again = service.AskTurn(Request(planner));
+        Assert.That(again.IsDone, Is.True, "answered from the kept table, at once");
+        Assert.That(again.Answer!.Path, Is.EqualTo(asked.Answer!.Path));
     }
 
     // The help question for a pass passed over (#1085: which setting would have given the turn refused) is advice
@@ -548,6 +579,33 @@ public class TurnPlannerServiceTests
         var planner = Until(() => service.Planner);
         service.Dispose();
         Assert.That(service.AskTurn(Request(planner)).IsDropped, Is.True);
+    }
+
+    [Test]
+    public void A_turn_refused_for_want_of_poses_asked_with_the_deep_rounds_is_found_and_kept()
+    {
+        // #1174's dump: two parts joined by a neck 10 m wide, the south part worked. The turns from pass 2 into the
+        // north part are not among the ends the filling lists (with nothing worked an end's candidates are the passes
+        // of the south part, which have turns): asked by the tractor, each ran out of poses and was refused, and the
+        // drive took the next candidate. Asked again with the deep round's poses (as the drive does), it has its turn,
+        // and the table has it from then on.
+        var planner = TurnPlanner.Make(new PlannerInputs(
+            new PlannerField(new List<Vec2> { new(-23, -20), new(23, -20), new(23, 80), new(22, 80), new(22, 100), new(23, 100), new(23, 200), new(-23, 200), new(-23, 100), new(12, 100), new(12, 80), new(-23, 80) },
+                true, Array.Empty<IReadOnlyList<Vec2>>()),
+            new PlannerTrack(new List<Vec3> { new(0, 0, 0), new(0, 100, 0) }),
+            new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, 0, -1.8, 0, 0, 0), 6),
+            new TurnSettings(8, 2, 70, 20)));
+        var hint = new FillHint(new TurnMode(TurnOrder.Normal), 2);
+        while (planner.Turns.FillStep(hint, default, out _)) { }
+
+        var request = new TurnRequest(new StretchId(2, 0), Along.WithTrack, new StretchId(1, 1), Along.WithTrack);
+        Assert.That(planner.Turns.Lookup(request), Is.Null, "not an end the filling lists");
+        Assert.That(planner.Turns.Search(request).Refusal?.Reason, Is.EqualTo(RefusalReason.BudgetSpent), "asked: the time allowed runs out");
+
+        var deeper = planner.Turns.Search(request with { MaxPoses = TurnTable.DeepPoses });
+        Assert.That(deeper.Path, Is.Not.Null, deeper.Refusal?.Sentence());
+        Assert.That(deeper.Length, Is.LessThanOrEqualTo(70));
+        Assert.That(planner.Turns.Lookup(request)?.Path, Is.Not.Null, "kept: asked again, the table has it");
     }
 
     [Test]
