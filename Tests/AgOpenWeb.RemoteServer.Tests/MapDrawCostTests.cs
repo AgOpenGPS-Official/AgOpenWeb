@@ -297,6 +297,7 @@ public class MapDrawCostTests
             const held = [];
             function drawCoverageSharpSk() { return true; }
             function drawImageWorldSk() {}
+            function clipOutsideCoverageEdges() {}
             const CK = { Color: () => 0, XYWHRect: (x, y, w, h) => [x, y, w, h] };
             const snapshot = () => { snapshots++; made++; return { delete() { snapshots--; } }; };
             const target = { drawRect() { held.push(snapshots); } };
@@ -304,7 +305,7 @@ public class MapDrawCostTests
               covPaint: { setColor() {} }, surface: { getCanvas: () => target, flush() {}, makeImageSnapshot: snapshot },
               pending: [{ cells: new Int32Array([1, 1, 0xff28a03c | 0, 2, 1, 0xff28a03c | 0]), stride: 3, t: 0 }] };
             cov.skImg = snapshot(); // the frame before's
-            const draw = () => drawCoverageSk({});
+            const draw = () => drawCoverageSk({ getSaveCount: () => 1, restoreToCount() {} });
             const out = v => process.stdout.write(String(v));
 
             """ + draw.Value + "\n" + body);

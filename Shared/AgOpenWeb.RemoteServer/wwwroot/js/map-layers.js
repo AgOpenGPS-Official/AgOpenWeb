@@ -293,12 +293,105 @@ function drawCoverageSk(canvas) {
   const cs = cov.cellSize;
   const minE = cov.originE, minN = cov.originN;
   const maxE = cov.originE + cov.width * cs, maxN = cov.originN + cov.height * cs;
-  if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;
-  // A screen that draws on the CPU, or no shader: bilinear (Linear), mip-free: smooths the
-  // cell-grid stair-step at the worked-area edge without the per-update mip-regen cost. The
-  // surface is cleared to premultiplied TRANSPARENT, so the boundary fades cleanly to
-  // transparent (no dark fringe).
-  drawImageWorldSk(canvas, cov.skImg, minE, minN, maxE, maxN, CK.FilterMode.Linear, CK.MipmapMode.None);
+  const saves = canvas.getSaveCount();
+  try {
+    clipOutsideCoverageEdges(canvas);
+    if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;
+    // A screen that draws on the CPU, or no shader: bilinear (Linear), mip-free: smooths the
+    // cell-grid stair-step at the worked-area edge without the per-update mip-regen cost. The
+    // surface is cleared to premultiplied TRANSPARENT, so the boundary fades cleanly to
+    // transparent (no dark fringe).
+    drawImageWorldSk(canvas, cov.skImg, minE, minN, maxE, maxN, CK.FilterMode.Linear, CK.MipmapMode.None);
+  } finally {
+    canvas.restoreToCount(saves); // the clip goes with it
+  }
+}
+
+// ---- The painted cells cut off past a live pass's edge (#1162) ----
+// A cell the implement painted in part holds that share, and the sharp cut (or the bilinear fade) puts
+// the painted area's edge where that share, smoothed between cell centres, is a half. Along a pass at an
+// angle to the cells that wanders up to most of a cell past the swept edge: a bump every metre or two
+// beside the implement, which the edge band, lying inside the edge, does not cover. Each edge line comes
+// with the unworked side on its left (CoverageMapService.EmitPerimeterSide), so the cells are clipped off
+// a strip there, from EDGE_CLIP_IN inside the swept edge (under the band's solid middle) to a cell and
+// EDGE_CLIP_OUT past it, and the band draws the edge. The strip is a path in field metres, clipped through
+// the ground's projection as the cells are drawn. Seen from above it is made again only when the lines or
+// the cell size change (the lines come about twice a second). Tilted, a point behind the near plane
+// projects to a flipped place and would turn the clip inside out, so the strips are cut at the plane as the
+// band's lines are (drawCoverageEdgeSk), and made again every frame. The clip is not anti-aliased: where it
+// starts the band lies over it, and where it ends nothing is painted.
+const EDGE_CLIP_IN = 0.05, EDGE_CLIP_OUT = 0.1; // metres
+let _edgeClip = null, _edgeClipLines = null, _edgeClipCell = 0;
+// The strips' path; near: the least depth (w) a strip's point may have, or 0 seen from above (no cut).
+function makeCoverageEdgeClip(near) {
+  const d0 = EDGE_HALF - EDGE_CLIP_IN, d1 = EDGE_HALF + cov.cellSize + EDGE_CLIP_OUT; // from the line, leftwards
+  // A strip's corner is at most d1 from its line on the ground (a bend's wedge too), so its depth is at most
+  // d1 * SLANT under the line's: the line is cut that much in front of the plane.
+  const M = perspM, m12 = M[12], m13 = M[13], m15 = M[15];
+  const lineNear = near ? near + d1 * Math.hypot(m12, m13) : 0;
+  const depth = (e, n) => m12 * (e - camE) + m13 * (n - camN) + m15;
+  const cmds = [];
+  let quads = 0;
+  // One quad, always counter-clockwise, so where the strips overlap the winding rule keeps them filled.
+  const quad = (ax, ay, bx, by, cx, cy, dx, dy) => {
+    const twice = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay) + (cx - ax) * (dy - ay) - (dx - ax) * (cy - ay);
+    if (!(Math.abs(twice) > 1e-12)) return;
+    const L = CK.LINE_VERB;
+    if (twice > 0) cmds.push(CK.MOVE_VERB, ax, ay, L, bx, by, L, cx, cy, L, dx, dy, CK.CLOSE_VERB);
+    else cmds.push(CK.MOVE_VERB, ax, ay, L, dx, dy, L, cx, cy, L, bx, by, CK.CLOSE_VERB);
+    quads++;
+  };
+  for (const pl of coverageEdges) {
+    let pnx = NaN, pny = NaN; // the left of the step before, while the strip goes on unbroken
+    for (let i = 0; i + 1 < pl.length; i++) {
+      let ae = pl[i].e, an = pl[i].n, be = pl[i + 1].e, bn = pl[i + 1].n;
+      const sx = be - ae, sy = bn - an, l = Math.hypot(sx, sy);
+      if (!(l > 1e-6)) continue;
+      let whole = true;
+      if (near) {
+        const wa = depth(ae, an), wb = depth(be, bn);
+        if (!(wa >= lineNear) && !(wb >= lineNear)) { pnx = NaN; continue; } // behind the plane
+        if (!(wa >= lineNear)) { const t = (lineNear - wa) / (wb - wa); ae += sx * t; an += sy * t; pnx = NaN; }
+        else if (!(wb >= lineNear)) { const t = (lineNear - wa) / (wb - wa); be = ae + sx * t; bn = an + sy * t; whole = false; }
+      }
+      const nx = -sy / l, ny = sx / l; // the left of the step: the unworked side
+      quad(ae + nx * d0, an + ny * d0, be + nx * d0, bn + ny * d0, be + nx * d1, bn + ny * d1, ae + nx * d1, an + ny * d1);
+      // At a bend the two steps' strips leave a wedge on the outer side: filled by one more quad.
+      if (pnx === pnx) quad(ae + pnx * d0, an + pny * d0, ae + nx * d0, an + ny * d0, ae + nx * d1, an + ny * d1, ae + pnx * d1, an + pny * d1);
+      if (whole) { pnx = nx; pny = ny; } else pnx = NaN;
+    }
+  }
+  if (!quads) return null;
+  const path = CK.Path.MakeFromCmds(cmds);
+  if (path) path.setFillType(CK.FillType.Winding);
+  return path || null;
+}
+// The clip, set on the canvas in field metres through the ground's projection (perspM, the camera taken
+// off), and the canvas's matrix put back as it was after it; the caller's restore takes the clip off.
+function clipOutsideCoverageEdges(canvas) {
+  if (EDGE_OFF || !perspM || !perspMInv || !coverageEdges || !coverageEdges.length) return;
+  const M = perspM, flat = Math.abs(M[12]) + Math.abs(M[13]) <= 1e-9 * Math.abs(M[15]);
+  let clip, once = null;
+  if (flat) {
+    if (_edgeClipLines !== coverageEdges || _edgeClipCell !== cov.cellSize) {
+      if (_edgeClip) _edgeClip.delete();
+      _edgeClip = makeCoverageEdgeClip(0);
+      _edgeClipLines = coverageEdges; _edgeClipCell = cov.cellSize;
+    }
+    clip = _edgeClip;
+  } else {
+    clip = once = makeCoverageEdgeClip(1); // the band's near plane: a metre in front of the camera
+  }
+  if (!clip) return;
+  try {
+    canvas.concat(perspM);
+    canvas.concat([1, 0, -camE, 0, 1, -camN, 0, 0, 1]);
+    canvas.clipPath(clip, CK.ClipOp.Difference, false);
+    canvas.concat([1, 0, camE, 0, 1, camN, 0, 0, 1]);
+    canvas.concat(perspMInv);
+  } finally {
+    if (once) once.delete();
+  }
 }
 
 // ---- A sharp edge on the painted area ----
