@@ -124,6 +124,43 @@ namespace AgOpenWeb.Models.Base
         public static bool IsPointInPolygon(IReadOnlyList<Vec3> polygon, Vec3 testPoint) =>
             IsPointInPolygon(polygon, testPoint.Easting, testPoint.Northing);
 
+        /// <summary>Do segments a–b and c–d cross at a point inside both? Touching at an end
+        /// or running along each other does not count.</summary>
+        public static bool SegmentsCross(double ae, double an, double be, double bn,
+            double ce, double cn, double de, double dn)
+        {
+            double d1 = Side(ce, cn, de, dn, ae, an), d2 = Side(ce, cn, de, dn, be, bn);
+            double d3 = Side(ae, an, be, bn, ce, cn), d4 = Side(ae, an, be, bn, de, dn);
+            return ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9))
+                && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9));
+        }
+
+        private static double Side(double oe, double on, double ae, double an, double pe, double pn) =>
+            (ae - oe) * (pn - on) - (an - on) * (pe - oe);
+
+        /// <summary>Where a closed ring first crosses itself (the midpoint of the first edge
+        /// involved), or null. Walks every pair of non-adjacent edges: fine for the few hundred
+        /// points of a boundary, run once when it is saved, never per cycle.</summary>
+        public static (double Easting, double Northing)? FindSelfCrossing<T>(IReadOnlyList<T> ring)
+            where T : IPlanarPoint
+        {
+            int n = ring.Count;
+            if (n < 4) return null;
+            for (int i = 0; i < n; i++)
+            {
+                T a = ring[i], b = ring[(i + 1) % n];
+                for (int j = i + 2; j < n; j++)
+                {
+                    if (i == 0 && j == n - 1) continue; // adjacent through the closing edge
+                    T c = ring[j], d = ring[(j + 1) % n];
+                    if (SegmentsCross(a.Easting, a.Northing, b.Easting, b.Northing,
+                                      c.Easting, c.Northing, d.Easting, d.Northing))
+                        return ((a.Easting + b.Easting) / 2, (a.Northing + b.Northing) / 2);
+                }
+            }
+            return null;
+        }
+
         public static bool IsPointInPolygon(IReadOnlyList<Vec3> polygon, Vec2 testPoint) =>
             IsPointInPolygon(polygon, testPoint.Easting, testPoint.Northing);
 

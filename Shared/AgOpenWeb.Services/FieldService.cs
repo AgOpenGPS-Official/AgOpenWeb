@@ -23,7 +23,12 @@ public class FieldService : IFieldService
     private readonly BoundaryFileService _boundaryService;
 
     public event EventHandler<Field?>? ActiveFieldChanged;
+    public event Action<string>? BoundaryProblemFound;
     public Field? ActiveField { get; private set; }
+
+    // The problem last reported per field folder, so a field closed and saved again with the
+    // same crossing is told once, not on every save (#704).
+    private readonly Dictionary<string, string?> _reportedProblem = new();
 
     public FieldService()
     {
@@ -296,6 +301,12 @@ public class FieldService : IFieldService
         // Only field.geojson. The background image's files (BackPic.png / BackPic.txt) are
         // written by whoever sets the image, not on every save of the field.
         GeoJsonFieldService.Save(field, tracks: null);
+
+        // A boundary that crosses itself is kept as it is; the operator is told (#704).
+        string? problem = field.Boundary is { } b ? BoundaryChecks.Describe(b) : null;
+        _reportedProblem.TryGetValue(field.DirectoryPath, out var last);
+        _reportedProblem[field.DirectoryPath] = problem;
+        if (problem != null && problem != last) BoundaryProblemFound?.Invoke(problem);
     }
 
     /// <summary>
