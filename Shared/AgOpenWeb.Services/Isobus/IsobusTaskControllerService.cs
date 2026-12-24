@@ -26,10 +26,13 @@ namespace AgOpenWeb.Services.Isobus;
 /// <see cref="RequestTimeout"/>. The last request is sent again when a task controller
 /// comes back (restarted) reporting the other setting. A change that arrives with no
 /// request of ours pending was made somewhere else and is followed, not undone.</item>
+/// <item><b>PGN 243 (0xF3)</b> to the task controller: the open field's name, empty when it
+/// closes, and again when a task controller is heard after a silence, so it keeps its totals
+/// per field (#1164).</item>
 /// </list>
 ///
-/// The sections themselves reach the task controller in PGN 254 / 229, which the app
-/// sends anyway.
+/// The sections themselves reach the task controller in PGN 229, which the app sends only while
+/// a field is open (the task controller takes the first one for a field opened).
 /// </summary>
 public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
 {
@@ -53,11 +56,23 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
     private DateTime? _pendingUntil;   // a request is waiting for the heartbeat to show it
     private DateTime _lastSend;
 
-    public IsobusTaskControllerService(IUdpCommunicationService udp)
+    public IsobusTaskControllerService(IUdpCommunicationService udp, IFieldService? fields = null)
     {
         _udp = udp;
+        _fields = fields;
         _udp.DataReceived += OnUdpDataReceived;
+        if (_fields != null) _fields.ActiveFieldChanged += OnActiveFieldChanged;
     }
+
+    private readonly IFieldService? _fields;
+
+    // A field opened or closed (on the host loop): the task controller is told its name, or an
+    // empty one, whether it is heard now or not, as AgOpenGPS does on open and on close.
+    private void OnActiveFieldChanged(object? sender, Field? field) =>
+        _udp.SendToModules(PgnBuilder.BuildIsobusFieldNamePgn(field?.Name));
+
+    // The open field's name as the field service has it now; empty with none open.
+    private string OpenFieldName() => _fields?.ActiveField?.Name ?? string.Empty;
 
     public IsobusStatus Status
     {
@@ -112,6 +127,10 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
             DateTime now = Clock.Current.Now;
             bool wasAlive = IsAliveAt(now);
             _lastHeartbeat = now;
+            // A task controller heard for the first time, or back after a silence (started after the
+            // app, restarted): told the open field, as AgOpenGPS CISOBUS.DeserializeHeartbeat does (#1164).
+            if (!wasAlive && _fields != null)
+                _udp.SendToModules(PgnBuilder.BuildIsobusFieldNamePgn(OpenFieldName()));
             _enabled = enabled;
             _clientCount = clients;
             _sectionCount = count;

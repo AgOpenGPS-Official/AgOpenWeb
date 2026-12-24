@@ -1072,14 +1072,29 @@ public class AutoSteerService : IAutoSteerService
         // Sent every GPS cycle so machine module has current section/speed info
         _udpService.SendToModules(BuildMachinePgn());
 
-        // PGN 229 (64-section on/off) goes with every 239, whatever the section count, as
-        // AgOpenGPS sends it on every fix. The ISOBUS task controller (AOG-TaskController)
-        // reads the sections from 229 only, so with 16 sections or fewer it got none and an
-        // ISOBUS implement never followed AgOpenWeb (#696's harness). The AiO machine
-        // firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254.
-        var sections64Pgn = PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths);
-        _udpService.SendToModules(sections64Pgn);
+        // PGN 229 (64-section on/off) goes with every 239 while a field is open, whatever the
+        // section count, as AgOpenGPS sends it on every fix with a job started. The ISOBUS task
+        // controller (AOG-TaskController) reads the sections from 229 only, so with 16 sections or
+        // fewer it got none and an ISOBUS implement never followed AgOpenWeb (#696's harness); it
+        // also takes the first 229 for a field opened and switches section control on, so none
+        // goes with no field (#1164), and one with every section off when the field closes. The
+        // AiO machine firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254 and
+        // goes back to 254 a second after the last one.
+        if (_fieldOpen)
+        {
+            _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths));
+        }
+        else if (_sectionsOffPending)
+        {
+            _sectionsOffPending = false;
+            _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(0, _toolTipSpeedTenths));
+        }
     }
+
+    // Written by the host loop (SetFieldOpen, through the GPS pipeline), read by the control tick.
+    // The pending flag is set before the open flag clears, so the tick that sees the field closed sees it.
+    private volatile bool _fieldOpen;
+    private volatile bool _sectionsOffPending;
 
     /// <summary>
     /// Control ticks (10 ms each) during which a PGN 254 with the same status as the last one sent
@@ -1122,6 +1137,14 @@ public class AutoSteerService : IAutoSteerService
             hydLift: _state.HydLiftState,
             tram: _state.TramState,
             geoStop: _state.GeoStopState);
+
+    /// <inheritdoc />
+    public void SetFieldOpen(bool open)
+    {
+        if (open == _fieldOpen) return;
+        _sectionsOffPending = !open;
+        _fieldOpen = open;
+    }
 
     /// <inheritdoc />
     public void SendLoopbackPgns(bool hasActiveField)

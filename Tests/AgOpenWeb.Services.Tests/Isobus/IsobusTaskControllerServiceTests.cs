@@ -2,6 +2,9 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+using AgOpenWeb.Models;
+using AgOpenWeb.Models.Communication;
 using AgOpenWeb.Models.Timing;
 using AgOpenWeb.Services.AutoSteer;
 using AgOpenWeb.Services.Interfaces;
@@ -19,7 +22,9 @@ public class IsobusTaskControllerServiceTests
     private IUdpCommunicationService _udp = null!;
     private IsobusTaskControllerService _service = null!;
     private TestClock _clock = null!;
-    private List<byte[]> _sent = null!;
+    private List<byte[]> _sent = null!;     // PGN 241
+    private List<byte[]> _names = null!;    // PGN 243
+    private IFieldService _fields = null!;
 
     [SetUp]
     public void SetUp()
@@ -28,8 +33,14 @@ public class IsobusTaskControllerServiceTests
         Clock.Set(_clock);
         _udp = Substitute.For<IUdpCommunicationService>();
         _sent = new List<byte[]>();
-        _udp.When(u => u.SendToModules(Arg.Any<byte[]>())).Do(c => _sent.Add(c.Arg<byte[]>()));
-        _service = new IsobusTaskControllerService(_udp);
+        _names = new List<byte[]>();
+        _udp.When(u => u.SendToModules(Arg.Any<byte[]>())).Do(c =>
+        {
+            var d = c.Arg<byte[]>();
+            (d[3] == 0xF3 ? _names : _sent).Add(d);
+        });
+        _fields = Substitute.For<IFieldService>();
+        _service = new IsobusTaskControllerService(_udp, _fields);
     }
 
     [TearDown]
@@ -220,5 +231,92 @@ public class IsobusTaskControllerServiceTests
         _clock.Advance(TimeSpan.FromSeconds(5));
         Heartbeats(2, enabled: false);
         Assert.That(_sent, Is.Empty);
+    }
+
+    // ── PGN 243 (#1164) ──────────────────────────────────────────────────
+
+    // As FieldService.SetActiveField: the field set, then the event raised.
+    private void FieldChanged(string? name)
+    {
+        var field = name == null ? null : new Field { Name = name };
+        _fields.ActiveField.Returns(field);
+        _fields.ActiveFieldChanged += Raise.Event<EventHandler<Field?>>(_fields, field);
+    }
+
+    private static byte[] NamePgn(string name)
+    {
+        var bytes = Encoding.UTF8.GetBytes(name);
+        var f = new byte[6 + bytes.Length];
+        f[0] = 0x80; f[1] = 0x81; f[2] = 0x7F; f[3] = 0xF3; f[4] = (byte)bytes.Length;
+        bytes.CopyTo(f, 5);
+        int sum = 0;
+        for (int i = 2; i < f.Length - 1; i++) sum += f[i];
+        f[^1] = (byte)sum;
+        return f;
+    }
+
+    [Test]
+    public void A_field_opened_tells_the_task_controller_its_name()
+    {
+        FieldChanged("North 40");
+
+        Assert.That(_names.Single(), Is.EqualTo(NamePgn("North 40")),
+            "AgOpenGPS CISOBUS.SendFieldName: the name's UTF-8 bytes, their count in the length byte");
+    }
+
+    [Test]
+    public void The_field_closed_sends_an_empty_name()
+    {
+        FieldChanged("North 40");
+        _names.Clear();
+
+        FieldChanged(null);
+
+        Assert.That(_names.Single(), Is.EqualTo(new byte[] { 0x80, 0x81, 0x7F, 0xF3, 0, 0x72 }), "CRC = 0x7F + 0xF3");
+    }
+
+    [Test]
+    public void A_task_controller_heard_after_a_silence_is_told_the_open_field()
+    {
+        FieldChanged("North 40");
+        _names.Clear();
+
+        Heartbeats(2, enabled: false);
+        Assert.That(_names.Single(), Is.EqualTo(NamePgn("North 40")), "once, at its first heartbeat");
+
+        _clock.Advance(TimeSpan.FromSeconds(5));     // it restarted
+        Heartbeats(1, enabled: false);
+        Assert.That(_names, Has.Count.EqualTo(2), "and again when it comes back");
+        Assert.That(_names[1], Is.EqualTo(NamePgn("North 40")));
+    }
+
+    [Test]
+    public void A_task_controller_heard_with_no_field_open_is_told_none_is()
+    {
+        Heartbeats(1, enabled: false);
+
+        Assert.That(_names.Single(), Is.EqualTo(NamePgn("")), "as AgOpenGPS: an empty name with no job started");
+    }
+
+    [Test]
+    public void A_field_opened_before_the_service_heard_of_it_is_told_too()
+    {
+        // The field service is the truth: a field opened before this service subscribed.
+        _fields.ActiveField.Returns(new Field { Name = "Home" });
+
+        Receive(Heartbeat(enabled: false, sections: 4));
+
+        Assert.That(_names.Single(), Is.EqualTo(NamePgn("Home")));
+    }
+
+    [Test]
+    public void A_long_name_is_cut_to_248_bytes_between_two_characters()
+    {
+        FieldChanged(new string('é', 200));          // 400 bytes in UTF-8
+
+        var pgn = _names.Single();
+        Assert.That(pgn[4], Is.EqualTo(248), "AgOpenGPS's cap: the length byte allows 255");
+        Assert.That(Encoding.UTF8.GetString(pgn, 5, pgn[4]), Is.EqualTo(new string('é', 124)), "no half character");
+        Assert.That(PgnProtocol.IsValidPacket(pgn, pgn.Length), Is.True);
     }
 }

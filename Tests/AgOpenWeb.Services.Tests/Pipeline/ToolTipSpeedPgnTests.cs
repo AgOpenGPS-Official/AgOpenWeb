@@ -44,6 +44,7 @@ public class ToolTipSpeedPgnTests
         gps.Start();
         _autoSteer = new AutoSteerService(new TrackGuidanceService(), _udp, gps, ConfigurationStore.Instance);
         _autoSteer.Start();
+        _autoSteer.SetFieldOpen(true); // PGN 229 goes only with a field open (#1164)
         _toModules.Clear();
         _toLoopback.Clear();
         _udp.When(u => u.SendToModules(Arg.Any<byte[]>())).Do(c => _toModules.Add((byte[])c.Arg<byte[]>().Clone()));
