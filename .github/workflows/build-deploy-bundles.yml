@@ -9,8 +9,7 @@ name: Build Deployment Bundles
 #     deploy/linux/launcher/package.sh — the all-in-one window (host + embedded WebView UI).
 #   - Windows x64: self-contained all-in-one launcher app + Windows Service installer (.zip),
 #     via deploy/windows/package.sh — double-click launcher OR install-service.cmd for a daemon.
-#   - macOS arm64: self-contained all-in-one launcher .dmg, via deploy/macos/package.sh
-#     (needs a macOS runner for codesign/hdiutil; ad-hoc signed — notarization is a later step).
+#   - (macOS arm64 .dmg, deploy/macos/package.sh: switched off 2026-12-23, no macOS runner.)
 #   - Android: signed APK (the all-in-one launcher / native app), built inline (same steps as
 #     build-and-release.yml's build-android, using the ANDROID_KEYSTORE_BASE64 secret).
 # Each deploy/*/package.sh is the single source of truth; this workflow just runs them on a
@@ -174,31 +173,33 @@ jobs:
           path: dist/agopenweb-win-x64.zip
           retention-days: 30
 
-  macos:
-    needs: changed
-    if: needs.changed.outputs.build == 'true'
-    runs-on: macos-26   # Apple silicon (arm64) — the .dmg is osx-arm64; needs macOS for hdiutil/codesign (macos-14 retired 2026-11-02)
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/sharpisoterm-cache
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      # macos/package.sh publishes the self-contained osx-arm64 launcher (-p:DesktopOnly=true,
-      # so no iOS workload needed), wraps it as AgOpenWeb.app, ad-hoc-signs, and makes a .dmg.
-      - name: Build macOS launcher bundle (arm64 .dmg)
-        run: ./deploy/macos/package.sh --out "$GITHUB_WORKSPACE/dist"
-
-      - name: Upload bundle artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: agopenweb-macos-arm64
-          path: dist/agopenweb-macos-arm64.dmg
-          retention-days: 30
+  # Switched off (2026-12-23): macOS and iOS are no longer built; GitHub's macOS runners held up
+  # PR checks and releases. iPads use the web client in Safari, connected to a host.
+  # macos:
+  #   needs: changed
+  #   if: needs.changed.outputs.build == 'true'
+  #   runs-on: macos-26   # Apple silicon (arm64) — the .dmg is osx-arm64; needs macOS for hdiutil/codesign (macos-14 retired 2026-11-02)
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #
+  #     - uses: ./.github/actions/sharpisoterm-cache
+  #
+  #     - name: Setup .NET
+  #       uses: actions/setup-dotnet@v4
+  #       with:
+  #         dotnet-version: ${{ env.DOTNET_VERSION }}
+  #
+  #     # macos/package.sh publishes the self-contained osx-arm64 launcher (-p:DesktopOnly=true,
+  #     # so no iOS workload needed), wraps it as AgOpenWeb.app, ad-hoc-signs, and makes a .dmg.
+  #     - name: Build macOS launcher bundle (arm64 .dmg)
+  #       run: ./deploy/macos/package.sh --out "$GITHUB_WORKSPACE/dist"
+  #
+  #     - name: Upload bundle artifact
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: agopenweb-macos-arm64
+  #         path: dist/agopenweb-macos-arm64.dmg
+  #         retention-days: 30
 
   android:
     needs: changed
@@ -301,7 +302,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: [linux, linux-launcher, windows, macos, android]
+    needs: [linux, linux-launcher, windows, android]   # macos: switched off (above)
     # Publish for a v* tag push, the scheduled beta refresh, or a dispatch with publish = beta /
     # release. Skipped with the builds when the scheduled run found nothing new. A dispatch with publish = none still builds the artifacts (above) but skips this.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish != 'none')
@@ -414,7 +415,6 @@ jobs:
             | OS | Download | Run |
             |---|---|---|
             | Windows x64 | `agopenweb-win-x64.zip` | run `AgOpenWeb.Desktop.exe` (needs the WebView2 Runtime, pre-installed on Windows 11) |
-            | macOS (Apple silicon) | `agopenweb-macos-arm64.dmg` | drag **AgOpenWeb** to Applications, launch (first launch: right-click → **Open**) |
             | Linux x64 / arm64 | `agopenweb-launcher-linux-<arch>.tar.gz` | extract, `./run.sh` (needs system WebKitGTK — see the bundle README) |
 
             ### 🛰️ Headless — no window; UI in a browser/tablet at `http://<host>:5174` (in-cab mini-PC / SBC)
