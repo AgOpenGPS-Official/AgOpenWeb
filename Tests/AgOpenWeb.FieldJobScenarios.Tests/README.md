@@ -45,7 +45,7 @@ its neighbours':
 |---|---|
 | Ground never sprayed between neighbouring passes, widest strip (wedges at the pass ends after AgOpenWeb said "Headland too narrow for this U-turn" are a note: the turn leaves its pass inside the headland line) | `MISSED-STRIPS` |
 | The field reported done with ground left (inside the worked passes, or on a side of the field / in passes skipped), or never reported done | `FIELD-LEFT-UNDONE`, `FIELD-NOT-FINISHED` |
-| The operator took over before any U-turn (a turn blocked or missed at the first end): the job never got past its first pass, whatever the coverage checks say about nothing sprayed | `JOB-NEVER-TURNED` |
+| No U-turn in the whole job: the operator took over before any (a turn blocked or missed at the first end) and, carrying on by hand, never saw one; whatever the coverage checks say about nothing sprayed | `JOB-NEVER-TURNED` |
 | "End of field reached" said, then a U-turn onto another pass after all (the operator drives on) | `END-OF-FIELD-TOO-EARLY` |
 | Sprayed outside the boundary, inside an obstacle, inside the headland further past its line than a section's width (a section is in the headland only with both ends in it, as AgOpenGPS, so where a pass meets the line at an angle up to a section's width lands past it; a reversible plough's spray is measured where AgOpenWeb shows the plough, 0.9 m from where it works) | `SPRAYED-OUTSIDE-BOUNDARY`, `SPRAYED-IN-OBSTACLE`, `SPRAYED-IN-HEADLAND` |
 | AgOpenWeb's map painted where no valve was open, or blank where one was | `MAP-SHOWS-UNSPRAYED`, `SPRAYED-NOT-ON-MAP` |
@@ -55,7 +55,7 @@ its neighbours':
 | U-turns missed with room to plan them (the warning came after 5 m or more of the pass with AutoSteer on since the last turn or since AutoSteer came on; one sooner is a pass too short at this end to plan a turn on, and the warning is noted, as it is the right thing to say) or cancelled, AutoSteer dropping out | `TURN-MISSED`, `AUTOSTEER-DROPPED` |
 | The first U-turn arrow pointing at the edge the operator started from | `FIRST-TURN-TOWARD-EDGE` |
 | The screen's sections and the nozzles disagreeing for more than a second (a stretch in which the module missed PGN 239 frames while online is the runner's, not AgOpenWeb's: a note with the frames missed, `ValveFollowTally`) | `VALVES-NOT-FOLLOWING`, `SECTION-WITHOUT-RELAY` |
-| AgOpenWeb found no U-turn that fits and asked the operator to take over with ground left to work: more than 1 % of the cultivated area outside the strips between passes, the pass ends, the boundary and the corners (the job stops there, as at a missed turn's warning; a refusal with the field done, one that says by how much no turn of this radius fits inside the turn line at this end, or a turn blocked by a hard boundary or an obstacle, is a note) | `TURN-REFUSED` |
+| AgOpenWeb found no U-turn that fits and asked the operator to take over with ground left to work: more than 1 % of the cultivated area outside the strips between passes, the pass ends, the boundary and the corners (the operator moves by hand and carries on, below; a refusal with the field done, one that says by how much no turn of this radius fits inside the turn line at this end, or a turn blocked by a hard boundary or an obstacle, is a note) | `TURN-REFUSED` |
 | The tractor more than 25 m out of the field with no such warning | `RAN-OFF` |
 
 Two operators:
@@ -71,16 +71,27 @@ Two operators:
 When AgOpenWeb says "No U-turn fits inside the boundary at this end - take over manually" or
 "U-turn blocked: ... take over manually", or that a U-turn was missed ("U-turn missed: ... Take
 over manually"; "No U-turn can be made this close to the boundary on this pass. Take over manually at
-the end of the field", #761), the operator takes over and the job stops, as a person would
+the end of the field", #761), the operator takes over, as a person would
 (`TURN-REFUSED` when no turn fits and ground is left to work, noted when the field was done, and when AgOpenWeb says by how much the turn would come nearer the boundary than the U-turn distance allows: it tried every start along the pass with both its shapes, and the geometry refuses, as it does AgOpenGPS; a blocked turn is the app refusing a swing into a hard boundary
 or an obstacle, as it must (#698), noted; a missed turn is `TURN-MISSED` when AgOpenWeb had room
 on the pass to plan it, and noted when the pass was too short at this end to plan a turn on, where
 the warning is what it must do; silence there is `RAN-OFF`). A warning for "the end of the field" comes mid-pass: the operator
 drives the pass to its end (the implement out of the cultivated area with none ahead, or the
-tractor at the boundary) and takes over there. The ground left from there is the consequence of
-that one finding, not `FIELD-NOT-FINISHED` too. A tractor that drives on after such a warning is
+tractor at the boundary) and takes over there. A tractor that drives on after such a warning is
 AgOpenGPS behaviour (leaving the field does not switch AutoSteer off, #494), so `RAN-OFF` is a
 run-off with no warning. Before, AutoSteer was left to drive on and the job ended as a run-off.
+
+**The field gets worked** (#1077): after a take-over, and when AgOpenWeb reports the end of the field
+with ground still to work, the operator of an AB-line job drives by hand to the nearest end of the
+nearest stretch of a pass not sprayed for 20 m or more, lines up 12 m before it (before the boundary
+where it starts at the headland), switches AutoSteer and the sections on again, and taps the U-turn
+arrow toward the side with ground still to work if it points away. The job ends when no such stretch
+is left. A stretch gone to by hand and still not worked is not gone to again: it is the ground no one
+could work. The report gives the moves by hand (when, from and to which pass, what AgOpenWeb said, the
+share sprayed by then), the share sprayed before the first, and the ground no one could work, apart
+from what was worked on AutoSteer. A refusal is still `TURN-REFUSED`, with what was left at the end.
+The path jobs, the jobs with an operator of their own, and a run from a pass on stop at the take-over
+as before; `AGOPENWEB_SCENARIO_STOP_AT_TAKEOVER=1` makes every job stop there.
 
 ## Running
 
@@ -104,6 +115,7 @@ of any fixture here (field, path, rig, turn or imperial jobs) fails at once on a
 |---|---|
 | `AGOPENWEB_SCENARIO_ONLY=J1,J3` | only these jobs |
 | `AGOPENWEB_SCENARIO_OPERATOR=careful` or `careless` | one operator |
+| `AGOPENWEB_SCENARIO_STOP_AT_TAKEOVER=1` | the job stops at the first take-over, as before #1077, in place of the operator carrying on by hand |
 | `AGOPENWEB_SCENARIO_PACE=8` | real milliseconds per simulated fix (0.1 s): 8 is about 12x. The app and the U-turn planner run on the job's own clock (`PlannerClock`: a search is answered one fix per 1000 poses of it), so the results are the same at any pace |
 | `AGOPENWEB_PLANNER_CLOCK=wall` | the app and the planner on the real clock, as before #1077: the answers then depend on the pace and the machine |
 | `AGOPENWEB_SCENARIO_TRACE=path.log` | every step and pass to this file while the run goes |
