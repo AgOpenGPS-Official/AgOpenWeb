@@ -584,6 +584,36 @@ public static class PgnBuilder
         return WithCrc(buf);
     }
 
+    /// <summary>The most name bytes PGN 243 carries, as AgOpenGPS caps them: the length byte allows 255.</summary>
+    public const int FieldNameMaxBytes = 248;
+
+    /// <summary>
+    /// Build PGN 243 (0xF3) for the ISOBUS task controller: the open field's name in UTF-8, its byte
+    /// count in the length byte; empty (length 0) when no field is open. AgOpenGPS
+    /// CISOBUS.SendFieldName, with the CRC; a name over <see cref="FieldNameMaxBytes"/> is cut there,
+    /// between two characters (#1164).
+    /// </summary>
+    public static byte[] BuildIsobusFieldNamePgn(string? fieldName)
+    {
+        var name = fieldName ?? string.Empty;
+        var encoding = System.Text.Encoding.UTF8;
+        int chars = name.Length;
+        while (encoding.GetByteCount(name.AsSpan(0, chars)) > FieldNameMaxBytes)
+        {
+            chars--;
+            if (chars > 0 && char.IsLowSurrogate(name[chars])) chars--; // never half a pair
+        }
+        int count = encoding.GetByteCount(name.AsSpan(0, chars));
+        var buf = new byte[6 + count];
+        buf[0] = HEADER1;
+        buf[1] = HEADER2;
+        buf[2] = SOURCE;
+        buf[3] = PgnNumbers.ISOBUS_FIELD_NAME;
+        buf[4] = (byte)count;
+        encoding.GetBytes(name.AsSpan(0, chars), buf.AsSpan(5, count));
+        return WithCrc(buf);
+    }
+
     private static byte CalculateCrc(byte[] data, int start, int length)
     {
         byte crc = 0;
