@@ -124,6 +124,14 @@ public interface IAutoSteerService
     void SendLoopbackPgns(bool hasActiveField);
 
     /// <summary>
+    /// A field opened or closed (the GPS pipeline's flag). The control loop sends PGN 229 to the
+    /// modules only while a field is open, as AgOpenGPS sends it only with a job started, and one with
+    /// every section off when it closes: the ISOBUS task controller takes the first 229 for a field
+    /// opened and switches section control on (#1164). Any thread.
+    /// </summary>
+    void SetFieldOpen(bool open);
+
+    /// <summary>
     /// Send PGN 214, the fix as the receiver (or the simulator) gave it: to AgIO's GPS
     /// loopback port when <paramref name="toLoopback"/>, as AgIO does after parsing each
     /// sentence (GPS_Out needs it, #364), and to the ISOBUS task controller while one is heard,

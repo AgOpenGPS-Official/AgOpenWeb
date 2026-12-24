@@ -265,6 +265,10 @@ public static class PgnBuilder
     /// the right in the high one, as AutoSteer keeps them (<c>SetToolTipSpeeds</c>).</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte[] BuildSection64Pgn(ref VehicleState state, ushort toolTipSpeedTenths)
+        => BuildSection64Pgn(state.SectionStates, toolTipSpeedTenths);
+
+    /// <summary>PGN 229 with these 64 section bits (section 1 = bit 0); all off when a field closes (#1164).</summary>
+    public static byte[] BuildSection64Pgn(ulong sections, ushort toolTipSpeedTenths)
     {
         _sections64Buffer ??= new byte[SECTIONS_64_PGN_SIZE];
         var buf = _sections64Buffer;
@@ -277,7 +281,6 @@ public static class PgnBuilder
         buf[4] = 10;  // Data length
 
         // 64 section bits, little-endian (section 1 = bit 0 of byte 5)
-        ulong sections = state.SectionStates;
         for (int i = 0; i < 8; i++)
             buf[5 + i] = (byte)((sections >> (8 * i)) & 0xFF);
 

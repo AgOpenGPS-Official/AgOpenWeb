@@ -345,6 +345,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 _fieldOpenedPending = true; // the latch is the cycle's: reset at its next start
             _hasActiveField = hasActiveField;
         }
+        // The control loop's PGN 229 goes only with a field open (#1164).
+        _autoSteerService.SetFieldOpen(hasActiveField);
     }
 
     /// <summary>

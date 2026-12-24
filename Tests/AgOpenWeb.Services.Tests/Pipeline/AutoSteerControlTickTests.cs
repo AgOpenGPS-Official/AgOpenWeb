@@ -34,6 +34,7 @@ public class AutoSteerControlTickTests
         gps.Start();
         _autoSteer = new AutoSteerService(new TrackGuidanceService(), _udp, gps, ConfigurationStore.Instance);
         _autoSteer.Start();
+        _autoSteer.SetFieldOpen(true); // PGN 229 goes only with a field open (#1164)
 
         // AutoSteerService now emits a baseline PGN 251 + PGN 252 pair on
         // Start() so the module sees current settings without waiting for
