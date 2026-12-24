@@ -567,10 +567,11 @@ every rule is there with its reason. The ones most easily broken:
 - `UTurnRadius` is the operator's, never filled in from the tractor.
 
 ## CI/CD
-- `build-and-release.yml` ("CI"): the tests and a compile check of every head on each push and PR
-  to `main` and `develop`.
+- `build-and-release.yml` ("CI"): the tests and a compile check of the Desktop and Android heads on
+  each push and PR to `main` and `develop`.
 - `build-deploy-bundles.yml`: packaging. A `v*` tag publishes a Release (marked prerelease); a
-  daily run refreshes the rolling `beta` when `develop` has moved.
+  daily run refreshes the rolling `beta` when `develop` has moved. Its macOS `.dmg` and the iOS
+  compile check run there only, on a Blacksmith macOS runner (`Docs/CI.md`).
 - Eleven nightly harness workflows, started by the bug report Worker (`Tools/bugreport-worker`).
 - `pr-harness.yml`: a PR's harness round, run in the author's fork; `harness-report.yml` checks its signed report
   on every PR (`Docs/HARNESS_ROUND.md`).
