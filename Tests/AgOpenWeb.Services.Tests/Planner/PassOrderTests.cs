@@ -163,6 +163,36 @@ public class PassOrderTests
     }
 
     [Test]
+    public void A_stretch_offered_round_an_obstacle_the_same_way_is_offered_driven_back_too()
+    {
+        // The job harness, J6 (Tapada da Casa, 8 m sprayer, radius 8, 2 m from the boundary), 24 Dec 2026: on pass 7
+        // against the track, its stretch ends at an obstacle. Pass 8's stretch beyond the obstacle begins 9 m off the
+        // same way and 32 m off driven back: it was offered only the same way, a step sideways round the obstacle
+        // that has no room, and the U-turn onto it (71 m) was never asked. Every pass after it was refused too and the
+        // operator was told to take over.
+        var field = PlannerCorpus.Field("Tapada da Casa");
+        int track = Enumerable.Range(0, field.Tracks.Count).First(i => field.Tracks[i].Name == "1 Principal AB 162 deg");
+        var sprayer = new CorpusRig("8m-r8", new ToolGeometry(ToolMount.RearFixed, 8, 0, -1.5, 0, 0, 0), Radius: 8, FromBoundary: 2);
+        var planner = TurnPlanner.Make(PlannerCorpus.Inputs(field, track, sprayer, hard: false));
+        var on = new StretchId(7, 1);
+        Assert.That(planner.Stretches(on.Pass)[on.Index].Low.Cause, Is.EqualTo(EndCause.Obstacle));
+        var taken = planner.Turn(new TurnRequest(new StretchId(6, 2), Along.AgainstTrack, on, Along.AgainstTrack));
+        Assert.That(taken.Path, Is.Not.Null, "the turn that brought the tractor onto the stretch");
+
+        var worked = new HashSet<StretchId> { on, new(6, 2) };
+        for (int k = planner.PassRange!.Value.Lowest; k < 7; k++) foreach (var st in planner.Stretches(k)) worked.Add(st.Id);
+        var next = planner.Next(on, Along.AgainstTrack, new TurnMode(TurnOrder.Normal), new DriveState(worked, +1, 30));
+        var sideways = new NextStretch(new StretchId(8, 0), Along.AgainstTrack);
+        var back = new NextStretch(new StretchId(8, 0), Along.WithTrack);
+        Assert.That(next.Candidates, Does.Contain(sideways), "the same way first, where it is nearer");
+        Assert.That(next.Candidates, Does.Contain(back), "and then driven back");
+        Assert.That(next.Candidates.ToList().IndexOf(back), Is.EqualTo(next.Candidates.ToList().IndexOf(sideways) + 1));
+        Assert.That(planner.Turn(new TurnRequest(on, Along.AgainstTrack, sideways.Stretch, sideways.Way, taken.LandsAt)).Path, Is.Null);
+        var turn = planner.Turn(new TurnRequest(on, Along.AgainstTrack, back.Stretch, back.Way, taken.LandsAt));
+        Assert.That(turn.Path, Is.Not.Null, turn.Refusal?.Sentence());
+    }
+
+    [Test]
     public void On_a_pass_in_pieces_the_nearest_stretch_is_first_and_one_further_off_than_it_is_long_is_not_offered()
     {
         var planner = Box(fence: Ring((0, 0), (300, 0), (300, 300), (0, 300), (0, 200), (120, 200), (120, 170), (0, 170)));

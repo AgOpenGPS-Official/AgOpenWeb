@@ -223,8 +223,12 @@ internal sealed class PassOrder
             bool same = st.Only is { } only ? only == way : canBack == canSame ? toSame < toBack - 2 * _in.Settings.Radius : canSame;
             double d = same ? toSame : toBack;
             // Further off than it is long: the turn would be longer than the ground it opens.
-            if (d - across > st.Length) continue;
-            found.Add((d, canBack || canSame, new NextStretch(st.Id, same ? way : back)));
+            if (d - across <= st.Length) found.Add((d, canBack || canSame, new NextStretch(st.Id, same ? way : back)));
+            // The same way is a step sideways round an obstacle, and may have no room where a U-turn onto the stretch
+            // has: driven back, it is offered too, after (the job harness, J6: the U-turn was never asked, and the
+            // operator was told to take over).
+            if (same && st.Only == null && canBack && toBack - across <= st.Length)
+                found.Add((toBack, true, new NextStretch(st.Id, back)));
         }
         found.Sort(static (x, y) => x.Far != y.Far ? x.Far.CompareTo(y.Far) : x.Next.Stretch.Index.CompareTo(y.Next.Stretch.Index));
         bool any = false;
