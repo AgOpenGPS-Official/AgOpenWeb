@@ -144,7 +144,8 @@ public class PlannedTurnTests
             {
                 string text = rig.Notices[notices].Text;
                 if (text.StartsWith("No U-turn at the end of the next pass")) { ahead++; toldInTurn = r.YouTurn?.IsExecuting == true; }
-                else if (text.StartsWith("No U-turn")) onThePass++;
+                // Not a pass passed over: that end has a turn, to a pass further on.
+                else if (text.StartsWith("No U-turn") && !text.StartsWith("No U-turn onto the next pass")) onThePass++;
             }
         }
         Assert.That(onThePass, Is.EqualTo(1), "a pass with no turn at its end was reached: " + string.Join(" | ", rig.Notices.Select(n => n.Text)));

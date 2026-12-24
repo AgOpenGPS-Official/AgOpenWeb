@@ -170,6 +170,33 @@ public sealed record PlannerInputs(
 {
     public SearchOptions Search { get; init; } = Search ?? new SearchOptions();
 
+    /// <summary>The same inputs as <paramref name="other"/> point for point, in lists of their own or not: a planner
+    /// made for one is the planner for the other. (The record's own equality compares the lists as objects.)</summary>
+    public bool SameAs(PlannerInputs? other)
+    {
+        if (other == null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        static bool Ring(IReadOnlyList<Vec2>? a, IReadOnlyList<Vec2>? b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i].Easting != b[i].Easting || a[i].Northing != b[i].Northing) return false;
+            return true;
+        }
+        var (f, g) = (Field, other.Field);
+        if (f.FenceIsHard != g.FenceIsHard || !Ring(f.Fence, g.Fence) || !Ring(f.WorkArea, g.WorkArea)
+            || f.Obstacles.Count != g.Obstacles.Count) return false;
+        for (int i = 0; i < f.Obstacles.Count; i++)
+            if (!Ring(f.Obstacles[i], g.Obstacles[i])) return false;
+        var (t, u) = (Track, other.Track);
+        if (t.IsClosed != u.IsClosed || t.NoPassOffset != u.NoPassOffset || t.Nudge != u.Nudge || t.IsPivot != u.IsPivot
+            || t.Points.Count != u.Points.Count) return false;
+        for (int i = 0; i < t.Points.Count; i++)
+            if (t.Points[i].Easting != u.Points[i].Easting || t.Points[i].Northing != u.Points[i].Northing) return false;
+        return Rig == other.Rig && Settings == other.Settings && Search == other.Search;
+    }
+
     /// <summary>
     /// What is wrong with these inputs, in words, or null when nothing is: a point that is not a
     /// number, a fence with no area, a track with fewer than two points, a pass spacing or a radius

@@ -107,10 +107,11 @@ internal sealed class UTurnPlannerLink : IPlannerView
         var key = KeyOf(boundary, track, guidance.NudgeOffset, workHeadland);
         if (!_hasKey || !key.Equals(_key))
         {
+            string why = _hasKey ? key.ChangedFrom(_key) : "first inputs";
             _key = key;
             _hasKey = true;
             CallOff();
-            _service.Use(PlannerInputsFromApp.Build(boundary, track, guidance.NudgeOffset, _config, workHeadland));
+            _service.Use(PlannerInputsFromApp.Build(boundary, track, guidance.NudgeOffset, _config, workHeadland), why);
         }
 
         Here = locate && _service.Planner is { } planner
@@ -193,5 +194,30 @@ internal sealed class UTurnPlannerLink : IPlannerView
         object? Track, object? TrackPoints, int TrackCount, bool TrackClosed, bool NoPassOffset, double Nudge,
         object? WorkHeadland, int WorkHeadlandCount,
         double ToolWidth, double Overlap, int RigStamp, double StoredToolWidth,
-        double Radius, double FromBoundary, double MaxTurnLength, double Extension);
+        double Radius, double FromBoundary, double MaxTurnLength, double Extension)
+    {
+        /// <summary>What differs from <paramref name="was"/>, for the log: why the planner is made again.</summary>
+        public string ChangedFrom(InputsKey was)
+        {
+            if (was.Boundary == null || was.Track == null) return "a field or track opened";
+            var what = new List<string>();
+            if (!ReferenceEquals(Boundary, was.Boundary)) what.Add("boundary object");
+            if (!ReferenceEquals(Outer, was.Outer) || !ReferenceEquals(OuterPoints, was.OuterPoints) || OuterCount != was.OuterCount)
+                what.Add("outer boundary");
+            if (OuterHard != was.OuterHard) what.Add("hard fence");
+            if (!ReferenceEquals(Inner, was.Inner) || InnerCount != was.InnerCount) what.Add("obstacles");
+            if (DriveThrough != was.DriveThrough) what.Add("drive-through");
+            if (!ReferenceEquals(Track, was.Track)) what.Add("track object");
+            if (!ReferenceEquals(TrackPoints, was.TrackPoints) || TrackCount != was.TrackCount) what.Add("track points");
+            if (TrackClosed != was.TrackClosed || NoPassOffset != was.NoPassOffset) what.Add("track kind");
+            if (Nudge != was.Nudge) what.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"nudge {was.Nudge:F2} -> {Nudge:F2}"));
+            if (!ReferenceEquals(WorkHeadland, was.WorkHeadland) || WorkHeadlandCount != was.WorkHeadlandCount)
+                what.Add(WorkHeadland == null ? "headland off" : was.WorkHeadland == null ? "headland on" : "headland line");
+            if (ToolWidth != was.ToolWidth || Overlap != was.Overlap || StoredToolWidth != was.StoredToolWidth) what.Add("tool width");
+            if (RigStamp != was.RigStamp) what.Add("rig");
+            if (Radius != was.Radius || FromBoundary != was.FromBoundary || MaxTurnLength != was.MaxTurnLength
+                || Extension != was.Extension) what.Add("U-turn settings");
+            return what.Count == 0 ? "unknown" : string.Join(", ", what);
+        }
+    }
 }

@@ -130,14 +130,17 @@ public sealed class TurnTable
     /// <summary>The turn searched, with what the table has of its end, and the end's own turn kept.</summary>
     public TurnAnswer Search(TurnRequest request, CancellationToken cancel = default)
     {
-        if (request.MaxPoses != null) return _planner.Turn(request, cancel);
+        // Asked again with the deep round's poses, after the time allowed ran out (PlannedDrive): searched as the deep
+        // round searches, and kept as its answer. Another budget of its own is that question's alone.
+        int round = request.MaxPoses == DeepPoses ? Deep : Whole;
+        if (request.MaxPoses != null && round != Deep) return _planner.Turn(request, cancel);
         var key = KeyOf(request);
-        if (_turns.TryGetValue(key, out var entry) && entry.Final) return _planner.Turn(request, entry.OfTheEnd, cancel);
+        if (_turns.TryGetValue(key, out var entry) && entry.Round >= round) return _planner.Turn(request, entry.OfTheEnd, cancel);
         // The tractor waits on this one: a way round follows the line of the pass beside it only where that is known
         // already, and is the end's own only then. The filling settles the rest.
         var ofTheEnd = _planner.Turn(request with { NotBefore = null, KnownLinesOnly = true }, cancel);
         if (ofTheEnd.Report.Stop == SearchStop.Cancelled) return ofTheEnd;
-        Keep(key, ofTheEnd, Whole, _planner.Settled(request));
+        Keep(key, ofTheEnd, round, _planner.Settled(request));
         var answer = _planner.Turn(request, ofTheEnd, cancel);
         return ReferenceEquals(answer, ofTheEnd) ? answer
             : answer with { Report = answer.Report with { Poses = answer.Report.Poses + ofTheEnd.Report.Poses } };

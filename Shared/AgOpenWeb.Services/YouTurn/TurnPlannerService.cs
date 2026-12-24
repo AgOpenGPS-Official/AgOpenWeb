@@ -57,6 +57,9 @@ public sealed class TurnPlannerService : IDisposable
 
     // The worker's: the last planner made, so that a new one keeps what the field's shape alone decides.
     private TurnPlanner? _lastMade;
+    // The worker's: the planner in use before the last, kept for inputs that come back to it (a nudge and a nudge back,
+    // the headland off and on): that planner is used again, with its table of turns.
+    private TurnPlanner? _madeBefore;
 
     /// <summary>The planner made last, which the next is made from (the field's distances are kept where its shape
     /// has not changed): none once the planner is let go.</summary>
@@ -145,20 +148,20 @@ public sealed class TurnPlannerService : IDisposable
     /// The same object again changes nothing. Others call off what was asked before and make a new
     /// planner on the worker.
     /// </summary>
-    public void Use(PlannerInputs? inputs)
+    public void Use(PlannerInputs? inputs, string? why = null)
     {
         Generation next;
         lock (_gate)
         {
             if (_disposed || ReferenceEquals(inputs, _current.Inputs)) return;
             _current.Cancel.Cancel();
-            next = new Generation(_current.Number + 1, inputs);
+            next = new Generation(_current.Number + 1, inputs, why);
             Volatile.Write(ref _current, next);
         }
         if (inputs != null) Post(() => Make(next));
         // Let go (the field closed, no track): the planner kept to make the next from goes too, on the worker
         // whose it is, unless a field came meanwhile.
-        else Post(() => { if (IsCurrent(next)) _lastMade = null; });
+        else Post(() => { if (IsCurrent(next)) _lastMade = _madeBefore = null; });
     }
 
     /// <summary>A turn from one stretch onto another: answered at once when the planner's table of turns has it,
@@ -315,14 +318,26 @@ public sealed class TurnPlannerService : IDisposable
     {
         if (!IsCurrent(g)) return;
         var clock = Stopwatch.StartNew();
+        // Inputs the same as a planner had, point for point (built again in new lists, or changed and changed back): that
+        // planner is the one for them, and its table of turns is kept. Made again, the table was empty, and a turn the
+        // old one had found with the deep round's poses was refused for want of them (a bug report of 2026-12-24).
+        if (g.Inputs!.SameAs(_lastMade?.Inputs) || g.Inputs.SameAs(_madeBefore?.Inputs))
+        {
+            var kept = g.Inputs.SameAs(_lastMade?.Inputs) ? _lastMade! : _madeBefore!;
+            if (!ReferenceEquals(kept, _lastMade)) (_madeBefore, _lastMade) = (_lastMade, kept);
+            g.Planner = kept;
+            _logger.LogInformation("[YouTurn] Planner kept, the inputs as it had them: {Why}", g.Why ?? "inputs given");
+            return;
+        }
         try
         {
             var made = TurnPlanner.Make(g.Inputs!, _lastMade);
+            _madeBefore = _lastMade;
             _lastMade = made;
             g.Planner = made;
-            _logger.LogInformation("[YouTurn] Planner made in {Ms} ms: passes {Range}, {Obstacles} obstacles, {Fence} fence",
+            _logger.LogInformation("[YouTurn] Planner made in {Ms} ms: passes {Range}, {Obstacles} obstacles, {Fence} fence; {Why}",
                 clock.ElapsedMilliseconds, made.PassRange is { } r ? $"{r.Lowest} to {r.Highest}" : "none",
-                g.Inputs!.Field.Obstacles.Count, g.Inputs.Field.FenceIsHard ? "hard" : "soft");
+                g.Inputs!.Field.Obstacles.Count, g.Inputs.Field.FenceIsHard ? "hard" : "soft", g.Why ?? "inputs given");
         }
         catch (Exception ex)
         {
@@ -444,8 +459,10 @@ public sealed class TurnPlannerService : IDisposable
     }
 
     /// <summary>One set of inputs and what was made for it.</summary>
-    private sealed class Generation(int number, PlannerInputs? inputs)
+    private sealed class Generation(int number, PlannerInputs? inputs, string? why = null)
     {
+        /// <summary>What changed from the inputs before, for the log.</summary>
+        public string? Why { get; } = why;
         private TurnPlanner? _planner;
         private string? _failure;
 

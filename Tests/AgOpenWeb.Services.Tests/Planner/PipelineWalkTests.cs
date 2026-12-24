@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Tool;
 using AgOpenWeb.Services.YouTurn.Planner;
 
 namespace AgOpenWeb.Services.Tests.Planner;
@@ -168,6 +170,28 @@ public class PipelineWalkTests
         var table = TurnPlanner.Make(c.Inputs);
         var r = PipelineWalk.Run(c, table, WalkStart(table)!.Id, Along.WithTrack, +1, planner: true);
         Assert.That(r.HandMoves.Where(h => h.Why.Contains("antenna")), Is.Empty);
+    }
+
+    [Test]
+    public void A_turn_refused_for_want_of_poses_is_waited_for_and_driven()
+    {
+        // #1174's dump, and an obstacle turn of 2026-12-24 (the planner made again, its table empty): a turn the
+        // tractor asked ran out of poses and was refused, and the drive took the next candidate, leaving the stretch
+        // the order put first. With the deep round's poses each had its turn, found in seconds on the Pi, long before
+        // the tractor was at the end. Two parts joined by a neck 10 m wide: from pass 2 into the north part the
+        // order's first is pass 1 beyond the neck, a turn the time allowed does not find.
+        var field = new CorpusField("neck",
+            new List<Vec2> { new(-23, -20), new(23, -20), new(23, 80), new(22, 80), new(22, 100), new(23, 100), new(23, 200), new(-23, 200), new(-23, 100), new(12, 100), new(12, 80), new(-23, 80) },
+            Array.Empty<IReadOnlyList<Vec2>>(),
+            new List<(string, IReadOnlyList<Vec3>)> { ("AB north", new List<Vec3> { new(0, 0, 0), new(0, 100, 0) }) });
+        var c = new CorpusCase(field, 0, new CorpusRig("6m-r8", new ToolGeometry(ToolMount.RearFixed, 6, 0, -1.8, 0, 0, 0), 8, 2),
+            true, new TurnMode(TurnOrder.Normal), "normal");
+        var r = PipelineWalk.Run(c, TurnPlanner.Make(c.Inputs), new StretchId(-3, 0), Along.AgainstTrack, +1, byHand: false,
+            planner: true, kmh: 10, piTime: true);
+        var into = r.Turns.FirstOrDefault(t => t.From == 2);
+        Assert.That(into, Is.Not.Null, "a turn from pass 2 into the north part");
+        Assert.That(into!.Onto, Is.EqualTo(new StretchId(1, 1)), "the order's first: pass 1 beyond the neck");
+        Assert.That(into.Verdict.Clean, Is.True, into.Verdict.ToString());
     }
 
     [Test, Explicit("the three fields driven in AgOpenGPS, both methods: some minutes")]
