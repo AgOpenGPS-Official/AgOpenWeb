@@ -114,7 +114,7 @@ public static class AtomicJsonFile
         if (!File.Exists(path))
         {
             // First-ever write: nothing to back up, just move into place.
-            File.Move(tmp, path);
+            MoveIntoPlace(tmp, path);
             return;
         }
 
@@ -150,7 +150,43 @@ public static class AtomicJsonFile
     private static void RotateAndMove(string tmp, string path, string bak)
     {
         try { CopyBytes(path, bak); } catch { /* best-effort backup */ }
-        File.Move(tmp, path, overwrite: true);
+        MoveIntoPlace(tmp, path);
+    }
+
+    /// <summary>The waits between the tries of <see cref="MoveIntoPlace"/>, half a second in all.</summary>
+    private static readonly int[] HeldFileWaitsMs = { 10, 20, 40, 80, 150, 200 };
+
+    /// <summary>
+    /// Move a file written aside over <paramref name="path"/>. On Windows another program (an antivirus, the search
+    /// indexer, a cloud drive) opens a file just written for a moment, and a move over it is refused until it lets
+    /// go: tried again for half a second. Refused still, the exception names the file (Windows' own does not) and
+    /// the file that was there is as it was.
+    /// </summary>
+    public static void MoveIntoPlace(string written, string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(written, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException
+                                       or (IOException and not FileNotFoundException and not DirectoryNotFoundException))
+            {
+                if (attempt < HeldFileWaitsMs.Length)
+                {
+                    Thread.Sleep(HeldFileWaitsMs[attempt]);
+                    continue;
+                }
+                // The system's text can hold the whole path, and this one is shown on the screens.
+                var why = ex.Message.Replace(Path.GetDirectoryName(path) + Path.DirectorySeparatorChar, "");
+                var message = $"{Path.GetFileName(path)} can't be replaced: {why}";
+                throw ex is UnauthorizedAccessException
+                    ? new UnauthorizedAccessException(message, ex)
+                    : new IOException(message, ex);
+            }
+        }
     }
 
     /// <summary>Plain stream copy — deliberately NOT File.Copy, whose reflink/FICLONE ioctl is
