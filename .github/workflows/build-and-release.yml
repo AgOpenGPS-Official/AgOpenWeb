@@ -343,8 +343,8 @@ jobs:
             unzip -l "$APK" "lib/$abi/libisoshim.so" > /dev/null || { echo "::error::$APK has no lib/$abi/libisoshim.so"; exit 1; }
           done
 
-  # Switched off (2026-12-23): macOS and iOS are no longer built; GitHub's macOS runners held up
-  # PR checks and releases. iPads use the web client in Safari, connected to a host.
+  # Moved (2026-12-24): the iOS compile check runs once a day in build-deploy-bundles.yml (job ios), on
+  # a Blacksmith macOS runner; GitHub's macOS runners held up PR checks and releases. Kept for reference.
   # build-ios:
   #   # The Xcode 27 image (macos-26 tops out at Xcode 26.6): the iOS workload in workload set
   #   # 10.0.404, 27.2.10000, needs Xcode 27.2 or later, as on a Mac kept up to date.
