@@ -9,7 +9,7 @@ name: Build Deployment Bundles
 #     deploy/linux/launcher/package.sh — the all-in-one window (host + embedded WebView UI).
 #   - Windows x64: self-contained all-in-one launcher app + Windows Service installer (.zip),
 #     via deploy/windows/package.sh — double-click launcher OR install-service.cmd for a daemon.
-#   - (macOS arm64 .dmg, deploy/macos/package.sh: switched off 2026-12-23, no macOS runner.)
+#   - macOS arm64 .dmg, deploy/macos/package.sh, on a Blacksmith macOS runner (below).
 #   - Android: signed APK (the all-in-one launcher / native app), built inline (same steps as
 #     build-and-release.yml's build-android, using the ANDROID_KEYSTORE_BASE64 secret).
 # Each deploy/*/package.sh is the single source of truth; this workflow just runs them on a
@@ -173,33 +173,74 @@ jobs:
           path: dist/agopenweb-win-x64.zip
           retention-days: 30
 
-  # Switched off (2026-12-23): macOS and iOS are no longer built; GitHub's macOS runners held up
-  # PR checks and releases. iPads use the web client in Safari, connected to a host.
-  # macos:
-  #   needs: changed
-  #   if: needs.changed.outputs.build == 'true'
-  #   runs-on: macos-26   # Apple silicon (arm64) — the .dmg is osx-arm64; needs macOS for hdiutil/codesign (macos-14 retired 2026-11-02)
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #
-  #     - uses: ./.github/actions/sharpisoterm-cache
-  #
-  #     - name: Setup .NET
-  #       uses: actions/setup-dotnet@v4
-  #       with:
-  #         dotnet-version: ${{ env.DOTNET_VERSION }}
-  #
-  #     # macos/package.sh publishes the self-contained osx-arm64 launcher (-p:DesktopOnly=true,
-  #     # so no iOS workload needed), wraps it as AgOpenWeb.app, ad-hoc-signs, and makes a .dmg.
-  #     - name: Build macOS launcher bundle (arm64 .dmg)
-  #       run: ./deploy/macos/package.sh --out "$GITHUB_WORKSPACE/dist"
-  #
-  #     - name: Upload bundle artifact
-  #       uses: actions/upload-artifact@v4
-  #       with:
-  #         name: agopenweb-macos-arm64
-  #         path: dist/agopenweb-macos-arm64.dmg
-  #         retention-days: 30
+  # macOS runs on Blacksmith (blacksmith.sh), here only: GitHub's macOS runners held up PR checks and
+  # releases (switched off 2026-12-23). A macOS minute counts as 20 of Blacksmith's 3,000 free minutes a
+  # month, so about 150 a month are free; once a day this job and ios below take some 3 to 6 (Docs/CI.md).
+  # Neither may hold up the beta: continue-on-error, and the release says when the .dmg is missing.
+  # Needs the Blacksmith GitHub app installed on the repository.
+  macos:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: blacksmith-6vcpu-macos-27   # Apple silicon (arm64): the .dmg is osx-arm64; hdiutil/codesign need macOS
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # macos/package.sh publishes the self-contained osx-arm64 launcher (-p:DesktopOnly=true,
+      # so no iOS workload needed), wraps it as AgOpenWeb.app, ad-hoc-signs, and makes a .dmg.
+      - name: Build macOS launcher bundle (arm64 .dmg)
+        run: ./deploy/macos/package.sh --out "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agopenweb-macos-arm64
+          path: dist/agopenweb-macos-arm64.dmg
+          retention-days: 30
+
+  # The iOS head's compile check, once a day rather than on every push and PR (build-and-release.yml):
+  # the heads are thin web-view shells and seldom change. Nothing is published from it.
+  ios:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: blacksmith-6vcpu-macos-27
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/sharpisoterm-cache
+
+      # The iOS workload of workload set 10.0.404 (iOS 27.2.10000) needs Xcode 27.2 or later: the newest
+      # Xcode 27 on the image.
+      - name: Select the newest Xcode 27
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=$(dirname "$(dirname "$(xcode-select -p)")")
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Install iOS workload (workload set 10.0.404)
+        run: |
+          for i in 1 2 3; do
+            dotnet workload install ios --version "$DOTNET_VERSION" && break
+            echo "Attempt $i failed, retrying in 10s..."
+            sleep 10
+          done
+
+      - name: Compile iOS
+        run: dotnet build Platforms/AgOpenWeb.iOS/AgOpenWeb.iOS.csproj -c Debug -f net10.0-ios -r iossimulator-arm64
 
   android:
     needs: changed
@@ -302,7 +343,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: [linux, linux-launcher, windows, android]   # macos: switched off (above)
+    needs: [linux, linux-launcher, windows, android, macos]   # macos continues on error: the beta never waits on it
     # Publish for a v* tag push, the scheduled beta refresh, or a dispatch with publish = beta /
     # release. Skipped with the builds when the scheduled run found nothing new. A dispatch with publish = none still builds the artifacts (above) but skips this.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish != 'none')
@@ -384,6 +425,15 @@ jobs:
 
       - name: List bundles
         run: find dist -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.dmg' -o -name '*.apk' \)
+
+      # The macOS job continues on error (Blacksmith): published without it, the run says so.
+      - name: Note a missing macOS bundle
+        env:
+          MACOS: ${{ needs.macos.outcome }}
+        run: |
+          if ! find dist -name '*.dmg' | grep -q .; then
+            echo "::warning::No macOS .dmg in this release (the macos job: ${MACOS:-not run}). See its log; the other bundles are published."
+          fi
 
       # The beta reuses one tag/release; delete the prior one so assets don't accumulate.
       - name: Refresh rolling beta
