@@ -1,0 +1,308 @@
+# Implement steering: a GPS on the implement, the tractor steered for it
+
+**Status:** research written up 2026-12-24, from the full papers and the code of three
+forks. Nothing agreed, nothing built. An enhancement: no code before Release 1.
+**Scope:** passive steering (the tractor is steered so a trailed implement stays on the line), with
+the place active steering (the implement has its own actuator) would take later.
+**Prompted by:** the tool-steer slot left in the GPS cycle (`GpsPipelineService.ProcessCycle`, after
+`GuidanceStep`), and two forks of AgOpenWeb that already try it.
+
+## The problem
+
+A trailed implement leaves the line for two reasons, and the sources solve them apart:
+
+- **Off-tracking on curves.** Geometry: the implement runs inside the tractor's path. It needs the
+  lengths, not a second receiver.
+- **Drift on slopes and under uneven draft.** Not in the lengths. The implement must be measured.
+
+Three facts set what any passive correction can do. All three are measured, not assumed:
+
+- **The implement is slow.** Its heading follows the tractor's with a time constant of the
+  hitch-to-axle length over the speed (Karkee: 3.72 m gives 3.7 s at 1 m/s, 0.8 s at 4.5 m/s). A
+  free-trailing implement 4.2 m behind the hitch took 14 m to settle a 1 m step (Werner). Trimble's
+  simulation of a 10 m boom at 2 m/s: the tractor settles in 40 m, the implement in 90 m.
+- **It first moves the wrong way.** The hitch is behind the rear axle, so steering swings it
+  opposite before the implement follows (a right-half-plane zero at speed over axle-to-hitch
+  length; Werner, Karkee). Werner: "a challenge for classical PID control".
+- **Tractor and implement cannot both be on the line.** On a slope or a curve one of them is off it
+  (Werner: "zero steady-state error can only be achieved for one controlled output"). With the
+  implement on a 20 m circle the tractor ran 28 cm outside; on a 20° slope, 25 cm uphill.
+
+## What is published
+
+### Papers, read in full
+
+| Source | Implement | Sensors | Control | Tested | Implement error |
+|---|---|---|---|---|---|
+| Werner 2015 (dissertation), "variant 4" | Unsteered, tractor's front wheels only | Two RTK per body, 10 Hz | LQR as static feedback on four errors, integral on the implement's lateral error, tractor curvature feed-forward | JD 6210R, 3 m/s, level loam; slopes in simulation only | 20 m circle: 0 mean, 3.1 cm SD. Clothoids: about 7 cm SD (R 57 m), about 20 cm (R 19 m), no better than trailing. 1 m step: "very long time to settle" |
+| Werner 2015, steered implement | Steerable wheels and drawbar | as above | The same with the implement's actuators | as above | 2 to 3 cm SD, curves included |
+| Wang et al. 2024 | Unsteered | One RTK per body, 10 Hz, no hitch sensor | Backstepping on the trailer's lateral, heading and hitch-angle errors, fuzzy gain; replaces the steering law | Small electric car and trailer, 1 m/s, level soil | Whole U-turn run: mean 1.0 cm, max 9.0 cm; a tractor-only Stanley 8.7 and 25.9 cm |
+| Cariou et al. 2010 | Unsteered | RTK on the vehicle only, a hitch-angle potentiometer | Slip angles from an observer; a cascade through the hitch angle; replaces the steering law | 650 kg robot, 1.4 m/s; a side slope to 25 % | Within ±10 cm, 20 cm overshoots at each change of curvature; 15 cm steady on circles without the slips |
+| Bevly 2001 (Stanford thesis) | Unsteered 7.9 m chisel plough | One RTK antenna at the implement's rear, four on the tractor, 5 Hz | LQR on the implement's error, the hitch angle and the tractor's heading error; no weight on the tractor's position, no integral, no curvature feed-forward; 0.5 rad/s bandwidth | JD 8400, about 2 m/s, flat ground only | Straight: 1.4 cm mean, 6.5 cm SD over four runs. 17.5 m arc: 2.5 cm mean, 3.5 SD, the tractor about 1 m outside. A steady offset near 10 cm on the flat, left unexplained |
+| Karkee 2009 (thesis) | Unsteered grain cart | Two RTK per body, 5 Hz | Open-loop model study; LQR in simulation, the implement's position not in it | JD 7930, 1 to 4.5 m/s | Not reported |
+| Kayacan et al. 2014–15 | Steered trailer | One RTK per body, 5 Hz, angle sensors | NMPC with a moving-horizon slip estimator, about 7 ms a solve | Small tractor, 1 m/s | Straights 3 to 5 cm mean; curves 29 to 76 cm |
+| Backman, Oksanen, Visala 2012 | Steered drawbar | No implement GNSS; a laser to the last pass's furrow | NMPC, 100 ms, 1 to 3 s horizon | Valtra T190 and a seed drill, 8 to 12 km/h | Straight −0.4 cm mean, 1.4 SD; curved −3.7 mean, 10.8 SD |
+| Murillo et al. 2022 | Unsteered, behind an articulated tractor | None (simulator state) | NMPC | Gazebo only | Under 1 cm on rows, under 12 cm in 5 m turns; 3.8 m when only the tractor is tracked |
+
+What they agree on:
+
+- **A kinematic model is enough at working speeds.** It matches the dynamic model's main behaviour to
+  about 4.5 m/s and steering no faster than about 1 rad/s (Karkee, Werner). But a feedback designed
+  on it went unstable at 4.5 m/s against a model with tyre relaxation length (Karkee): a design is
+  tested against such a model, not only its own.
+- **The tractor's error stays in the objective.** With the implement weighted as the tractor, the
+  system oscillated or was unstable (Kayacan: the trailer weighted 100 times less; Backman: 20 times).
+- **An integral beats a slip estimator for the drift.** Werner tried both: the integral is simpler and
+  removes any constant disturbance; his EKF took sensor offsets for slip and, in the field, gave the
+  implement's slip the opposite sign to the physics, with two antennas per body.
+- **Curve transitions are the hard part.** Werner's tractor-only control was no better there than
+  letting the implement trail; Cariou and Kayacan show the same. All put it down to no look-ahead.
+- **For an unsteered implement, plan the tractor's path.** Werner's own advice: "planning a separate
+  tractor path accounting for the required offsets", as John Deere iGuide (Kormann and Thacher 2008):
+  the tractor's controller fed lateral and heading offsets worked out from the slope angle, the path
+  and the implement's measured position. Backman describes iGuide as an offset in proportion to roll.
+- **Take the line on the tractor first.** Werner: acquire by the tractor's error, then switch to the
+  implement's.
+- **None tested a side slope with a real tractor and a passive implement.** Cariou's robot is the
+  only slope run. Bevly: "no conclusions can be drawn at this time as to the controller's
+  effectiveness as trajectories become more demanding and slope angles increase".
+- **The implement's turning point moves with its depth.** Bevly's plough turned about a point 4.42 m
+  behind the pin in the ground and 5.63 m lifted (5.0 and 5.8 m by the tape): a length from the
+  profile is 3 to 12 % out, and "quite dependent on implement depth".
+- **The hitch angle from the two positions is good to about 1°** (Bevly, no hitch sensor), and the
+  linear model to 20 to 30° of it.
+- **A mounted tool in the ground changes the tractor's own steering.** A ripper at 30 cm gave 32 %
+  less yaw per degree of steer, and gains set for the wrong load or speed were slow or unstable
+  (Gartley 2005). A trailed implement changed it little (Bevly).
+
+Corrections to what is often cited: the "Lombard et al. 2026" paper is about a single vehicle; Ou et
+al. 2023 is a tractor alone in simulation; Oksanen and Backman's "Implement guidance model for
+ISO 11783 standard" is IFAC-PapersOnLine 49(16), 2016, not 2013; Wang's abstract swaps its two
+figures (65 % is the maximum, about 88 % the mean).
+
+### John Deere iGuide: what the product does
+
+From its Operator's Manual (OMPFP10808, 2011, read in full). Kormann and Thacher's paper on it
+(AgEng 2008, Crete) is not online; the control law inside is not published.
+
+- **Two numbers to tune.** *Slope compensation*, in cm per degree of the tractor's roll ("on a 5
+  degree slope with a value of 2.54 cm/degree this will move the machine 12.7 cm up the hill"; "a
+  look-ahead for the vehicle"), and *sensitivity*, one gain on the implement's measured error
+  ("a reactive system and can only respond to implement errors"; too high and it oscillates).
+- **The slope value is learned by a calibration the operator starts and accepts**: the implement's
+  error over the roll angle. Not under 2° of roll, not on tight curves, not where the roll may change
+  side, not while taking the line. Usual values 1.3 to 8.9 cm per degree, rising with the slope; one
+  found at 2 to 5° "may not be ideal for larger roll angles".
+- **Curves by the lengths, trimmed through one of them**: "If the implement consistently tracks inside
+  curve, increase control point offset."
+- **Limits it states**: pull-type implements only (no 3-point, no tow-between cart, no reverse); "may
+  not perform as well in tight turns or end turns ... especially on severe slopes"; degraded when the
+  tractor crabs. RTK on both receivers; the implement's receiver over 2 m behind the connection point
+  and as near the control point as it can be.
+- **Coming out of a turn**: engaged late it weaves ("S-ing"); the manual has the operator resume
+  during the turn.
+- **The one figure**: "up to a 60% improvement" in seed within ±5 cm. No slope angles, no curves.
+- Others on it: "only efficient once in steady-state" (Cariou); "intended to be used mainly on
+  straight driving lines" (Backman).
+
+### The curve geometry
+
+The trailed model's steady curve, as Deere published it (Rekow, US 7,509,199, 2006; two forms put
+right: the source prints the first radius with a length added to a length squared, and the
+iteration step as `e / b`). No implement sensor is in it, and no slope:
+
+```
+dγ/ds = ρ(1 + (a/b)·cos γ) − sin γ / b            the hitch angle along a path of curvature ρ
+e     = (1 + (a/b)·cos γ) / R_t − sin γ / b       its residual; γ ← γ + e·b until settled
+R_i   = R_t·cos γ + a·sin γ                        the implement's radius for the tractor's R_t
+R_t   = √(R_i² + b² − a²)                          exact; the first guess
+Δy_ss = (R_t − R_i) + R_t(1 − cos(l_GPS / R_t))    the tractor's steady offset
+dΔy/dt = (V / 2b)(Δy_ss − Δy)                      through a transition
+```
+
+Geometry tells too much: 36 cm of cut-in at 20 m radius for Werner's rig, 28 cm measured.
+
+## What exists near AgOpenWeb
+
+Read from the code (clones of 2026-12-24); nothing built or run.
+
+| | Twol (`farmerbriantee/Twol`) | `renatorgr/AgOpenWeb` | `customfordfan/Claudesteer` |
+|---|---|---|---|
+| What is changed | The Pure Pursuit goal point, moved sideways | The vehicle position given to guidance, moved sideways | The wheel angle, from its own Pure Pursuit on a planned path; the app's output replaced |
+| Stanley | Nothing steered | Works (pivot and steer axle both moved) | Refused |
+| Slope drift | An integrator: `−error × gain` (0.2 to 0.6, by the error) every 2 cycles, ±1 m | Unity gain on the mean slip over 10 m, 2 cm per metre, ±20 cm | Slip angles from roll, pitch and curvature plus EKF biases, learned per pair |
+| Curves | `curvatureGain / R` metres (default 5: 10 cm at 50 m), no lengths | Not measured past 10° of hitch; a learned slip per degree of roll | The chain model rolled out 25 m ahead |
+| Lag, wrong-way start | Not handled | Through the mean and the rate, the same for every length | In the model |
+| Implement fix | Latest heard, no pairing in time, no staleness check; dual antenna only | Paired by GNSS time (2 cs), RTK fixed both | Each on its own clock in the EKF, RTK fixed both |
+| In a turn | Reset | Eased back; no slip for 15 m after | Biases held, and for 30 m after |
+| Implement fix lost | Old one reused | Eases back to the pass after 10 m | AutoSteer off after 0.3 s |
+| Size | A branch of `CGuidance.cs` | About 1,500 lines with the receiver | About 12,200 lines, 7,350 of tests |
+| Evidence | None in the repo | Field figures in comments; no logs in the repo | Simulator only |
+
+### renatorgr: the field figures (code comments; the logs are not in the repo)
+
+- 3 Dec 2026, 72 min of straight passes: the drill 5.1 cm left on average, over 10 cm off 15.5 % of the
+  time. Replayed with the shift: 0.5 cm, 3.8 %.
+- Slip per degree of the tractor's roll: 0.83, 0.89 and 0.82 cm on three days, with 2 to 4 cm left of
+  the model on level ground.
+- 24 Dec, a slope test: the option made it worse, the drill 20 cm off for 15 m where it was 4 cm
+  with it off. The swing out of the turn had been taken for slip. The fix (15 m to settle, the roll
+  for the start of a pass) is replayed, "Not driven yet".
+- A drill that lost RTK was drawn 1.5 m aside and 36° turned: an implement not RTK fixed gets no pose.
+
+### Claudesteer: what its simulator runs found
+
+- A U-turn spoils a plain estimator: the unexplained error went into the receivers' wander, "the drill
+  31 cm off its line there, where tractor-only was 8". Hence the hold through a turn and 30 m after.
+- Level, straight ground is handed back: the whole plan scaled to nothing there, since a flat pass was
+  slightly worse than tractor-only (p95 2.96 cm against 2.87).
+- A stop for "the error keeps growing" was built and taken out: it took AutoSteer off round ordinary bends.
+- Its model is fitted to its own first simulator; on the second, written apart, targets were missed
+  (tow-between on a side hill 6.7 to 7.2 cm against 5; a 3-point on a terrace curve 14 to 20 against 10).
+- A solve grew from under 2 ms to about 5 ms on a PC; nothing measured on a Pi or tablet.
+- Its simulator gives about 1.8 cm of slip per degree of roll; renatorgr measured half that on a drill.
+- "An integral trim on the line" is listed as tried and not kept, with no reason or figures left.
+
+### Shared practice in the two AgOpenWeb forks
+
+- One `$PANDA` or `$PAOGI` per fix to UDP 9990 from an AiO board in an "Implement" role
+  (`renatorgr/Boards`); nothing of it on 9999. The board's WORK input is a last field, `W1` / `W0`.
+- The implement's own roll, with its own zero (on level ground, or by turning round).
+- The working point is the model's pin, minus the model's length, along the line from the antenna to
+  the pin: a wrong hitch or tool length reads as a steady slip.
+- No slip is taken with the implement lifted; without a WORK input nothing is corrected.
+
+### Active steering in Twol
+
+The app sends the tool's cross-track error in PGN 233 (millimetres, with the tool's speed and a manual
+PWM); a Teensy drives the actuator by P and D on that error. The actuator's position sensor is an end
+stop and a display, there is no integral, and no gate in a U-turn. Settings are PGN 232 and the
+module's source id 226: the Tool Steer section of `Docs/PGN.md` (231, id 122), which no code here
+uses, does not match and is to be put right from Twol.
+
+## The design proposed
+
+Keep the steering there is; change the path it follows. The tractor's offset is a planned one for the
+curve ahead plus a slow integral for the drift.
+
+### Rules
+
+1. **The implement's working point is what is kept on the line, within a limit on how far the
+   tractor leaves it.** The tractor's own error stays in the control.
+2. **The steering law is not changed.** The vehicle position given to guidance is moved, as the
+   renatorgr fork does, so Pure Pursuit and Stanley both work and the operator's tuning stays.
+3. **Drift is taken out by a slow integral on the implement's measured error**, started from the
+   tractor's roll: centimetres per degree, measured from the implement's error over the roll, shown
+   to the operator and theirs to trim (as iGuide). Not learned under 2° of roll or on a curve.
+   No slip estimator in the first design.
+4. **Curves come from the lengths, looked at ahead.** Deere's kinematics on the curvature
+   ahead of the implement, with the integral closing what geometry gets wrong. No curvature gain for
+   the operator; one length to trim (the implement's turning point, which moves with its depth).
+5. **The response is set by the implement's length and the speed**, not by fixed metres: nothing asked
+   of the implement faster than it can follow.
+6. **The line is taken on the tractor first**; the correction comes in once the implement follows.
+   No overshoot to bring it on sooner.
+7. **Held through a turn** and until the implement has followed the tractor again; **handed back** on
+   level, straight ground where there is nothing to correct.
+8. **Faulty input is reported, not smoothed.** The implement's stream gets the data-quality sensors
+   the tractor's has.
+
+### Parts
+
+1. **The implement's fix.** A second receiver on a port of its own, each fix paired with the
+   tractor's of the same GNSS instant, both RTK fixed, the antenna brought to the ground with the
+   implement's roll. Sensors for arrival, fix time and refused sentences (`IDataSensor`).
+2. **The implement's error.** The working point's distance from the pass, and what the trailed model
+   in `ToolPositionService` would give: the difference is what the model cannot know. Torriem's
+   algorithm there is the stepped form of Deere's hitch equation.
+3. **The planned offset.** From the curvature ahead of the tractor and of the implement (taken apart,
+   a short time ahead of each, as Werner) and the lengths: the tractor's lateral and heading offset,
+   shaped through transitions over the implement's length.
+4. **The drift integral.** On the implement's error, its rate tied to length over speed. Werner's
+   rules against wind-up: held when the steering is at its limit or the error large, its rate limited,
+   its total bounded. Held when lifted, reversing, in a turn, under 2 km/h, or with no fresh RTK pair.
+5. **Limits.** The total offset bounded; the tractor's heading not asked to be zero on a slope (it
+   crabs 2 to 3°). The operator sees both numbers: the implement's error and how far the tractor is
+   off the line.
+
+### What to expect
+
+- Straight passes on a slope: the implement within a few centimetres once settled (Werner 3 cm SD,
+  renatorgr's replay 0.5 cm mean), the tractor up to some 25 cm uphill.
+- Steady curves: the same, the tractor outside.
+- Into and out of curves: little better than a trailing implement unless the planned offset is good;
+  this is where the work is, and where every source is weakest.
+- After a turn: nothing for the first metres, by rule 7.
+
+### Why not the others
+
+- **A line shift from a mean** (renatorgr): the nearest to this, and its position offset is taken.
+  It has no curves, one response for every length, and it is measured after the fact.
+- **A goal-point integrator** (Twol): Pure Pursuit only, no account of the lag or of time.
+- **A planner with learning** (Claudesteer): replaces the steering output and refuses Stanley, 12,000
+  lines on simulator-fitted values, and on a real vehicle MPC did no better on curves (Kayacan).
+- **Backstepping on the implement** (Wang) and **Cariou's cascade**: replace the steering law; tested
+  at 1 to 1.4 m/s on small vehicles; Cariou's needs a hitch-angle sensor.
+
+### Where it goes in AgOpenWeb
+
+- A service for the implement's fix and one for the correction, registered in `BackendServices.cs`,
+  each stating its thread; nothing added to `MainViewModel`.
+- A step in the GPS cycle at the named slot; its offset is an input of the next cycle's guidance
+  (100 ms late, against a lag of seconds).
+- Settings with their rules in `SettingRules`; the receiver's measures in the tool profile.
+- The 3-point placement of #547 is the base for mounted implements.
+- Active steering later: the implement's error is what PGN 233 carries.
+
+## Proving it
+
+1. **Real logs first.** Two-receiver logs through the error and the integral alone, steering
+   nothing: is the implement's error steady on a slope, does it follow the roll, what does a turn do
+   to it. The renatorgr fork writes such a log (`ImplementGps_<date>.csv`) and has days of it.
+   **The decision point:** no steering code before this.
+2. A unit test: the trailed model here against Deere's steady-curve geometry.
+3. A simulator that slides, written apart from the controller's model and with tyre relaxation
+   length, since a design good on a kinematic model went unstable against one (Karkee).
+4. The loop closed: straight passes on a side slope, then steady curves, then transitions, then the
+   way out of a turn.
+
+## Not decided
+
+1. The first scope: trailed implements only, as Deere, or mounted too?
+2. The implement's fix lost: the correction eased out (renatorgr) or AutoSteer off (Claudesteer)?
+   Proposed: held briefly, then AutoSteer off with the reason. No stop for the distance off the line.
+3. Is the implement's own roll required? An antenna at 2.2 m on 7° is 27 cm; borrowed from the tractor
+   it was 23 cm out on a terrace ridge (Claudesteer).
+4. Without a WORK input: refuse, or take the app's own section state?
+5. The forks' port and sentence (UDP 9990, PANDA/PAOGI, `W1`/`W0`), so their boards work here?
+   Anything on the network can send to it, and with the work-switch option that switches sections.
+6. Do sections and coverage use the measured position? A switch of its own in the renatorgr fork.
+7. A ceiling on the working speed: the kinematic model holds to about 4.5 m/s (16 km/h).
+8. One antenna on the implement, or two? Twol needs two; Werner and Karkee used two for the heading.
+
+## Not read
+
+- Kormann and Thacher 2008, "Development of a passive implement guidance system" (AgEng 2008,
+  Hersonissos; CABI record 20083323720): not online, a library request. The iGuide manual was read
+  in its place.
+- Bevly and Parkinson's ION GPS 2000 paper and their 2007 IEEE paper (paywalled; the thesis covers them).
+- Werner's chapter 2 in full and his dynamic model's matrices; Karkee's chapters 1, 2, 4 and 6.
+- Oksanen and Backman's 2016 paper itself (their 2015 working paper was read in its place).
+- Any real two-receiver log.
+
+## Sources
+
+- Papers: [Werner 2015](https://web.archive.org/web/20240809061809id_/https://kluedo.ub.rptu.de/frontdoor/deliver/index/docId/4401/file/Wer15_Dissertation_Centimeter-Level_Accuracy_Path_Tracking_Control_of_Tractors_and_Actively_Steered_Implements.pdf),
+  [Cariou et al. 2010](https://gcp-web.sjsu.edu/people/burford.furman/docs/me190/Path%20following%20of%20a%20vehicle-trailer%20system%20in%20presence%20of%20sliding.pdf) and [their headland paper](https://www.scitepress.org/Papers/2010/28755/28755.pdf),
+  [Wang et al. 2024](https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2024.1513544/pdf),
+  [Karkee 2009](https://dr.lib.iastate.edu/entities/publication/101b2891-f1e8-4b83-a970-b377a2ff0f9a),
+  Kayacan et al. ([centralized](https://arxiv.org/pdf/2104.01728), [tube-based](https://arxiv.org/pdf/2104.02063), [distributed](https://arxiv.org/pdf/2104.09708)),
+  Backman, Oksanen, Visala 2012 and 2013 (Comput. Electron. Agric. 82; Biosystems Eng. 114; reprints in Backman's Aalto thesis),
+  Oksanen and Backman (Aalto working paper 2/2015; IFAC-PapersOnLine 49(16), DOI 10.1016/j.ifacol.2016.10.007),
+  [Murillo et al. 2022](https://arxiv.org/pdf/2606.31889)
+- [Bevly 2001](https://web.stanford.edu/group/scpnt/gpslab/pubs/theses/DavidBevlyThesis01.pdf), [Gartley 2005](https://etd.auburn.edu/handle/10415/354);
+  John Deere iGuide Operator's Manual OMPFP10808 (2011)
+- The curve geometry: [US 7,509,199](https://patents.google.com/patent/US7509199)
+- Deere help: [Implement Guidance](https://displaysimulator.deere.com/onscreen_help/4640/current/en/autotrac_guidance/guidance_information_and_settings_implement_guidance.htm), [implement receiver profile](https://displaysimulator.deere.com/onscreen_help/4640/current/en/implement_profiles/implement_profile_implement_receiver.htm)
+- Code: [farmerbriantee/Twol](https://github.com/farmerbriantee/Twol) (65b56e6), [renatorgr/AgOpenWeb](https://github.com/renatorgr/AgOpenWeb) (f034ead) and [renatorgr/Boards](https://github.com/renatorgr/Boards) (d42ea0d), [customfordfan/Claudesteer](https://github.com/customfordfan/Claudesteer) (a14b064)
+- AgOpenGPS forum: [Tool Steering](https://discourse.agopengps.com/t/tool-steering/8629), [Control point on implement](https://discourse.agopengps.com/t/control-point-on-implement/9670)
