@@ -504,6 +504,25 @@ public class TurnSearchTests
     }
 
     [Test]
+    public void A_turn_within_Max_Turn_Length_found_only_with_the_limit_lifted_is_made()
+    {
+        // #1174 (a tester's field): two parts of 46 x 100 m joined by a neck 10 m wide and 20 m long near the east
+        // side, the fence hard, a 6 m implement, Max Turn Length 70 m. From pass 2 onto pass -3 in the north part,
+        // the search with the limit stopped some of its looking and found nothing; the one with no limit, asked only
+        // to say how long the turn would be, found one of 68 m, and that was refused as longer than 70 m.
+        var inputs = new PlannerInputs(
+            new PlannerField(Ring((-23, -20), (23, -20), (23, 80), (22, 80), (22, 100), (23, 100), (23, 200), (-23, 200), (-23, 100), (12, 100), (12, 80), (-23, 80)),
+                true, Array.Empty<IReadOnlyList<Vec2>>()),
+            new PlannerTrack(new List<Vec3> { new(0, 0, 0), new(0, 100, 0) }),
+            new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, 0, -1.8, 0, 0, 0), 6),
+            new TurnSettings(8, 2, 70, 20));
+        var asked = Ask(inputs, new StretchId(2, 0), Along.WithTrack, new StretchId(-3, 1), Along.WithTrack);
+        Assert.That(asked.Answer.Path, Is.Not.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Answer.Length, Is.LessThanOrEqualTo(70));
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
+    }
+
+    [Test]
     public void On_Olival_a_lower_Max_Turn_Length_gives_the_turn_begun_early()
     {
         // The 117 m turn works pass 3 to its end. With Max Turn Length at 100 m that turn is not made, and the one
