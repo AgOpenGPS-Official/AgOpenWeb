@@ -287,7 +287,7 @@ jobs:
 
   # Compile-check each platform head (no packaging — build-deploy-bundles.yml does the publishes).
   # The Desktop and Android heads compile on every PR so a broken head is caught before
-  # merge; iOS needs a macOS runner and compiles after merge.
+  # merge. (The iOS head's compile check, build-ios below, is switched off.)
   build-desktop:
     runs-on: ubuntu-latest
     steps:
@@ -343,32 +343,34 @@ jobs:
             unzip -l "$APK" "lib/$abi/libisoshim.so" > /dev/null || { echo "::error::$APK has no lib/$abi/libisoshim.so"; exit 1; }
           done
 
-  build-ios:
-    # The Xcode 27 image (macos-26 tops out at Xcode 26.6): the iOS workload in workload set
-    # 10.0.404, 27.2.10000, needs Xcode 27.2 or later, as on a Mac kept up to date.
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/sharpisoterm-cache
-
-      - name: Select Xcode 27.2
-        # The image's default is 27.1; the workload checks the version (ValidateXcodeVersion).
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Install iOS workload (workload set 10.0.404, iOS 27.2.10000)
-        run: |
-          for i in 1 2 3; do
-            dotnet workload install ios --version "$DOTNET_VERSION" \
-              && break
-            echo "Attempt $i failed, retrying in 10s..."
-            sleep 10
-          done
-
-      - name: Compile iOS
-        run: dotnet build Platforms/AgOpenWeb.iOS/AgOpenWeb.iOS.csproj -c Debug -f net10.0-ios -r iossimulator-arm64
+  # Switched off (2026-12-23): macOS and iOS are no longer built; GitHub's macOS runners held up
+  # PR checks and releases. iPads use the web client in Safari, connected to a host.
+  # build-ios:
+  #   # The Xcode 27 image (macos-26 tops out at Xcode 26.6): the iOS workload in workload set
+  #   # 10.0.404, 27.2.10000, needs Xcode 27.2 or later, as on a Mac kept up to date.
+  #   runs-on: xcode-27
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #
+  #     - uses: ./.github/actions/sharpisoterm-cache
+  #
+  #     - name: Select Xcode 27.2
+  #       # The image's default is 27.1; the workload checks the version (ValidateXcodeVersion).
+  #       run: sudo xcode-select -s /Applications/Xcode_27.2.app
+  #
+  #     - name: Setup .NET
+  #       uses: actions/setup-dotnet@v4
+  #       with:
+  #         dotnet-version: ${{ env.DOTNET_VERSION }}
+  #
+  #     - name: Install iOS workload (workload set 10.0.404, iOS 27.2.10000)
+  #       run: |
+  #         for i in 1 2 3; do
+  #           dotnet workload install ios --version "$DOTNET_VERSION" \
+  #             && break
+  #           echo "Attempt $i failed, retrying in 10s..."
+  #           sleep 10
+  #         done
+  #
+  #     - name: Compile iOS
+  #       run: dotnet build Platforms/AgOpenWeb.iOS/AgOpenWeb.iOS.csproj -c Debug -f net10.0-ios -r iossimulator-arm64
