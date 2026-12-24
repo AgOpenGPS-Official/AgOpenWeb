@@ -345,8 +345,12 @@ public sealed class TurnSearch
         // how long the turn would be, so the same is asked again with no limit.
         var again = Run(q, double.MaxValue, budget, cancel);
         if (again.Answer.Path == null) return first.Answer;
+        // The limit only stopped looking where a turn might be longer: what the search without it finds may be within
+        // it after all, and is then the turn (#1174: 68 m with the limit at 70 m was refused as too long).
+        var poses = first.Answer.Report.Poses + again.Answer.Report.Poses;
+        if (again.Answer.Length <= longest) return again.Answer with { Report = again.Answer.Report with { Poses = poses } };
         return TurnAnswer.Refused(new TurnRefusal(RefusalReason.LongerThanMaxTurnLength, longest, again.Answer.Length),
-            first.Answer.Report with { Poses = first.Answer.Report.Poses + again.Answer.Report.Poses }) with { PlainLength = again.Answer.PlainLength };
+            first.Answer.Report with { Poses = poses }) with { PlainLength = again.Answer.PlainLength };
     }
 
     // Turned: how far the turn has turned the tractor since it left the pass, radians, either way counted alike.
