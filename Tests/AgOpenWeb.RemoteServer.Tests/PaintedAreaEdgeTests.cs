@@ -199,6 +199,7 @@ public class PaintedAreaEdgeTests
             const shader = name => { alive++; return { name, delete() { alive--; } }; };
             function drawnByCpu() { return cpu; }
             function drawImageWorldSk() { log.bilinear++; }
+            function clipOutsideCoverageEdges() {}
             let lastPaint = null;
             const CK = {
               TileMode: { Decal: 'decal' }, FilterMode: { Linear: 'linear' }, MipmapMode: { None: 'none' },
