@@ -80,6 +80,12 @@ public class CoverageMapService : ICoverageMapService
     // 582ha @ 0.1m = 582M cells / 8 = 72MB (much better than HashSet at high coverage)
     private byte[]? _detectionBits;
 
+    // The same bits with their place, as the threads that take no lock read them (the 100 Hz section
+    // control, the GPS cycle's U-turn step, the display alpha): one object replaced whole, once a new grid has the worked
+    // area copied in, so a read never pairs the old bits with a new grid's origin and size. Null
+    // with no field bounds. Written under _coverageLock; everything that paints uses the fields.
+    private volatile DetectionView? _readView;
+
     // Newly covered cells since the web server's CoverageProjector last drained them
     // (GetNewCoverageBitmapCellsServer). Small as long as it IS drained: a queue nobody
     // drains grows by every painted cell for the whole job. (The native map had one; it was
@@ -847,29 +853,12 @@ public class CoverageMapService : ICoverageMapService
     }
 
     /// <summary>
-    /// Check if a cell is covered.
+    /// Check if a cell is covered. Takes no lock: the grid is read once, whole (_readView).
     /// </summary>
     private bool IsCellCovered(int cellE, int cellN)
     {
         WorkCounters.CoverageLookups++;
-        if (_detectionBits == null || !_fieldBoundsSet)
-            return false;
-
-        // Convert to local coordinates
-        int localE = cellE - _bitmapOriginE;
-        int localN = cellN - _bitmapOriginN;
-
-        // Bounds check
-        if (localE < 0 || localE >= _bitmapWidth || localN < 0 || localN >= _bitmapHeight)
-            return false;
-
-        // Calculate bit position
-        long bitIndex = (long)localN * _bitmapWidth + localE;
-        int byteIndex = (int)(bitIndex / 8);
-        int bitOffset = (int)(bitIndex % 8);
-        byte mask = (byte)(1 << bitOffset);
-
-        return (_detectionBits[byteIndex] & mask) != 0;
+        return _readView is { } grid && grid.IsCovered(cellE, cellN);
     }
 
     /// <summary>
@@ -882,7 +871,7 @@ public class CoverageMapService : ICoverageMapService
     /// </summary>
     public int GetDisplayCellAlpha255(int displayX, int displayY)
     {
-        if (_detectionBits == null || !_fieldBoundsSet) return 255;
+        if (_readView == null) return 255;
         // Count exactly the detection cells that paint this display cell (the mapping in
         // PaintDisplayPixel). At a cell size that isn't a whole number of detection cells
         // (0.625 m = 6.25) some display cells own 7 rows, not 6: a fixed 6x6 window counted
@@ -1132,7 +1121,7 @@ public class CoverageMapService : ICoverageMapService
             int band = attempt >= 3 ? dyMax - dyMin + 1 : Math.Max(1, PaintedCellsBandPixels / Math.Max(1, cols));
             var copy = new ushort[(long)Math.Min(band, dyMax - dyMin + 1) * cols];
             bool changed = false;
-            DetectionView view = default;
+            DetectionView? view = null;
             for (int y0 = dyMin; y0 <= dyMax && !changed; y0 += band)
             {
                 int y1 = (int)Math.Min((long)y0 + band - 1, dyMax);
@@ -1144,7 +1133,7 @@ public class CoverageMapService : ICoverageMapService
                     // The detection grid as one consistent view (array, origin, size): the alpha
                     // is counted from it outside the lock. Read field by field there, an
                     // expansion could pair the new width with the old array and index past it.
-                    view = new DetectionView(_detectionBits, _bitmapOriginE, _bitmapOriginN, _bitmapWidth, _bitmapHeight);
+                    view = _readView;
                 }
                 for (int dy = y0; dy <= y1; dy++)
                 {
@@ -1184,30 +1173,35 @@ public class CoverageMapService : ICoverageMapService
     /// <inheritdoc/>
     public int TimesCleared => System.Threading.Volatile.Read(ref _timesCleared);
 
-    /// <summary>The detection grid as read together under the lock.</summary>
-    private readonly record struct DetectionView(byte[]? Bits, int OriginE, int OriginN, int Width, int Height);
+    /// <summary>The detection grid as one consistent view: the bits and where they lie, in absolute 0.1 m cells.</summary>
+    private sealed record DetectionView(byte[] Bits, int OriginE, int OriginN, int Width, int Height)
+    {
+        /// <summary>Is this cell painted? False outside the grid.</summary>
+        public bool IsCovered(int cellE, int cellN)
+        {
+            int le = cellE - OriginE, ln = cellN - OriginN;
+            if (le < 0 || le >= Width || ln < 0 || ln >= Height) return false;
+            long bit = (long)ln * Width + le;
+            return (Bits[(int)(bit / 8)] & (1 << (int)(bit % 8))) != 0;
+        }
+    }
+
+    /// <summary>Put the grid as it is now before the threads that read it with no lock. Caller holds _coverageLock.</summary>
+    private void PublishReadView() =>
+        _readView = new DetectionView(_detectionBits!, _bitmapOriginE, _bitmapOriginN, _bitmapWidth, _bitmapHeight);
 
     /// <summary><see cref="GetDisplayCellAlpha255"/> on a <see cref="DetectionView"/> and a display
     /// cell given absolutely: the same count, from values that belong together.</summary>
-    private static int Alpha255(in DetectionView v, int displayAbsX, int displayAbsY, double displayCell)
+    private static int Alpha255(DetectionView? v, int displayAbsX, int displayAbsY, double displayCell)
     {
-        if (v.Bits == null) return 255;
+        if (v == null) return 255;
         var (ce0, ce1) = DetectionRange(displayAbsX, displayCell);
         var (cn0, cn1) = DetectionRange(displayAbsY, displayCell);
         int covered = 0, total = (ce1 - ce0) * (cn1 - cn0);
         if (total <= 0) return 255;
         for (int cn = cn0; cn < cn1; cn++)
-        {
-            int ln = cn - v.OriginN;
-            if (ln < 0 || ln >= v.Height) continue;
             for (int ce = ce0; ce < ce1; ce++)
-            {
-                int le = ce - v.OriginE;
-                if (le < 0 || le >= v.Width) continue;
-                long bit = (long)ln * v.Width + le;
-                if ((v.Bits[(int)(bit / 8)] & (1 << (int)(bit % 8))) != 0) covered++;
-            }
-        }
+                if (v.IsCovered(ce, cn)) covered++;
         const double FULL = 0.75;
         double frac = (double)covered / total;
         return frac >= FULL ? 255 : (int)(frac / FULL * 255.0);
@@ -1414,6 +1408,7 @@ public class CoverageMapService : ICoverageMapService
         }
 
         _coverageGeneration++;
+        if (!_inExpansion) _readView = null; // nothing painted until the new grid is ready (its array may be the old one, cleared)
         _fieldMinE = minE;
         _fieldMaxE = maxE;
         _fieldMinN = minN;
@@ -1444,6 +1439,8 @@ public class CoverageMapService : ICoverageMapService
             Array.Clear(_detectionBits, 0, _detectionBits.Length);
         else
             _detectionBits = new byte[totalBytes];
+        // A grown grid is still empty here: it is put before the readers once the worked area is in it.
+        if (!_inExpansion) PublishReadView();
         // New field → drop stale ribbons. Expansion keeps them: edges are absolute-coordinate
         // and CheckAndExpandBounds copies the detection bits across, so the perimeter stays valid.
         if (!_inExpansion) ClearEdges();
@@ -1743,6 +1740,7 @@ public class CoverageMapService : ICoverageMapService
         // Copy old detection bits to new array
         if (oldBits != null)
             CopyDetectionBitsIn(oldBits, oldWidth, oldHeight, oldOriginE, oldOriginN);
+        PublishReadView();
 
         // Copy old display pixels to new buffer. Same cell size: the grids share the world
         // snap, so it's a row-by-row copy at the origin offset. A changed cell size (rare —
@@ -1832,6 +1830,7 @@ public class CoverageMapService : ICoverageMapService
     {
         _coverageGeneration++;
         _fieldBoundsSet = false;
+        _readView = null;
         RequireFullSave(detection: true, display: true);
         _savedDirectory = null;
         _bitmapWidth = 0;
