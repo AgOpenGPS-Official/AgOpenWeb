@@ -1141,24 +1141,8 @@ public static partial class RemoteServerWiring
                     };
 
                     server.HeadlandCanUndoProvider = () => vm.CanUndoHeadland; // #978
-                    server.HeadlandSegsProvider = () =>
-                    {
-                        var segs = vm.HeadlandSegments;
-                        var list = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.HeadlandSegInfoDto>(segs.Count);
-                        for (int i = 0; i < segs.Count; i++)
-                        {
-                            var s = segs[i];
-                            var edit = vm.GetHeadlandSegmentEditLine(s);
-                            var editPts = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.Vec2Dto>(edit.Count);
-                            foreach (var p in edit) editPts.Add(new AgOpenWeb.RemoteServer.Vec2Dto(p.Easting, p.Northing));
-                            var bp = s.BoundaryPoints;
-                            var endA = bp.Count > 0 ? new AgOpenWeb.RemoteServer.Vec2Dto(bp[0].Easting, bp[0].Northing) : new AgOpenWeb.RemoteServer.Vec2Dto(0, 0);
-                            var endB = bp.Count > 0 ? new AgOpenWeb.RemoteServer.Vec2Dto(bp[^1].Easting, bp[^1].Northing) : new AgOpenWeb.RemoteServer.Vec2Dto(0, 0);
-                            list.Add(new AgOpenWeb.RemoteServer.HeadlandSegInfoDto(
-                                i, s.Name, s.Type.ToString(), s.Offset, s.IsEffective, editPts, endA, endB));
-                        }
-                        return list;
-                    };
+                    server.HeadlandSegsProvider = new HeadlandSegsProjection(
+                        () => vm.HeadlandSegments, vm.GetHeadlandSegmentEditLine).Segments;
 
                     // Tram lines: the generated geometry lives in ITramLineService (pipeline
                     // state, not injected into the projector), so project it here, once per change

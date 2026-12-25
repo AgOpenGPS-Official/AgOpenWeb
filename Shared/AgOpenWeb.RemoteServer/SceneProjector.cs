@@ -736,7 +736,13 @@ public sealed class SceneProjector : System.IDisposable
 
     // File / Application Menu read-frame. Version+git (assembly), languages, app directories,
     // hotkey bindings, recent in-memory logs, bug-report status.
-    private static readonly string[] _langCodes = FindLanguages();
+    // The languages with their own names, made once: this frame is made again at every line logged.
+    private static readonly List<AppLangDto> _languages = FindLanguages().Select(code =>
+    {
+        string name = code;
+        try { name = new System.Globalization.CultureInfo(code).NativeName + " (" + code + ")"; } catch { }
+        return new AppLangDto(code, name);
+    }).ToList();
 
     // English plus every wwwroot/i18n/<code>.json in the assembly (#143): a language
     // appears in the picker once its translation file exists.
@@ -758,12 +764,6 @@ public sealed class SceneProjector : System.IDisposable
         // head on Android too, which has no entry assembly.
         var (version, git) = AppBuild.Read();
 
-        var langs = _langCodes.Select(code =>
-        {
-            string name = code;
-            try { name = new System.Globalization.CultureInfo(code).NativeName + " (" + code + ")"; } catch { }
-            return new AppLangDto(code, name);
-        }).ToList();
         var current = string.IsNullOrEmpty(_settings.Settings.Language) ? "en" : _settings.Settings.Language;
 
         var dirs = new System.Collections.Generic.List<AppDirDto>
@@ -786,7 +786,7 @@ public sealed class SceneProjector : System.IDisposable
                 (int)e.Level, e.Message))
             .ToList();
 
-        return new AppInfoDto(version, git, current, langs, dirs, hotkeys, logs, _state.BugReportStatus ?? "", _state.BugReportSendStatus ?? "");
+        return new AppInfoDto(version, git, current, _languages, dirs, hotkeys, logs, _state.BugReportStatus ?? "", _state.BugReportSendStatus ?? "");
     }
 
     private static AppDirDto DirInfo(string name, string path) =>

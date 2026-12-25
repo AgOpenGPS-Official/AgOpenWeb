@@ -2,10 +2,12 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.RemoteServer;
 using AgOpenWeb.RemoteWiring;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Tram;
@@ -77,5 +79,61 @@ public class TramLinesProjectionTests
 
         _config.Tram.DisplayMode = TramDisplayMode.LinesOnly;
         Assert.That(_projection.Lines(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void A_straight_line_is_sent_as_its_two_ends()
+    {
+        // As the service gives it: a point every 2 m, here across the field at an angle.
+        _tram.AddTramLine(Enumerable.Range(0, 200).Select(i => new Vec2(-150 + i * 1.2, 40 + i * 1.6)).ToList());
+
+        var line = _projection.Lines().Single();
+
+        Assert.That(line.Select(p => (p.E, p.N)), Is.EqualTo(new[] { (-150.0, 40.0), (-150 + 199 * 1.2, 40 + 199 * 1.6) }));
+    }
+
+    [Test]
+    public void A_bent_line_keeps_its_shape_to_2_mm()
+    {
+        // Straight, a quarter turn of 12 m radius and straight again, a point every half metre.
+        var line = new List<Vec2>();
+        for (double n = 0; n < 100; n += 0.5) line.Add(new Vec2(0, n));
+        for (double a = 0; a < Math.PI / 2; a += 0.5 / 12) line.Add(new Vec2(12 - 12 * Math.Cos(a), 100 + 12 * Math.Sin(a)));
+        for (double e = 12; e <= 80; e += 0.5) line.Add(new Vec2(e, 112));
+
+        var sent = TramLinesProjection.Drawn(line);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sent, Has.Count.LessThan(50), $"of {line.Count} points: those of the bend");
+            Assert.That((sent[0].E, sent[0].N), Is.EqualTo((0.0, 0.0)));
+            Assert.That((sent[^1].E, sent[^1].N), Is.EqualTo((80.0, 112.0)));
+            Assert.That(line.Max(p => DistanceTo(sent, p)), Is.LessThanOrEqualTo(TramLinesProjection.ToleranceM + 1e-9));
+        });
+    }
+
+    [Test]
+    public void A_ring_that_ends_where_it_starts_keeps_its_corners()
+    {
+        var ring = new List<Vec2>();
+        for (double e = 0; e < 60; e += 1) ring.Add(new Vec2(e, 0));
+        for (double n = 0; n < 40; n += 1) ring.Add(new Vec2(60, n));
+        for (double e = 60; e > 0; e -= 1) ring.Add(new Vec2(e, 40));
+        for (double n = 40; n >= 0; n -= 1) ring.Add(new Vec2(0, n));
+
+        Assert.That(TramLinesProjection.Drawn(ring).Select(p => (p.E, p.N)),
+            Is.EqualTo(new[] { (0.0, 0.0), (60.0, 0.0), (60.0, 40.0), (0.0, 40.0), (0.0, 0.0) }));
+    }
+
+    private static double DistanceTo(IReadOnlyList<Vec2Dto> line, Vec2 p)
+    {
+        double nearest = double.MaxValue;
+        for (int i = 1; i < line.Count; i++)
+        {
+            double de = line[i].E - line[i - 1].E, dn = line[i].N - line[i - 1].N;
+            double along = Math.Clamp(((p.Easting - line[i - 1].E) * de + (p.Northing - line[i - 1].N) * dn) / (de * de + dn * dn), 0, 1);
+            nearest = Math.Min(nearest, Math.Sqrt(Math.Pow(line[i - 1].E + along * de - p.Easting, 2) + Math.Pow(line[i - 1].N + along * dn - p.Northing, 2)));
+        }
+        return nearest;
     }
 }
