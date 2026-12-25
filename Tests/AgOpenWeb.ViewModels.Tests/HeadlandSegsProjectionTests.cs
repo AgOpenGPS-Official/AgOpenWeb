@@ -13,8 +13,8 @@ using NUnit.Framework;
 namespace AgOpenWeb.ViewModels.Tests;
 
 /// <summary>
-/// The Scene's headland segments: the list is read again at each broadcast (the fingerprint asks for it ten times a
-/// second), and a segment's edit line, every point of the headland, only when the segment's line changed.
+/// The Scene's headland segments: the list is read again at each broadcast (the fingerprint asks for it at 10 Hz),
+/// and a segment's edit line, every point of the headland, only when the segment's line changed.
 /// </summary>
 [TestFixture]
 public class HeadlandSegsProjectionTests
