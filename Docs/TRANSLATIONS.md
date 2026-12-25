@@ -83,7 +83,9 @@ A translation that doesn't fit has to be shortened (a shorter word or an abbrevi
   and puts each translation in place of its label: the text must stay on one line in its
   box, and nothing else may move, shrink or leave the screen. Characters only approximate
   width, so this is the check that counts. A label that gets shorter never fails for
-  narrowing a neighbour that shares its row. A translation that fails and isn't in
+  narrowing a neighbour that shares its row. The settings panels are measured with the text
+  `index.html` gives them ("Off" on a switch), whatever the app's settings are and whenever
+  they reach the page. A translation that fails and isn't in
   `Tools/i18n-fit-baseline.json` fails the job, naming the screen and the limit.
   It runs only when a change touches the web client (`wwwroot/`), `Tools/i18n-limits.py`,
   the baseline or the CI workflow; for other changes it is skipped, which counts as passed.

@@ -82,6 +82,19 @@ SURFACES_JS = r"""
   return out;
 }"""
 
+# The settings panels are measured with the text index.html gives them ("Off" on every switch):
+# shown by their class, as above, they aren't filled in from the settings. A Config frame that came
+# while one was open filled it in all the same, and the app sends one a minute after its start when
+# the automatic day/night changes the theme, so whether a run measured "On" or "Off" went by the
+# screen that was open at that moment. The page keeps the text for the whole run instead.
+KEEP_TEXT_JS = r"""
+() => {
+  for (const f of ['populateVehicleCfg', 'populateToolCfg', 'populateScreenAlerts', 'populateAutoSteer', 'renderViewSettings']) {
+    if (typeof window[f] !== 'function') throw new Error(`${f} is gone: what fills the panel in from a Config frame now (renderSettings)?`);
+    window[f] = () => {};
+  }
+}"""
+
 MEASURE_JS = r"""
 ([rootSel, keys, sample, labelMax, trans]) => {
   const root = rootSel ? document.querySelector(rootSel) : document.body;
@@ -194,6 +207,7 @@ def sweep(url, size, keys, trans=None):
         page.evaluate("transport.send('app.setLanguage|en')")
         page.wait_for_function("I18n.language === 'en'")
         page.wait_for_timeout(1000)
+        page.evaluate(KEEP_TEXT_JS)
         for name, js, root in page.evaluate(SURFACES_JS):
             page.evaluate(js)
             page.wait_for_timeout(300)
