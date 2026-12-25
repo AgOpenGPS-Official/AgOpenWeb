@@ -194,6 +194,16 @@ public sealed class TurnSearch
         return notBefore == null && IsRound(from, way, to, landWay) ? Round(asked, from, to, maxPoses, cancel, knownLinesOnly) : Answer(asked, maxPoses, cancel);
     }
 
+    // The question Find asks of an end with no place given.
+    private Question EndQuestion(Stretch from, Along way, Stretch to, Along landWay)
+    {
+        double end = from.Exit(way);
+        double back = way == Along.WithTrack ? Math.Max(end - StartBack, from.From) : Math.Min(end + StartBack, from.To);
+        int dir = (int)way;
+        double start = end - dir * Math.Floor((end - back) * dir / _in.Search.StepLength + 1e-9) * _in.Search.StepLength;
+        return new Question(from.Id.Pass, way, start, end, to, landWay, null, from);
+    }
+
     // A way round an obstacle: onto the next stretch of the same pass, driven on the same way.
     private bool IsRound(Stretch from, Along way, Stretch to, Along landWay) =>
         _in.Search.KeptLines && from.Id.Pass == to.Id.Pass && way == landWay && to.Id.Index == from.Id.Index + (int)way;
@@ -217,6 +227,14 @@ public sealed class TurnSearch
     // where it was one in a thousand and 4 s). A tractor waiting on its turn does not wait for that: asked with
     // knownLinesOnly, a way round follows a line only where that is already known, and is not kept as the end's
     // (Settled); the filling of the table finds the lines with nothing waiting on it.
+    // The line of the widest gap is the cheaper of the search's own and the line the other way of driving found,
+    // driven backwards (joined as any line kept, so a line that does not fit backwards is not taken). Each way's
+    // search is its own and may miss what the other found: round the long tip of an obstacle the way driven against
+    // the track kept 10 m off it, and the way back swung 70 m out, 354 m where the line back was 334 m (a bug report
+    // of 24 Dec 2026: the first pass round it was good, the next did not use it). It is tried moved aside too
+    // (BackLineAside): driven the other way the trailed tool swings round each bend from the other side, and a line
+    // 12 m off an obstacle took it a metre too near a corner; the search's own ran a chord 35 m out, 393 m where the
+    // line moved 2 m aside is 387 m, and the passes beside followed the chord.
 
     /// <summary>A way round on the line kept is taken while it costs no more than this many times the search's own.</summary>
     public const double KeptLineWorth = 1.1;
@@ -227,6 +245,21 @@ public sealed class TurnSearch
     // A curve onto the kept line or off it turns no further than this, and joins it no further from the pass.
     private const double MostJoinTurning = Math.PI, FarthestJoin = 60;
     private const int JoinsTried = 12;
+    // The ways along a line kept, cheapest first, that are checked whole before the line is given up.
+    private const int PairsTried = 48;
+    // The other way's line driven backwards is tried where it lies and moved aside by these, metres to the left: the
+    // tool swings the other way round each bend, and a line that keeps it a metre off a corner one way can clip it
+    // the other.
+    private static readonly double[] BackLineAside = { 0, 1, -1, 2, -2, 4, -4 };
+
+    /// <summary>A line moved to its left by <paramref name="aside"/> metres (to its right when negative). On the inside
+    /// of a bend it turns tighter than the line did: the join takes no part of it tighter than the turn radius.</summary>
+    private static List<Vec3> Aside(List<Vec3> line, double aside)
+    {
+        var moved = new List<Vec3>(line.Count);
+        foreach (var q in line) moved.Add(new Vec3(q.Easting - Math.Cos(q.Heading) * aside, q.Northing + Math.Sin(q.Heading) * aside, q.Heading));
+        return moved;
+    }
 
     // By the budget asked with (0: the one every asker has): another budget is another question. The search's own
     // answer is kept apart, so that a way round asked with knownLinesOnly is not searched again to be settled.
@@ -248,6 +281,7 @@ public sealed class TurnSearch
         bool settled = true;
         TurnAnswer CalledOff() => TurnAnswer.Refused(new TurnRefusal(RefusalReason.Cancelled), own.Report with { Stop = SearchStop.Cancelled }) with { PlainLength = own.PlainLength };
         var (lo, hi) = way == Along.WithTrack ? (from, to) : (to, from);
+        bool followed = false;
         // The line of the pass beside it; where that pass has no way round, of the one beside that, and so on.
         for (var wider = WiderBeside(lo, hi); wider is { } w && w.Lo.Allows(way) && w.Hi.Allows(way); wider = WiderBeside(w.Lo, w.Hi))
         {
@@ -258,10 +292,46 @@ public sealed class TurnSearch
             if (beside.Report.Stop == SearchStop.Cancelled) return CalledOff();
             if (beside.Path != null)
             {
+                followed = true;
                 var joined = Run(asked with { Kept = beside.Path }, _longest, 0, cancel).Answer;
                 if (joined.Path != null && (own.Path == null || (Cost(joined) <= KeptLineWorth * Cost(own) && Unworked(joined) <= Unworked(own) + KeptLineGivesUp)))
                     answer = joined with { Report = own.Report };
                 break;
+            }
+        }
+        // The widest gap's line: the other way's, driven backwards, where it is the cheaper.
+        var back = way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
+        if (!followed && settled && to.Allows(back) && from.Allows(back))
+        {
+            var otherKey = (to.Id, back, maxPoses ?? 0);
+            if (!_own.TryGetValue(otherKey, out var other))
+            {
+                if (knownLinesOnly) settled = false;
+                else
+                {
+                    other = Answer(EndQuestion(to, back, from, back), maxPoses, cancel);
+                    if (other.Report.Stop == SearchStop.Cancelled) return CalledOff();
+                    _own.TryAdd(otherKey, other);
+                }
+            }
+            if (other?.Path is { } line)
+            {
+                var backwards = new List<Vec3>(line.Count);
+                for (int i = line.Count - 1; i >= 0; i--)
+                {
+                    double h = (line[i].Heading + Math.PI) % (2 * Math.PI);
+                    backwards.Add(new Vec3(line[i].Easting, line[i].Northing, h));
+                }
+                TurnAnswer? best = null;
+                foreach (double aside in BackLineAside)
+                {
+                    var moved = aside == 0 ? backwards : Aside(backwards, aside);
+                    var joined = Run(asked with { Kept = moved }, _longest, 0, cancel).Answer;
+                    if (cancel.IsCancellationRequested) return CalledOff();
+                    if (joined.Path != null && (best == null || Cost(joined) < Cost(best))) best = joined;
+                }
+                if (best != null && (own.Path == null || (Cost(best) < Cost(own) && Unworked(best) <= Unworked(own) + KeptLineGivesUp)))
+                    answer = best with { Report = own.Report };
             }
         }
         // Refused for its length after a search: the length said is the one the way round would have, which may be
@@ -618,6 +688,14 @@ public sealed class TurnSearch
             int n = kept.Count;
             var along = new double[n];
             for (int i = 1; i < n; i++) along[i] = along[i - 1] + Math.Sqrt(Sq(kept[i].X - kept[i - 1].X) + Sq(kept[i].Y - kept[i - 1].Y));
+            // How many of the line's steps up to each point bend tighter than the radius (a line moved aside, on the
+            // inside of a bend): a way along it takes none of them.
+            var tight = new int[n];
+            for (int i = 1; i < n; i++)
+            {
+                double turned = Math.Abs(Math.IEEERemainder(kept[i].Th - kept[i - 1].Th, 2 * Math.PI));
+                tight[i] = tight[i - 1] + (turned > 1e-9 && along[i] - along[i - 1] < 0.95 * r * turned ? 1 : 0);
+            }
             var places = new List<(double S, double X, double Y, double Th)>();
             for (double s = end1; (s - sStart) * dir >= -1e-9; s -= dir * ds)
             {
@@ -677,41 +755,50 @@ public sealed class TurnSearch
                     offCost[i] = tries[ti].Cost; offCurve[i] = new(drawn); offTo[i] = tries[ti].At; break;
                 }
             }
-            double least = double.MaxValue; int on = -1, off = -1;
+            // The pairs cheapest first. A pair is checked whole, the rig carried along it from where it leaves the pass;
+            // one that does not fit so is not the end of the line: the next is tried. Each curve was tried with the rig
+            // straight behind, and a tool still swung from the bend before can foul where the line's own way on fits
+            // (round an obstacle's corner the cheapest way off the line, 77 poses from its end, did not; a bug report of
+            // 24 Dec 2026).
+            var pairs = new List<(double Cost, int On, int Off)>();
             for (int i = 0; i < n; i += 2)
             {
                 if (onCurve[i] == null) continue;
                 for (int j = i; j < n; j += 2)
+                    if (offCurve[j] != null && tight[j] == tight[i]) pairs.Add((onCost[i] + bodyCost * (along[j] - along[i]) + offCost[j], i, j));
+            }
+            if (pairs.Count == 0) return No(RefusalReason.NoTurnFits, SearchStop.NothingLeft, landings: landings.Count);
+            pairs.Sort(static (p, q) => p.Cost != q.Cost ? p.Cost.CompareTo(q.Cost) : p.On != q.On ? p.On.CompareTo(q.On) : p.Off.CompareTo(q.Off));
+            RefusalReason? firstWhy = null;
+            for (int t = 0; t < pairs.Count && t < PairsTried; t++)
+            {
+                var (_, on, off) = pairs[t];
+                var left = places[onFrom[on]]; var land = landings[offTo[off]];
+                var whole = new List<(double X, double Y, double Th)> { (left.X, left.Y, left.Th) };
+                whole.AddRange(onCurve[on]!);
+                for (int i = on + 1; i <= off; i++) whole.Add(kept[i]);
+                whole.AddRange(offCurve[off]!);
+                var carried = _rig.Start(Pose(left.X, left.Y, left.Th));
+                double length = 0;
+                bool fits = true;
+                for (int i = 1; i < whole.Count && fits; i++)
                 {
-                    if (offCurve[j] == null) continue;
-                    double c = onCost[i] + bodyCost * (along[j] - along[i]) + offCost[j];
-                    if (c < least) { least = c; on = i; off = j; }
+                    var p = whole[i - 1]; var q = whole[i];
+                    var was = carried; carried = _rig.Step(carried, Pose(q.X, q.Y, q.Th));
+                    fits = Fits(p.X, p.Y, p.Th, was, q.X, q.Y, q.Th, carried);
+                    length += Math.Sqrt(Sq(q.X - p.X) + Sq(q.Y - p.Y));
                 }
+                if (!fits || length > longest || JoinsBefore(whole, land.S)) { firstWhy ??= RefusalReason.NoTurnFits; continue; }
+                if (!_in.Search.Curls)
+                {
+                    int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
+                    turnLine.Clear();
+                    for (int i = 0; i < whole.Count; i++) if (i % every == 0 || i == whole.Count - 1) turnLine.Add(whole[i]);
+                    if (Curls(left.S, land)) { firstWhy ??= RefusalReason.NoTurnADriverMakes; continue; }
+                }
+                return Finish(whole, left.S, land, 0, 0, SearchStop.BestProven, false);
             }
-            if (on < 0) return No(RefusalReason.NoTurnFits, SearchStop.NothingLeft, landings: landings.Count);
-            var left = places[onFrom[on]]; var land = landings[offTo[off]];
-            var whole = new List<(double X, double Y, double Th)> { (left.X, left.Y, left.Th) };
-            whole.AddRange(onCurve[on]!);
-            for (int i = on + 1; i <= off; i++) whole.Add(kept[i]);
-            whole.AddRange(offCurve[off]!);
-            var carried = _rig.Start(Pose(left.X, left.Y, left.Th));
-            double length = 0;
-            for (int i = 1; i < whole.Count; i++)
-            {
-                var p = whole[i - 1]; var q = whole[i];
-                var was = carried; carried = _rig.Step(carried, Pose(q.X, q.Y, q.Th));
-                if (!Fits(p.X, p.Y, p.Th, was, q.X, q.Y, q.Th, carried)) return No(RefusalReason.NoTurnFits, SearchStop.NothingLeft, landings: landings.Count);
-                length += Math.Sqrt(Sq(q.X - p.X) + Sq(q.Y - p.Y));
-            }
-            if (length > longest || JoinsBefore(whole, land.S)) return No(RefusalReason.NoTurnFits, SearchStop.NothingLeft, landings: landings.Count);
-            if (!_in.Search.Curls)
-            {
-                int every = Math.Max(1, (int)Math.Round(ds / PointSpacing));
-                turnLine.Clear();
-                for (int i = 0; i < whole.Count; i++) if (i % every == 0 || i == whole.Count - 1) turnLine.Add(whole[i]);
-                if (Curls(left.S, land)) return No(RefusalReason.NoTurnADriverMakes, SearchStop.NothingLeft, landings: landings.Count);
-            }
-            return Finish(whole, left.S, land, 0, 0, SearchStop.BestProven, false);
+            return No(firstWhy ?? RefusalReason.NoTurnFits, SearchStop.NothingLeft, landings: landings.Count);
         }
 
         var seen = new Dictionary<long, double>();
