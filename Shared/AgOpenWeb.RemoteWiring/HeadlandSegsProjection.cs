@@ -16,7 +16,7 @@ namespace AgOpenWeb.RemoteWiring;
 ///
 /// <para>A segment's edit line is kept and given again until the segment's points or overshoots change. The Scene's
 /// fingerprint asks for the list on every broadcast (10 Hz), and never looks at the edit lines: a headland round a
-/// field was copied point by point ten times a second, twice more for each Scene sent.</para>
+/// field was copied point by point at 10 Hz, twice more for each Scene sent.</para>
 ///
 /// <para><b>Thread:</b> read by the broadcast (the Scene's fingerprint and the Scene itself) and by a new browser's
 /// snapshot. The kept lines are one array, swapped whole: two readers at once may both build it, and each gets the
