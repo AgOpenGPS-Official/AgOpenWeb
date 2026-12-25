@@ -227,7 +227,14 @@ What changed from the spike, each for a reason:
   tenth (`KeptLineWorth`: the other side of the obstacle, where the next line begins) or leaves 2 m
   less of the pass unworked (`KeptLineGivesUp`). Which pass follows which is the field's, so the
   answer does not depend on what was asked before; each way of driving has its line (one driven
-  backwards did not fit). `SearchOptions.KeptLines` off gives each pass its own search, for a sweep.
+  backwards did not fit). The widest's line is the cheaper of its own and the other way's driven
+  backwards: one way's search can miss what the other found (a bug report of 24 Dec 2026: round a
+  long tip the pass driven back swung 70 m out, 354 m where the line driven there was 334 m). That
+  line is tried moved aside too (`BackLineAside`, the part used no tighter than the radius): the
+  tool swings round a bend from the other side, and a line that fits one way can clip a corner the
+  other (a chord 35 m out, 393 m, where the line 2 m aside is 387 m). Onto
+  and off a kept line the cheapest curves are tried first and the next ones where those do not fit
+  the rig (`PairsTried`), not the line given up. `SearchOptions.KeptLines` off gives each pass its own search, for a sweep.
   A pass's answer needs the way round of the pass it follows, and that one the next: asked all at
   once, one ask in a hundred of the corpus's 39,662 waited over 2 s and the longest 35 s (4 s
   before). So a turn the tractor waits on (`TurnTable.Search`, `TurnRequest.KnownLinesOnly`) follows
