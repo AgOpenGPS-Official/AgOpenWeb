@@ -11,6 +11,9 @@ name: Bug report check
 #
 # Runs again when the issue is edited, labeled `bug` later, or someone comments, so a dump
 # attached in a comment counts.
+# An issue the maintainers have accepted (label `accepted`) needs nothing more: the label comes
+# off and the reminder says so. Without that, a bug relabelled from an enhancement with nothing
+# to dump (a missing readout, #1104) got `needs-info` back on every comment and label.
 
 on:
   issues:
@@ -75,7 +78,14 @@ jobs:
             const existing = comments.find(c => c.user.type === 'Bot' && (c.body || '').includes(MARKER));
             const hasLabel = issue.labels.some(l => (typeof l === 'string' ? l : l.name) === LABEL);
 
-            if (!hasDump) {
+            const accepted = issue.labels.some(l => (typeof l === 'string' ? l : l.name) === 'accepted');
+
+            if (accepted && !hasDump) {
+              if (hasLabel) await github.rest.issues.removeLabel({ owner, repo, issue_number, name: LABEL });
+              if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id,
+                body: `${MARKER}\n✅ Accepted by the maintainers: no dump needed.` });
+              core.notice(`#${issue_number}: accepted`);
+            } else if (!hasDump) {
               const text = [
                 MARKER,
                 `Thanks for the report, @${issue.user.login}. Please attach a **Bug Report Dump**. It holds the version, platform, your notes, a screenshot and the logs, so with it nothing else is needed.`,
