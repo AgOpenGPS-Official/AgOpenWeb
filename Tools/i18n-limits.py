@@ -64,15 +64,31 @@ SAMPLE = ("Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod
           "exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat")
 
 # Every screen to measure: [name, js that shows it, root selector or null].
+# A tab is pressed as a finger presses it, down then up: a pointer pressed again with no release
+# between is a ghost press to the page (js/map-input.js), which dropped every second tab. A tab
+# inside another tab's page (Tool's Type ... Switches, Machine's Module and Pin Config) has that
+# tab pressed first, and AutoSteer's right-hand tabs show only with the panel at Full width. A tab
+# that is still not on the screen fails the run, rather than measuring the page shown before it.
+PRESS_TAB_JS = r"""
+function pressTab(b) {
+  const panel = b.closest('.ln-panel'), body = b.parentElement.closest('.cfg-body');
+  if (body && body.id) pressTab(panel.querySelector(`.cfg-tab[data-tab="${body.id}"]`));
+  if (b.closest('.as-right')) panel.classList.add('expanded');
+  for (const type of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(type, {bubbles: true}));
+  const page = document.getElementById(b.dataset.tab);
+  if (!b.classList.contains('active') || !page || page.hidden || !page.getClientRects().length)
+    throw new Error(`tab not shown: ${panel.id} / ${b.title || b.textContent.trim()}`);
+}"""
+
 SURFACES_JS = r"""
 () => {
   const out = [['main screen', 'lnCloseAll(); closeDialog();', null]];
   for (const p of LN_NAV_PANELS) {
-    const open = `closeDialog(); lnCloseAll(); document.getElementById('${p}').classList.add('open');`;
+    const open = `closeDialog(); lnCloseAll(); document.getElementById('${p}').classList.remove('expanded');`
+      + ` document.getElementById('${p}').classList.add('open');`;
     out.push([p, open, '#' + p]);
-    document.querySelectorAll(`#${p} .cfg-tab`).forEach((b, i) => out.push([`${p} / tab ${i + 1}`,
-      open + `document.querySelectorAll('#${p} .cfg-tab')[${i}].dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));`,
-      '#' + p]));
+    document.querySelectorAll(`#${p} .cfg-tab`).forEach((b, i) => out.push([`${p} / ${b.title || b.textContent.trim()}`,
+      open + `pressTab(document.querySelectorAll('#${p} .cfg-tab')[${i}]);`, '#' + p]));
   }
   for (const c of document.querySelectorAll('#dialoghost .dlg-card[id]'))
     out.push([c.id, `lnCloseAll(); openDialog('${c.id}');`, '#' + c.id]);
@@ -208,6 +224,7 @@ def sweep(url, size, keys, trans=None):
         page.wait_for_function("I18n.language === 'en'")
         page.wait_for_timeout(1000)
         page.evaluate(KEEP_TEXT_JS)
+        page.add_script_tag(content=PRESS_TAB_JS)
         for name, js, root in page.evaluate(SURFACES_JS):
             page.evaluate(js)
             page.wait_for_timeout(300)
