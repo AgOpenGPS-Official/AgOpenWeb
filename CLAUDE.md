@@ -180,7 +180,9 @@ The sensors:
   (PGN 237 is measured only). Over 10 s the usual wait is the median and the mean is the window over the
   count: equal when nothing is lost, the median staying at the sender's interval when packets are lost (the
   share missing is `1 - median / mean`), and falling to nothing when they come in bursts (Wi-Fi). 10 %
-  missing for 15 s is a fault, under 5 % for 15 s ends it (#922).
+  missing for 15 s is a fault, under 5 % for 15 s ends it (#922). PGN 253 has no timer of its own (a steer
+  module answers each PGN 254), so its rhythm is the control loop's: it is judged as answers against the
+  PGN 254s sent (`answers: true`, `Asked()`), or an uneven loop reads as packets lost.
 - `FixTimeSensor`: is every position newer than the one before? It reads the receiver's own time on each
   position sentence (PANDA, PAOGI, KSXT, GGA, GNS, HPR; each kind against its own last one). A position
   that comes a second time or late reads as a reverse and takes AutoSteer off; it is what a module heard on
