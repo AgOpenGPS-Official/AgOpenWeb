@@ -228,7 +228,7 @@ public sealed class TurnPlannerService : IDisposable
             if (!searched && planner.Turns.Filled) _filledFor = hint.Mode;
             return searched;
         }
-        finally { Volatile.Write(ref _fillStop, null); }
+        finally { NoLongerStopped(ref _fillStop); }
     }
 
     // The worker's: the mode the table was last found filled for (the same hint object's mode is not looked at again).
@@ -383,6 +383,14 @@ public sealed class TurnPlannerService : IDisposable
         return Post(static () => { }, wake: true);
     }
 
+    /// <summary>The worker's search is over: its source is let go before it is disposed. Under the gate, as
+    /// <see cref="Post"/> stops it there: a question put as the search ended stopped a source already disposed, and
+    /// the GPS cycle that asked failed.</summary>
+    private void NoLongerStopped(ref CancellationTokenSource? stop)
+    {
+        lock (_gate) Volatile.Write(ref stop, null);
+    }
+
     private void Run()
     {
         var reader = _queue.Reader;
@@ -409,7 +417,7 @@ public sealed class TurnPlannerService : IDisposable
                         done = !reader.TryPeek(out _) && later(stop.Token);
                     }
                     catch (Exception ex) { _logger.LogError(ex, "[YouTurn] A planner help question failed"); }
-                    finally { Volatile.Write(ref _laterStop, null); }
+                    finally { NoLongerStopped(ref _laterStop); }
                 }
                 if (done)
                 {

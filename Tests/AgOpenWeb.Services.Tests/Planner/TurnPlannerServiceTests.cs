@@ -324,6 +324,37 @@ public class TurnPlannerServiceTests
         Assert.That(help.Answer?.Would, Is.EqualTo(TurnHelp.HalfDistance), "the whole search's answer, not the stopped one's");
     }
 
+    /// <summary>A question stops the filling's search, or a help question's, under the service's gate. With that search
+    /// ending between the question's look at it and the stop, its source was disposed already: the stop threw
+    /// ObjectDisposedException in the GPS cycle that asked, and that cycle was lost (a robot's drive, twice in one night).</summary>
+    [TestCase("_fillStop")]
+    [TestCase("_laterStop")]
+    public void A_search_that_ends_as_a_question_is_put_can_still_be_stopped(string field)
+    {
+        const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        using var service = new TurnPlannerService(NullLogger<TurnPlannerService>.Instance);
+        var gate = typeof(TurnPlannerService).GetField("_gate", own)!.GetValue(service)!;
+        var underWay = typeof(TurnPlannerService).GetField(field, own)!;
+        CancellationTokenSource? Now() => (CancellationTokenSource?)underWay.GetValue(service);
+        var c = Open();
+        service.Use(FromApp(c));
+        Until(() => service.Planner);
+
+        using var end = new ManualResetEventSlim();
+        if (field == "_laterStop") service.AskHelp((_, _) => { end.Wait(Wait); return new TurnHelpFound(TurnHelp.None); });
+        else service.FillAround(c.Mode, 0);
+
+        // As a question is put (Post): the search under way is looked at and stopped under the gate, and it ends in between.
+        lock (gate)
+        {
+            var stop = Until(Now);
+            end.Set();
+            SpinWait.SpinUntil(() => !ReferenceEquals(Now(), stop), TimeSpan.FromSeconds(1));
+            Thread.Sleep(50);
+            Assert.That(stop.Cancel, Throws.Nothing);
+        }
+    }
+
     [Test]
     public void A_help_question_called_off_or_of_inputs_replaced_is_dropped()
     {
