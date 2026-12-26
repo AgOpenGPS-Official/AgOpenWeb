@@ -283,6 +283,7 @@ public partial class MainViewModel
         if (result.YouTurn is { JustCompleted: true })
         {
             SyncGuidanceStateToPipeline();
+            _jobService.CountUTurn(); // the active job's U-turns (#1195)
         }
 
         // Headland proximity
