@@ -221,7 +221,7 @@ public class PaintedAreaEdgeTests
             };
             const canvas = {
               saves: 1,
-              getSaveCount() { return this.saves; }, save() { this.saves++; }, restoreToCount(n) { this.saves = n; },
+              getSaveCount() { return this.saves; }, save() { return this.saves++; }, restoreToCount(n) { this.saves = n; },
               concat() {},
               drawRect(r, p) {
                 log.rect = r.join(',');

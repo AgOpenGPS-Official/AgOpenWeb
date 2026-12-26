@@ -293,7 +293,9 @@ function drawCoverageSk(canvas) {
   const cs = cov.cellSize;
   const minE = cov.originE, minN = cov.originN;
   const maxE = cov.originE + cov.width * cs, maxN = cov.originN + cov.height * cs;
-  const saves = canvas.getSaveCount();
+  // The clip is the painted cells' only: what is drawn after them (the tractor, the implement, the lines)
+  // was cut out along every live edge while it stayed on (#1209). Saved here, it goes with the restore.
+  const saves = canvas.save();
   try {
     clipOutsideCoverageEdges(canvas);
     if (drawCoverageSharpSk(canvas, minE, minN, maxE, maxN)) return;

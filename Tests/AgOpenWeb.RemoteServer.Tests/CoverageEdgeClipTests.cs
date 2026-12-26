@@ -233,6 +233,41 @@ public class CoverageEdgeClipTests
             """) + half.Value + clip.Value + "\n" + body;
     }
 
+    [TestCase(true, TestName = "The_clip_ends_with_the_painted_cells(sharp)")]
+    [TestCase(false, TestName = "The_clip_ends_with_the_painted_cells(image)")]
+    public void The_clip_ends_with_the_painted_cells(bool sharp)
+    {
+        // The tractor, the implement and the lines are drawn after the painted cells: a clip left on the canvas
+        // cut them out along every live edge of the painted area (#1209).
+        var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-layers.js"));
+        var draw = Regex.Match(js, @"\nfunction drawCoverageSk\(canvas\) \{.*?\n\}\n", RegexOptions.Singleline);
+        Assert.That(draw.Success, "drawCoverageSk in js/map-layers.js");
+        var script = $$"""
+            const RENDER_DELAY = 0, COV_DRAIN_BUDGET = 1, CK = { FilterMode: {}, MipmapMode: {} };
+            const performance = { now: () => 0 };
+            const cov = { surface: {}, pending: [], dirty: false, skImg: {}, cellSize: 1, originE: 0, originN: 0, width: 10, height: 10 };
+            function clipOutsideCoverageEdges(c) { c.clipPath('edges'); }
+            function drawCoverageSharpSk() { return {{(sharp ? "true" : "false")}}; }
+            function drawImageWorldSk() {}
+            // A canvas's state stack, as Skia keeps it: a clip belongs to the state it was set in.
+            const canvas = { stack: [null],
+              getSaveCount() { return this.stack.length; },
+              save() { this.stack.push(this.stack[this.stack.length - 1]); return this.stack.length - 1; },
+              restoreToCount(n) { while (this.stack.length > Math.max(1, n)) this.stack.pop(); },
+              clipPath(p) { this.stack[this.stack.length - 1] = p; } };
+            """ + draw.Value + """
+            drawCoverageSk(canvas);
+            process.stdout.write(JSON.stringify({ clip: canvas.stack[canvas.stack.length - 1], depth: canvas.stack.length }));
+            """;
+        var r = JsonDocument.Parse(Node(script)).RootElement;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.GetProperty("clip").ValueKind, Is.EqualTo(JsonValueKind.Null), "the clip is still on the canvas after the painted cells");
+            Assert.That(r.GetProperty("depth").GetInt32(), Is.EqualTo(1), "the canvas is put back as it was");
+        });
+    }
+
     private static string Node(string script)
     {
         var path = Path.Combine(Path.GetTempPath(), "aow-edge-clip-" + Guid.NewGuid().ToString("N") + ".js");
