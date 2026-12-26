@@ -149,6 +149,16 @@ def settings48():
     return ic
 
 
+def auto_steer_conf():
+    """The AutoSteer Configuration button: the Steer tab's wheel with the Settings button's blue gear.
+    AgOpenGPS wrote the live steer angles over a blank tile there; AgOpenWeb shows them in the status line."""
+    ic = Icon(64, 64)
+    steering_wheel(ic, 28, 28, 26.5)
+    ic.circle(50, 50, 13.6, (0, 0, 0, 0))  # a clear gap round the gear
+    gear(ic, 50, 50, 11.5, 8, 6, (52, 140, 205, 255))
+    return ic
+
+
 def st_steer_tab():
     ic = Icon(72, 48)
     steering_wheel(ic, 36, 24, 22.5)
@@ -403,6 +413,7 @@ ICONS = {
     "NavigationSettings.png": navigation_settings,
     "Settings48.png": settings48,
     "ST_SteerTab.png": st_steer_tab,
+    "AutoSteerConf.png": auto_steer_conf,
     "OK64.png": ok64,
     "Cancel64.png": cancel64,
     "FileSave.png": file_save,

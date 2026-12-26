@@ -256,6 +256,8 @@ const SB = {
   age: document.getElementById('sb-age'), hz: document.getElementById('sb-hz'), rot: document.getElementById('sb-rot'),
   speed: document.getElementById('sb-speed'), unit: document.getElementById('sb-unit'),
   hdg: document.getElementById('sb-hdg'),
+  steerWrap: document.querySelector('.sb-steer-wrap'),
+  steerSet: document.getElementById('sb-steerset'), steerAct: document.getElementById('sb-steeract'),
   modAgg: document.getElementById('sb-modagg'), modBtn: document.getElementById('sb-modbtn'),
   modPop: document.getElementById('sb-modpop'),
   mGps: document.getElementById('sb-gps'), mImu: document.getElementById('sb-imu'),
@@ -523,6 +525,7 @@ function renderStatusBar() {
   // Heading readout (right of speed) — Tick heading is radians (0 = N, CW).
   const hdgDeg = lastTick ? (lastTick.heading * 180 / Math.PI) : null;
   SB.hdg.textContent = hdgDeg != null ? fmtHdg(hdgDeg) : '—';
+  renderSteerAngles(s, tick);
   // GPS-detail card — populated only while open (the fix dot toggles it).
   if (SB.gpsCard.style.display === 'block') {
     SB.gcLat.textContent = s.lat != null ? s.lat.toFixed(7) : '—';
@@ -579,6 +582,22 @@ function renderStatusBar() {
   } else if (SB.diagRow.style.display !== 'none') {
     SB.diagRow.style.display = 'none';
   }
+}
+// The live steer angles, commanded over actual, one decimal each, while a steer module is heard (the
+// Modules list's AutoSteer row): AgOpenGPS wrote them on its AutoSteer Configuration button (#1104).
+// Commanded is the angle the module is sent: the guidance's, from the tick (its chart value, 10 Hz), or
+// in free drive the free-drive angle; the status frame's setSteerAngle is that one only, 0 otherwise.
+function renderSteerAngles(s, t) {
+  const heard = !!s.autoSteerOk;
+  if (SB.steerWrap.hidden === heard) SB.steerWrap.hidden = !heard;
+  if (!heard) return;
+  SB.steerSet.textContent = fmtSteer(s.steerFreeDrive ? s.setSteerAngle : t ? t.chartSetSteer : NaN);
+  SB.steerAct.textContent = fmtSteer(t ? t.chartActualSteer : s.actualSteerAngle);
+}
+// A steer angle in degrees, one decimal; a value that rounds to 0 shows 0.0°, never -0.0°.
+function fmtSteer(deg) {
+  if (!Number.isFinite(deg)) return '—';
+  return (Math.abs(deg) < 0.05 ? 0 : deg).toFixed(1) + '°';
 }
 // Heading in AgOpen 000.0° form (constant width). Input degrees, any sign.
 function fmtHdg(deg) {
