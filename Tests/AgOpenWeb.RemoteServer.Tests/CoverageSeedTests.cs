@@ -119,7 +119,7 @@ public class CoverageSeedTests
             const green = (255 << 24) | (40 << 16) | (160 << 8) | 60, edge = (128 << 24) | (40 << 16) | (160 << 8) | 60;
             cov.pending.push({ cells: new Int32Array([3, 2, 17, green, 20, 2, 1, edge, 0, 4, 50, green]), stride: 4, t: 0 });
             cov.pending.push({ cells: new Int32Array([21, 2, edge]), stride: 3, t: 0 });
-            const screen = { getSaveCount: () => 1, restoreToCount() {} };
+            const screen = { getSaveCount: () => 1, save: () => 1, restoreToCount() {} };
             drawCoverageSk(screen);
             drawCoverageSk(screen);
             process.stdout.write(rects.join('; ') + ' | cells=' + covCells + ' left=' + cov.pending.length);
