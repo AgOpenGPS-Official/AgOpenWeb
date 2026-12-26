@@ -472,7 +472,7 @@
       <div class="cfg-grid">
         <label>Roll zero (°)</label><input class="cfg-num" data-key="roll.rollZero" type="number" step="0.01" inputmode="decimal">
         <label></label><button id="vc-rollzero" class="cfg-act cfg-actwide" title="Take the current roll as zero (AgOpenGPS Zero Roll)">Zero Now</button>
-        <label></label><button class="cfg-act cfg-actwide" data-key="roll.setZero" data-val="1" title="Set the roll offset back to 0">Remove Offset</button>
+        <label></label><button id="vc-rollremove" class="cfg-act cfg-actwide" title="Set the roll offset back to 0">Remove Offset</button>
         <label>Roll filter</label><input class="cfg-num" data-key="roll.rollFilter" type="number" step="0.01" inputmode="decimal">
         <label>Invert roll</label><button class="cfg-tgl" data-key="roll.isRollInvert">Off</button>
       </div>
@@ -723,7 +723,7 @@
           <div class="as-caphdr">WAS Offset</div>
           <!-- Set by hand or zeroed, in counts, as AgOpenGPS FormSteer (hsbarWasOffset, #599) -->
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.wasOffset" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.wasOffset" data-fmt="f0" type="range" min="-4000" max="4000" step="1"></div>
-          <div class="as-valrow"><button class="cfg-act cfg-actwide rn-gated" data-cmd="autosteer.zeroWas">Zero WAS</button></div>
+          <div class="as-valrow"><button id="as-zerowas" class="cfg-act cfg-actwide rn-gated">Zero WAS</button></div>
           <div class="as-caphdr">Counts Per Degree</div>
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.countsPerDegree" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.countsPerDegree" data-fmt="f0" type="range" min="1" max="255" step="1"></div>
           <div class="as-caphdr">Ackermann</div>

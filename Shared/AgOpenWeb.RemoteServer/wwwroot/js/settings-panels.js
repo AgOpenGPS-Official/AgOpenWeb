@@ -96,7 +96,13 @@ vcFw.addEventListener('input', () => { document.getElementById('vc-hfw').textCon
 document.getElementById('vc-save').addEventListener('pointerdown', e => { e.stopPropagation(); saveProfile(); });
 // Zero Now captures the current roll as the offset, like AgOpenGPS Zero Roll and
 // Tools › Roll Correction; it used to clear the offset (that's Remove Offset, #111).
-document.getElementById('vc-rollzero').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); transport.send('roll.zeroCalibrate'); });
+document.getElementById('vc-rollzero').addEventListener('click', e => askRollZero(e));   // asked first, as Roll Correction's
+document.getElementById('vc-rollremove').addEventListener('click', e => {
+  e.stopPropagation();
+  showConfirm(tr('Remove the tractor\'s roll zero?'),
+    tr('The zero goes from {was}° back to 0°, as if it had never been measured.', { was: (Number(cfgGet('roll.rollZero')) || 0).toFixed(2) }),
+    () => cfgSend('roll.setZero', '1'));
+});
 // Populate every control from the config frame. force (on open) fills all; otherwise
 // skip the focused number input so we don't clobber what the user is typing.
 function populateVehicleCfg(force) {
