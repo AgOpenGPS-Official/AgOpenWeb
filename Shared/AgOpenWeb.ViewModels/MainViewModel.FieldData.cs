@@ -28,7 +28,7 @@ public partial class MainViewModel
     /// field is opened and when the applied area is deleted, like AgOpenGPS's distanceUser.</summary>
     public double TripDistanceMeters { get; private set; }
 
-    /// <summary>Count the travel to this fix into the trip distance.</summary>
+    /// <summary>Count the travel to this fix into the trip distance and the active job's (#1195).</summary>
     internal void AccumulateTripDistance(double easting, double northing)
     {
         if (!_tripHasLast)
@@ -41,7 +41,7 @@ public partial class MainViewModel
         double de = easting - _tripLastEasting, dn = northing - _tripLastNorthing;
         double step = Math.Sqrt(de * de + dn * dn);
         if (step < TripMinStepMeters) return;
-        if (step <= TripMaxStepMeters) TripDistanceMeters += step;
+        if (step <= TripMaxStepMeters) { TripDistanceMeters += step; _jobService.CountDriven(step); }
         _tripLastEasting = easting;
         _tripLastNorthing = northing;
     }

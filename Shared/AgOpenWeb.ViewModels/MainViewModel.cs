@@ -1442,10 +1442,10 @@ public partial class MainViewModel : ObservableObject
     /// closing it: when the app stops or goes to the background. Settings take effect as they
     /// are typed and reach the profile only with Save Profile or a switch to another profile, so
     /// closing the app lost them; AgOpenGPS saves its vehicle and tool settings when it closes
-    /// (FormGPS_FormClosing). The active job's coverage goes to its job folder. Coverage painted with
-    /// no job goes to a new job: nobody is there to answer the unsaved-coverage question, and
-    /// dropping it loses the work. Callable from any thread: it runs on the host loop and waits
-    /// up to <paramref name="timeout"/>. Returns false if it didn't finish in time or failed.
+    /// (FormGPS_FormClosing). The active job's coverage and job.json go to its job folder. Coverage
+    /// painted with no job goes to a new job: nobody is there to answer the unsaved-coverage question,
+    /// and dropping it loses the work. Callable from any thread: it runs on the host loop and waits up
+    /// to <paramref name="timeout"/>. Returns false if it didn't finish in time or failed.
     /// </summary>
     public bool SaveOpenFieldForExit(TimeSpan timeout)
     {
@@ -1473,6 +1473,7 @@ public partial class MainViewModel : ObservableObject
         }
         if (_jobService.ActiveJob is { } active)
             _coverageMapService.SaveToFile(field.DirectoryPath, active.TaskName);
+        _jobService.SaveActiveJob(_coverageMapService.TotalWorkedArea); // the job's totals (#1195)
         SaveFieldFiles(field);
         _logger.LogDebug("[Field] Saved '{FieldName}' at exit", field.Name);
     }
@@ -1544,11 +1545,9 @@ public partial class MainViewModel : ObservableObject
             SaveFieldFiles(ActiveField);
             _elevationLogService.Clear();
 
-            // Suspend rather than close. M2 has no explicit "Close Job"
-            // operator action — closing a field should leave the job
-            // in-progress so the next open of the same field resumes it.
-            // The dialog UI in M3+ will surface explicit close/done.
-            _jobService.SuspendCurrentJob();
+            // Suspend rather than close: no operator action closes a job, so the field's next open
+            // resumes it. Its totals are written, the area the coverage's just saved under it (#1195).
+            _jobService.SuspendCurrentJob(_coverageMapService.TotalWorkedArea);
         }
         catch (Exception ex)
         {

@@ -32,7 +32,6 @@
 1 no thread stated HeadlandBuilderService in Shared/AgOpenWeb.Services/Headland/HeadlandBuilderService.cs
 1 no thread stated HeadlandDetectionService in Shared/AgOpenWeb.Services/Boundary/HeadlandDetectionService.cs
 1 no thread stated IsobusTaskControllerService in Shared/AgOpenWeb.Services/Isobus/IsobusTaskControllerService.cs
-1 no thread stated JobService in Shared/AgOpenWeb.Services/JobService.cs
 1 no thread stated ModuleCommunicationService in Shared/AgOpenWeb.Services/ModuleCommunicationService.cs
 1 no thread stated NtripClientService in Shared/AgOpenWeb.Services/NtripClientService.cs
 1 no thread stated NtripProfileService in Shared/AgOpenWeb.Services/NtripProfileService.cs

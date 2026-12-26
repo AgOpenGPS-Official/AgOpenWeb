@@ -12,7 +12,13 @@ using AgOpenWeb.Services.Interfaces;
 
 namespace AgOpenWeb.Services;
 
-/// <inheritdoc />
+/// <summary>
+/// The jobs of the fields (<see cref="IJobService"/>), and the job in use with its totals, counted
+/// while it is open and written on every save of its <c>job.json</c> (#1195).
+/// <para><b>Thread.</b> The host loop owns the job in use: the view model and its dialogs call every
+/// member there (a field's open and close, the GPS cycle's result, the save at exit), and nothing
+/// reads <see cref="ActiveJob"/> from another thread.</para>
+/// </summary>
 public class JobService : IJobService
 {
     private readonly Func<string> _fieldsRootProvider;
@@ -206,7 +212,7 @@ public class JobService : IJobService
         JobJsonService.Save(ActiveJob, fieldDir); // not to a newer build's job (Save leaves it)
     }
 
-    public void SuspendCurrentJob()
+    public void SuspendCurrentJob(double? workedAreaSquareMetres = null)
     {
         if (ActiveJob == null) return;
 
@@ -220,9 +226,37 @@ public class JobService : IJobService
         // Bump LastOpenedAt so the cross-field history reflects this most-recent
         // touch. Status and EndedAt deliberately untouched — see Decision #3.
         ActiveJob.LastOpenedAt = DateTime.Now;
+        TakeWorkedArea(ActiveJob, workedAreaSquareMetres);
         JobJsonService.Save(ActiveJob, fieldDir);
 
         SetActiveJob(null);
+    }
+
+    public void SaveActiveJob(double? workedAreaSquareMetres = null)
+    {
+        if (ActiveJob == null) return;
+        var fieldDir = ResolveFieldDir(ActiveJob.FieldName);
+        if (fieldDir == null) return;
+        TakeWorkedArea(ActiveJob, workedAreaSquareMetres);
+        JobJsonService.Save(ActiveJob, fieldDir); // not to a newer build's job (Save leaves it)
+    }
+
+    public void CountDriven(double meters)
+    {
+        if (ActiveJob != null && double.IsFinite(meters) && meters > 0)
+            ActiveJob.DistanceTraveledMeters += meters;
+    }
+
+    public void CountUTurn()
+    {
+        if (ActiveJob != null) ActiveJob.UTurnCount++;
+    }
+
+    /// <summary>The job's area from its coverage, when it is given (m², kept in hectares).</summary>
+    private static void TakeWorkedArea(Job job, double? workedAreaSquareMetres)
+    {
+        if (workedAreaSquareMetres is { } area && double.IsFinite(area) && area >= 0)
+            job.AreaWorkedHectares = area / 10_000;
     }
 
     private void SetActiveJob(Job? job)
