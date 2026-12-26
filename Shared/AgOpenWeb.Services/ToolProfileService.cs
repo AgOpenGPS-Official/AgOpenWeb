@@ -125,7 +125,26 @@ public class ToolProfileService : IToolProfileService
         store.Tool.IsSectionOffWhenOut = true;
         store.Tool.IsHeadlandSectionControl = true;
 
-        store.NumSections = 1;
+        // Every other setting a tool profile keeps: left out, the default profile kept the last tool's switches, zones,
+        // colours and section widths.
+        var dt = new Models.Configuration.ToolConfig();
+        store.Tool.Length = dt.Length;
+        store.Tool.HitchType = dt.HitchType;
+        store.Tool.SlowSpeedCutoff = dt.SlowSpeedCutoff;
+        store.Tool.CoverageMargin = dt.CoverageMargin;
+        store.Tool.SingleCoverageColor = dt.SingleCoverageColor;
+        store.Tool.SectionColors = dt.SectionColors;
+        store.Tool.IsSectionsNotZones = dt.IsSectionsNotZones;
+        store.Tool.Zones = dt.Zones;
+        store.Tool.ZoneRanges = dt.ZoneRanges;
+        store.Tool.IsWorkSwitchEnabled = dt.IsWorkSwitchEnabled;
+        store.Tool.IsWorkSwitchActiveLow = dt.IsWorkSwitchActiveLow;
+        store.Tool.IsWorkSwitchManualSections = dt.IsWorkSwitchManualSections;
+        store.Tool.IsSteerSwitchEnabled = dt.IsSteerSwitchEnabled;
+        store.Tool.IsSteerSwitchManualSections = dt.IsSteerSwitchManualSections;
+
+        store.Tool.DefaultSectionWidth = dt.DefaultSectionWidth;
+        store.ApplySectionCount(1);
         var sectionPositions = new double[17];
         sectionPositions[0] = -3.0;
         sectionPositions[1] = 3.0;

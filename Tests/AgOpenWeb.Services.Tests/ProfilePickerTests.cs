@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services;
@@ -193,6 +195,73 @@ public class ProfilePickerTests
     public void Profile_names(string name, bool ok)
     {
         Assert.That(ProfileNames.WhyNot(name) == null, Is.EqualTo(ok));
+    }
+
+    [Test]
+    public void Reset_leaves_nothing_of_the_tool_in_use_in_the_default_tool()
+    {
+        // Every setting in the tool in use's file is changed; the default tool is the same as with none changed.
+        // A setting added to the profile and not to ToolProfileService.CreateDefaultProfile fails here.
+        Assume.That(Send("profile.reset", "tool"), Is.Null);
+        var expected = ToolFile("Default");
+        File.Delete(Path.Combine(_tools, "Default.json"));
+        Assume.That(_cfg.LoadProfiles("Puma", "Sprayer"), Is.True);
+
+        var changed = ToolFile("Sprayer");
+        ChangeEveryValue(changed);
+        changed["sections"]!["widths"]!.AsArray().Add(250.0); // a section more, so a width more
+        File.WriteAllText(Path.Combine(_tools, "Sprayer.json"), changed.ToJsonString());
+        Assume.That(_cfg.LoadProfiles("Puma", "Sprayer"), Is.True);
+        _cfg.SaveProfiles("Puma", "Sprayer");
+        var used = Leaves(ToolFile("Sprayer"));
+        var first = Leaves(expected);
+        // What the tool in use has now is not the first value, setting by setting; else the test would show nothing.
+        Assert.That(used.Where(l => first.TryGetValue(l.Key, out var was) && was == l.Value).Select(l => l.Key),
+            Is.SubsetOf(new[] { "formatVersion" }), "settings the test did not change");
+
+        Assert.That(Send("profile.reset", "tool"), Is.Null);
+
+        Assert.That(Leaves(ToolFile("Default")), Is.EquivalentTo(first));
+    }
+
+    private JsonNode ToolFile(string tool) => JsonNode.Parse(File.ReadAllText(Path.Combine(_tools, tool + ".json")))!;
+
+    /// <summary>Another value, still one its setting takes, in every place of a profile file but its format.</summary>
+    private static void ChangeEveryValue(JsonNode node)
+    {
+        if (node is JsonArray list)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] is JsonValue v) list[i] = Another(v);
+            return;
+        }
+        foreach (var (key, value) in node.AsObject().ToList())
+        {
+            if (key == "formatVersion") continue;
+            if (value is JsonValue v) node[key] = Another(v);
+            else if (value is not null) ChangeEveryValue(value);
+        }
+    }
+
+    private static JsonNode Another(JsonValue v) => v.GetValueKind() switch
+    {
+        JsonValueKind.True => false,
+        JsonValueKind.False => true,
+        JsonValueKind.String => "0123456789abcdef",
+        _ => v.TryGetValue(out int whole) ? whole + 1 : v.GetValue<double>() + 0.5,
+    };
+
+    private static Dictionary<string, string> Leaves(JsonNode node)
+    {
+        var found = new Dictionary<string, string>();
+        void Walk(JsonNode? n, string at)
+        {
+            if (n is JsonObject o) foreach (var (key, value) in o) Walk(value, at.Length == 0 ? key : at + "." + key);
+            else if (n is JsonArray a) for (int i = 0; i < a.Count; i++) Walk(a[i], $"{at}[{i}]");
+            else found[at] = n?.ToJsonString() ?? "null";
+        }
+        Walk(node, "");
+        return found;
     }
 
     private sealed class TestVehicleProfileService : VehicleProfileService
