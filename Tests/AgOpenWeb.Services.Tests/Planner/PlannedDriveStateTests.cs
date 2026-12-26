@@ -78,6 +78,46 @@ public class PlannedDriveStateTests
     }
 
     /// <summary>
+    /// A turn hands the tractor to the pass it lands on when the tractor is on that pass and heading along it. The
+    /// path ended where it joined the pass, mid-bend, and the turn completed with 4 m of it left: still in the bend,
+    /// so the guidance line stepped across to the pass and the tractor swung onto it (the maintainer's drive of
+    /// 2026-12-25: 1.3 m off and 22 degrees across after a way round an obstacle, a jog in the coverage). The path
+    /// runs on along the pass for less than the 4 m, so the turn completes where it lands and is steered to there.
+    /// Before: 0.2 to 1.5 m off, 21 to 38 degrees across; after: 0.05 to 0.4 m, 3 to 16 degrees (what is left is
+    /// the follower's look-ahead cutting the last bend; the line no longer steps).
+    /// </summary>
+    [TestCase("Olival|AB 159 deg|6m-r6|soft|normal")]
+    [TestCase("Couto Ribeira|2 Norte AB 90 deg|12m-r8|soft|normal")]
+    [TestCase("I00 slant|AB 173 deg|6m-r6|soft|normal")]
+    public void A_turn_completes_with_the_tractor_on_the_pass_it_lands_on(string id)
+    {
+        using var rig = new PlannedTurnRig(Case(id));
+        var planner = rig.Planner!;
+        var (lo, hi) = planner.PassRange!.Value;
+        var start = Enumerable.Range(lo, Math.Min(5, hi - lo + 1)).SelectMany(planner.Stretches).MaxBy(s => s.Length)!;
+        rig.PutOn(start.Id.Pass, start.Entry(Along.WithTrack) + 1, Along.WithTrack);
+        var worst = new List<string>();
+        double worstOff = 0, worstAcross = 0;
+        for (int turn = 0; turn < 3; turn++)
+        {
+            if (!rig.DriveUntil(r => r.YouTurn?.IsExecuting == true, 20000)) break;
+            Assert.That(rig.DriveUntil(r => r.YouTurn?.IsExecuting != true, 4000), Is.True, "the turn completes");
+            if (Drive(rig).Landed is not { } landed) continue;
+            var place = planner.Locate(rig.Position, landed.Stretch.Pass, landed.Way);
+            var on = planner.PointOn(landed.Stretch.Pass, place.S, landed.Way);
+            double off = Math.Sqrt((rig.Position.Easting - on.Easting) * (rig.Position.Easting - on.Easting)
+                + (rig.Position.Northing - on.Northing) * (rig.Position.Northing - on.Northing));
+            double across = Math.Abs(Math.IEEERemainder(rig.Heading - on.Heading, 2 * Math.PI)) * 180 / Math.PI;
+            worst.Add($"turn {turn}: {off:F2} m off pass {landed.Stretch.Pass}, {across:F1} deg across");
+            worstOff = Math.Max(worstOff, off); worstAcross = Math.Max(worstAcross, across);
+        }
+        Assert.That(worst, Is.Not.Empty, "turns are driven");
+        TestContext.Out.WriteLine(string.Join("\n", worst));
+        Assert.That(worstOff, Is.LessThan(0.5), string.Join("; ", worst));
+        Assert.That(worstAcross, Is.LessThan(20), string.Join("; ", worst));
+    }
+
+    /// <summary>
     /// Every candidate of an end is put to the worker at once (wiring plan, section 2): one a fix, each waiting for
     /// the one before, the fourth was asked 4.5 m after the landing at 18 km/h. With answers that take long to come,
     /// the end a turn leads to has all its questions waiting on the fix the turn completes. (They are put as the turn
