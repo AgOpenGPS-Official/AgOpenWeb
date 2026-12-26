@@ -64,15 +64,31 @@ SAMPLE = ("Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod
           "exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat")
 
 # Every screen to measure: [name, js that shows it, root selector or null].
+# A tab is pressed as a finger presses it, down then up: a pointer pressed again with no release
+# between is a ghost press to the page (js/map-input.js), which dropped every second tab. A tab
+# inside another tab's page (Tool's Type ... Switches, Machine's Module and Pin Config) has that
+# tab pressed first, and AutoSteer's right-hand tabs show only with the panel at Full width. A tab
+# that is still not on the screen fails the run, rather than measuring the page shown before it.
+PRESS_TAB_JS = r"""
+function pressTab(b) {
+  const panel = b.closest('.ln-panel'), body = b.parentElement.closest('.cfg-body');
+  if (body && body.id) pressTab(panel.querySelector(`.cfg-tab[data-tab="${body.id}"]`));
+  if (b.closest('.as-right')) panel.classList.add('expanded');
+  for (const type of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(type, {bubbles: true}));
+  const page = document.getElementById(b.dataset.tab);
+  if (!b.classList.contains('active') || !page || page.hidden || !page.getClientRects().length)
+    throw new Error(`tab not shown: ${panel.id} / ${b.title || b.textContent.trim()}`);
+}"""
+
 SURFACES_JS = r"""
 () => {
   const out = [['main screen', 'lnCloseAll(); closeDialog();', null]];
   for (const p of LN_NAV_PANELS) {
-    const open = `closeDialog(); lnCloseAll(); document.getElementById('${p}').classList.add('open');`;
+    const open = `closeDialog(); lnCloseAll(); document.getElementById('${p}').classList.remove('expanded');`
+      + ` document.getElementById('${p}').classList.add('open');`;
     out.push([p, open, '#' + p]);
-    document.querySelectorAll(`#${p} .cfg-tab`).forEach((b, i) => out.push([`${p} / tab ${i + 1}`,
-      open + `document.querySelectorAll('#${p} .cfg-tab')[${i}].dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));`,
-      '#' + p]));
+    document.querySelectorAll(`#${p} .cfg-tab`).forEach((b, i) => out.push([`${p} / ${b.title || b.textContent.trim()}`,
+      open + `pressTab(document.querySelectorAll('#${p} .cfg-tab')[${i}]);`, '#' + p]));
   }
   for (const c of document.querySelectorAll('#dialoghost .dlg-card[id]'))
     out.push([c.id, `lnCloseAll(); openDialog('${c.id}');`, '#' + c.id]);
@@ -80,6 +96,19 @@ SURFACES_JS = r"""
   for (const f of document.querySelectorAll('.bn-flyout[id]'))
     out.push([f.id, `lnCloseAll(); closeDialog(); document.getElementById('${f.id}').classList.add('open');`, '#' + f.id]);
   return out;
+}"""
+
+# The settings panels are measured with the text index.html gives them ("Off" on every switch):
+# shown by their class, as above, they aren't filled in from the settings. A Config frame that came
+# while one was open filled it in all the same, and the app sends one a minute after its start when
+# the automatic day/night changes the theme, so whether a run measured "On" or "Off" went by the
+# screen that was open at that moment. The page keeps the text for the whole run instead.
+KEEP_TEXT_JS = r"""
+() => {
+  for (const f of ['populateVehicleCfg', 'populateToolCfg', 'populateScreenAlerts', 'populateAutoSteer', 'renderViewSettings']) {
+    if (typeof window[f] !== 'function') throw new Error(`${f} is gone: what fills the panel in from a Config frame now (renderSettings)?`);
+    window[f] = () => {};
+  }
 }"""
 
 MEASURE_JS = r"""
@@ -194,6 +223,8 @@ def sweep(url, size, keys, trans=None):
         page.evaluate("transport.send('app.setLanguage|en')")
         page.wait_for_function("I18n.language === 'en'")
         page.wait_for_timeout(1000)
+        page.evaluate(KEEP_TEXT_JS)
+        page.add_script_tag(content=PRESS_TAB_JS)
         for name, js, root in page.evaluate(SURFACES_JS):
             page.evaluate(js)
             page.wait_for_timeout(300)
