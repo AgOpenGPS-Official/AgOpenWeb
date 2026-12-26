@@ -197,6 +197,43 @@ public class BoundaryEdgeTracksTests
         Assert.That(tracks.All(t => t.Type == TrackType.ABLine), Is.True);
     }
 
+    // A field drawn on the aerial picture with a curved side (#1200, 26 Dec 2026, a field of the same shape): the
+    // side leaves the corner on a short first step and bends hardest in its first metres, as a hand-drawn curve
+    // does. Its point 6.5 m from the corner bends 16° and, with the 12° of the next, some 25° over the span: past
+    // the corner turn, and more than a span from the corner, so it was a corner of its own and the side's first
+    // 6.5 m a track of their own ("Edge 1 (6m)") beside the curve. A drawn corner turns at its own point.
+    private static List<BoundaryPoint> DrawnFieldWithCurvedSide()
+    {
+        var pts = new List<BoundaryPoint> { new(0, 0, 0) };
+        double e = 0, n = 0, heading = 40;
+        var steps = new (double Length, double TurnAfter)[]
+        {
+            (6.5, 16), (4.4, 12), (9.4, 15), (7.2, 2.5), (10, 5), (9, -1), (10, 3), (12, 3), (12, -1.5),
+            (14, 8), (11, 0), (11, 2), (11, 0), (14, 0), (14, 7), (15, -2), (10, 0),
+        };
+        foreach (var (length, turnAfter) in steps)
+        {
+            e += length * Math.Sin(heading * Math.PI / 180);
+            n += length * Math.Cos(heading * Math.PI / 180);
+            pts.Add(new BoundaryPoint(e, n, 0));
+            heading += turnAfter;
+        }
+        // The end of the curve is a corner: straight down the east side, then straight back to the first corner.
+        pts.Add(new BoundaryPoint(e - 25, n - 65, 0));
+        return pts;
+    }
+
+    [Test]
+    public void A_drawn_curved_side_that_bends_hard_by_its_corner_is_one_track()
+    {
+        var sides = BoundaryEdgeTracks.BuildSides(DrawnFieldWithCurvedSide());
+
+        Assert.That(sides.Select(s => s.Track.Name).ToList(), Has.Count.EqualTo(3), string.Join(", ", sides.Select(s => s.Track.Name)));
+        Assert.That(sides.Count(s => s.Track.Type == TrackType.Curve), Is.EqualTo(1), "the curved side");
+        Assert.That(sides.Single(s => s.Track.Type == TrackType.Curve).Length, Is.EqualTo(180.5).Within(0.5),
+            "from the first corner, all of the side");
+    }
+
     [Test]
     public void A_drawn_triangle_gives_three_lines()
     {

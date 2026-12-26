@@ -68,21 +68,26 @@ public static class BoundaryEdgeTracks
             turns[i] = Math.Abs(turn);
         }
         // Points next to a corner see it in their span too: one corner per run, at its sharpest.
-        // A run ends at a point that is no corner, and at a step longer than the span: the
-        // point after it does not see the corner before it, so it is a corner of its own. A
-        // boundary drawn on the map has a point at each corner and none between (#933: such a
-        // field was all one run with no end, and got no edges at all).
+        // A run ends at a point that is no corner, and at a step longer than the span to a point
+        // that turns at itself: the point after it does not see the corner before it, so it is a
+        // corner of its own. A boundary drawn on the map has a point at each corner and none
+        // between (#933: such a field was all one run with no end, and got no edges at all). A
+        // drawn curve bends over several points, each turning a little, and often hardest by its
+        // corner: its point a long step from the corner sees the curve's bend in its span, not
+        // the corner, and is no corner of its own (#1200: the first 6.5 m of a drawn curved side
+        // were a track of their own).
+        bool CornerOfItsOwn(int i) => StepTo(pts, i) > CornerSpan && TurnAt(pts, i) > CornerTurnThreshold;
         var corners = new List<int>();
         int start = -1;
         for (int i = 0; i < n && start < 0; i++)
-            if (turns[i] <= CornerTurnThreshold || StepTo(pts, i) > CornerSpan) start = i;
+            if (turns[i] <= CornerTurnThreshold || CornerOfItsOwn(i)) start = i;
         if (start < 0) return sides;
         int best = -1;
         for (int k = 0; k < n; k++)
         {
             int i = (start + k) % n;
             bool corner = turns[i] > CornerTurnThreshold;
-            if (best >= 0 && (!corner || StepTo(pts, i) > CornerSpan)) { corners.Add(best); best = -1; }
+            if (best >= 0 && (!corner || CornerOfItsOwn(i))) { corners.Add(best); best = -1; }
             if (corner && (best < 0 || turns[i] > turns[best])) best = i;
         }
         if (best >= 0) corners.Add(best);
@@ -168,6 +173,31 @@ public static class BoundaryEdgeTracks
             }
         }
         return sides;
+    }
+
+    // The turn at point i itself, between the step that comes to it and the next step that goes
+    // somewhere (a point repeated is passed over): what a corner tapped on the map turns.
+    private static double TurnAt(IReadOnlyList<BoundaryPoint> pts, int i)
+    {
+        int n = pts.Count;
+        var cur = pts[i];
+        BoundaryPoint? prev = null, next = null;
+        for (int k = 1; k < n && prev == null; k++)
+        {
+            var p = pts[((i - k) % n + n) % n];
+            if (GeometryMath.Distance(p.Easting, p.Northing, cur.Easting, cur.Northing) > 0.01) prev = p;
+        }
+        for (int k = 1; k < n && next == null; k++)
+        {
+            var p = pts[(i + k) % n];
+            if (GeometryMath.Distance(p.Easting, p.Northing, cur.Easting, cur.Northing) > 0.01) next = p;
+        }
+        if (prev == null || next == null) return 0;
+        double turn = Math.Atan2(next.Easting - cur.Easting, next.Northing - cur.Northing)
+            - Math.Atan2(cur.Easting - prev.Easting, cur.Northing - prev.Northing);
+        while (turn > Math.PI) turn -= 2 * Math.PI;
+        while (turn < -Math.PI) turn += 2 * Math.PI;
+        return Math.Abs(turn);
     }
 
     // The length of the step from the point before point i to point i.
