@@ -1012,6 +1012,8 @@ tool.defaultSectionWidth
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.KeepWhereDriven  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.KeepWhereDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ConfigurationStore.NumSections)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1026,8 +1028,6 @@ tool.defaultSectionWidth
   app      MainViewModel.RestoreSettings  (via ConfigurationStore.NumSections)
   app      MainViewModel.RestoreSettings  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.RestoreSettings  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
-  app      MainViewModel.SaveTracksToFile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.SaveTracksToFile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SelectedTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SelectedTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SteeringGeometry  (via ConfigurationStore.NumSections)
@@ -1279,6 +1279,8 @@ tool.numSections
   app      MainViewModel.InitializeTrackCommands  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.KeepWhereDriven  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.KeepWhereDriven  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.LoadDefaultVehicleProfile  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
@@ -1292,8 +1294,6 @@ tool.numSections
   app      MainViewModel.RemoteCreateHeadlandWholeBoundary  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RestoreSettings
   app      MainViewModel.RestoreSettings  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth)
-  app      MainViewModel.SaveTracksToFile  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
-  app      MainViewModel.SaveTracksToFile  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SelectedTrack  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SelectedTrack  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SteeringGeometry
@@ -1441,10 +1441,10 @@ tool.overlap
   app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
+  app      MainViewModel.KeepWhereDriven
   app      MainViewModel.PassWidth
   app      MainViewModel.RefHalfWorkingWidth
   app      MainViewModel.RefSideOffset
-  app      MainViewModel.SaveTracksToFile
   app      MainViewModel.SelectedTrack
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
@@ -1485,10 +1485,10 @@ tool.overlapSide
   app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.InitializeTrackCommands
   app      MainViewModel.InitializeTrackCommands  (via VehicleToolLimits.WhyCannotSteer)
+  app      MainViewModel.KeepWhereDriven
   app      MainViewModel.PassWidth
   app      MainViewModel.RefHalfWorkingWidth
   app      MainViewModel.RefSideOffset
-  app      MainViewModel.SaveTracksToFile
   app      MainViewModel.SelectedTrack
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
@@ -1557,13 +1557,13 @@ tool.sectionWidth
   app      MainViewModel.HeadlandCalculatedWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.WhyCannotSteer)
   app      MainViewModel.InitializeTrackCommands  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.KeepWhereDriven  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.LoadDefaultVehicleProfile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.PassWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefHalfWorkingWidth  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RefSideOffset  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RemoteCreateHeadlandWholeBoundary  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.RestoreSettings  (via ToolConfig.GetSectionWidth)
-  app      MainViewModel.SaveTracksToFile  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SelectedTrack  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.SteeringGeometry  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.SwapTrackAB  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
