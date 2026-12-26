@@ -114,10 +114,20 @@ wireCfgControls(asPanel);
 wireTabStrip(asPanel, 'as-left');   // left pane: 4 tabs
 wireTabStrip(asPanel, 'as-right');  // right pane: 5 tabs
 function hideAsResetConfirm() { asResetConfirm.hidden = true; }
-// Generic gated action buttons (Zero-WAS, Send&Save, OK, free-drive) → send only while
+// Generic gated action buttons (Send&Save, OK, free-drive) → send only while
 // we hold control; the host re-checks (IsRestrictedCommand).
 for (const b of asPanel.querySelectorAll('.rn-gated[data-cmd]'))
   b.addEventListener('pointerdown', e => { e.stopPropagation(); rnSend(b.dataset.cmd); });
+// Zero WAS, here and in the steer wizard: asked first on a click, as the roll zeros are (askRollZero in js/left-nav.js). At
+// a touch, a finger that scrolled the tab or slipped took the angle of that moment as straight ahead.
+function askZeroWas(e, send) {
+  e.stopPropagation();
+  if (!iHoldControl) return;
+  const angle = statusBar && Number.isFinite(statusBar.actualSteerAngle) ? statusBar.actualSteerAngle : 0;
+  showConfirm(tr('Zero the wheel angle sensor?'),
+    tr('Only with the front wheels straight ahead: the angle they read now, {v}°, becomes 0°.', { v: angle.toFixed(1) }), send);
+}
+document.getElementById('as-zerowas').addEventListener('click', e => askZeroWas(e, () => rnSend('autosteer.zeroWas')));
 // OK (green check) = Send&Save then close the panel.
 document.getElementById('as-apply').addEventListener('pointerdown', e => { e.stopPropagation(); lnCloseAll(); });
 document.getElementById('as-close').addEventListener('pointerdown', e => { e.stopPropagation(); lnCloseAll(); });
