@@ -1049,7 +1049,7 @@ internal sealed class PlannedDrive
         YouTurnEffects effects, EndAhead end, NextStretch onto, TurnAnswer answer, IReadOnlyList<Vec3> path)
     {
         end.Outcome = EndOutcome.Turn;
-        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way) };
+        _turn = new PlannedTurn(WithLeadOut(end.Planner, path, onto), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way) };
         Aim(_turn, track, abHeading, guidance, effects, "Planner");
         turn.YouTurnCounter = 0;
         effects.SyncTurnPathToMap = true;
@@ -1170,6 +1170,34 @@ internal sealed class PlannedDrive
 
     /// <summary>Less than this left of a turn's path, metres, and it is complete: the pure-pursuit look-ahead.</summary>
     private const double CompletionArc = 4.0;
+
+    /// <summary>How far the path driven runs on along the pass landed on, metres: a little under
+    /// <see cref="CompletionArc"/>, so the turn still completes where it lands (and the end ahead is asked
+    /// there), and the follower steers the tractor onto the pass up to that point. The planner's path ends where
+    /// it joins the pass, often still in its last bend: completed 4 m before that, the tractor was handed to the
+    /// pass in the bend, some 1 m off it and 30 degrees across, and the guidance line stepped across to it (the
+    /// maintainer's drive of 2026-12-25, after a way round an obstacle). The pass ahead of a landing is the
+    /// planner's landing room, inside the turn line.</summary>
+    private const double LeadOut = CompletionArc - LeadOutSpacing;
+    private const double LeadOutSpacing = 0.5;
+
+    /// <summary>The planner's path with <see cref="LeadOut"/> of the pass landed on after it, to no further than the
+    /// stretch's end.</summary>
+    private static List<Vec3> WithLeadOut(ITurnPlanner planner, IReadOnlyList<Vec3> path, NextStretch onto)
+    {
+        var list = new List<Vec3>(path.Count + (int)(LeadOut / LeadOutSpacing) + 1);
+        list.AddRange(path);
+        if (path.Count == 0) return list;
+        int pass = onto.Stretch.Pass, dir = (int)onto.Way;
+        var stretches = planner.Stretches(pass);
+        if (onto.Stretch.Index < 0 || onto.Stretch.Index >= stretches.Count) return list;
+        var end = path[^1];
+        double s0 = planner.Locate(new Vec2(end.Easting, end.Northing), pass, onto.Way).S;
+        double room = Math.Min(LeadOut, (stretches[onto.Stretch.Index].Exit(onto.Way) - s0) * dir);
+        for (double d = LeadOutSpacing; d <= room + 1e-9; d += LeadOutSpacing)
+            list.Add(planner.PointOn(pass, s0 + dir * d, onto.Way));
+        return list;
+    }
 
     /// <summary>
     /// The turn being driven completes where it lands: when less than <see cref="CompletionArc"/> is left of its
@@ -1396,7 +1424,7 @@ internal sealed class PlannedDrive
     private void StartManual(ManualAsk manual, Models.Track.Track track, GuidanceWorkingState guidance, YouTurnWorkingState turn,
         YouTurnEffects effects, IPlannerView view, TurnAnswer answer, IReadOnlyList<Vec3> path, NextStretch onto)
     {
-        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt)
+        _turn = new PlannedTurn(view.Planner is { } planner ? WithLeadOut(planner, path, onto) : path.ToList(), onto, answer.LeavesAt, answer.LandsAt)
         {
             Driven = true,
         };
