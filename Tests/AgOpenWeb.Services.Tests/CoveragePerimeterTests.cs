@@ -93,4 +93,63 @@ public class CoveragePerimeterTests
 
         Assert.That(lines.Select(l => l.Max(p => p.Northing)), Is.All.EqualTo(8.0).Within(1e-9));
     }
+
+    // 20 passes of a 6 m section side by side, each 100 m, the way a field is worked.
+    private static CoverageMapService PaintPasses(int passes)
+    {
+        var store = new ConfigurationStore();
+        ConfigurationStore.SetInstance(store);
+        var svc = new CoverageMapService(store);
+        svc.SetFieldBounds(-200, 200, -200, 200);
+        for (int pass = 0; pass < passes; pass++)
+        {
+            double e0 = -60 + pass * 6, e1 = e0 + 6;
+            bool up = pass % 2 == 0;
+            double n0 = up ? -50 : 50, step = up ? 1 : -1;
+            svc.StartMapping(0, new Vec2(e0, n0), new Vec2(e1, n0));
+            for (int i = 1; i <= 100; i++)
+                svc.AddCoveragePoint(0, new Vec2(e0, n0 + i * step), new Vec2(e1, n0 + i * step));
+            svc.StopMapping(0);
+        }
+        return svc;
+    }
+
+    [Test]
+    public void The_walk_does_not_probe_again_an_edge_the_next_pass_covered()
+    {
+        // The walk runs twice a second under the coverage lock, which the control tick takes to
+        // paint: probing every pair ever laid made it grow with the area worked, and on a 250 ha
+        // field the tick rate fell as the work went on. An edge with worked ground outside it
+        // stays inside (coverage only grows until it is cleared), so it is probed once.
+        var svc = PaintPasses(20);
+        var first = svc.GetCoveragePerimeter();
+
+        long before = WorkCounters.CoverageLookups;
+        var second = svc.GetCoveragePerimeter();
+        long probes = WorkCounters.CoverageLookups - before;
+
+        // The outside edges of the first and last pass, 51 pairs each, are all still open.
+        Assert.That(probes, Is.LessThanOrEqualTo(2 * 51 + 2 * 20),
+            "the walk probed the edges between passes again");
+        Assert.That(second.Select(l => l.ToArray()), Is.EqualTo(first.Select(l => l.ToArray())));
+    }
+
+    [Test]
+    public void An_edge_found_inside_comes_back_once_the_coverage_is_cleared()
+    {
+        var svc = PaintPasses(3);
+        svc.GetCoveragePerimeter();
+        svc.ClearAll();
+        PaintStrip(svc, -60, -54, -50, 50);
+
+        Assert.That(svc.GetCoveragePerimeter(), Has.Count.EqualTo(2));
+    }
+
+    private static void PaintStrip(CoverageMapService svc, double e0, double e1, double n0, double n1)
+    {
+        svc.StartMapping(0, new Vec2(e0, n0), new Vec2(e1, n0));
+        for (double n = n0 + 1; n <= n1; n += 1)
+            svc.AddCoveragePoint(0, new Vec2(e0, n), new Vec2(e1, n));
+        svc.StopMapping(0);
+    }
 }
