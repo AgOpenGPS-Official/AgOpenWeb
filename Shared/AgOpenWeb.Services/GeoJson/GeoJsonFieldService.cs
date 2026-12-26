@@ -12,6 +12,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.GeoJson;
 using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Models.Track;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services.GeoJson;
 
@@ -288,7 +289,7 @@ public partial class GeoJsonFieldService
     {
         var json = JsonSerializer.Serialize(fc, SerializerOptions);
         File.WriteAllText(path + ".tmp", json);
-        File.Move(path + ".tmp", path, overwrite: true);
+        AtomicJsonFile.MoveIntoPlace(path + ".tmp", path);
     }
 
     /// <summary>
