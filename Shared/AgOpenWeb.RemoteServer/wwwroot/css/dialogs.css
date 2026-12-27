@@ -76,7 +76,8 @@
 /* On-screen keyboard (App Settings › On-screen Kbd, AgOpenGPS FormKeyboard/FormNumeric) (#110). */
 #osk { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; padding: 8px 8px calc(8px + var(--sab, 0px));
   background: rgba(14,18,28,0.97); border-top: 1px solid var(--border, #334); box-shadow: 0 -4px 16px rgba(0,0,0,0.5);
-  display: flex; flex-direction: column; gap: 6px; align-items: center; touch-action: manipulation; user-select: none; }
+  display: flex; flex-direction: column; gap: 6px; align-items: center; touch-action: none; user-select: none; }
+/* touch-action none: no pan, zoom or stylus writing on the keys (a pen on Windows, the FZ-G1). */
 #osk[hidden] { display: none; }
 #osk .osk-row { display: flex; gap: 6px; justify-content: center; width: 100%; max-width: 900px; }
 #osk button { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 8px; border: 1px solid #3a4560;

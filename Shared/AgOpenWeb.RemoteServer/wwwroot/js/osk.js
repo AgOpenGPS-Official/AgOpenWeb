@@ -17,6 +17,14 @@
 // correct it. Cancel puts back the value the field had when the keyboard opened. A tap outside
 // on another field, a button or another control confirms (so Save right after typing saves the
 // typed value); a tap on an empty spot, the map or a dialog backdrop cancels.
+// A key never keeps the focus: on a Panasonic FZ-G1 with Windows its pen typed one key and the keyboard
+// closed, the finger was fine (27 Dec 2026). Chromium gives the focus to what a tap's compatibility mousedown lands on
+// unless the press's pointerdown was cancelled, and that cancel counts only for a primary pointer: a pen whose last
+// contact Windows still holds as hovering, or a long press (focus by the context menu's path), is not one, so the key
+// took the focus, the field lost it and the keyboard closed. The keys now cancel their mousedown and context menu, take
+// no touch action (no pan, no stylus writing), and a key that takes the focus anyway gives it back to the field at
+// once, with no 'change'. What happened goes to the app's log as page notes (diag.page), a few a page load: which
+// pointer took the focus, and a keyboard that closed by itself just after a key.
 const OSK = (() => {
   const root = document.getElementById('osk');
   const SHIFT_LOCK_MS = 400;                  // second Shift tap within this locks caps
@@ -32,6 +40,19 @@ const OSK = (() => {
   // digits and - _ . stay). It stays until abc is tapped; each new field starts on the letters.
   const SYM = [':/?=&@#%+~', '()[]{}<>!', ',;\'"^|\\$*`'];
   let sym = false;
+  // The last press on the keys, for the log only: which pointer and when. Never which key (a password).
+  let lastPress = null;
+  const NOTES_MAX = 20, NOTED_AFTER_KEY_MS = 2000;
+  let notes = 0;
+  const noted = new Set();
+  function note(what) {
+    if (notes >= NOTES_MAX) return;
+    notes++;
+    try { transport.send('diag.page|On-screen keyboard: ' + what); } catch (_) { /* not connected: not said */ }
+  }
+  const pointerOf = p => p ? `${p.type || 'unknown'}, ${p.primary ? 'primary' : 'not primary'}` : 'no press on the keys';
+  const describe = el => !el ? 'nothing' : el === document.body ? 'the page' : root.contains(el) ? 'a key'
+    : (el.tagName || 'node').toLowerCase() + (el.id ? '#' + el.id : '');
   const on = () => !!(config && config.display && config.display.keyboardEnabled);
   const isField = el => el instanceof HTMLTextAreaElement
     || (el instanceof HTMLInputElement && ['text', 'password', 'search', 'email', 'url', ''].includes(el.type) && !el.readOnly && !el.disabled);
@@ -153,11 +174,32 @@ const OSK = (() => {
     }
     target = null; fresh = false; root.hidden = true;
   }
+  // The keyboard closed by itself (not OK or Cancel): said when it was just after a key, the FZ-G1's pen.
+  function closedBy(cause) {
+    if (!lastPress || performance.now() - lastPress.at > NOTED_AFTER_KEY_MS) return;
+    note(`closed by ${cause} just after a key (${pointerOf(lastPress)})`);
+  }
+  // A key took the focus from the field: back to the field, typing goes on. Said once for each kind of pointer.
+  function giveFocusBack(el, how) {
+    const kind = pointerOf(lastPress);
+    if (!noted.has(kind)) { noted.add(kind); note(`a key took the focus from the field (${kind}, ${how}); given back to the field`); }
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
   // Keep focus in the field while tapping keys (pointerdown would blur it), and don't pan the map.
   root.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation();
+    lastPress = { type: e.pointerType, primary: e.isPrimary !== false, at: performance.now() };
+    const kind = 'press ' + pointerOf(lastPress);
+    if (!lastPress.primary && !noted.has(kind)) {  // the FZ-G1's pen, if Windows keeps its last contact
+      noted.add(kind);
+      note(`a key pressed by a pointer that is not the primary one (${pointerOf(lastPress)}); kept from taking the focus`);
+    }
     const b = e.target.closest('button'); if (b) { key(b.dataset.k); echo(); }
   });
+  // The cancelled pointerdown above keeps the compatibility mousedown, and the focus it gives, from a primary pointer
+  // only; this keeps it from any pointer. A long press (a pen held on Windows is a right click) opens no menu.
+  root.addEventListener('mousedown', e => { e.preventDefault(); });
+  root.addEventListener('contextmenu', e => { e.preventDefault(); });
   // A tap anywhere else while the keyboard is up. Runs capturing on window, before focus moves
   // and before handlers that stop the event (the dialog backdrop): the value must be back
   // before the field's own blur handlers (rename flows, the steer value box) commit it.
@@ -177,14 +219,29 @@ const OSK = (() => {
     // Another field or a button: confirm (focusout). Focus moves by itself to a field; a button
     // may stop that on its pointerdown (the slider nudges), so the field is left now.
     const c = e.target.closest && e.target.closest(CONTROL);
-    if (c) { if (!isField(c)) el.blur(); return; }
+    if (c) { lastPress = null; if (!isField(c)) el.blur(); return; }        // the operator's own way out: not noted
+    closedBy(`a press outside it on ${describe(e.target)} (${pointerOf({ type: e.pointerType, primary: e.isPrimary !== false })})`);
+    lastPress = null;
     restore(); close(); el.blur();                                          // empty spot, map, backdrop: cancel
   }, true);
-  document.addEventListener('focusin', e => { if (on() && isField(e.target)) open(e.target); else if (!root.contains(e.target)) close(); });
+  document.addEventListener('focusin', e => {
+    if (on() && isField(e.target)) open(e.target);
+    else if (!root.contains(e.target)) { if (target) closedBy(`the focus going to ${describe(e.target)}`); close(); }
+  });
   document.addEventListener('focusout', e => {
-    if (e.target !== target) return;
-    commit(target); // now, not in the timeout: a Save pressed next must see the value first
-    setTimeout(() => { if (document.activeElement !== target) close(); }, 0);
+    const el = target;
+    if (e.target !== el) return;
+    // To a key: not leaving the field. Given back now, so the key never has it (nor a 'change' mid-typing).
+    if (e.relatedTarget && root.contains(e.relatedTarget)) { giveFocusBack(el, 'on its press'); return; }
+    commit(el); // now, not in the timeout: a Save pressed next must see the value first
+    setTimeout(() => {
+      if (target !== el) return;
+      const now = document.activeElement;
+      if (now === el) return;
+      if (now && root.contains(now)) { giveFocusBack(el, 'after its press'); return; }
+      closedBy(`the field losing the focus to ${describe(now)}`);
+      close();
+    }, 0);
   });
   window.addEventListener('resize', () => { if (target) place(); });
   return { close };
