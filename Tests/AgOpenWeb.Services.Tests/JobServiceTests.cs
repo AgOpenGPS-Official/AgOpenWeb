@@ -35,6 +35,81 @@ public class JobServiceTests
         return dir;
     }
 
+    // #1244: coverage worked with no job is autosaved to jobs/_unsaved; one left by a power cut or a
+    // crash is found at the next open and kept as a job.
+    private static string SeedUnsavedCoverage(string fieldDir)
+    {
+        var cov = Path.Combine(fieldDir, "jobs", JobJsonService.UnsavedTaskName, "coverage", "d");
+        Directory.CreateDirectory(cov);
+        File.WriteAllBytes(Path.Combine(cov, "0_0.tile"), new byte[] { 1, 2, 3 });
+        return Path.Combine(fieldDir, "jobs", JobJsonService.UnsavedTaskName);
+    }
+
+    [Test]
+    public void KeepUnsavedCoverage_MakesAJobOfIt_WithItsTiles_NotActive()
+    {
+        var dir = SeedField("north40");
+        var unsaved = SeedUnsavedCoverage(dir);
+
+        var name = _svc.KeepUnsavedCoverage("north40");
+
+        Assert.That(name, Is.Not.Null.And.Not.EqualTo(JobJsonService.UnsavedTaskName));
+        Assert.That(Directory.Exists(unsaved), Is.False);
+        Assert.That(File.Exists(Path.Combine(dir, "jobs", name!, "coverage", "d", "0_0.tile")), Is.True, "the tiles moved with it");
+        var job = _svc.ListJobs("north40").Single();
+        Assert.That(job.TaskName, Is.EqualTo(name));
+        Assert.That(job.Status, Is.EqualTo(JobStatus.InProgress));
+        Assert.That(_svc.ActiveJob, Is.Null, "the open decides which job is active");
+    }
+
+    [Test]
+    public void KeepUnsavedCoverage_NextToAJobOfTheSameDay_TakesAnotherName()
+    {
+        var dir = SeedField("north40");
+        var first = _svc.CreateJob("north40", "", "");
+        SeedUnsavedCoverage(dir);
+        Directory.SetLastWriteTime(Path.Combine(dir, "jobs", JobJsonService.UnsavedTaskName, "coverage"), first.StartedAt);
+
+        var name = _svc.KeepUnsavedCoverage("north40");
+
+        Assert.That(name, Is.Not.EqualTo(first.TaskName));
+        Assert.That(_svc.ListJobs("north40"), Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void KeepUnsavedCoverage_NoneOrEmpty_KeepsNothing()
+    {
+        var dir = SeedField("north40");
+        Assert.That(_svc.KeepUnsavedCoverage("north40"), Is.Null);
+
+        var empty = Path.Combine(dir, "jobs", JobJsonService.UnsavedTaskName);
+        Directory.CreateDirectory(empty);
+        Assert.That(_svc.KeepUnsavedCoverage("north40"), Is.Null);
+        Assert.That(Directory.Exists(empty), Is.False, "nothing painted: removed");
+        Assert.That(_svc.ListJobs("north40"), Is.Empty);
+    }
+
+    [Test]
+    public void DiscardUnsavedCoverage_RemovesIt()
+    {
+        var dir = SeedField("north40");
+        var unsaved = SeedUnsavedCoverage(dir);
+
+        _svc.DiscardUnsavedCoverage("north40");
+
+        Assert.That(Directory.Exists(unsaved), Is.False);
+    }
+
+    [Test]
+    public void CreateJob_NamedLikeTheUnsavedFolder_TakesAnotherName()
+    {
+        SeedField("north40");
+
+        var job = _svc.CreateJob("north40", "", "", "_unsaved");
+
+        Assert.That(job.TaskName, Is.Not.EqualTo(JobJsonService.UnsavedTaskName).IgnoreCase);
+    }
+
     [Test]
     public void CreateJob_PersistsAndActivates()
     {

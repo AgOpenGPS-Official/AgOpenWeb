@@ -173,6 +173,12 @@ A job's worked area is stored as square binary tiles on the field's plane grid: 
     s<µm>/<tx>_<ty>.tile  display: 256 x 256 RGB565 pixels at the display cell size
 ```
 
+`<field>/jobs/_unsaved/` holds the coverage of a field opened with no job (Open Field Only), autosaved as above
+but with no `job.json`, so it is not a job and is never listed. A clean close or exit removes it (the coverage is saved
+to a job or discarded at the operator's word). One found when the field opens was left by a power cut or a crash:
+AgOpenWeb makes a job of it (renames the folder to a dated job name and writes its `job.json`) and tells the operator.
+No job is named `_unsaved`. Another program leaves this folder alone.
+
 ### job.json
 
 CamelCase JSON: `schemaVersion` (1), `id` (GUID), `fieldName`, `taskName` (same as the folder name; this build writes it without `< > : " / \ | ? *` or control characters, which become `-`, at most 100 characters long, without a dot or space at the end, and with a `_` in front of a Windows device name such as `CON` or `COM1`, so the folder is the same on every system), `workType`, `notes`, `startedAt`, `endedAt`, `lastOpenedAt` (ISO 8601), `status` (`"InProgress"`, `"Done"` or `"Abandoned"`), `distanceTraveledMeters` (the way driven with the job open), `areaWorkedHectares` (the worked area of the job's coverage, its `manifest.json`'s `TotalWorkedArea` in hectares, overlaps counted each time; taken when the field is closed and when the app saves the open field at exit), `uTurnCount` (the U-turns completed with the job open). The three are written on every save of `job.json`, so a job that is never closed has them too, and a resumed job goes on from them. A `jobs/<task>/` folder without `job.json` is not listed as a job.

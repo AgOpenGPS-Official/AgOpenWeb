@@ -1473,6 +1473,7 @@ public partial class MainViewModel : ObservableObject
         }
         if (_jobService.ActiveJob is { } active)
             _coverageMapService.SaveToFile(field.DirectoryPath, active.TaskName);
+        _jobService.DiscardUnsavedCoverage(field.Name); // the session's coverage is in a job now (#1244)
         _jobService.SaveActiveJob(_coverageMapService.TotalWorkedArea); // the job's totals (#1195)
         SaveFieldFiles(field);
         _logger.LogDebug("[Field] Saved '{FieldName}' at exit", field.Name);
@@ -1526,21 +1527,20 @@ public partial class MainViewModel : ObservableObject
             await _dispatcher.InvokeAsync(() => { }, UiDispatcherPriority.Render);
             await Task.Delay(50);
 
-            // Save coverage on background thread (RLE compression can take seconds).
-            // Coverage is keyed by the active job's task name; if no job is
-            // active (field-only open) the save is skipped.
+            // Save coverage on background thread (RLE compression can take seconds), under the active
+            // job. With none, coverage not discarded stays in jobs/_unsaved, kept as a job at the
+            // next open (#1244); otherwise that folder goes.
             var savePath = ActiveField.DirectoryPath;
             var activeJob = _jobService.ActiveJob;
-            if (activeJob != null)
+            var taskName = activeJob?.TaskName
+                ?? (_coverageMapService.PatchCount > 0 ? Services.Fields.JobJsonService.UnsavedTaskName : null);
+            if (taskName != null)
             {
-                var taskName = activeJob.TaskName;
                 await Task.Run(() => _coverageMapService.SaveToFile(savePath, taskName));
                 _logger.LogDebug($"[Coverage] Saved coverage to {savePath} job={taskName}");
             }
-            else
-            {
-                _logger.LogDebug("[Coverage] No active job; skipping coverage save (field-only open)");
-            }
+            if (activeJob != null || taskName == null)
+                _jobService.DiscardUnsavedCoverage(ActiveField.Name);
 
             SaveFieldFiles(ActiveField);
             _elevationLogService.Clear();

@@ -144,6 +144,92 @@ public class LeavingAFieldKeepsCoverageTests
         _b.FieldService.Received().SaveField(Arg.Is<Field>(f => f.Name == "North"));
     }
 
+    // #1244: worked with no job, nothing reached the disk until the field was closed, so a power cut
+    // (a tractor's key turned off) lost all of it. The autosave now keeps it in jobs/_unsaved.
+    [Test]
+    public async Task Autosave_WorkedWithNoJob_KeepsTheCoverageInUnsaved()
+    {
+        var vm = FieldOnlyWithCoverage();
+
+        await vm.TryAutosaveCoverageAsync();
+
+        _b.CoverageMapService.Received(1).SaveToFile(_dir, "_unsaved");
+    }
+
+    [Test]
+    public async Task Autosave_NoJobAndNothingWorked_WritesNothing()
+    {
+        var vm = FieldOnlyWithCoverage(patches: 0);
+
+        await vm.TryAutosaveCoverageAsync();
+
+        _b.CoverageMapService.DidNotReceive().SaveToFile(Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Test]
+    public async Task Autosave_WithAJob_SavesUnderTheJob()
+    {
+        var vm = FieldOnlyWithCoverage();
+        _activeJob = new Job { FieldName = "North", TaskName = "Spraying" };
+
+        await vm.TryAutosaveCoverageAsync();
+
+        _b.CoverageMapService.Received(1).SaveToFile(_dir, "Spraying");
+        _b.CoverageMapService.DidNotReceive().SaveToFile(_dir, "_unsaved");
+    }
+
+    // A close that comes with no job and coverage still painted (no prompt on its way) keeps it in
+    // jobs/_unsaved: the next open makes a job of it. Nothing is deleted.
+    [Test]
+    public async Task Close_WithNoJobAndCoverage_KeepsItInUnsaved()
+    {
+        var vm = FieldOnlyWithCoverage();
+
+        await vm.CloseFieldAsync();
+
+        _b.CoverageMapService.Received(1).SaveToFile(_dir, "_unsaved");
+        _b.JobService.DidNotReceive().DiscardUnsavedCoverage(Arg.Any<string>());
+    }
+
+    [Test]
+    public async Task Close_WithAJob_SavesUnderItAndRemovesUnsaved()
+    {
+        var vm = FieldOnlyWithCoverage();
+        _activeJob = new Job { FieldName = "North", TaskName = "Spraying" };
+
+        await vm.CloseFieldAsync();
+
+        _b.CoverageMapService.Received(1).SaveToFile(_dir, "Spraying");
+        _b.JobService.Received(1).DiscardUnsavedCoverage("North");
+    }
+
+    [Test]
+    public void Discard_DropsTheCoverageBeforeTheCloseRuns()
+    {
+        var vm = FieldOnlyWithCoverage();
+        int clearedBeforeClose = -1;
+        Assert.That(vm.TryShowUnsavedCoverageGuard(() =>
+            clearedBeforeClose = _b.CoverageMapService.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "ClearAll")), Is.True);
+
+        vm.DiscardCoverageAndCloseCommand!.Execute(null);
+
+        Assert.That(clearedBeforeClose, Is.EqualTo(1), "the close finds nothing to keep");
+    }
+
+    [Test]
+    public void Exit_RemovesUnsavedOnceTheCoverageIsInAJob()
+    {
+        var vm = FieldOnlyWithCoverage();
+
+        Assert.That(vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(5)), Is.True);
+
+        Received.InOrder(() =>
+        {
+            _b.CoverageMapService.SaveToFile(_dir, "2026-11-02");
+            _b.JobService.DiscardUnsavedCoverage("North");
+        });
+    }
+
     [Test]
     public void Exit_NoFieldOpen_DoesNothing()
     {
