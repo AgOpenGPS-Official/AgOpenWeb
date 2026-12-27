@@ -195,6 +195,44 @@ public class ProfilePickerTests
         Assert.That(ProfileNames.WhyNot(name) == null, Is.EqualTo(ok));
     }
 
+    /// <summary>Every setting of a tool: a new one is in the test as soon as <see cref="ToolConfig"/> has it.</summary>
+    private static readonly System.Reflection.PropertyInfo[] ToolSettings =
+        typeof(ToolConfig).GetProperties().Where(p => p.SetMethod is { IsPublic: true }).ToArray();
+
+    [Test]
+    public void Reset_gives_every_tool_setting_the_value_of_a_new_ToolConfig()
+    {
+        var first = new ToolConfig();
+        foreach (var setting in ToolSettings)
+        {
+            setting.SetValue(_store.Tool, Another(setting.GetValue(first)!));
+            Assume.That(setting.GetValue(_store.Tool), Is.Not.EqualTo(setting.GetValue(first)), setting.Name);
+        }
+        _store.NumSections = 5;
+
+        Assert.That(Send("profile.reset", "tool"), Is.Null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_store.NumSections, Is.EqualTo(new ConfigurationStore().NumSections));
+            foreach (var setting in ToolSettings)
+                Assert.That(setting.GetValue(_store.Tool), Is.EqualTo(setting.GetValue(first)), setting.Name);
+        });
+    }
+
+    /// <summary>Another value the setting takes.</summary>
+    private static object Another(object value) => value switch
+    {
+        bool b => !b,
+        int i => i > 0 ? i / 2 : i + 1,
+        uint u => u > 0 ? u / 2 : u + 1,
+        double d => d > 0 ? d / 2 : d + 0.5,
+        int[] list => list.Select(v => (int)Another(v)).ToArray(),
+        uint[] list => list.Select(v => (uint)Another(v)).ToArray(),
+        double[] list => list.Select(v => (double)Another(v)).ToArray(),
+        _ => throw new NotSupportedException($"No other value for a {value.GetType().Name}: add one"),
+    };
+
     private sealed class TestVehicleProfileService : VehicleProfileService
     {
         public TestVehicleProfileService(string dir)
