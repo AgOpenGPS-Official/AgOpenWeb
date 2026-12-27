@@ -17,6 +17,12 @@ namespace AgOpenWeb.Models.YouTurn
         public bool IsTurnComplete { get; set; }
 
         /// <summary>
+        /// The turn ended because the tractor is more than 4 m off its path, not at the path's end:
+        /// <see cref="IsTurnComplete"/> is set too.
+        /// </summary>
+        public bool IsTurnLost { get; set; }
+
+        /// <summary>
         /// Calculated steering angle in degrees.
         /// </summary>
         public double SteerAngle { get; set; }
