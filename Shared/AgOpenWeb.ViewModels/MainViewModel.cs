@@ -2107,9 +2107,7 @@ public partial class MainViewModel : ObservableObject
         string dir = System.IO.Path.Combine(field.DirectoryPath, "zISOXML", "v4");
         string name = field.Name ?? System.IO.Path.GetFileName(field.DirectoryPath);
         int area = (int)(bnd?.OuterBoundary?.AreaSquareMeters ?? 0);
-        string version = typeof(MainViewModel).Assembly
-            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "AgOpenWeb";
+        string version = AppBuild.Short(); // the app's, not this library's 1.0.0 (#1217)
 
         _ = Task.Run(() =>
         {
