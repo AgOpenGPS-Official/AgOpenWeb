@@ -1176,6 +1176,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     /// <summary>Why AutoSteer went off at the end of an open curve (AgOpenGPS gsGuidanceStopped, gsPastEndOfCurve).</summary>
     public const string PastEndOfCurveReason = "AutoSteer disengaged - past end of curve";
+    /// <summary>Why AutoSteer went off in a U-turn the tractor ran wide of: more than 4 m off its path, the turn is
+    /// lost (<see cref="Models.YouTurn.YouTurnGuidanceOutput.IsTurnLost"/>).</summary>
+    public const string TurnLostReason = "AutoSteer off: the tractor is more than 4 m off the U-turn. Finish the turn by hand, and take the next one slower.";
     public const string RecordedPathEndReason = "AutoSteer disengaged - end of the recorded path";
 
     /// <summary>The lift byte for a tool at this pose (HeadlandStep), reversing as the cycle last saw it.</summary>

@@ -379,6 +379,18 @@ internal sealed class GuidanceStep
                         if (youTurnTickEffects == null) youTurnTickEffects = completion;
                         else youTurnTickEffects.TurnCompleted |= completion.TurnCompleted;
                     }
+                    if (ytResult.Value.turnLost && !isReverse
+                        && !IsPastTurnEnd(youTurnPath, driftedEasting, driftedNorthing, headingRad))
+                    {
+                        // Not the path's end: the tractor ran wide of the turn (too fast for the wheels). The turn
+                        // ends as above, but AutoSteer goes off with the reason. Left on, it steered to the next
+                        // pass from 20 to 35 m away, and across it. Reversing out of a turn is not this (#588).
+                        autoSteerEngaged = false;
+                        autoSteerDisengaged = true;
+                        disengageReason = GpsPipelineService.TurnLostReason;
+                        _trackGuidanceState = null; // as SetAutoSteerEngaged(false)
+                        _autoSteerService.UpdateGuidanceResults(0, NoLineDistance);
+                    }
                     diagPathAnchorA = ytResult.Value.pointA;
                     diagPathAnchorB = ytResult.Value.pointB;
                     diagTurnPathCount = ytResult.Value.pathPointCount;
@@ -961,7 +973,7 @@ internal sealed class GuidanceStep
     /// pattern.
     /// </summary>
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
-             int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired)?
+             int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired, bool turnLost)?
         CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse, bool plannerTurn)
     {
         if (turnPath.Count == 0) return null;
@@ -1008,11 +1020,28 @@ internal sealed class GuidanceStep
         _turnProgress = output.Progress;
 
         if (output.IsTurnComplete)
-            return (0, 0, 0, 0, true, 0, 0, 0, false);
+            return (0, 0, 0, 0, true, 0, 0, 0, false, output.IsTurnLost);
 
         return (output.SteerAngle, output.DistanceFromCurrentLine,
             output.GoalPoint.Easting, output.GoalPoint.Northing, false,
-            output.PointA, output.PointB, turnPath.Count, output.AntiTangentGuardFired);
+            output.PointA, output.PointB, turnPath.Count, output.AntiTangentGuardFired, false);
+    }
+
+    /// <summary>The tractor is past the end of the turn's path and on the pass it leads to: within 1.5 m of the way the
+    /// path ends in and within 45° of it. More than 4 m from the path's last point there, the turn is driven, not lost
+    /// (a fix that came late).</summary>
+    internal static bool IsPastTurnEnd(IReadOnlyList<Vec3> path, double easting, double northing, double headingRad)
+    {
+        if (path.Count < 2) return false;
+        var end = path[^1];
+        double de = easting - end.Easting, dn = northing - end.Northing;
+        double we = end.Easting - path[^2].Easting, wn = end.Northing - path[^2].Northing;
+        double length = Math.Sqrt(we * we + wn * wn);
+        if (!(length > 0)) return false;
+        we /= length; wn /= length;
+        return de * we + dn * wn > 0
+            && Math.Abs(de * wn - dn * we) <= 1.5
+            && Math.Sin(headingRad) * we + Math.Cos(headingRad) * wn >= Math.Cos(Math.PI / 4);
     }
 
     // ══════════════════════════════════════════════════════════════════════
