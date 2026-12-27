@@ -106,6 +106,9 @@ are your PR's.
   place in it, or it ends in `startup_failure`.
 - A report pushed by the round starts no workflow upstream: the check runs when the author marks the PR
   ready for review (or reopens it), and the PR's CI may wait for your approval as any fork PR's does.
+- A maintainer's PR needs no report: `MAINTAINERS` in `harness-report.yml` lists them (a report that is
+  there is checked all the same). A new maintainer is added there and to `ALLOWED` in the `claude-md` job of
+  `build-and-release.yml`.
 - Until the repository variable `HARNESS_REPORT_REQUIRED` is `true`, a PR with no report passes the check
   with a note. Set it, and make `harness-report` a required check on `develop`, the day the first sprint
   after Release 1 opens: `gh variable set HARNESS_REPORT_REQUIRED --body true`.
