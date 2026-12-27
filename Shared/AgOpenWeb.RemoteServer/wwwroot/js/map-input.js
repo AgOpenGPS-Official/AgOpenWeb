@@ -257,6 +257,43 @@ function boundHotkey(e) {
   const hk = appInfo.hotkeys.find(h => h.key && normHotkey(h.key) === key);
   return hk ? hk.action : null;
 }
+// ---- stray typing is not a hotkey (#1246) ----
+// Text typed into the page by mistake (meant for another window) fired every letter bound to a hotkey: a
+// W opened the steer wizard over the map and took AutoSteer off on a moving tractor. A hotkey press stands
+// alone, as a keypad's does: a bound key acts only if no other key came in the BEFORE_MS before it and
+// none comes in the AFTER_MS after it (it waits that long). Typing lasts until a BEFORE_MS pause, so a
+// doubled letter in a word is typing too; the same key pressed again on its own (a nudge three times) is
+// three presses. Taking AutoSteer off acts at once: it is the safe way.
+const HotkeyGate = (() => {
+  const BEFORE_MS = 400, AFTER_MS = 300;
+  let lastKey = '', lastAt = -Infinity, typing = false, pending = null;
+  // Every key pressed on the page, bound or not. True when it is part of a burst of typing.
+  function press(key, now) {
+    typing = now - lastAt < BEFORE_MS && (key !== lastKey || typing);
+    if (pending && (typing || key !== pending.key)) { clearTimeout(pending.timer); pending = null; } // a word
+    lastKey = key; lastAt = now;
+    return typing;
+  }
+  // A hotkey that stood alone so far: run it now, or once AFTER_MS pass with no other key. The same key
+  // pressed again first runs the press before it.
+  function act(key, run, atOnce) {
+    if (pending) { clearTimeout(pending.timer); const p = pending; pending = null; p.run(); }
+    if (atOnce) { run(); return; }
+    const p = { key, run, timer: 0 };
+    p.timer = setTimeout(() => { if (pending === p) pending = null; run(); }, AFTER_MS);
+    pending = p;
+  }
+  return { press, act, BEFORE_MS, AFTER_MS };
+})();
+// The hotkeys that put a screen over the map do nothing while the tractor moves or AutoSteer is on (#1246),
+// as the card drawer can't be pulled to Full above walking pace.
+const HOTKEY_SCREENS = new Set(['SteerWizard', 'VehicleSettings', 'FieldMenu']);
+const HOTKEY_WALKING_KMH = 2;
+function hotkeyScreenRefused(action, t) {
+  if (!HOTKEY_SCREENS.has(action)) return false;
+  return (t ? t.speed : 0) * 3.6 > HOTKEY_WALKING_KMH || !!(t && t.op && t.op.autoSteer);
+}
+
 // Hotkeys are off while typing, capturing a binding, or behind a modal.
 function hotkeysBlocked() {
   return isTyping()
@@ -264,10 +301,16 @@ function hotkeysBlocked() {
     || !!document.querySelector('#dialoghost.open, .sw-backdrop.open, .wz-overlay.open');
 }
 addEventListener('keydown', e => {
+  const burst = e.repeat ? true : HotkeyGate.press(e.key, performance.now());
   const action = boundHotkey(e);
   if (!action || hotkeysBlocked()) return;
   e.preventDefault();
-  if (e.repeat) return; // holding a key must not re-toggle autosteer / sections
+  if (burst) return; // holding a key must not re-toggle autosteer / sections; typing is not a hotkey (#1246)
+  if (hotkeyScreenRefused(action, lastTick)) { flashHint(tr('Stop, and take AutoSteer off, to open this from a key')); return; }
+  const turnsSteeringOff = action === 'AutoSteer' && !!(lastTick && lastTick.op && lastTick.op.autoSteer);
+  HotkeyGate.act(e.key, () => runHotkey(action), turnsSteeringOff);
+});
+function runHotkey(action) {
   if (HOTKEY_UI[action]) { HOTKEY_UI[action](); return; }
   if (HOTKEY_TIER1[action]) { transport.send(HOTKEY_TIER1[action]); return; }
   const sec = /^Section([1-8])$/.exec(action);
@@ -275,4 +318,4 @@ addEventListener('keydown', e => {
   if (!cmd) return;
   if (!iHoldControl) { flashHint(tr('Observing — take control to use hotkeys')); return; }
   transport.send(cmd);
-});
+}

@@ -13,7 +13,15 @@ const wzContent = document.getElementById('wz-content');
 // stepKind|index of the currently-built content (rebuild on change — and on a unit
 // flip, which onUnitsChanged forces by clearing this).
 let _wzKey = '';
-function openSteerWizard() { _wzKey = ''; wizard = null; wzGoneReset(); transport.send('wizard.open'); wzOverlay.classList.add('open'); }
+// The wizard takes AutoSteer off when it opens: never without asking while it steers (#1246).
+function openSteerWizard() {
+  if (lastTick && lastTick.op && lastTick.op.autoSteer) {
+    showConfirm(tr('Steer Wizard'), tr('The steer wizard takes AutoSteer off. Open it?'), openSteerWizardNow);
+    return;
+  }
+  openSteerWizardNow();
+}
+function openSteerWizardNow() { _wzKey = ''; wizard = null; wzGoneReset(); transport.send('wizard.open'); wzOverlay.classList.add('open'); }
 // Close on the closed message tells the host too (it stops saying so), from the screen in control.
 function wzClose(send) { if (send && (!_wzGone || iHoldControl)) transport.send('wizard.cancel'); wzOverlay.classList.remove('open'); wizard = null; _wzKey = ''; wzGoneReset(); }
 // The host closes the wizard when the screen in control goes away (its link quiet for 1.5 s, its
