@@ -18,9 +18,52 @@ The two kinds stay separate: no web pages in a VT card, no VT screens in a web c
 share the card frame, the floating and split layouts, and the drawer, so most of
 [Where a card sits](#where-a-card-sits) applies to both.
 
-What a card is **not**: a way to control AgOpenWeb. An add-on never sends AgOpenWeb commands. A
-device that needs guidance data (speed, sections, position) takes it from the modules' protocol
-on the machine network ([PGN.md](../PGN.md)), as every AgOpenGPS module does.
+## The boundary between an add-on and AgOpenWeb
+
+An add-on and AgOpenWeb are separate programs, and stay so. An add-on is either:
+
+- **hardware of its own** on the machine network (a rate controller or a task controller on an
+  ESP32, an implement ECU), or
+- **a service of its own on the same computer as AgOpenWeb** (the HAT's pages): its own process,
+  its own port, started and stopped on its own.
+
+Either way it is never code loaded into AgOpenWeb or built with it.
+
+- **The add-on keeps its own logic and its own UI, in its card.** Its screens, settings, alarms and
+  calculations live in its own service (a web card's page and its server, an implement's object
+  pool), in its own project. AgOpenWeb carries no code for one add-on: no add-on's buttons, panels or settings in
+  AgOpenWeb's page, and no add-on's logic in its host. A PR to AgOpenWeb that adds them is not
+  taken; the work goes in the add-on (see rule 7 in [CONTRIBUTING.md](../CONTRIBUTING.md)).
+- **The add-on uses only AgOpenWeb's public interfaces and data structures**, as they are
+  documented: the modules' protocol on the machine network ([PGN.md](PGN.md)), the field files
+  ([FIELD_FILE_FORMATS.md](FIELD_FILE_FORMATS.md)), ISOBUS VT through a VT card, the AOW link for a
+  gateway and the `_aowcard._tcp` announcement (below). Nothing else of AgOpenWeb's is an interface:
+  not its web client's commands, its WebSocket frames, its settings files or its internal types,
+  which change without notice.
+- **A card is not a way to control AgOpenWeb.** An add-on never sends AgOpenWeb commands. A device
+  that needs guidance data (speed, sections, position) takes it from the modules' protocol, as
+  every AgOpenGPS module does.
+- **An add-on reads AgOpenWeb's data; it never changes it.** No add-on changes AgOpenWeb's data
+  structures or values: its settings, profiles, fields, coverage or state. AgOpenWeb's data is
+  changed only by AgOpenWeb, on the operator's word.
+- **AgOpenWeb checks everything that reaches it through a public interface**, whoever sends it.
+  An add-on is not trusted any more than a damaged cable is: a message that is malformed, out of
+  range or not what the interface allows is refused, never repaired, clamped or passed on, and the
+  operator is told (as the settings are checked, and as the data quality sensors judge the GPS and
+  the modules). Bad data from an add-on never changes what AgOpenWeb does.
+
+**Talking both ways.** An add-on that needs to tell AgOpenWeb something does it with PGNs on the
+machine network (loopback for a service on the same computer), not a channel of its own, IPC or
+an in-process link. The task controller link is the example: AOG-TaskController reports in PGN 240,
+and AgOpenWeb sends PGN 229, 241 and 243 (`IsobusTaskControllerService`, #312). What an add-on
+sends is a report or a request, never a command: AgOpenWeb decides what to do with it, under the
+operator. A new PGN is agreed in an issue and written in [PGN.md](PGN.md) (who sends it, its
+layout and rate, what AgOpenWeb does with it) before anything uses it, and AgOpenWeb checks it as
+above. Bulk data (prescription maps, as-applied records) is a file the operator imports, not PGNs.
+
+What AgOpenWeb itself provides for add-ons is the same for all of them: the card frame, its
+layouts, bookmarks and discovery. An add-on that needs something more from it (a new piece of data
+in the public protocol, a frame feature) asks for it in an issue, for every add-on, not for itself.
 
 ---
 
