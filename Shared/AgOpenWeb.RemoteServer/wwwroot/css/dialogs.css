@@ -36,7 +36,7 @@
   justify-content: center; z-index: 60; background: rgba(0,0,0,0.45); }
 #hostprompt.open { display: flex; }
 #hostprompt .dlg-card { display: flex; }
-#hp-msg { white-space: pre-line; }
+#hp-msg { white-space: pre-line; max-height: 55vh; overflow-y: auto; }
 #hp-check { display: flex; align-items: center; gap: 8px; margin-top: 12px;
   color: var(--text-2); font: 500 14px system-ui, sans-serif; }
 #hp-check[hidden] { display: none; }
