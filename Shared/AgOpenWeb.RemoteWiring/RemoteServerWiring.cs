@@ -86,47 +86,47 @@ public static partial class RemoteServerWiring
                                 return candidate;
                             }
                             var profile = NewProfileName();
-                            var culture = System.Globalization.CultureInfo.GetCultureInfo("pl-PL");
+                            var culture = System.Globalization.CultureInfo.CurrentCulture;
                             var text = new System.Text.StringBuilder();
-                            text.AppendLine(culture, $"{offer.Name} · sekcje: {offer.Sections} · szerokość robocza: {Meters(offer.WidthMeters * 1000)}");
+                            text.AppendLine(culture, $"{offer.Name} · sections: {offer.Sections} · working width: {Meters(offer.WidthMeters * 1000)}");
                             var lateralOffset = geometry?.LateralOffsetMeters();
                             var setup = geometry?.LongitudinalSetup();
                             if (geometry is null)
                                 text.AppendLine(offer.WidthMeters.HasValue
-                                    ? "Brak pasującego lokalnego DDOP. Szerokość robocza zostanie podzielona równo między sekcje."
-                                    : "Brak pasującego lokalnego DDOP i szerokości roboczej. Zmieni się tylko liczba sekcji.");
+                                    ? "No matching local DDOP. The working width will be divided equally among the sections."
+                                    : "No matching local DDOP or working width. Only the section count will change.");
                             else
                             {
                                 foreach (var connector in geometry.References.Where(r => r.Type == 6))
-                                    text.AppendLine(culture, $"Zaczep {connector.Label}: typ ISO {connector.Connector?.ToString(culture) ?? "—"}, X / Y: {Meters(connector.Xmm)} / {Meters(connector.Ymm)}, sworzeń X: {Meters(connector.ConnectorPivotXmm)}");
-                                text.AppendLine(culture, $"Punkt obrotu X / Y: {Meters(geometry.Device?.RotationXmm)} / {Meters(geometry.Device?.RotationYmm)}");
-                                text.AppendLine(culture, $"Przesunięcie belki X / Y / Z: {Meters(geometry.BoomXmm)} / {Meters(geometry.BoomYmm)} / {Meters(geometry.BoomZmm)}");
-                                text.AppendLine("Sekcja · szerokość · przesunięcie X / Y / Z");
+                                    text.AppendLine(culture, $"Hitch {connector.Label}: ISO type {connector.Connector?.ToString(culture) ?? "—"}, X / Y: {Meters(connector.Xmm)} / {Meters(connector.Ymm)}, pivot pin X: {Meters(connector.ConnectorPivotXmm)}");
+                                text.AppendLine(culture, $"Rotation point X / Y: {Meters(geometry.Device?.RotationXmm)} / {Meters(geometry.Device?.RotationYmm)}");
+                                text.AppendLine(culture, $"Boom offset X / Y / Z: {Meters(geometry.BoomXmm)} / {Meters(geometry.BoomYmm)} / {Meters(geometry.BoomZmm)}");
+                                text.AppendLine("Section · width · offset X / Y / Z");
                                 for (int i = 0; i < geometry.Sections.Length; i++)
                                 {
                                     var s = geometry.Sections[i];
                                     text.AppendLine(culture, $"{i + 1} · {Meters(s.WidthMm)} · {Meters(s.Xmm)} / {Meters(s.Ymm)} / {Meters(s.Zmm)}");
                                 }
-                                if (lateralOffset.HasValue) text.AppendLine(culture, $"Przesunięcie boczne narzędzia do zapisania: {Meters(lateralOffset * 1000)}");
+                                if (lateralOffset.HasValue) text.AppendLine(culture, $"Tool lateral offset: {Meters(lateralOffset * 1000)}");
                                 if (setup is { } geometrySetup)
                                 {
                                     text.AppendLine(geometrySetup.Type switch
                                     {
-                                        "front" => "Profil: maszyna zawieszona z przodu.",
-                                        "rear" => "Profil: maszyna zawieszona z tyłu.",
-                                        _ => "Profil: maszyna ciągana.",
+                                        "front" => "Front-mounted implement.",
+                                        "rear" => "Rear-mounted implement.",
+                                        _ => "Trailed implement.",
                                     });
                                     if (geometrySetup.HitchToPivot is double hitchToPivot)
-                                        text.AppendLine(culture, $"Do zapisania: zaczep → oś {Meters(hitchToPivot * 1000)}, oś → punkt pracy {Meters(geometrySetup.PivotToWorkingPoint * 1000)}.");
+                                        text.AppendLine(culture, $"Hitch to axle {Meters(hitchToPivot * 1000)}, axle to working point {Meters(geometrySetup.PivotToWorkingPoint * 1000)}.");
                                     else
-                                        text.AppendLine(culture, $"Do zapisania: zaczep → punkt pracy {Meters(geometrySetup.WorkingPoint * 1000)}.");
+                                        text.AppendLine(culture, $"Hitch to working point {Meters(geometrySetup.WorkingPoint * 1000)}.");
                                 }
                                 else
-                                    text.AppendLine("DDOP nie określa jednoznacznie położenia zaczepu i osi. Sprawdź odległości w nowym profilu przed pracą.");
+                                    text.AppendLine("Hitch and axle positions are ambiguous. Check the distances in the new profile before use.");
                             }
-                            text.Append(culture, $"Utworzyć i wybrać nowy profil „{profile}” na podstawie bieżącego profilu?");
-                            vm.ShowConfirmationDialog("Skonfigurować maszynę z ISOBUS?",
-                                text.ToString(), "Tak", "Nie", () =>
+                            text.Append(culture, $"Create and select {profile} using the current tool profile as a starting point?");
+                            vm.ShowConfirmationDialog("Set up this ISOBUS implement?",
+                                text.ToString(), "Yes", "No", () =>
                                 {
                                     if (!tcService.Status.IsAlive || !connectedImplements.TryGetValue(offer.Name, out var active) ||
                                         !ReferenceEquals(active, offer) || toolStore.ActiveVehicleProfileName != vehicle ||
@@ -137,7 +137,7 @@ public static partial class RemoteServerWiring
                                     }
                                     if (vm.IsAutoSteerEngaged || vm.IsSectionMasterOn || vm.IsManualSectionMode)
                                     {
-                                        vm.ShowErrorDialog("Profil ISOBUS nie został zapisany", "Wyłącz automatyczne prowadzenie i główne sterowanie sekcjami, a następnie potwierdź ponownie.");
+                                        vm.ShowErrorDialog("ISOBUS profile was not saved", "Disengage autosteer and turn off section control, then confirm again.");
                                         toolOffers.Enqueue(item);
                                         return;
                                     }
@@ -169,13 +169,13 @@ public static partial class RemoteServerWiring
                                     toolStore.Tool.Width = toolStore.ActualToolWidth;
                                     var created = NewProfileName();
                                     configService.SaveToolProfileAs(created);
-                                    server.ShowToast($"Utworzono profil ISOBUS: {created}");
+                                    server.ShowToast($"Created ISOBUS profile: {created}");
                                 });
                             return;
                         }
                     }
                     static string Meters(double? mm) => mm is double value
-                        ? (value / 1000).ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pl-PL")) + " m"
+                        ? (value / 1000).ToString("0.###", System.Globalization.CultureInfo.CurrentCulture) + " m"
                         : "—";
 
                     void OnIsobusToolMessage(object? sender, UdpDataReceivedEventArgs e)

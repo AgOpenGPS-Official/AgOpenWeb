@@ -11,7 +11,7 @@ index dfe3825..e23edc9 100644
      [DllImport(Lib)] public static extern int isoshim_set_number(int terminal, ushort objectId, uint value);
      [DllImport(Lib)] public static extern int isoshim_set_string(int terminal, ushort objectId, byte* utf8, int len);
 diff --git a/native/isoshim.cpp b/native/isoshim.cpp
-index e879a6c..6a59c84 100644
+index e879a6c..fdc2f94 100644
 --- a/native/isoshim.cpp
 +++ b/native/isoshim.cpp
 @@ -5,6 +5,7 @@
@@ -22,6 +22,15 @@ index e879a6c..6a59c84 100644
  #include "render.hpp"
  
  #include <algorithm>
+@@ -152,7 +153,7 @@ public:
+ 	std::uint16_t get_data_mask_area_size_y_pixels() const override { return config_.mask_height; }
+ 	std::uint8_t get_supported_small_fonts_bitfield() const override { return config_.small_fonts; }
+ 	std::uint8_t get_supported_large_fonts_bitfield() const override { return config_.large_fonts; }
+-	void suspend_working_set(std::shared_ptr<WorkingSet>) override {}
++	void suspend_working_set(std::shared_ptr<WorkingSet>, std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t) override {}
+ 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t &ranges,
+ 	                                                     std::vector<std::uint8_t> &) override {
+ 		ranges = 0;
 @@ -1021,6 +1022,79 @@ int32_t isoshim_escape(int32_t terminal) {
  	return done ? 1 : 0;
  }
