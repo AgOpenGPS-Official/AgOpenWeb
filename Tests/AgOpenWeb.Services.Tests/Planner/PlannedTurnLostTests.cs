@@ -5,6 +5,7 @@
 using System.Reflection;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.State;
+using AgOpenWeb.Models.Timing;
 using AgOpenWeb.Services.Pipeline;
 using AgOpenWeb.Services.YouTurn.Planner;
 
@@ -19,6 +20,16 @@ namespace AgOpenWeb.Services.Tests.Planner;
 [TestFixture]
 public class PlannedTurnLostTests
 {
+    // The tractor's own time, a tenth of a second a fix, so a run does not hang on how busy the computer is
+    // (GuidanceStep picks the nearest pass again every 0.66 s with AutoSteer off).
+    private readonly TestClock _clock = new();
+
+    [SetUp]
+    public void TractorsTime() => Clock.Set(_clock);
+
+    [TearDown]
+    public void ComputersTime() => Clock.Reset();
+
     private static readonly FieldInfo PoseE = PoseField("_e"), PoseN = PoseField("_n"), PoseH = PoseField("_h");
 
     private static FieldInfo PoseField(string name) =>
@@ -86,8 +97,9 @@ public class PlannedTurnLostTests
 
     // One fix of the rig, then the tractor's step made again with the wheels turning at most rate degrees a second
     // towards the app's angle.
-    private static GpsCycleResult FixWithSlowWheels(PlannedTurnRig rig, ref double wheels, double rate)
+    private GpsCycleResult FixWithSlowWheels(PlannedTurnRig rig, ref double wheels, double rate)
     {
+        _clock.AdvanceMs(100);
         const double wheelbase = 2.9; // PlannedTurnRig's
         double e = rig.Position.Easting, n = rig.Position.Northing, h = rig.Heading;
         var r = rig.Fix();
