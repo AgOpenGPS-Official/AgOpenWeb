@@ -1,7 +1,8 @@
 # AgShareLive (ASL): an add-on to AgOpenWeb
 
 **Status:** revised 2026-11-02 after the maintainers' review of the first version, and again after
-their answer on the risks of full separation (§7); for approval. Nothing is built. Next: a short
+their answer on the risks of full separation (§7); updated 2026-12-28 (live field updates, pairing,
+live coverage); for approval. No AOW code has changed. Next: a short
 spike on the connector side (§10, phase 0), then the standalone AOW changes of §7 one PR at a time.
 
 **The rule this plan is built around.** AgShareLive is an **add-on** to AgOpenWeb (AOW), not part of
@@ -29,9 +30,9 @@ cloud service. **None of it is in AOW.**
 
 | # | Requirement | How it is met | How it is kept true |
 |---|---|---|---|
-| 1 | **Off by default; nothing runs until paired.** Unpairing removes what pairing added. | The connector is a separate program that the user installs. AOW has no code that starts, finds or loads it, so with no connector installed there is nothing to run. Until it is paired, the connector itself opens no connection to the cloud and runs no timers. Unpairing removes what pairing added (§4). | A test that AOW starts and runs with the connector absent; the connector's own tests that an unpaired connector makes no network call. |
+| 1 | **Off by default; nothing runs until paired.** Unpairing removes what pairing added. | The connector is a separate program that the user installs. AOW has no code that starts, finds or loads it, so with no connector installed there is nothing to run. Until the user presses *Pair*, the connector opens no connection to the cloud and runs no timers. Unpairing removes what pairing added (§4). | A test that AOW starts and runs with the connector absent; the connector's own tests that an unpaired connector makes no network call. |
 | 2 | **A clean code divide.** Own project, better its own process; core has no reference to it. | The connector is its **own process beside AOW**, as Rate Control and the VT gateway are, in the private ASL repository. Core AOW (MainViewModel, the GPS pipeline, field and job services, the file formats) is not touched and references nothing of ASL. | A CI check in AOW that fails if any project, package or source file under `Shared/` or `Platforms/` refers to ASL or the connector (§8). |
-| 3 | **Public interfaces only.** | Files in the field folders; an ordinary observer WebSocket client; a web card (§3). ASL needs no change to `ControlAuthority`, `WebSocketHub` or `transport.js`; the separate AOW PRs of §7 are useful on their own. | The connector has no build reference to AOW internals beyond the published wire contract (§3.2); where something cannot be done through the public interfaces, §6 names it and says why. |
+| 3 | **Public interfaces only.** | Files in the field folders; an ordinary observer WebSocket client; a web card (§3). ASL needs no change to `ControlAuthority`, `WebSocketHub` or `transport.js`; the separate AOW PRs of §7 are useful on their own. Updating a field while it is open is the one feature that needs AOW's help (PRs G to I). | The connector has no build reference to AOW internals beyond the published wire contract (§3.2); where something cannot be done through the public interfaces, §6 names it and says why. |
 | 4 | **Failures stay in the add-on.** | AOW never calls the connector and never waits for it. A cloud outage, a slow link or a bad reply happens in the connector's process and shows in its own status. The connector is one more observer client and a file reader. | The hot-path budgets with a connector paired and attached (§8); a stalled observer test; errors only in the connector's card and log. |
 | 5 | **No AOW format changes for the cloud's sake.** | Anything ASL needs beyond today's files goes in **its own sidecar file** in the field folder, which AOW ignores (§5). | A rule in the plan and in review: a format change must be useful to AOW without ASL, and is proposed on its own. |
 
@@ -53,6 +54,12 @@ The connector uses only what AOW already exposes.
   the files AOW steers on only change with the operator's OK. A brand-new field is staged the same
   way. The connector writes by temp file and rename and only what the format document defines. Any
   outside tool can use the same path.
+- **A change while the field is open.** When another machine or the office changes a part of a field
+  that is open ("A updated line 'Kant Sloot'"), the driver should be asked *Update now?* and continue
+  without reopening the field. Nothing changes without that press, and the active line never changes on
+  its own. This needs PRs G and H (§7). Without them the change is applied when the field is next
+  opened. Changes to different parts of a field are combined by ASL; only two changes to the same part
+  ask a person to choose.
 - **Planned jobs** arrive as a `job.json` with status *Planned* in the **job inbox** (§7); AOW lists
   them in the job list. The connector adds nothing else to the job.
 - Anything that is the connector's own (links to cloud ids, last synced hashes, held-back versions)
@@ -67,6 +74,10 @@ The connector uses only what AOW already exposes.
   change a setting.
 - It receives the frames any browser receives (tick, scene, config, status, coverage) and uses them
   for the live fleet status and for watching.
+- **Live status and coverage.** While working, the connector sends the cloud the latest status every
+  10 seconds with only the ground covered since the previous update, resends what was not confirmed,
+  and checks about every 5 minutes that nothing is missing. All of this happens in the connector; AOW
+  does nothing extra. The spike must show that the feed lets it take out exactly the new coverage.
 - **Protocol version.** The connector reads the version in the handshake (§7) and decodes only a
   version it knows. On any other it shows "live view unavailable" in its own status; it never
   reports an error into AOW.
@@ -110,9 +121,9 @@ The connector uses only what AOW already exposes.
   visible (the indicator is AOW's, above).
 - **No keyboard inside the card.** AOW's on-screen keyboard (`js/osk.js`) belongs to AOW's own page
   and does not reach into a card's iframe, which is on its own origin. On a kiosk box with no OS
-  keyboard nothing can be typed in the card. Pairing is therefore a **device code**: the card
-  shows a code and a QR/URL, and the sign-in happens on the user's phone or PC. No text field is
-  needed in the card for pairing or consent.
+  keyboard nothing can be typed in the card. Pairing is therefore a **device code**: the user
+  presses *Pair*, the card shows a 6 digit code from the ASL server, and the user types it in the ASL
+  web app. Nobody signs in on the machine and no text field is needed in the card.
 - **Tests and CI.** The web client is now many classic scripts sharing one scope
   (`Docs/WEB_CLIENT.md`). The connector never loads or patches them: the copy it serves to
   watchers is the files as the host serves them (`index.html` plus `js/`, `css/`, `transport.js`),
@@ -174,14 +185,16 @@ full separation; the answer on each is recorded here.
 | 5 | **Writes** race with an opening field, and a bad cloud version could reach a field AOW steers on. | A **staging folder** per field (§3.1, §7): the add-on never writes AOW's own files, and AOW checks what is staged when the field opens, keeps the old file and asks the operator. |
 | 6 | **iOS** has no second process. | **Left out to start.** If needed later, the same connector code can run inside the iOS app and talk to AOW over the same local interfaces; the boundary stays the same, only the hosting differs. |
 
-Not now: section control from another machine's coverage, a field-format library, a generic add-on
-banner API.
+| 7 | **A change to the open field** is only seen after reopening it, and a card in a closed drawer may never be seen. | Proposed now: live loading of staged changes and a generic add-on notice (PRs G to I, §7). The notice reopens the earlier *no generic add-on banner API* decision. |
+
+Not now: section control from another machine's coverage by default, a field-format library.
 
 ## 7. Changes in AOW: each its own PR, each useful without ASL
 
-The ASL work needs no change to core AOW. PRs A to D are agreed as separate pull requests; E and F are proposed in
+Apart from updating an open field (G to I), the ASL work needs no change to core AOW. PRs A to D are agreed as separate pull requests; E and F are proposed in
 [ASL_PEER_LAYER_PLAN.md](ASL_PEER_LAYER_PLAN.md) (other machines on the map, optional shared
-coverage) and are optional extras: without them ASL still works. Each has to make sense without ASL
+coverage) and are optional extras: without them ASL still works. **G to I are new proposals** and
+not yet discussed. Each has to make sense without ASL
 and can be reviewed alone. They are taken **one at a time**,
 after the spike (§10, phase 0).
 
@@ -193,6 +206,9 @@ after the spike (§10, phase 0).
 | D | **Job inbox and field staging folder**: a `job.json` with status *Planned* is listed in the job list; new versions of a field's files put in its incoming folder are checked on open and applied only with the operator's OK, the old file kept. Fields generic and optional in `FIELD_FILE_FORMATS.md`; after Field Selection (#520). The inbox is listed when the job list opens or on a version change, never in the broadcast loop (as #604) | Planned work from any tool; any outside tool can deliver a field safely |
 | E | **Other vehicles layer**: a small file in the data root (`external/peers.json`) that an add-on writes every 10 s; AOW draws each other machine as a tractor image in another colour with its pass number. Display only. Up to 5 machines per field | Any tool can show other machines on the map (a second AOW on the LAN, a fleet tool); without the file nothing changes |
 | F | **Other machines' coverage in section control**, off by default: the operator chooses per machine whether the other machines' finished coverage counts as already worked (option A) or has no influence (option B). A second, read-only grid beside the own coverage; the own coverage, statistics and application record never change | Two machines of any kind working one field (a sprayer behind a spreader, or two sprayers) |
+| G | **Apply staged changes to an open field** (extends D): AOW notices a staged change, checks it, asks the driver, keeps the old version and reloads that part | A route from a USB stick, a planning tool or a second tablet |
+| H | **Add-on notice**: an add-on offers a short text that AOW shows in its own UI, also with the card drawer closed | Rate Control, the VT gateway and other add-ons |
+| I | **Open field state**: an add-on can read which field is open and when it is saved or closed | Backup and export tools |
 
 Also useful and still open for the maintainers, independent of ASL: sections in the add-on guide (`Docs/ADD_ON_CARDS.md`, which covers cards today) on the field folders and the observer feed, with the wire docs of PR A;
 the hot-path budget test and a stalled-observer test
@@ -247,6 +263,9 @@ budgets, the tests named above), and each is useful without ASL.
   allowed* off refuses the connection or only the label.
 - [ ] **Staging folder name and rules (PR D):** the name, what is checked on open, and what the
   operator is asked.
+- [ ] **Live field updates (PR G):** acceptable at all? Which parts first (lines and flags, the
+  boundary later), and what happens when the changed line is the active one?
+- [ ] **Add-on notice (PR H):** acceptable, and with which limits?
 - [ ] **Job inbox location (PR D):** inside each field folder, or one folder for the data root?
 - [ ] **Packaging:** the connector as its own download and service; does AOW's deployment (installers,
   the HAT image) want to list it, or stay out of it entirely?
@@ -266,7 +285,7 @@ the previous one has passed.
 
 | Phase | Content | Test |
 |---|---|---|
-| 0 | **Spike** (a throwaway connector, no cloud): (a) what an **extra observer costs the host at 10 Hz**, with the hot-path budgets and CPU/memory with 1, 5 and 20 observers (also one per watcher, §3.2); (b) the **feed is complete** enough for the fleet status and for a watching copy; (c) detecting a **closed field** from the feed; (d) the **write race**, to check the staging approach (§3.1) rather than writing into open fields | A short report with numbers; decides what PRs A-D must contain |
+| 0 | **Spike** (a throwaway connector, no cloud): (a) what an **extra observer costs the host at 10 Hz**, with the hot-path budgets and CPU/memory with 1, 5 and 20 observers (also one per watcher, §3.2); (b) the **feed is complete** enough for the fleet status and for a watching copy; (c) detecting a **closed field** from the feed; (d) the **write race**, to check the staging approach (§3.1) rather than writing into open fields; (e) updating one line in an open field, including a refusal, a damaged file, the active line and a turn; (f) taking only the new coverage from the feed | A short report with numbers; decides what PRs A-D and G-I must contain |
 | 1 | The connector: pairing (device code), the identity file, upload of one field folder (read only), the web card | A field folder goes to ASL and back, files byte for byte |
 | 2 | Moving the account and importing from the existing AgShare; the connector stages incoming fields and planned jobs (PR D) | All fields of a test account arrive; the operator confirms on open |
 | 3 | Status and the fleet map (the observer client) | An unpaired connector is silent; the fleet shows the last state |
