@@ -145,6 +145,7 @@ autosteer.invertMotor
   writes   AutoSteerConfig.InvertMotor
   app      AutoMotorCalibrationStepViewModel.OnEntering
   app      AutoMotorCalibrationStepViewModel.RunKpRampAsync
+  app      AutoSteerService.ProcessSteerData
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   page     SceneProjector.BuildAutoSteer -> InvertMotor
   page     SceneProjector.ConfigFingerprint
@@ -163,6 +164,7 @@ autosteer.invertRelays
 autosteer.invertWas
   writes   AutoSteerConfig.InvertWas, AutoSteerConfig.WasOffset
   app      AutoSteerConfigViewModel.InitializeTab2Commands
+  app      AutoSteerService.ProcessSteerData
   app      PgnBuilder.BuildSteerConfigPgn  (via AutoSteerConfig.GetSetting0Byte)
   app      PgnBuilder.BuildSteerSettingsPgn
   app      SmartWasCalibrationService.SetupNow
