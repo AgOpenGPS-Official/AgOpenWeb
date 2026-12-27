@@ -487,7 +487,8 @@ it, with its settings (turn style, Smoothing), until that code is removed. The I
 controller's section control (#312) is not hidden.
 
 ## VT cards, web cards and the card pane
-Built but switched off (above). How they work, the gateways, SharpIsoTerm (`-p:SharpIsoTermDir`
+Built but switched off (above). An add-on keeps its own logic and UI in its card and uses only the public
+interfaces (`Docs/ADD_ON_CARDS.md`, "The boundary"): no add-on's code goes in AgOpenWeb. How they work, the gateways, SharpIsoTerm (`-p:SharpIsoTermDir`
 to build against a checkout) and the pane: `Docs/CARDS_INTERNALS.md`. What new map code must
 still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a full-width bar
 `--map-l` / `--map-r`, one centred with `left: 50%` adds `var(--map-dx)`, a window-wide panel
