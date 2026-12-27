@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ui: ${{ steps.diff.outputs.ui }}
+      code: ${{ steps.diff.outputs.code }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,16 +51,25 @@ jobs:
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
           ui=true
+          code=true
           if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -n "$BASE" ] \
              && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
-             && files=$(git diff --name-only "$BASE...$HEAD"); then
+             && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
             # What translations-fit measures: the web client, the check, its baseline, this workflow.
             if ! printf '%s\n' "$files" | grep -qE '^(Shared/AgOpenWeb\.RemoteServer/wwwroot/|Tools/i18n-limits\.py$|Tools/i18n-fit-baseline\.json$|\.github/workflows/build-and-release\.yml$)'; then
               ui=false
             fi
+            # Docs only: every file a Markdown file, or under Docs/ or Plans/. No test, build or
+            # budget reads them; the licence check (it scans .md) and claude-md still run.
+            others=$(printf '%s\n' "$files" | grep -vE '(\.md$|^Docs/|^Plans/)' || true)
+            if [ -z "$others" ]; then
+              code=false
+            fi
           fi
           echo "ui=$ui" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "web client touched: $ui"
+          echo "more than docs touched: $code"
 
   # CLAUDE.md is the maintainers' working context for their Claude Code sessions, loaded into
   # every one of them: only the maintainers named here change it. A contributor keeps their own
@@ -87,14 +97,23 @@ jobs:
           fi
           echo "CLAUDE.md not changed"
 
+  # A docs-only change (see `changes`) runs the quick checks here and skips the builds and
+  # the tests. `test` is a required check, so the job itself always runs; if `changes` failed,
+  # everything runs.
   test:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    env:
+      CODE: ${{ needs.changes.result != 'success' || needs.changes.outputs.code == 'true' }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/sharpisoterm-cache
+        if: env.CODE == 'true'
 
       - name: Setup .NET
+        if: env.CODE == 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
@@ -133,6 +152,7 @@ jobs:
 
       # The client has no build step, so a syntax error would otherwise surface in the browser.
       - name: Check client scripts parse
+        if: env.CODE == 'true'
         run: |
           cd Shared/AgOpenWeb.RemoteServer/wwwroot
           for f in *.js js/*.js; do
@@ -141,29 +161,36 @@ jobs:
 
       # The bug report Workers (Tools/bugreport-worker): plain node --test, no packages needed.
       - name: Bug report Worker tests
+        if: env.CODE == 'true'
         run: node --test Tools/bugreport-worker/test/*.test.js
 
       - name: Run Model Tests
+        if: env.CODE == 'true'
         run: dotnet test Tests/AgOpenWeb.Models.Tests/ --verbosity normal
 
       # The hot-path budgets run in their own job (below), in Release. The U-turn planner's whole-corpus
       # sweeps and the tests on its whole fields (Category Corpus, some 20 minutes) run nightly (corpus-nightly.yml): a planner PR runs them before
       # it is merged.
       - name: Run Service Tests
+        if: env.CODE == 'true'
         run: dotnet test Tests/AgOpenWeb.Services.Tests/ --verbosity normal --filter "TestCategory!=HotPath&TestCategory!=Corpus"
 
       - name: Run ViewModels Tests
+        if: env.CODE == 'true'
         run: dotnet test Tests/AgOpenWeb.ViewModels.Tests/ --verbosity normal
 
       - name: Run RemoteServer Tests
+        if: env.CODE == 'true'
         run: dotnet test Tests/AgOpenWeb.RemoteServer.Tests/ --verbosity normal
 
       - name: Run Guidance Algorithm Tests
+        if: env.CODE == 'true'
         run: dotnet run --project TestRunner/TestRunner.csproj
 
       # Every config.set key and the code that reads it, by the compiler (Tools/settings-readers):
       # the map must be up to date, and no setting may be read by nothing (#99, #101, #110).
       - name: Settings reader map
+        if: env.CODE == 'true'
         run: |
           dotnet restore Shared/AgOpenWeb.RemoteWiring/ --verbosity minimal
           dotnet run --project Tools/settings-readers -c Release -- --check
@@ -171,6 +198,7 @@ jobs:
       # The Vehicle & Tool scenario harness takes minutes too: built here, run nightly
       # (vehicle-tool-scenarios.yml).
       - name: Build Vehicle & Tool Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.VehicleToolScenarios.Tests/ --verbosity minimal
 
       # The field job scenario harness (whole fields driven with AutoSteer, U-turns and automatic
@@ -178,38 +206,48 @@ jobs:
       # interventions, imperial units) takes tens of minutes: built here, run nightly
       # (job-scenarios.yml).
       - name: Build Field Job Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.FieldJobScenarios.Tests/ --verbosity minimal
 
       # The field scenario harness takes minutes, so it runs nightly (field-scenarios.yml);
       # here it is only built, so a backend change can't break it unnoticed.
       - name: Build Field Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.FieldScenarios.Tests/ --verbosity minimal
 
       # Likewise the steer wizard harness (steer-wizard-scenarios.yml runs it nightly).
       - name: Build Steer Wizard Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.SteerWizardScenarios.Tests/ --verbosity minimal
 
       # And the machine module harness (machine-module-scenarios.yml runs it nightly).
       - name: Build Machine Module Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.MachineModuleScenarios.Tests/ --verbosity minimal
 
       # And the GPS and NTRIP harness (gps-ntrip-scenarios.yml runs it nightly).
       - name: Build GPS and NTRIP Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.GpsNtripScenarios.Tests/ --verbosity minimal
       # And the ISOBUS harness (isobus-scenarios.yml runs it nightly).
       - name: Build ISOBUS Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.IsobusScenarios.Tests/ --verbosity minimal
       # And the web client harness (web-client-scenarios.yml runs it nightly, in headless Chromium).
       - name: Build Web Client Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.WebClientScenarios.Tests/ --verbosity minimal
       # And the update and settings-survival harness (update-scenarios.yml runs it nightly).
       - name: Build Update Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.UpdateScenarios.Tests/ --verbosity minimal
       # And the working day harness (working-day-scenarios.yml runs it).
       - name: Build Working Day Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.WorkingDayScenarios.Tests/ --verbosity minimal
       # And the dump replay harness (dump-replay-scenarios.yml runs it nightly).
       - name: Build Dump Replay Scenario harness
+        if: env.CODE == 'true'
         run: dotnet build Tests/AgOpenWeb.DumpReplayScenarios.Tests/ --verbosity minimal
 
   # Work budgets for the GPS cycle and the 100 Hz control tick (Performance/HotPathBudgetTests):
@@ -219,6 +257,9 @@ jobs:
   # Then the host loop and the 10 Hz broadcast with a field open (the Vehicle & Tool
   # harness's HostLoopBudgetTests: the whole backend, about 16 s; also files read).
   hot-path-budgets:
+    needs: changes
+    # Skipped for a docs-only change (a skipped required check counts as passed); runs if `changes` failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -289,6 +330,9 @@ jobs:
   # The Desktop and Android heads compile on every PR so a broken head is caught before
   # merge. (The iOS head's compile check, build-ios below, is switched off.)
   build-desktop:
+    needs: changes
+    # Skipped for a docs-only change (a skipped required check counts as passed); runs if `changes` failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -306,6 +350,9 @@ jobs:
         run: dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -c Release -p:DesktopOnly=true
 
   build-android:
+    needs: changes
+    # Skipped for a docs-only change (a skipped required check counts as passed); runs if `changes` failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

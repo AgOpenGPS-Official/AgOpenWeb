@@ -8,6 +8,9 @@ GitHub Actions workflows, split by purpose:
   the settings reader map (`Tools/settings-readers`): every `config.set` key and the code that reads it,
   found by the compiler; it fails when the map is out of date or a setting is read by nothing
   (`dotnet run --project Tools/settings-readers -- --write` updates it).
+  A docs-only change (every file a `.md`, or under `Docs/` or `Plans/`) runs only the quick checks (licence
+  headers, `en.json`, the harness round tool, `claude-md`); the builds, tests and hot-path budgets are skipped,
+  and a skipped required check counts as passed. If the job that decides this fails, everything runs.
 - **`build-deploy-bundles.yml`** — the single packaging + release publisher. Runs the
   `deploy/{linux,windows,macos}/package.sh` scripts + builds the signed Android APK on clean runners:
   - on a **`v*` tag** (or manual dispatch with a tag) → publishes one complete Release, marked
