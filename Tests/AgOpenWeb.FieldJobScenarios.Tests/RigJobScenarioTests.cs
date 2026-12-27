@@ -8,7 +8,8 @@ namespace AgOpenWeb.FieldJobScenarios.Tests;
 /// Whole jobs with the testers' rigs and tracks (<see cref="RigJobs"/>): implements shifted to
 /// one side, a curve recorded by driving, a wide implement skipping rows. Long, so
 /// [Category("Scenario")]. Switches: AGOPENWEB_SCENARIO_ONLY=J8,J10 picks jobs;
-/// AGOPENWEB_SCENARIO_REPORT=path.md; AGOPENWEB_SCENARIO_PACE=ms per fix (8).
+/// AGOPENWEB_SCENARIO_REPORT=path.md; AGOPENWEB_SCENARIO_PACE=ms per fix (8); AGOPENWEB_RIG_SHARD=1, 2 or 3
+/// runs a third of the jobs (<see cref="Shards"/>).
 /// </summary>
 [TestFixture]
 [Category("Scenario")]
@@ -23,12 +24,32 @@ public class RigJobScenarioTests
         "simulated machine, emulated machine module and truth coverage as the field jobs; on these jobs the implement is also measured " +
         "against the pass it should be on. Codes and job names stay the same from run to run, so two reports can be diffed.";
 
+    /// <summary>
+    /// The jobs of shards 1 and 2, for the workflow's three runners (job-scenarios.yml, rig-1 to rig-3). Run one after
+    /// another they took 100 min, the longest job of a harness round by twice, and it held the round to 168 min. Split
+    /// by the simulated minutes each took (night of 27 Dec 2026): 1 = J15 163, J19 108, J11 31, J13 24 (326); 2 = J14
+    /// 129, J10 126, J16 39 (294). Shard 3 is every other job (J8, J9, J12, J17, J18, J20: 342), so a new job runs
+    /// there without being listed; move one here when shard 3 grows past the others.
+    /// </summary>
+    public static readonly string[][] Shards = { new[] { "J15", "J19", "J11", "J13" }, new[] { "J14", "J10", "J16" } };
+
+    /// <summary>Whether <paramref name="code"/> is in AGOPENWEB_RIG_SHARD's shard (every job without one).</summary>
+    public static bool InShard(string? shard, string code) => shard switch
+    {
+        null or "" => true,
+        "1" => Shards[0].Contains(code),
+        "2" => Shards[1].Contains(code),
+        "3" => !Shards.Any(s => s.Contains(code)),
+        _ => throw new ArgumentException($"AGOPENWEB_RIG_SHARD={shard}: 1, 2 or 3"),
+    };
+
     [Test]
     [CancelAfter(9_000_000)]
     public async Task Rig_jobs(CancellationToken ct)
     {
         // The field jobs' lock: every fixture's emulated module binds UDP 8888.
         using var exclusive = FieldJobScenarioTests.OneRunAtATime();
-        await Jobs.RunFixtureAsync(RigJobs.Jobs().Select(j => ("Careful", j)), "rig-job-scenarios-report.md", j => j.ToMarkdown(Title, Intro), ct);
+        await Jobs.RunFixtureAsync(RigJobs.Jobs()
+            .Where(j => InShard(Environment.GetEnvironmentVariable("AGOPENWEB_RIG_SHARD"), j.Code)).Select(j => ("Careful", j)), "rig-job-scenarios-report.md", j => j.ToMarkdown(Title, Intro), ct);
     }
 }

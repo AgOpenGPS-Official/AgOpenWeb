@@ -7,7 +7,8 @@ name: Job Scenarios
 # on its own runner:
 #   - field (careful, careless): FieldJobScenarioTests, the five real fields;
 #   - path: PathJobScenarioTests, curves, laps, a water pivot, contour, a recorded route;
-#   - rig: RigJobScenarioTests, the testers' rigs (offset implements, skip rows, TBT, a plough...);
+#   - rig-1, rig-2, rig-3: RigJobScenarioTests, the testers' rigs (offset implements, skip rows, TBT, a plough...),
+#     in three shards (AGOPENWEB_RIG_SHARD, RigJobScenarioTests.Shards): one after another they took 100 min;
 #   - turn: TurnInterventionScenarioTests, an operator who acts during a U-turn, manual U-turns;
 #   - imperial: ImperialJobScenarioTests, the job typed in feet and inches through the web client.
 # One cause shows up in several of them under the same code, so a last job combines the reports
@@ -17,7 +18,8 @@ name: Job Scenarios
 # every PR (CI only builds the harness).
 #
 #   - nightly (dispatched with nightly=true): only when develop has a commit from the last day;
-#   - manual dispatch: always, on the branch picked. `only` picks harnesses (e.g. "rig,turn"), and
+#   - manual dispatch: always, on the branch picked. `only` picks harnesses (e.g. "rig,turn"; "rig" is its three
+#     shards, "rig-2" one), and
 #     `turns` makes a short run: each job stops after that many U-turns (AGOPENWEB_SCENARIO_TURNS),
 #     to confirm a fix on the first passes in minutes; `from_pass` starts each job on that pass
 #     (AGOPENWEB_SCENARIO_FROM_PASS), to rework the passes where a finding was; `minutes` stops each
@@ -35,7 +37,7 @@ on:
         type: boolean
         default: false
       only:
-        description: 'Harnesses to run, comma-separated (field-careful, field-careless, path, rig, turn, imperial); empty = all'
+        description: 'Harnesses to run, comma-separated (field-careful, field-careless, path, rig (or rig-1, rig-2, rig-3), turn, imperial); empty = all'
         type: string
         default: ''
       turns:
@@ -126,9 +128,18 @@ jobs:
           - key: path
             filter: PathJobScenarioTests
             minutes: 60
-          - key: rig
+          - key: rig-1
             filter: RigJobScenarioTests
-            minutes: 150
+            shard: 1
+            minutes: 75
+          - key: rig-2
+            filter: RigJobScenarioTests
+            shard: 2
+            minutes: 75
+          - key: rig-3
+            filter: RigJobScenarioTests
+            shard: 3
+            minutes: 75
           - key: turn
             filter: TurnInterventionScenarioTests
             minutes: 60
@@ -143,8 +154,9 @@ jobs:
       - name: Picked?
         id: picked
         run: |
-          only="${{ inputs.only }}"
-          if [ -z "$only" ] || echo ",${only// /}," | grep -q ",${{ matrix.key }},"; then echo "run=true" >> "$GITHUB_OUTPUT"
+          only="${{ inputs.only }}"; k="${{ matrix.key }}"
+          # "rig" picks its three shards (rig-1, rig-2, rig-3).
+          if [ -z "$only" ] || echo ",${only// /}," | grep -qE ",($k|${k%-[0-9]}),"; then echo "run=true" >> "$GITHUB_OUTPUT"
           else echo "run=false" >> "$GITHUB_OUTPUT"; echo "Not picked (only: $only)." >> "$GITHUB_STEP_SUMMARY"; fi
 
       - uses: actions/checkout@v4
@@ -195,6 +207,7 @@ jobs:
         env:
           AGOPENWEB_SCENARIO_REPORT: ${{ runner.temp }}/job-scenarios-report-${{ matrix.key }}.md
           AGOPENWEB_SCENARIO_OPERATOR: ${{ matrix.operator }}
+          AGOPENWEB_RIG_SHARD: ${{ matrix.shard }}
           AGOPENWEB_SCENARIO_TURNS: ${{ inputs.turns }}
           AGOPENWEB_SCENARIO_FROM_PASS: ${{ inputs.from_pass }}
           AGOPENWEB_SCENARIO_MINUTES: ${{ inputs.minutes }}
@@ -249,9 +262,9 @@ jobs:
       - name: Combine the reports
         run: |
           args=()
-          for k in field-careful field-careless path rig turn imperial; do
+          for k in field-careful field-careless path rig-1 rig-2 rig-3 turn imperial; do
             only="${{ inputs.only }}"
-            if [ -n "$only" ] && ! echo ",${only// /}," | grep -q ",$k,"; then continue; fi
+            if [ -n "$only" ] && ! echo ",${only// /}," | grep -qE ",($k|${k%-[0-9]}),"; then continue; fi
             args+=("$k=reports/${SIDE}job-scenarios-report-$k/job-scenarios-report-$k.md")
           done
           python3 Tools/combine-job-reports.py "${{ runner.temp }}/job-scenarios-combined.md" "${args[@]}"

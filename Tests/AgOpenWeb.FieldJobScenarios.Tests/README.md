@@ -281,7 +281,8 @@ from the wrong side lands beside the pass and AutoSteer pulls the implement acro
 dotnet test Tests/AgOpenWeb.FieldJobScenarios.Tests/ --filter "FullyQualifiedName~RigJobScenarioTests"
 ```
 
-About an hour and a half; nightly on develop (`.github/workflows/job-scenarios.yml`, its `rig` job). The report goes to
+About an hour and a half; nightly on develop (`.github/workflows/job-scenarios.yml`, in three shards on their own
+runners, `rig-1` to `rig-3`, about half an hour each: `AGOPENWEB_RIG_SHARD`, `RigJobScenarioTests.Shards`). The report goes to
 `rig-job-scenarios-report.md`, or to `AGOPENWEB_SCENARIO_REPORT`.
 
 ## Turn interventions: an operator who acts during a U-turn
