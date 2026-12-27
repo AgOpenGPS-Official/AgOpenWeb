@@ -40,7 +40,16 @@ public class MainViewModelBuilder
     public IGpsPipelineService GpsPipelineService { get; } = Substitute.For<IGpsPipelineService>();
     public IModuleCommunicationService ModuleCommunicationService { get; set; } = Substitute.For<IModuleCommunicationService>();
     public IConfigurationService ConfigurationService { get; set; } = Substitute.For<IConfigurationService>();
-    public IFieldService FieldService { get; set; } = Substitute.For<IFieldService>();
+    public IFieldService FieldService { get; set; } = InlineWrites(Substitute.For<IFieldService>());
+
+    /// <summary>A substitute field service that runs the writes it is given at once, as if its
+    /// writer thread were instant (#1245), so a test reads the file right after.</summary>
+    internal static IFieldService InlineWrites(IFieldService fields)
+    {
+        fields.When(f => f.WriteInBackground(Arg.Any<string?>(), Arg.Any<Action>())).Do(c => c.ArgAt<Action>(1)());
+        fields.FlushWrites(Arg.Any<TimeSpan>()).Returns(true);
+        return fields;
+    }
     public IJobService JobService { get; set; } = Substitute.For<IJobService>();
     public ILogger<MainViewModel> Logger { get; set; } = NullLogger<MainViewModel>.Instance;
     public AgOpenWeb.Services.Interfaces.ITramLineService TramLineService { get; set; } = Substitute.For<AgOpenWeb.Services.Interfaces.ITramLineService>();
