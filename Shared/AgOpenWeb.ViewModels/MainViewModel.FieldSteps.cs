@@ -376,7 +376,7 @@ public partial class MainViewModel
         _pendingResumeJob = null;
         _pendingFieldOnly = false;
 
-        if (_jobService.KeepUnsavedCoverage(fieldName) is { } kept) // left by a power cut or crash (#1244)
+        if (_jobService.KeepUnsavedCoverage(fieldName) is { Length: > 0 } kept) // left by a power cut or crash (#1244)
             ReportFailure($"Work done with no job wasn't saved when AgOpenWeb last stopped. It is kept as the job '{kept}'.");
         if (fieldOnly)
             _logger.LogDebug("[Job] Field-only open; no job will be activated");
