@@ -76,6 +76,24 @@ public class AppBuildTests
     }
 
     [Test]
+    public void Looking_for_the_head_allocates_next_to_nothing()
+    {
+        // About's version is built into a broadcast to the screens (the App Info frame, sent again with every new log
+        // line), and the bug report reads it too. Looked for by each loaded assembly's name made anew (GetName), a
+        // process with a few hundred assemblies loaded allocated about a kilobyte for each, and a broadcast at a
+        // U-turn went past the host loop's budget (HostLoopBudgetTests).
+        AppBuild.Read();
+        AppBuild.ForReport();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++) { AppBuild.Read(); AppBuild.ForReport(); }
+        long perLook = (GC.GetAllocatedBytesForCurrentThread() - before) / 20;
+
+        int loaded = AppDomain.CurrentDomain.GetAssemblies().Length;
+        TestContext.Out.WriteLine($"{perLook} bytes a look, {loaded} assemblies loaded");
+        Assert.That(perLook, Is.LessThan(4096 + 16 * loaded), "the loaded assemblies' list and the attribute, nothing per assembly but its place in the list");
+    }
+
+    [Test]
     public void Every_head_is_named_and_carries_the_apps_version()
     {
         var root = RepoRoot();

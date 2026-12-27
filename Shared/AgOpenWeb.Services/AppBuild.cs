@@ -64,8 +64,18 @@ public static class AppBuild
         return (parts[0], git);
     }
 
-    private static bool IsHead(Assembly? a) =>
-        a != null && HeadNames.Contains(a.GetName().Name, StringComparer.Ordinal);
+    /// <summary>Whether <paramref name="a"/> is one of the app's heads, by the simple name at the start of its full name
+    /// ("AgOpenWeb.Desktop, Version=..."). Not by <c>GetName()</c>, which makes a new name for each assembly looked at:
+    /// About's version is built into a broadcast to the screens, and that was some 600 bytes for every assembly loaded.</summary>
+    private static bool IsHead(Assembly? a)
+    {
+        var full = a?.FullName;
+        if (full == null) return false;
+        foreach (var head in HeadNames)
+            if (full.StartsWith(head, StringComparison.Ordinal) && (full.Length == head.Length || full[head.Length] == ','))
+                return true;
+        return false;
+    }
 
     private static string? InfoOf(Assembly? a) =>
         a?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
