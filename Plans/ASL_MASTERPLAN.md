@@ -74,8 +74,9 @@ The connector uses only what AOW already exposes.
   change a setting.
 - It receives the frames any browser receives (tick, scene, config, status, coverage) and uses them
   for the live fleet status and for watching.
-- **Live status and coverage.** While working, the connector sends the cloud the latest status every
-  10 seconds with only the ground covered since the previous update, resends what was not confirmed,
+- **Live status and coverage.** Only when the cloud asks for it: at every (re)connect the cloud says
+  whether real-time updates are available, and until then the connector sends none. Then, while
+  working, it sends the cloud the latest status every 10 seconds with only the ground covered since the previous update, resends what was not confirmed,
   and checks about every 5 minutes that nothing is missing. All of this happens in the connector; AOW
   does nothing extra. The spike must show that the feed lets it take out exactly the new coverage.
 - **Protocol version.** The connector reads the version in the handshake (§7) and decodes only a
