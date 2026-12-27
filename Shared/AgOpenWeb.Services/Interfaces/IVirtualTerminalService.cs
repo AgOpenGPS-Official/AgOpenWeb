@@ -48,7 +48,9 @@ public interface IVirtualTerminalService
 
     /// <summary>Saves how many terminals (1 to 4) and starts them again: the implements see
     /// their terminal go and come back, and load their pools from the store.</summary>
-    void SetCount(int count);
+    void SetCount(int count, int? keySize = null, int? maskSize = null, string? language = null);
+
+    void AssignAux(ulong functionName, ushort functionId, ulong inputName, ushort inputId);
 
     /// <summary>A soft key (<paramref name="button"/> false) or a button on the terminal's mask.
     /// A press is repeated as held while it is down, and must end in a release or an abort.</summary>

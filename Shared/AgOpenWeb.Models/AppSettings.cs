@@ -165,6 +165,10 @@ namespace AgOpenWeb.Models
         /// choosing one (in its own menu). One VT card each.</summary>
         public int VtCount { get; set; } = 1;
 
+        public int VtKeySize { get; set; } = 80;
+        public int VtMaskSize { get; set; } = 480;
+        public string VtLanguage { get; set; } = "en";
+
         /// <summary>An slcan CAN adapter on this device the virtual terminals use instead of the
         /// gateway: its serial port ("/dev/cu.usbmodem…", "COM3", "/dev/ttyACM0"). Empty: the
         /// gateway.</summary>

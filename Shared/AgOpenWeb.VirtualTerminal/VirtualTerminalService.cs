@@ -76,10 +76,36 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
         Reconnect();
     }
 
-    public void SetCount(int count)
+    private int KeySize => _settings.Settings.VtKeySize == 60 ? 60 : 80;
+    private int MaskSize => _settings.Settings.VtMaskSize == 600 ? 600 : 480;
+
+    private static bool IsLanguageCode(string? code) =>
+        code is { Length: 2 } && code[0] is >= 'a' and <= 'z' && code[1] is >= 'a' and <= 'z';
+
+    private string? LanguageCode
+    {
+        get
+        {
+#if VT_AUX
+            var code = _settings.Settings.VtLanguage;
+            return IsLanguageCode(code) ? code : "en";
+#else
+            return null;
+#endif
+        }
+    }
+
+    public void SetCount(int count, int? keySize = null, int? maskSize = null, string? language = null)
     {
         count = Math.Clamp(count, 1, 4);
-        if (count == _settings.Settings.VtCount) return;
+        int size = keySize is 60 or 80 ? keySize.Value : KeySize;
+        int mask = maskSize is 480 or 600 ? maskSize.Value : MaskSize;
+        var currentLanguage = LanguageCode;
+        var newLanguage = currentLanguage is not null && IsLanguageCode(language) ? language : currentLanguage;
+        if (count == _settings.Settings.VtCount && size == KeySize && mask == MaskSize && newLanguage == currentLanguage) return;
+        if (newLanguage is not null) _settings.Settings.VtLanguage = newLanguage;
+        _settings.Settings.VtKeySize = size;
+        _settings.Settings.VtMaskSize = mask;
         _settings.Settings.VtCount = count;
         _settings.Save();
         Reconnect();
@@ -160,6 +186,14 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
     public void SetString(int terminal, ushort objectId, string text) => Call(terminal, vt => vt.SetStringAsync(objectId, text), Entered);
     public void Escape(int terminal) => Call(terminal, vt => vt.EscapeAsync());
     public void Activate(int terminal, ulong name) => Call(terminal, vt => vt.ActivateAsync(name));
+    public void AssignAux(ulong functionName, ushort functionId, ulong inputName, ushort inputId)
+    {
+#if VT_AUX
+        Call(0, vt => vt.AssignAuxAsync(functionName, functionId, inputName, inputId),
+            result => Message?.Invoke(0, FormattableString.Invariant($"{{\"type\":\"auxResult\",\"result\":{result}}}")));
+#endif
+    }
+
     public void AbortKeys() => Keys()?.AbortAll();
 
     private KeyRepeater? Keys() { lock (_gate) return _keys; }
@@ -235,11 +269,25 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
 
     private VirtualTerminalStack NewStack(FrameSender send, int count, byte packetsPerCts = 0)
     {
+        var keySize = (byte)KeySize;
+        var maskSize = (ushort)MaskSize;
+        var poolDirectory = maskSize == 480
+            ? (keySize == 60 ? "VtPools-60" : "VtPools")
+            : $"VtPools-{maskSize}-{keySize}";
+        var language = LanguageCode;
+        if (language is not null and not "en") poolDirectory += "-" + language;
         var stack = new VirtualTerminalStack(new VirtualTerminalOptions
         {
             Send = send,
             PacketsPerCts = packetsPerCts,
-            Store = new FilePoolStore(Path.Combine(AppDataRoot.Documents, "VtPools")),
+            Store = new FilePoolStore(Path.Combine(AppDataRoot.Documents, poolDirectory)),
+#if VT_AUX
+            LanguageCode = language,
+#endif
+            MaskWidth = maskSize,
+            MaskHeight = maskSize,
+            KeyWidth = keySize,
+            KeyHeight = keySize,
             Count = count,
             PhysicalKeys = 12, // two columns of six, as newer terminals have
             Log = (level, text) => _log?.Log(level >= 3 ? LogLevel.Error : level == 2 ? LogLevel.Warning : LogLevel.Debug,
@@ -376,7 +424,7 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
             _linkSentAt = now;
             json = System.Text.Json.JsonSerializer.Serialize(new LinkMessage("link", _session, _count, _gateway,
                 _settings.Settings.VtGatewayName, _gateways, _adapterPort, _ports, !OperatingSystem.IsIOS(),
-                _state, _why, _gatewayName, double.IsNaN(_rtt) ? null : Math.Round(_rtt, 1), _bus), LinkJsonContext.Default.LinkMessage);
+                _state, _why, _gatewayName, KeySize, MaskSize, LanguageCode, double.IsNaN(_rtt) ? null : Math.Round(_rtt, 1), _bus), LinkJsonContext.Default.LinkMessage);
         }
         Message?.Invoke(-1, json);
     }
@@ -450,6 +498,9 @@ internal sealed record LinkMessage(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("why")] string Why,
     [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("keySize")] int KeySize,
+    [property: JsonPropertyName("maskSize")] int MaskSize,
+    [property: JsonPropertyName("language")] string? Language,
     [property: JsonPropertyName("rtt")] double? Rtt,
     [property: JsonPropertyName("bus")] string Bus);
 

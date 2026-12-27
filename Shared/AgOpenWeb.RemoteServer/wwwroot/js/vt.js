@@ -66,7 +66,9 @@ function vtText(ctx, it) {
   const fw = it.fw || 8, fh = it.fh || 8;
   const perLine = Math.max(1, Math.floor(it.w / fw));
   let lines = [];
-  for (const para of it.s.split(/\r\n|\n|\r/)) {
+  for (const raw of it.s.split(/\r\n|\n|\r/)) {
+    // Fixed-length VT strings may be padded with spaces. Center the visible text.
+    const para = it.hj === 1 ? raw.replace(/^ +| +$/g, '') : raw;
     if (!it.wrap || para.length <= perLine) { lines.push(para); continue; }
     let rest = para;
     while (rest.length > perLine) {
@@ -92,11 +94,14 @@ function vtText(ctx, it) {
   ctx.strokeStyle = c;
   ctx.lineWidth = Math.max(1, fh / 12);
   for (const line of lines) {
-    const width = line.length * fw;
+    // Pools can give labels or formatted numbers fewer cells than they occupy.
+    // Fit the whole line in its box so alignment cannot clip the leading digits.
+    const naturalWidth = line.length * fw;
+    const width = Math.min(naturalWidth, it.w);
     const x = it.hj === 1 ? it.x + (it.w - width) / 2 : it.hj === 2 ? it.x + it.w - width : it.x;
     ctx.save();
     ctx.translate(x, y + fh * 0.8);
-    ctx.scale(sx, 1);
+    ctx.scale(naturalWidth > width ? sx * width / naturalWidth : sx, 1);
     ctx.fillText(line, 0, 0);
     ctx.restore();
     if (style & 4) { ctx.beginPath(); ctx.moveTo(x, y + fh - 1); ctx.lineTo(x + width, y + fh - 1); ctx.stroke(); }
@@ -321,7 +326,10 @@ const Vt = (() => {
     wireCardDrag(card);
     const q = sel => card.querySelector(sel);
     const maskCv = q('.vt-mask'), mctx = maskCv.getContext('2d');
-    const keysEl = q('.vt-keys'), msgEl = q('.vt-msg'), editEl = q('.vt-edit'), wsSel = q('.vt-ws');
+    const keysEl = q('.vt-keys'), msgEl = q('.vt-msg'), editEl = q('.vt-edit'), implementsEl = q('.vt-implements');
+    let implementOptionsKey;
+    const auxButton = q('.vt-aux');
+    let showAux = false, auxFunction = '', auxInput = '', auxResult = null;
     const dot = q('.vt-dot'), nameEl = q('.vt-name'), identEl = q('.vt-ident');
     const alarmEl = q('.vt-alarm'), alarmText = q('.vt-alarm-text');
     const sizeKey = 'vt.size' + (index ? '.' + index : '');
@@ -337,7 +345,8 @@ const Vt = (() => {
       fit(w, h) {
         if (w == null) { card.style.setProperty('--vt', SIZES[sizeIx] + 'px'); return; }
         const hdr = card.querySelector('.chart-hdr').offsetHeight || 30;
-        card.style.setProperty('--vt', Math.max(120, Math.floor(Math.min((w - 12) * 3 / 4, h - hdr - 12))) + 'px');
+        const footer = implementsEl.offsetHeight || 56;
+        card.style.setProperty('--vt', Math.max(120, Math.floor(Math.min((w - 12) * 3 / 4, h - hdr - footer - 12))) + 'px');
       },
     });
     const send = (cmd, arg) => transport.send('vt.' + cmd + '|' + index + (arg !== undefined ? ',' + arg : ''));
@@ -351,13 +360,21 @@ const Vt = (() => {
         CardPane.shown(pc, on);
         if (on) this.render();
       },
-      reset() { screen = null; edit = null; workingSets = null; alarms = []; },
+      reset() {
+        screen = null; edit = null; workingSets = null; alarms = [];
+        showAux = false; auxFunction = ''; auxInput = ''; auxResult = null;
+      },
       remove() { clearTimeout(term.audioTimer); clearTimeout(identTimer); CardPane.untrack(pc); card.remove(); },
       message(m) {
         switch (m.type) {
           case 'screen': screen = m; break;
           case 'edit': onEdit(m); break;
-          case 'workingSets': workingSets = m; break;
+          case 'workingSets':
+            workingSets = m;
+            if (auxResult === 3 && m.auxAssignments?.some(a => a.function + ',' + a.functionId === auxFunction))
+              auxResult = null;
+            break;
+          case 'auxResult': auxResult = m.result; break;
           case 'alarms': onAlarms(m.list || []); break;
           case 'audio': playAudio(m, term); return;
           case 'identify': identify(); break;
@@ -411,18 +428,8 @@ const Vt = (() => {
     function render() {
       renderHeader();
       if (!term.open()) return;
-      // Implement picker: shown with two or more implements on this terminal.
-      const list = (workingSets && workingSets.list || []).filter(w => w.selectable !== false);
-      wsSel.style.display = list.length > 1 ? '' : 'none';
-      if (list.length > 1) {
-        wsSel.innerHTML = '';
-        for (const w of list) {
-          const o = document.createElement('option');
-          o.value = w.name; o.textContent = wsLabel(w); o.title = w.name;
-          o.selected = workingSets.active === w.name;
-          wsSel.appendChild(o);
-        }
-      }
+      auxButton.hidden = !Array.isArray(workingSets?.auxAssignments);
+      renderImplementPicker();
       // Alarm from an implement that isn't shown.
       const away = alarms.find(a => !screen || a.ws !== screen.ws);
       alarmEl.classList.toggle('show', !!away);
@@ -436,9 +443,117 @@ const Vt = (() => {
       renderEdit();
     }
 
+    function renderImplementPicker() {
+      const active = workingSets?.active || '';
+      const list = (workingSets?.list || []).filter(w => w.selectable !== false);
+      const key = JSON.stringify([active, iHoldControl, list]);
+      if (key === implementOptionsKey) return;
+      implementOptionsKey = key;
+      implementsEl.setAttribute('aria-label', tr('Select implement'));
+      implementsEl.replaceChildren(...list.map(w => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vt-implement';
+        button.title = wsLabel(w);
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', String(w.name === active));
+        button.disabled = !iHoldControl || (w.state !== 'ready' && w.name !== active);
+        let icon;
+        if (w.designator?.items?.length) {
+          icon = document.createElement('canvas');
+          icon.width = w.designator.w;
+          icon.height = w.designator.h;
+          icon.setAttribute('aria-hidden', 'true');
+          vtPaintMask(icon.getContext('2d'), w.designator, images);
+        } else {
+          icon = document.createElement('img');
+          icon.src = '/icons/ConS_ImplementConfig.png';
+          icon.alt = '';
+        }
+        button.append(icon);
+        button.addEventListener('click', () => { if (iHoldControl && w.name !== active) send('activate', w.name); });
+        return button;
+      }));
+    }
+
     // What covers the mask instead of a screen, or null when there's a screen to show. The
     // gateway editor is on the first card only: one connection serves every terminal.
+    function buildAux(el) {
+      const sets = workingSets?.list || [];
+      const assignments = workingSets?.auxAssignments || [];
+      const objects = sets.flatMap(ws => (ws.auxObjects || []).map(o => ({ ...o, ws })));
+      const panel = document.createElement('div'); panel.className = 'vt-aux-panel';
+      const fields = [false, true].map(input => {
+        const label = document.createElement('label');
+        const title = document.createElement('span'); title.textContent = tr(input ? 'AUX-N input' : 'AUX-N function');
+        const select = document.createElement('select');
+        select.add(new Option(tr(input ? 'Select AUX-N input' : 'Select AUX-N function'), ''));
+        const choices = objects.filter(o => o.input === input).map(o => ({
+          ...o,
+          label: (o.designator?.items || [])
+            .filter(item => item.t === 'text' && typeof item.s === 'string')
+            .map(item => item.s.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' · '),
+        }));
+        const labelCounts = new Map();
+        for (const { label } of choices) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+        for (const o of choices) {
+          const value = o.ws.name + ',' + o.id;
+          const label = o.label && labelCounts.get(o.label) === 1
+            ? o.label
+            : [o.label, wsLabel(o.ws), o.id].filter(Boolean).join(' · ');
+          select.add(new Option(label, value, false, value === (input ? auxInput : auxFunction)));
+        }
+        const preview = document.createElement('canvas');
+        const selected = choices.find(o => o.ws.name + ',' + o.id === select.value);
+        preview.hidden = !selected?.designator;
+        if (selected?.designator) {
+          preview.width = selected.designator.w;
+          preview.height = selected.designator.h;
+          vtPaintMask(preview.getContext('2d'), selected.designator, images);
+        }
+        select.addEventListener('change', () => {
+          if (input) auxInput = select.value;
+          else {
+            auxFunction = select.value;
+            const existing = assignments.find(a => a.function + ',' + a.functionId === auxFunction);
+            auxInput = existing?.input ? existing.input + ',' + existing.inputId : '';
+          }
+          auxResult = null;
+          render();
+        });
+        label.append(title, select, preview); panel.append(label);
+        return selected;
+      });
+      const [fn, input] = fields;
+      const assignment = assignments.find(a => a.function + ',' + a.functionId === auxFunction);
+      const status = document.createElement('div');
+      status.setAttribute('role', 'status');
+      if (auxResult === 3)
+        status.textContent = tr('The VT needs a valid Preferred Assignment (0x22) from the implement. Check its AUX-N settings and retry.');
+      else if (auxResult != null && auxResult !== 0) status.textContent = tr('AUX-N assignment refused') + ' (' + auxResult + ')';
+      else if (assignment?.failed) status.textContent = tr('AUX-N assignment failed');
+      else if (assignment?.input) status.textContent = tr(assignment.acknowledged ? 'AUX-N assigned' : 'Waiting for AUX-N confirmation');
+      else if (fn) status.textContent = tr('No AUX-N assignment');
+      panel.append(status);
+      const row = document.createElement('div'); row.className = 'vt-row';
+      const action = (label, disabled, fn) => {
+        const button = document.createElement('button'); button.className = 'fo-btn';
+        button.textContent = tr(label); button.disabled = disabled;
+        button.addEventListener('click', fn); row.append(button);
+      };
+      action('Assign', !iHoldControl || !fn || !input, () => {
+        if (iHoldControl) transport.send('vt.aux|' + auxFunction + ',' + auxInput);
+      });
+      action('Remove assignment', !iHoldControl || !assignment?.input, () => {
+        if (iHoldControl) transport.send('vt.aux|' + auxFunction + ',0,65535');
+      });
+      action('Close', false, () => { showAux = false; render(); });
+      panel.append(row); el.append(panel);
+    }
+
     function statusMessage() {
+      if (showAux && Array.isArray(workingSets?.auxAssignments))
+        return { key: 'aux:' + JSON.stringify([workingSets, auxFunction, auxInput, auxResult, iHoldControl]), build: buildAux };
       const text = (t, sub) => el => {
         const d = document.createElement('div'); d.textContent = t; el.appendChild(d);
         if (sub) { const s = document.createElement('div'); s.className = 'vt-sub'; s.textContent = sub; el.appendChild(s); }
@@ -531,16 +646,48 @@ const Vt = (() => {
       }
       countRow.append(countLabel, count);
       el.appendChild(countRow);
+      const sizeLabel = document.createElement('label'); sizeLabel.className = 'vt-row';
+      const keySize = document.createElement('select'); keySize.className = 'vt-ws';
+      const currentSize = link && link.keySize || 80;
+      for (const size of [60, 80]) {
+        keySize.add(new Option(size + ' × ' + size, size, false, size === currentSize));
+      }
+      sizeLabel.append(tr('Soft key size'), keySize);
+      el.appendChild(sizeLabel);
+      const maskLabel = document.createElement('label'); maskLabel.className = 'vt-row';
+      const maskSize = document.createElement('select'); maskSize.className = 'vt-ws';
+      const currentMask = link && link.maskSize || 480;
+      for (const size of [480, 600]) {
+        maskSize.add(new Option(size + ' × ' + size, size, false, size === currentMask));
+      }
+      maskLabel.append(tr('Data mask size'), maskSize);
+      el.appendChild(maskLabel);
+      const currentLanguage = link?.language;
+      const language = document.createElement('select'); language.className = 'vt-ws';
+      if (currentLanguage) {
+        const label = document.createElement('label'); label.className = 'vt-row';
+        const codes = new Set(['en', 'pl', 'de', 'fr', 'cs', 'da', 'es', 'fi', 'hu', 'it', 'nl', 'no', 'pt', 'ro', 'sk', 'sv', 'uk', currentLanguage]);
+        for (const code of codes) {
+          const name = new Intl.DisplayNames([code], { type: 'language' }).of(code);
+          language.add(new Option(name, code, false, code === currentLanguage));
+        }
+        label.append(tr('ISOBUS language'), language);
+        el.appendChild(label);
+      }
       const row = document.createElement('div'); row.className = 'vt-row';
       const ok = document.createElement('button'); ok.className = 'fo-btn'; ok.textContent = tr('Connect');
       ok.addEventListener('pointerdown', e => {
         e.preventDefault();
         if (+count.value > 1) openAdded = true;
-        if (+count.value !== have) transport.send('vt.count|' + count.value);
+        const changed = +count.value !== have || +keySize.value !== currentSize || +maskSize.value !== currentMask ||
+          (currentLanguage && language.value !== currentLanguage);
+        if (changed) transport.send('vt.count|' + [count.value, keySize.value, maskSize.value, language.value].join(','));
         const picked = pick.value ? pick.selectedOptions[0].dataset.name : '';
         const address = pick.value || inp.value.trim();
-        if (kind.value === 'adapter') { if (port.value) transport.send('vt.adapter|' + port.value); }
-        else if (+count.value === have || address !== (link && link.gateway || '') || picked !== (link && link.gatewayName || '') || (link && link.adapter))
+        if (kind.value === 'adapter') {
+          if (port.value && (!changed || port.value !== (link && link.adapter))) transport.send('vt.adapter|' + port.value);
+        }
+        else if (!changed || address !== (link && link.gateway || '') || picked !== (link && link.gatewayName || '') || (link && link.adapter))
           transport.send('vt.gateway|' + address + (picked ? '\t' + picked : ''));
         showGateway = false; msgEl.dataset.msg = ''; render();
       });
@@ -702,10 +849,12 @@ const Vt = (() => {
     }
 
     if (index) q('.vt-gear').style.display = 'none'; // the connection is set on VT 1
+    auxButton.addEventListener('click', () => { showAux = !showAux; auxResult = null; render(); });
     q('.vt-x').addEventListener('pointerdown', e => { e.preventDefault(); term.setOpen(false); });
     q('.vt-gear').addEventListener('pointerdown', e => {
       e.preventDefault();
       if (!iHoldControl) return;
+      showAux = false;
       showGateway = !showGateway; msgEl.dataset.msg = ''; render();
       if (showGateway) transport.send('vt.ports');
     });
@@ -715,7 +864,6 @@ const Vt = (() => {
       card.style.setProperty('--vt', SIZES[sizeIx] + 'px');
       try { localStorage.setItem(sizeKey, SIZES[sizeIx]); } catch (_) {}
     });
-    wsSel.addEventListener('change', () => { if (iHoldControl) send('activate', wsSel.value); });
     q('.vt-alarm-show').addEventListener('pointerdown', e => {
       e.preventDefault();
       if (iHoldControl && alarmEl.dataset.ws) send('activate', alarmEl.dataset.ws);
