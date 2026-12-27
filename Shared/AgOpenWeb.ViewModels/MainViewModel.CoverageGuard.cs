@@ -82,12 +82,13 @@ public partial class MainViewModel
             proceed?.Invoke();
         });
 
-        // Discard: run the close with no job, so the coverage is dropped.
+        // Discard: drop the coverage, then run the close (with none left, it keeps nothing, #1244).
         DiscardCoverageAndCloseCommand = new RelayCommand(() =>
         {
             var proceed = _pendingUnsavedCoverageProceed;
             _pendingUnsavedCoverageProceed = null;
             State.UI.CloseDialog();
+            _coverageMapService.ClearAll();
             proceed?.Invoke();
         });
 

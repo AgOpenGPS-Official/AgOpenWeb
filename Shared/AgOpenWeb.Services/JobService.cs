@@ -203,6 +203,54 @@ public class JobService : IJobService
         return true;
     }
 
+    public string? KeepUnsavedCoverage(string fieldName)
+    {
+        try { return KeepUnsaved(fieldName); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // left where it is: the next open tries again, and the field still opens
+        }
+    }
+
+    private string? KeepUnsaved(string fieldName)
+    {
+        var fieldDir = ResolveFieldDir(fieldName);
+        if (fieldDir == null) return null;
+        var unsaved = JobJsonService.JobDirectory(fieldDir, JobJsonService.UnsavedTaskName);
+        if (!Directory.Exists(unsaved)) return null;
+        if (!Directory.Exists(Path.Combine(unsaved, "coverage")))
+        {
+            Directory.Delete(unsaved, recursive: true); // nothing was painted
+            return null;
+        }
+
+        var when = Directory.GetLastWriteTime(Path.Combine(unsaved, "coverage"));
+        var name = BuildUniqueDefaultTaskName(fieldDir, string.Empty, when);
+        Directory.Move(unsaved, JobJsonService.JobDirectory(fieldDir, name));
+        JobJsonService.Save(new Job
+        {
+            FieldName = fieldName,
+            TaskName = name,
+            Notes = "Worked with no job; kept after the session ended without saving.",
+            StartedAt = when,
+            LastOpenedAt = when,
+            Status = JobStatus.InProgress
+        }, fieldDir);
+        return name;
+    }
+
+    public void DiscardUnsavedCoverage(string fieldName)
+    {
+        var fieldDir = ResolveFieldDir(fieldName);
+        if (fieldDir == null) return;
+        var unsaved = JobJsonService.JobDirectory(fieldDir, JobJsonService.UnsavedTaskName);
+        try { if (Directory.Exists(unsaved)) Directory.Delete(unsaved, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left: the next open keeps it as a job, so nothing is lost and the close goes on.
+        }
+    }
+
     public void RecordRig(JobRig rig)
     {
         if (ActiveJob == null || rig.SameAs(ActiveJob.Rig)) return;
@@ -322,17 +370,22 @@ public class JobService : IJobService
 
     private static string EnsureUnique(string fieldDir, string requestedName)
     {
-        if (!JobJsonService.Exists(fieldDir, requestedName))
+        if (!Taken(fieldDir, requestedName))
             return requestedName;
 
         for (int i = 2; i < int.MaxValue; i++)
         {
             var candidate = $"{requestedName}_{i}";
-            if (!JobJsonService.Exists(fieldDir, candidate))
+            if (!Taken(fieldDir, candidate))
                 return candidate;
         }
         throw new InvalidOperationException("Unable to find unique task name");
     }
+
+    // A job's folder name, or the folder unsaved coverage is kept in (it has no job.json).
+    private static bool Taken(string fieldDir, string name) =>
+        JobJsonService.Exists(fieldDir, name)
+        || string.Equals(name, JobJsonService.UnsavedTaskName, StringComparison.OrdinalIgnoreCase);
 
     private static string BuildUniqueDefaultTaskName(string fieldDir, string workType, DateTime when)
     {

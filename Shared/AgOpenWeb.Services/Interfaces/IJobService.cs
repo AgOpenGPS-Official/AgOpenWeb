@@ -55,6 +55,18 @@ public interface IJobService
     Job GetOrCreateDefaultJob(string fieldName);
 
     /// <summary>
+    /// Coverage painted with no job is autosaved to <c>jobs/_unsaved/</c> (#1244). One found when
+    /// the field opens was left by a session that ended without saving (a power cut, a crash): it
+    /// becomes a job of its own, in progress, named by its date, and its name is returned (null when
+    /// there was none). The job is not made active. A folder with no coverage in it is removed.
+    /// </summary>
+    string? KeepUnsavedCoverage(string fieldName);
+
+    /// <summary>Remove <c>jobs/_unsaved/</c>: the session's coverage was saved to a job, or the
+    /// operator chose to discard it.</summary>
+    void DiscardUnsavedCoverage(string fieldName);
+
+    /// <summary>
     /// Suggestions for the New-Job WorkType autocomplete.
     /// <see cref="JobWorkTypeSuggestions.Seed"/> first, then distinct
     /// prior labels across all known jobs (case-insensitive, recency-ordered).

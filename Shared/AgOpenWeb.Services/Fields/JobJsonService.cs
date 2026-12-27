@@ -24,6 +24,15 @@ public static class JobJsonService
     private const string JobFileName = "job.json";
 
     /// <summary>
+    /// The folder under <c>jobs/</c> that coverage painted with no job is autosaved to (#1244): a
+    /// power cut or a crash then loses nothing. It has no job.json, so it is never listed as a job;
+    /// no job may take its name. A clean close or exit removes it; one found when the field opens
+    /// was left by a session that ended without saving, and is kept as a job
+    /// (<see cref="AgOpenWeb.Services.Interfaces.IJobService.KeepUnsavedCoverage"/>).
+    /// </summary>
+    public const string UnsavedTaskName = "_unsaved";
+
+    /// <summary>
     /// The job.json version this build writes. A new member doesn't change it (a reader ignores
     /// it, a writer keeps it: <see cref="Job.UnknownProperties"/>); a change of meaning raises it.
     /// A job in a newer version, or whose coverage is (<see cref="Coverage.CoverageTileStore"/>),
