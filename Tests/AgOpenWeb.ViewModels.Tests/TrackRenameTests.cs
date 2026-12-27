@@ -20,6 +20,7 @@ namespace AgOpenWeb.ViewModels.Tests;
 public class TrackRenameTests
 {
     private string _dir = null!;
+    private FieldService _fields = null!;
 
     [SetUp]
     public void SetUp()
@@ -40,7 +41,8 @@ public class TrackRenameTests
 
     private MainViewModel Vm()
     {
-        var b = new MainViewModelBuilder { FieldService = new FieldService() };
+        _fields = new FieldService();
+        var b = new MainViewModelBuilder { FieldService = _fields };
         b.SettingsService.Settings.Returns(new AppSettings { FieldsDirectory = Path.GetDirectoryName(_dir)! });
         var vm = b.Build();
         var field = new Field { Name = "F", DirectoryPath = _dir };
@@ -65,6 +67,7 @@ public class TrackRenameTests
         Assert.That(vm.SelectedTrack, Is.SameAs(vm.SavedTracks[1]), "still the active track");
         var saved = GeoJsonFieldService.LoadTracks(_dir);
         Assert.That(saved.Select(t => t.Name), Is.EqualTo(new[] { "AB 1", "Headland pass" }).AsCollection, "in the field's file");
+        Assert.That(_fields.FlushWrites(TimeSpan.FromSeconds(5)), Is.True, "ActiveTrack.txt is written off the host loop (#1245)");
         Assert.That(File.ReadAllText(Path.Combine(_dir, "ActiveTrack.txt")).Trim(), Is.EqualTo("Headland pass"), "the remembered active track follows the rename (#148)");
         Assert.That(vm.State.Field.Tracks.Select(t => t.Name), Does.Contain("Headland pass"), "the list the web shows");
     }

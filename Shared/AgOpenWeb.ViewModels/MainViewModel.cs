@@ -1475,6 +1475,7 @@ public partial class MainViewModel : ObservableObject
             _coverageMapService.SaveToFile(field.DirectoryPath, active.TaskName);
         _jobService.DiscardUnsavedCoverage(field.Name); // the session's coverage is in a job now (#1244)
         _jobService.SaveActiveJob(_coverageMapService.TotalWorkedArea); // the job's totals (#1195)
+        _fieldService.FlushWrites(TimeSpan.FromSeconds(5)); // the queued writes first (#1245)
         SaveFieldFiles(field);
         _logger.LogDebug("[Field] Saved '{FieldName}' at exit", field.Name);
     }
@@ -1542,6 +1543,7 @@ public partial class MainViewModel : ObservableObject
             if (activeJob != null || taskName == null)
                 _jobService.DiscardUnsavedCoverage(ActiveField.Name);
 
+            await Task.Run(() => _fieldService.FlushWrites(TimeSpan.FromSeconds(10))); // the queued ones first (#1245)
             SaveFieldFiles(ActiveField);
             _elevationLogService.Clear();
 
@@ -2150,13 +2152,17 @@ public partial class MainViewModel : ObservableObject
         if (_restoringTrack || !IsFieldOpen) return;
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (string.IsNullOrEmpty(dir) || !System.IO.Directory.Exists(dir)) return;
-        try
+        var file = System.IO.Path.Combine(dir, LastTrackFileName);
+        var name = SelectedTrack?.Name; // written off the host loop: auto-track does this while driving (#1245)
+        _fieldService.WriteInBackground(file, () =>
         {
-            var file = System.IO.Path.Combine(dir, LastTrackFileName);
-            if (SelectedTrack != null) System.IO.File.WriteAllText(file, SelectedTrack.Name);
-            else if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
-        }
-        catch (Exception ex) { _logger.LogWarning(ex, "[TrackFiles] Failed to save the last used track"); }
+            try
+            {
+                if (name != null) System.IO.File.WriteAllText(file, name);
+                else if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "[TrackFiles] Failed to save the last used track"); }
+        });
     }
 
     /// <summary>
@@ -2190,8 +2196,11 @@ public partial class MainViewModel : ObservableObject
         var strips = _gpsPipelineService.TakeContoursToSave();
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (strips is not { Count: > 0 } || !IsFieldOpen || string.IsNullOrEmpty(dir)) return;
-        try { Services.GeoJson.GeoJsonFieldService.AppendContours(dir, strips); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to save contours"); }
+        _fieldService.WriteInBackground(null, () => // off the host loop, which applies the GPS cycle (#1245)
+        {
+            try { Services.GeoJson.GeoJsonFieldService.AppendContours(dir, strips); }
+            catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to save contours"); }
+        });
     }
 
     /// <summary>Replace the flags with the field's (empty when <paramref name="fieldPath"/> is null).</summary>
@@ -4108,10 +4117,7 @@ public partial class MainViewModel : ObservableObject
     private void SaveHeadlandToFile(List<Models.Base.Vec3>? headlandPoints)
     {
         var activeField = _fieldService.ActiveField;
-        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath))
-        {
-            return; // No active field to save to
-        }
+        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath)) return; // no field to save to
 
         try
         {
@@ -4151,19 +4157,10 @@ public partial class MainViewModel : ObservableObject
     public void SaveTracksToFile(bool refreshNudgeFromGuidance)
     {
         var activeField = _fieldService.ActiveField;
-        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath))
-        {
-            return; // No active field to save to
-        }
+        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath)) return; // no field to save to
 
         // The selected track keeps the pass and nudge it is driven on, only while the cycle's mirror is its own (#107).
         if (refreshNudgeFromGuidance) KeepWhereDriven(SelectedTrack);
-
-        // Debug: Log all tracks' NudgeDistance before saving
-        foreach (var track in SavedTracks)
-        {
-            _logger.LogDebug($"[NUDGE] SaveTracksToFile: Saving '{track.Name}': NudgeDistance={track.NudgeDistance:F2}m");
-        }
 
         try
         {

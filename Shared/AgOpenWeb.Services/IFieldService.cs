@@ -77,6 +77,15 @@ public interface IFieldService
     /// </summary>
     void SetActiveField(Field? field);
 
+    /// <summary>Write a field file off the host loop (#1245): queued and returns at once, written in
+    /// order on the writer's own thread; a write with the same key still waiting is replaced.
+    /// See <see cref="Fields.FieldFileWriter"/>.</summary>
+    void WriteInBackground(string? key, Action write);
+
+    /// <summary>Wait until the field writes given so far are done (a field closing, the app
+    /// stopping). False when <paramref name="timeout"/> ran out first.</summary>
+    bool FlushWrites(TimeSpan timeout);
+
     /// <summary>
     /// List fields within <paramref name="maxKm"/> kilometres of
     /// (<paramref name="latitude"/>, <paramref name="longitude"/>),
