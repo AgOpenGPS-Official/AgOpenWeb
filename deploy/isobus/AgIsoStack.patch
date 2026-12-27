@@ -1,0 +1,14 @@
+diff --git a/isobus/src/isobus_task_controller_server.cpp b/isobus/src/isobus_task_controller_server.cpp
+index f167343..c2ad68f 100644
+--- a/isobus/src/isobus_task_controller_server.cpp
++++ b/isobus/src/isobus_task_controller_server.cpp
+@@ -505,7 +505,8 @@ namespace isobus
+ 												std::uint16_t faultingParentObject = 0;
+ 												std::uint16_t faultingObject = 0;
+ 
+-												if (ACTIVATE == rxData[1])
++												// Some clients encode the activation flag as a boolean.
++												if ((ACTIVATE == rxData[1]) || (0x01 == rxData[1]))
+ 												{
+ 													LOG_INFO("[TC Server]: Client %hhu requests activation of object pool", rxMessage.get_source_control_function()->get_address());
+ 													auto client = get_active_client(rxMessage.get_source_control_function());

@@ -298,7 +298,22 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
     internal void RefreshDiscoveryForTest() => _discoveryEndpoints = GetBroadcastEndpoints();
     internal void ModuleLastHeardForTest(DateTime utc) => _lastModuleResponse = utc;
 
-    public void SendToModules(byte[] data) => SendToModules(data, hello: false);
+    public volatile AgOpenWeb.Services.Isobus.IEmbeddedTaskController? EmbeddedController;
+
+    public void SendToModules(byte[] data)
+    {
+        if (EmbeddedController is { } controller && data.Length >= 5)
+        {
+            if (data[3] == PgnNumbers.ISOBUS_SECTION_CONTROL && data.Length == 7)
+            {
+                controller.RequestControl(data[5] == 1);
+                return;
+            }
+            if (data[3] == 229 && data.Length == 16)
+                controller.SetSections(System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(5)));
+        }
+        SendToModules(data, hello: false);
+    }
 
     private void SendToModules(byte[] data, bool hello)
     {
@@ -345,11 +360,18 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
     private const int TaskControllerTimeoutMs = 3000;
 
     public bool IsTaskControllerHeard =>
-        Volatile.Read(ref _taskControllerEndpoint) != null
+        EmbeddedController != null || Volatile.Read(ref _taskControllerEndpoint) != null
         && Environment.TickCount64 - Volatile.Read(ref _taskControllerHeardAt) < TaskControllerTimeoutMs;
 
     public void SendToTaskController(byte[] data)
     {
+        if (EmbeddedController is { } controller)
+        {
+            if (data.Length == 12 && data[3] == 242)
+                controller.SetValue(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(5)),
+                    System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(7)));
+            return;
+        }
         if (!IsConnected || _udpSocket == null || Volatile.Read(ref _taskControllerEndpoint) is not { } endpoint) return;
         SendPacket(data, endpoint);
     }
