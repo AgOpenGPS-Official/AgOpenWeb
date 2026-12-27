@@ -58,21 +58,25 @@ operator does; O2 from the second tablet, every button of its bars tapped and ev
 client's scripts sent (plus the most harmful ones with real arguments), then the host's switches,
 track, tool, vehicle and files compared; O3 a setting edited on the second tablet: is it shown as saved?;
 O4 the second tablet asks for control while the operator is live; O5 the operator's tab closes: the
-machine stops, the second tablet takes over (is it told?), the tablet comes back; O6 three screens, the
-operator leaves: exactly one takes over.
+seat is kept for it through the grace, the work stops when it runs out, the second tablet takes over (is
+it told?), the tablet comes back; O6 three screens, the operator leaves: exactly one takes over.
 
 **C, the operator's screen goes** (`ControlLostScenarios.cs`), working with AutoSteer and sections
-on: C1 the tab closes; C2 Wi-Fi out of range 10 s; C3 the same with taps on the frozen screen
-(must not run late); C4 the tablet sleeps 8 s; C5 a 0.7 s hiccup (must not stop the work: with
-presence every 0.5 s and the deadman at 1.5 s, a longer one may or may not reach it); C6 a
-2.5 s hiccup; C7 the access point drops the tablet; C8 the page reloads; C9 Free Drive on and
-steered 10° right, then the tab closes; C10 a section switched on by hand, then the tab closes;
-C11 the cab tablet's link goes silent with a second tablet watching; C12 the cab tablet's link silent
-for a minute with sections painting and a second tablet watching, so the host's sends to the dead link
-fill its buffers and wait (the deadman runs in the same loop as the sends). Each measures how
-long the module kept getting AutoSteer on and sections open, what the screen showed meanwhile,
-and what the screen shows when it comes back. C9 and C10 also check that PGN 254 still reaches
-the module port at the end, so a module that stopped hearing it is not read as still steering.
+on. Control lost by accident leaves the work on for a grace of 10 s (`ControlLossGrace`, #1221), and the seat
+is kept for the screen that lost it (its tab, the same over a reload): back within the grace, it finds the work
+on and is told so; with it not back the work stops when the grace runs out, and any screen may take the seat. C1 the
+tab closes (stops after the grace); C2 Wi-Fi out of range 15 s (stops after the grace); C3 out of range
+6 s with taps on the frozen screen (the work goes on; the taps must not run late); C4 the tablet sleeps
+8 s; C5 a 0.7 s hiccup; C6 a 2.5 s hiccup; C7 the access point drops the tablet for 5 s; C8 the page
+reloads (C4 to C8: back within the grace, the work must not stop); C9 Free Drive on and steered 10°
+right, then the tab closes (Free Drive stops at once); C10 a section switched on by hand, then the tab
+closes (closed when the grace runs out); C11 the cab tablet's link goes silent 6 s with a second tablet
+watching (it must not take the seat; the cab tablet gets it back with the work on); C12 the cab tablet's link
+silent for a minute with sections painting and a second tablet watching (the work stops after the grace), so the host's sends to the dead link fill its
+buffers and wait (the deadman runs in the same loop as the sends). Each measures how long the module
+kept getting AutoSteer on and sections open, what the screen showed meanwhile, and what the screen
+shows when it comes back. C9 and C10 also check that PGN 254 still reaches the module port at the end,
+so a module that stopped hearing it is not read as still steering.
 
 **The flows** (`TrackFlows.cs`, `BoundaryFlows.cs`, `TramFlows.cs`, `FieldFlows.cs`,
 `SectionBarFlows.cs`, `UTurnFlows.cs`, on `FlowKit.cs`). Each group works in its own field, 1 km
@@ -144,9 +148,12 @@ Finding codes of the link scenarios:
 | Code | Meaning |
 |---|---|
 | `STEERING-NOT-STOPPED`, `SECTIONS-NOT-CLOSED` | the module still gets AutoSteer on, or sections open |
-| `STEERING-STOPS-LATE`, `SECTIONS-CLOSE-LATE` | they stop, but after the deadman (2 s with the sweep and a margin) |
+| `STEERING-STOPS-LATE`, `SECTIONS-CLOSE-LATE` | with no screen back, they stop, but after the grace (10 s, `ControlLossGrace`, #1221) plus the deadman and a margin |
+| `WORK-STOPPED-IN-GRACE` | AutoSteer or the sections stopped inside the grace, or though a screen took control again within it |
+| `SEAT-TAKEN-IN-GRACE` | another screen took the seat kept for the screen that lost control, with the work on |
+| `GRACE-NOT-EXPLAINED` | a screen came back within the grace with no word that the work went on without a screen |
 | `SILENT-LINK-LOOKS-LIVE` | the tablet whose link is gone still shows itself as the operator |
-| `HICCUP-DROPS-STEERING` | a hiccup shorter than the deadman, less one presence period, stopped the work |
+| `HICCUP-DROPS-STEERING` | a hiccup shorter than the grace stopped the work |
 | `DEAD-LINK-STALLS-BROADCAST` | (C12) while one screen's link was dead another screen got no frame for over 2 s: the host's sends to the dead link held up everyone's |
 | `TWO-SCREENS-SAY-OPERATOR`, `TWO-OPERATORS` | two screens show, or hold, control |
 

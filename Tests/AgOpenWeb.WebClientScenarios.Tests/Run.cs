@@ -62,6 +62,9 @@ public sealed class Run
         foreach (var e in Rig.TakeEvents().Where(e => e.Kind is RigEventKind.Exception or RigEventKind.Hang).Take(3))
             s.Problem(Severity.Bug, "HOST-EXCEPTION", e.Text.Split('\n')[0]);
         await KeepEvidenceAsync(s, evidence, startMs);
+        // The work ends with the scenario. A screen that went leaves AutoSteer and the sections on for the grace
+        // (10 s, ControlLossGrace, #1221), and the next scenario starts them with a tap on its own screen.
+        await Rig.RunAsync(() => Rig.Vm.OnBrowserControlEnded("scenario over", involuntary: false));
         Rows.Add(s.Row);
     }
 

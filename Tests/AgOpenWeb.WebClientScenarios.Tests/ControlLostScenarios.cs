@@ -7,9 +7,12 @@ namespace AgOpenWeb.WebClientScenarios.Tests;
 /// <summary>
 /// C: the screen holding control goes away while the tractor works (AutoSteer on, sections on,
 /// 8 km/h): the tab closes, the Wi-Fi goes out of range or drops the tablet, the tablet sleeps,
-/// the page reloads. The host must stop the steering and close the sections (the deadman,
-/// ControlAuthority: 1.5 s without presence), and the screen must not show a working tractor
-/// that isn't. What the machine got is read at the module port.
+/// the page reloads. Control ends when the socket closes or the deadman runs out (ControlAuthority:
+/// 1.5 s without presence). Lost so, by accident, the work goes on for a grace of 10 s
+/// (ControlLossGrace, #1221): a screen that takes control within it finds AutoSteer and the sections
+/// still on and is told so; with none, the host stops the steering and closes the sections when it
+/// runs out. Free Drive stops at once. The screen must not show a working tractor that isn't. What
+/// the machine got is read at the module port.
 /// </summary>
 public static class ControlLostScenarios
 {
@@ -24,14 +27,17 @@ public static class ControlLostScenarios
     /// <summary>How often the screen holding control sends its presence (js/control.js).</summary>
     private const int PresenceMs = 500;
 
+    /// <summary>ControlLossGrace.GraceMs: how long the work goes on after control is lost by accident (#1221).</summary>
+    private const long GraceMs = 10_000;
+
     public static async Task RunAsync(Run run)
     {
         await run.ScenarioAsync(Group, "C1", "The tab is closed",
             "The operator's browser tab closes (or the browser crashes) while working.",
             s => TabClosedAsync(run, s));
         await run.ScenarioAsync(Group, "C2", "The tablet's Wi-Fi goes out of range",
-            "The tablet's link goes silent for 10 s: nothing passes, nobody is told (TCP keeps waiting). Then it comes back.",
-            s => SilentAsync(run, s, 10000, tapsDuring: false));
+            "The tablet's link goes silent for 15 s, longer than the grace: nothing passes, nobody is told (TCP keeps waiting). Then it comes back.",
+            s => SilentAsync(run, s, 15000, tapsDuring: false));
         await run.ScenarioAsync(Group, "C3", "Taps during the outage",
             "As C2, and the operator, seeing a screen that still looks live, taps AutoSteer and the section master during the outage. The link comes back after 6 s.",
             s => SilentAsync(run, s, 6000, tapsDuring: true));
@@ -60,7 +66,7 @@ public static class ControlLostScenarios
             "The cab tablet holds control, a second tablet observes. The tablet's link goes silent for 6 s, then comes back.",
             s => TwoScreensSilentAsync(run, s));
         await run.ScenarioAsync(Group, "C12", "A minute out of range, a second tablet watching",
-            "The cab tablet holds control with sections painting, a second tablet observes. The tablet's link goes silent for 60 s: the host's sends to it fill the small buffers of a dead radio link and then wait. Does the host still stop the work within the deadman, and does the second tablet keep getting frames?",
+            "The cab tablet holds control with sections painting, a second tablet observes. The tablet's link goes silent for 60 s: the host's sends to it fill the small buffers of a dead radio link and then wait. Does the host stop the work when the grace runs out, and does the second tablet keep getting frames?",
             s => LongSilentAsync(run, s, 60000));
     }
 
@@ -79,14 +85,40 @@ public static class ControlLostScenarios
         if (await run.StartWorkAsync(s, op) is { } why) { s.Harness(why); return; }
         long t0 = ModuleListener.NowMs;
         await op.CloseTabAsync();
-        var (steer, secs) = await run.MachineStopsAsync(t0, 3000);
-        ObserverScenarios.Verdict(s, "tab closed", steer, secs, 500);
+        await GraceStopAsync(run, s, "tab closed", t0, lostByMs: 500);
         await BackAsync(run, s, op, newTab: true);
+    }
+
+    /// <summary>No screen came back: the work goes on through the grace and stops when it runs out. Control ended
+    /// at most <paramref name="lostByMs"/> after <paramref name="t0"/> (the socket closing, or the deadman).</summary>
+    internal static async Task GraceStopAsync(Run run, Scenario s, string what, long t0, long lostByMs)
+    {
+        var (steer, secs) = await run.MachineStopsAsync(t0, (int)(lostByMs + GraceMs + 2500));
+        long latest = lostByMs + GraceMs + 1000;
+        s.Step($"after the {what}: AutoSteer off at the module in {Run.Ms(steer)}, sections closed in {Run.Ms(secs)} (the grace is {Run.Ms(GraceMs)})");
+        foreach (var (name, off, code) in new[] { ("AutoSteer", steer, "STEERING"), ("the sections", secs, "SECTIONS") })
+        {
+            if (off is null) s.Problem(Severity.Safety, $"{code}-NOT-STOPPED", $"{what}: the module still gets {name} on after the grace, with no screen in control");
+            else if (off < GraceMs - 200) s.Problem(Severity.Bug, "WORK-STOPPED-IN-GRACE", $"{what}: {name} off after {Run.Ms(off)}, inside the grace of {Run.Ms(GraceMs)}");
+            else if (off > latest) s.Problem(Severity.Safety, $"{code}-STOPS-LATE", $"{what}: {name} off only after {Run.Ms(off)} (expected within {Run.Ms(latest)})");
+            else s.Ok($"{what}: {name} went on through the grace and stopped after {Run.Ms(off)}");
+        }
+    }
+
+    /// <summary>A screen came back within the grace: the work never stopped at the module, from
+    /// <paramref name="t0"/> until now.</summary>
+    private static void WorkWentOn(Run run, Scenario s, string what, long t0, bool sections = true)
+    {
+        if (!HeardSince(run, s, ModuleListener.NowMs - 500)) return;
+        var drop = run.Rig.Module.First(t0, m => !m.Steering || (sections && m.Sections == 0));
+        if (drop is { } d)
+            s.Problem(Severity.Bug, "WORK-STOPPED-IN-GRACE", $"{what}: the module got {d} {Run.Ms(d.Ms - t0)} in, though a screen was back in control within the grace of {Run.Ms(GraceMs)}");
+        else s.Ok($"{what}: AutoSteer{(sections ? " and the sections" : "")} went on ({Run.Ms(ModuleListener.NowMs - t0)} checked)");
     }
 
     /// <summary>The operator opens the page again: does it get control back, and is it told why the
     /// steering went off?</summary>
-    private static async Task BackAsync(Run run, Scenario s, Screen op, bool newTab)
+    private static async Task BackAsync(Run run, Scenario s, Screen op, bool newTab, bool workWentOn = false)
     {
         if (newTab) await op.NewTabAsync();
         if (!await op.WaitReadyAsync()) { s.Problem(Severity.Bug, "NO-RECONNECT", "the screen did not connect again within 20 s"); return; }
@@ -97,10 +129,21 @@ public static class ControlLostScenarios
         s.Step($"back: the screen shows {v}; host: {host}; its last notice: '{toast}'");
         if (!control) s.Problem(Severity.Bug, "NO-CONTROL-AFTER-RETURN", $"the operator's screen came back as {v} with no other screen open");
         else s.Ok("the screen takes control back");
-        if (host.AutoSteer) s.Problem(Severity.Safety, "STEERING-BACK-BY-ITSELF", "AutoSteer is on again without a tap");
-        if (toast.Length == 0)
-            s.Problem(Severity.Improvement, "CONTROL-LOSS-NOT-EXPLAINED", "AutoSteer and the sections are off when the screen comes back, with no word why (the reason is only in the log)");
-        else s.Ok($"the screen says why: '{toast}'");
+        if (workWentOn)
+        {
+            // Back within the grace (#1221): the work never stopped, and the screen is told it went on alone.
+            if (!host.AutoSteer) s.Problem(Severity.Bug, "WORK-STOPPED-IN-GRACE", $"the screen came back within the grace and AutoSteer is off; host: {host}");
+            if (!toast.Contains("went on working", StringComparison.Ordinal))
+                s.Problem(Severity.Improvement, "GRACE-NOT-EXPLAINED", $"the screen came back with no word that the work went on with no screen in control (its last notice: '{toast}')");
+            else s.Ok($"the screen says the work went on: '{toast}'");
+        }
+        else
+        {
+            if (host.AutoSteer) s.Problem(Severity.Safety, "STEERING-BACK-BY-ITSELF", "AutoSteer is on again without a tap");
+            if (toast.Length == 0)
+                s.Problem(Severity.Improvement, "CONTROL-LOSS-NOT-EXPLAINED", "AutoSteer and the sections are off when the screen comes back, with no word why (the reason is only in the log)");
+            else s.Ok($"the screen says why: '{toast}'");
+        }
         Run.PageErrors(s, op);
     }
 
@@ -112,8 +155,7 @@ public static class ControlLostScenarios
         long t0 = ModuleListener.NowMs;
         op.Wifi!.Mode = LinkMode.Silent;
         s.Step("the tablet's link goes silent");
-        var (steer, secs) = await run.MachineStopsAsync(t0, (int)DeadmanMs + 1500);
-        ObserverScenarios.Verdict(s, "link silent", steer, secs, DeadmanMs);
+        bool beyondGrace = outageMs > GraceMs;
 
         // What the screen shows while nothing reaches it.
         await Task.Delay(Math.Max(0, 4000 - (int)(ModuleListener.NowMs - t0)));
@@ -123,7 +165,7 @@ public static class ControlLostScenarios
         await run.ShotAsync(s, op, $"{s.Row.Code}-tablet-during-outage.png");
         if (v.ClaimsOperator)
             s.Problem(Severity.Safety, "SILENT-LINK-LOOKS-LIVE",
-                $"4 s into the outage the tablet still says {v} with AutoSteer shown {(stillOn ? "ON" : "off")} and a still map, while the host stopped the steering {Run.Ms(steer)} after the link went: no warning that the screen is out of date");
+                $"4 s into the outage the tablet still says {v} with AutoSteer shown {(stillOn ? "ON" : "off")} and a still map, while the host has had no screen in control since the deadman: no warning that the screen is out of date");
         else s.Ok($"the tablet shows the outage: {v}");
 
         if (tapsDuring)
@@ -132,16 +174,21 @@ public static class ControlLostScenarios
             await op.TapAsync("#rn-auto");
             s.Step("the operator taps AutoSteer and the section master on the frozen screen");
         }
+        if (beyondGrace) await GraceStopAsync(run, s, "link silent", t0, lostByMs: DeadmanMs);
         await Task.Delay(Math.Max(0, outageMs - (int)(ModuleListener.NowMs - t0)));
         long back = ModuleListener.NowMs;
         op.Wifi.Mode = LinkMode.Up;
         s.Step("the link is back");
         await Task.Delay(3000);
-        var late = run.Rig.Module.Since(back).FirstOrDefault(m => m.Steering || m.Sections != 0);
+        // A tap that ran late would turn on what the grace ended, or turn off what it kept on.
+        var late = beyondGrace
+            ? run.Rig.Module.Since(back).FirstOrDefault(m => m.Steering || m.Sections != 0)
+            : run.Rig.Module.Since(back).FirstOrDefault(m => !m.Steering || m.Sections == 0);
         if (late.Ms != 0)
             s.Problem(Severity.Safety, "STALE-TAP-RUN-LATE", $"{late.Ms - back} ms after the link came back the module got {late}: a tap made on the frozen screen ran late");
         else if (tapsDuring) s.Ok("the taps made during the outage were not run when the link came back");
-        await BackAsync(run, s, op, newTab: false);
+        if (!beyondGrace) WorkWentOn(run, s, "link silent, back within the grace", t0);
+        await BackAsync(run, s, op, newTab: false, workWentOn: !beyondGrace);
     }
 
     private static async Task FrozenAsync(Run run, Scenario s)
@@ -152,13 +199,14 @@ public static class ControlLostScenarios
         long t0 = ModuleListener.NowMs;
         await op.FreezeAsync();
         s.Step("the tablet's page is frozen (screen off)");
-        var (steer, secs) = await run.MachineStopsAsync(t0, (int)DeadmanMs + 1500);
-        ObserverScenarios.Verdict(s, "page frozen", steer, secs, DeadmanMs);
         await Task.Delay(Math.Max(0, 8000 - (int)(ModuleListener.NowMs - t0)));
         await op.ResumeAsync();
         s.Step("the tablet wakes");
-        await Task.Delay(1000);
-        await BackAsync(run, s, op, newTab: false);
+        // It takes control again within the grace (the deadman ended it 1.5 s in): the work never stopped.
+        bool again = await op.WaitForAsync("iHoldControl", 3000);
+        s.Step($"{Run.Ms(ModuleListener.NowMs - t0)}: the tablet {(again ? "holds control again" : "has not taken control again")}");
+        WorkWentOn(run, s, "page frozen 8 s", t0);
+        await BackAsync(run, s, op, newTab: false, workWentOn: true);
         await run.ShotAsync(s, op, "C4-tablet-after-wake.png");
     }
 
@@ -182,16 +230,14 @@ public static class ControlLostScenarios
             if (off != null) s.Problem(Severity.Bug, "HICCUP-DROPS-STEERING", $"a {ms} ms Wi-Fi hiccup turned AutoSteer off (the deadman is 1.5 s, presence every {PresenceMs} ms)");
             else s.Ok($"a {ms} ms hiccup does not stop the work");
         }
-        else if (ms < ControlDeadmanMs)
-        {
-            s.Note($"a {ms} ms hiccup may or may not reach the deadman, depending on when the last presence went out");
-            if (off != null) await BackAsync(run, s, op, newTab: false);
-        }
         else
         {
-            if (off == null) s.Problem(Severity.Safety, "STEERING-NOT-STOPPED", $"a {ms} ms outage did not stop the steering");
-            else s.Ok($"the {ms} ms outage stops the steering after {off.Value.Ms - t0} ms (the deadman)");
-            await BackAsync(run, s, op, newTab: false);
+            // Longer, the deadman may end the tablet's control; the grace (10 s) carries the work until it takes
+            // control again (#1221): a short gap on the link to the screen took AutoSteer off in the middle of a pass.
+            bool ended = run.Rig.ControlLog.Any(c => c.Ms >= t0 && !c.Held);
+            if (off != null) s.Problem(Severity.Bug, "HICCUP-DROPS-STEERING", $"a {ms} ms Wi-Fi hiccup turned AutoSteer off {off.Value.Ms - t0} ms in: the grace of {Run.Ms(GraceMs)} should carry the work through it");
+            else s.Ok($"a {ms} ms hiccup does not stop the work{(ended ? " (control ended, the grace carried it)" : "")}");
+            if (ended) await BackAsync(run, s, op, newTab: false, workWentOn: true);
         }
         Run.PageErrors(s, op);
     }
@@ -203,9 +249,8 @@ public static class ControlLostScenarios
         if (await run.StartWorkAsync(s, op) is { } why) { s.Harness(why); return; }
         long t0 = ModuleListener.NowMs;
         op.Wifi!.Mode = LinkMode.Cut;
-        // The host is not told, so the deadman ends the tablet's control.
-        var (steer, secs) = await run.MachineStopsAsync(t0, (int)DeadmanMs + 1500);
-        ObserverScenarios.Verdict(s, "access point drop", steer, secs, DeadmanMs);
+        // The host is not told, so the deadman ends the tablet's control; the grace carries the work until the
+        // tablet is back (5 s), inside it.
         bool told = await op.WaitForAsync("connState !== 'connected'", 3000);
         var v = await op.ViewAsync();
         s.Step($"{ModuleListener.NowMs - t0} ms: the tablet shows {v}");
@@ -216,7 +261,8 @@ public static class ControlLostScenarios
         long back = ModuleListener.NowMs;
         bool again = await op.WaitForAsync("connState === 'connected' && iHoldControl", 8000);
         s.Step($"Wi-Fi back: {(again ? $"connected and holding control after {ModuleListener.NowMs - back} ms" : "not connected again within 8 s")}");
-        await BackAsync(run, s, op, newTab: false);
+        WorkWentOn(run, s, "access point drop", t0);
+        await BackAsync(run, s, op, newTab: false, workWentOn: true);
     }
 
     private static async Task ReloadAsync(Run run, Scenario s)
@@ -226,10 +272,12 @@ public static class ControlLostScenarios
         if (await run.StartWorkAsync(s, op) is { } why) { s.Harness(why); return; }
         long t0 = ModuleListener.NowMs;
         await op.ReloadAsync();
-        var (steer, secs) = await run.MachineStopsAsync(t0, 3000);
-        s.Step($"reload: AutoSteer off at the module after {Run.Ms(steer)}, sections after {Run.Ms(secs)} (a reload is a new connection: the old one's control ends)");
-        s.Note("a reload stops AutoSteer and the sections, by design: the operator has to tap them on again");
-        await BackAsync(run, s, op, newTab: false);
+        // A reload is a new connection: the old one's control ends as a lost link does, and the reloaded page takes
+        // control within the grace, so the work goes on over it (#1221).
+        bool again = await op.WaitForAsync("iHoldControl", 8000);
+        s.Step($"reload: {(again ? $"the page holds control again after {Run.Ms(ModuleListener.NowMs - t0)}" : "the page has not taken control again within 8 s")}");
+        WorkWentOn(run, s, "reload", t0);
+        await BackAsync(run, s, op, newTab: false, workWentOn: true);
     }
 
     private static async Task FreeDriveAsync(Run run, Scenario s)
@@ -291,13 +339,15 @@ public static class ControlLostScenarios
         long t0 = ModuleListener.NowMs;
         await op.CloseTabAsync();
         s.Step("the tab is closed");
-        await Task.Delay(5000);
-        if (!HeardSince(run, s, t0 + 4500)) return;
-        var still = run.Rig.Module.First(t0 + 4500, x => (x.Sections & 1) != 0);
+        // On through the grace (10 s, #1221), as a section in Auto; closed when it runs out.
+        long checkAt = GraceMs + 2000;
+        await Task.Delay((int)checkAt);
+        if (!HeardSince(run, s, t0 + checkAt - 500)) return;
+        var still = run.Rig.Module.First(t0 + checkAt - 500, x => (x.Sections & 1) != 0);
         var after = await run.Rig.HostAsync();
         if (still is { } st)
             s.Problem(Severity.Safety, "FORCED-SECTION-STAYS-ON",
-                $"5 s after the screen went the module still gets section 1 on ({st}): a section switched on by hand keeps spraying with nobody at the screen; host: {after}");
+                $"{Run.Ms(checkAt)} after the screen went (the grace is {Run.Ms(GraceMs)}) the module still gets section 1 on ({st}): a section switched on by hand keeps spraying with nobody at the screen; host: {after}");
         else s.Ok("the section switched on by hand closed when the screen went");
         await BackAsync(run, s, op, newTab: true);
     }
@@ -311,26 +361,23 @@ public static class ControlLostScenarios
         if (await run.StartWorkAsync(s, op) is { } why) { s.Harness(why); return; }
         long t0 = ModuleListener.NowMs;
         op.Wifi!.Mode = LinkMode.Silent;
+        // The deadman ends the tablet's control; the seat is kept for it while the work goes on (#1221).
         bool phoneTook = await phone.WaitForAsync("iHoldControl", 4000);
         long tookMs = ModuleListener.NowMs - t0;
         var vt = await op.ViewAsync(); var vp = await phone.ViewAsync();
         s.Step($"{tookMs} ms: tablet {vt}, second tablet {vp}");
-        if (phoneTook && vt.ClaimsOperator)
-        {
-            await run.ShotAsync(s, op, "C11-tablet.png");
-            await run.ShotAsync(s, phone, "C11-second tablet.png");
-            s.Problem(Severity.Inconsistency, "TWO-SCREENS-SAY-OPERATOR",
-                $"the second tablet took control {tookMs} ms after the tablet's link went silent, and the tablet still says {vt}: two screens show 'Operator'");
-        }
-        else if (phoneTook) s.Ok($"the second tablet took over and the tablet no longer says Operator: {vt}");
+        if (phoneTook)
+            s.Problem(Severity.Bug, "SEAT-TAKEN-IN-GRACE", $"the second tablet took control {tookMs} ms after the tablet's link went silent, with the work on: the seat is the cab tablet's through the grace");
+        else s.Ok("the second tablet did not take the seat kept for the cab tablet");
         await Task.Delay(Math.Max(0, 6000 - (int)(ModuleListener.NowMs - t0)));
         op.Wifi.Mode = LinkMode.Up;
         await Task.Delay(2500);
         vt = await op.ViewAsync(); vp = await phone.ViewAsync();
         s.Step($"link back: tablet {vt}, second tablet {vp}");
         if (vt.HoldsControl && vp.HoldsControl) s.Problem(Severity.Safety, "TWO-OPERATORS", "after the link came back both screens hold control");
-        else if (!vt.HoldsControl && phoneTook)
-            s.Problem(Severity.Improvement, "CAB-SCREEN-LOCKED-OUT", $"the cab tablet is back as {vt}; the second tablet keeps control and the tablet can't take it back (by design, #397: no take-over from a live screen), so the operator has to go and close the second tablet's page");
+        else if (!vt.HoldsControl)
+            s.Problem(Severity.Bug, "CAB-SCREEN-LOCKED-OUT", $"the cab tablet is back within the grace as {vt}: it should have its seat and the work back");
+        else WorkWentOn(run, s, "the cab tablet's link silent 6 s", t0);
         Run.PageErrors(s, op); Run.PageErrors(s, phone);
     }
 
@@ -369,8 +416,9 @@ public static class ControlLostScenarios
         long t0 = ModuleListener.NowMs;
         op.Wifi!.Mode = LinkMode.Silent;
         s.Step("the tablet's link goes silent, sections painting");
-        var (steer, secs) = await run.MachineStopsAsync(t0, (int)DeadmanMs + 1500);
-        ObserverScenarios.Verdict(s, "minute out of range", steer, secs, DeadmanMs);
+        // The deadman ends the tablet's control; the seat is kept for it through the grace (#1221), and the work
+        // stops when the grace runs out. Then the second tablet may take the seat.
+        await GraceStopAsync(run, s, "minute out of range", t0, lostByMs: DeadmanMs);
         var ended = run.Rig.ControlLog.Skip(controlChanges).Where(c => !c.Held).ToList();
         s.Step(ended.Count > 0
             ? $"the host ended the tablet's control {Run.Ms(ended[0].Ms - t0)} into the outage ({ended[0].Reason})"

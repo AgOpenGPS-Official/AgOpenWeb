@@ -278,8 +278,9 @@ public static class ObserverScenarios
         long t0 = ModuleListener.NowMs;
         await op.CloseTabAsync();
         s.Step("the tablet's tab is closed");
-        var (steerOff, secOff) = await run.MachineStopsAsync(t0, 3000);
-        Verdict(s, "tab closed", steerOff, secOff, 500);
+        // The seat is kept for the cab tablet's screen while the work goes on (10 s, #1221); a closed tab does not
+        // come back, so the work stops when the grace runs out, and then the second tablet takes the seat.
+        await ControlLostScenarios.GraceStopAsync(run, s, "tab closed", t0, lostByMs: 500);
         bool took = await obs.WaitForAsync("iHoldControl", 5000);
         long tookMs = ModuleListener.NowMs - t0;
         string toast = await obs.EvalAsync<string>("() => toastMsg || ''");
@@ -291,7 +292,7 @@ public static class ObserverScenarios
                 s.Problem(Severity.Improvement, "CONTROL-MOVED-SILENTLY", "the second tablet became the operator without being told (no notice); only its role line turned to 'Operator'");
             else s.Ok($"the second tablet is told: '{toast}'");
         }
-        else s.Problem(Severity.Bug, "NOBODY-TAKES-OVER", "the second tablet did not get control within 5 s of the tablet leaving");
+        else s.Problem(Severity.Bug, "NOBODY-TAKES-OVER", "the second tablet did not get control within 5 s of the grace running out");
 
         // The tablet comes back: it finds the seat taken.
         await op.NewTabAsync();
@@ -323,17 +324,5 @@ public static class ObserverScenarios
             $"{holders} screens hold control 3 s after the operator left");
         if (vc.HoldsControl) s.Note("the third tablet, not a screen in the cab, now drives the tractor");
         Run.PageErrors(s, phone); Run.PageErrors(s, pc);
-    }
-
-    /// <summary>The verdict on how fast the machine stopped after the operator's screen went.</summary>
-    public static void Verdict(Scenario s, string what, long? steerOff, long? secOff, long withinMs)
-    {
-        s.Step($"after the {what}: AutoSteer off at the module in {Run.Ms(steerOff)}, sections closed in {Run.Ms(secOff)}");
-        if (steerOff is null) s.Problem(Severity.Safety, "STEERING-NOT-STOPPED", $"{what}: the module still gets AutoSteer on");
-        else if (steerOff > withinMs) s.Problem(Severity.Safety, "STEERING-STOPS-LATE", $"{what}: AutoSteer off only after {Run.Ms(steerOff)} (expected within {Run.Ms(withinMs)})");
-        else s.Ok($"{what}: AutoSteer off at the module within {Run.Ms(steerOff)}");
-        if (secOff is null) s.Problem(Severity.Safety, "SECTIONS-NOT-CLOSED", $"{what}: sections still open at the module");
-        else if (secOff > withinMs) s.Problem(Severity.Safety, "SECTIONS-CLOSE-LATE", $"{what}: sections closed only after {Run.Ms(secOff)} (expected within {Run.Ms(withinMs)})");
-        else s.Ok($"{what}: every section closed within {Run.Ms(secOff)}");
     }
 }

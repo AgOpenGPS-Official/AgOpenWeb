@@ -35,7 +35,7 @@ method EnsureSmartWasViewModel() : System.Void
 method GetBoundaryImageryBounds(System.Collections.Generic.IReadOnlyList<System.ValueTuple<System.Double, System.Double>>) : System.ValueTuple<System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.Double, System.ValueTuple<System.Double>>?
 method GetHeadlandSegmentEditLine(AgOpenWeb.Models.Headland.HeadlandSegment) : System.Collections.Generic.List<AgOpenWeb.Models.Base.Vec3>
 method OffsetFixSet(System.Double, System.Double) : System.Void
-method OnBrowserControlEnded(System.String, System.Boolean) : System.Void
+method OnBrowserControlEnded(System.String, System.Boolean, System.Boolean) : System.Void
 method OnTrackVisibilityChanged() : System.Void
 method OpenFieldAsync(System.String, System.String) : System.Threading.Tasks.Task
 method OpenFieldOnlyAsync(System.String, System.String) : System.Threading.Tasks.Task

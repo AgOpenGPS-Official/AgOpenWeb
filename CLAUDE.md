@@ -144,6 +144,12 @@ presence on a timer and on every frame from the host (`sendPresence` in `js/cont
 minimized window or a background tab gets its timers throttled but still hears the host (#766). When control
 ends, `MainViewModel.OnBrowserControlEnded` turns off AutoSteer, Free Drive, the sections (a
 section On by hand too) and the steer wizard, and the next screen to take control is told why.
+Released on purpose, all of it at once; lost by accident (the socket closed, the deadman), Free Drive and the
+wizard at once and the work (AutoSteer, the sections) after a 10 s grace (`ControlLossGrace`, #1221). The seat is
+kept for the screen that lost it (each tab sends its id first on every link, `control.screen`): back within the
+grace it finds the work still on and is told so; no other screen may take the seat until the work has ended. A
+U-turn being driven when the grace runs out lands first. The steer and work switches on the modules (and the wheel, with a pressure or current sensor) stop
+the work, screen or not; a short gap on the link to the screen took AutoSteer off in the middle of a pass.
 `WebSocketHub` gives each browser its own outgoing queue: a broadcast never waits on a socket,
 and a browser that stops reading for 15 s is cut off (it reconnects and gets a fresh seed).
 The page drops a link that has carried no frame for 2.5 s and reconnects (`transport.js`).
