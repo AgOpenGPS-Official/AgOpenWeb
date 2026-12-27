@@ -872,21 +872,38 @@ public static partial class RemoteServerWiring
                     // release, disconnect, or deadman — the machine must not keep
                     // actuating with no interface: disengage autosteer, turn sections
                     // off and close the steer wizard, which stops its motor test
-                    // (MainViewModel.OnBrowserControlEnded). (Headless target → control
-                    // state lives in the browser.)
+                    // (MainViewModel.OnBrowserControlEnded). Lost by accident, the work
+                    // (AutoSteer, the sections) has a grace first: a short gap on the link
+                    // to the screen took AutoSteer off mid-pass (ControlLossGrace, #1221).
+                    // (Headless target → control state lives in the browser.)
                     // ControlAuthority raises Revoked just before Changed, on the same thread,
                     // so the failsafe's reason is here when the release below runs.
                     string? controlLostReason = null;
+                    var sectionControl = services.GetRequiredService<ISectionControlService>();
+                    var controlLog = services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("AgOpenWeb.RemoteServer.Control");
+                    var grace = ControlLossGrace.For(vm, sectionControl, line =>
+                    {
+                        if (controlLog != null) Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(controlLog, "[Control] {Line}", line);
+                    });
+                    var graceTimer = services.GetRequiredService<IUiTimerFactory>().Create();
+                    graceTimer.Interval = TimeSpan.FromMilliseconds(250);
+                    graceTimer.Tick += (_, _) =>
+                    {
+                        grace.Check(Environment.TickCount64);
+                        if (!grace.Pending) { graceTimer.Stop(); server.FreeKeptSeat(); }
+                    };
                     server.AuthorityChangedHandler = (held, name) =>
                     {
                         vt?.AbortKeys(); // a VT key held by the last holder ends here
                         if (held)
                         {
                             System.Diagnostics.Debug.WriteLine($"[remote] control taken by {name}");
-                            // What the last loss of control switched off, told to the screen
-                            // that has control now (the one that came back, or another).
+                            // What the last loss of control switched off, or kept on through its grace,
+                            // told to the screen that has control now (the one that came back, or another).
                             dispatcher.Post(() =>
                             {
+                                if (grace.Taken(Environment.TickCount64) is { } kept) vm.ReportFailure(kept);
+                                if (!grace.Pending) graceTimer.Stop();
                                 if (vm.TakeControlLostNotice() is { } notice) vm.ReportFailure(notice);
                             });
                             return;
@@ -896,7 +913,10 @@ public static partial class RemoteServerWiring
                         controlLostReason = null;
                         dispatcher.Post(() =>
                         {
-                            vm.OnBrowserControlEnded(offReason, involuntary);
+                            grace.Ended(offReason, involuntary, Environment.TickCount64);
+                            // The seat is kept for the lost screen while the work it left on goes on; nothing on,
+                            // any screen may take it at once.
+                            if (grace.Pending) graceTimer.Start(); else server.FreeKeptSeat();
                             wizardActive = false;
                         });
                     };

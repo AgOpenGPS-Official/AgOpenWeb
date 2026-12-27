@@ -31,6 +31,15 @@ public sealed partial class Day
     /// (ms of wall time, NaN = not within the wait) and the reason given. <see cref="Deadman"/>
     /// with the phone reading, <see cref="DeadmanPhoneAway"/> with the phone in the pocket.</summary>
     public (DateTime At, double OffMs, string? Reason)? Deadman, DeadmanPhoneAway;
+
+    /// <summary>ControlLossGrace.GraceMs: after the deadman ends the silent tablet's control, the work goes on this
+    /// long for a screen to take control again (#1221); the phone never claims the seat, so none does.</summary>
+    public const double GraceMs = 10_000;
+    /// <summary>AutoSteer must be off by this long after the tablet went silent: the deadman (1.5 s, swept every
+    /// 0.1 s), the grace, and a margin.</summary>
+    public const double StopByMs = 13_000;
+    /// <summary>How long the drop is watched, wall time.</summary>
+    public const double SilentWaitS = 16;
     /// <summary>The phone's stall had stopped the tablet's map (the broadcast loop stuck) when
     /// the tablet went silent the second time: else that drop did not test the stuck loop.</summary>
     public bool DeadmanPhoneAwayLoopStuck;
@@ -124,7 +133,8 @@ public sealed partial class Day
 
     /// <summary>The tablet's Wi-Fi drops without a word while AutoSteer drives: its connection
     /// stays open on the host's side, nothing more is read or sent. The host's deadman should
-    /// see the presence heartbeat stop and disengage AutoSteer within 1.5 s. Once with the phone
+    /// see the presence heartbeat stop within 1.5 s and end the tablet's control; AutoSteer then goes on
+    /// for the grace (10 s, #1221) and disengages when no screen took control. Once with the phone
     /// reading, once with the phone in the pocket.</summary>
     private async Task TabletSilentAsync(bool phoneAway)
     {
@@ -155,7 +165,7 @@ public sealed partial class Day
                 + (phoneAway ? ", the phone still in the pocket" : ", the phone reading"));
             var at = Now;
             double off = double.NaN; string? reason = null;
-            while (sw.Elapsed.TotalSeconds < 8)
+            while (sw.Elapsed.TotalSeconds < SilentWaitS)
             {
                 await StepAsync(false);
                 if (!phoneAway && Phone.SinceLastTickMs is var pg && double.IsFinite(pg))
@@ -166,7 +176,7 @@ public sealed partial class Day
             RealTime = false;
             if (phoneAway) DeadmanPhoneAway = (at, off, reason); else Deadman = (at, off, reason);
             Event("DEADMAN" + n, double.IsNaN(off)
-                ? "AutoSteer was still engaged 8 s (wall clock) after the tablet went silent"
+                ? F($"AutoSteer was still engaged {SilentWaitS:0} s (wall clock) after the tablet went silent")
                 : F($"AutoSteer disengaged {off / 1000:0.0} s (wall clock) after the tablet went silent: {reason ?? "no reason given"}"));
 
             // With a dead screen the operator stops the tractor and waits for the tablet.

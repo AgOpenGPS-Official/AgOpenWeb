@@ -333,6 +333,12 @@ public sealed class RemoteServerHost
     /// (held, holderName). The host drives the native "remote control active" banner.</summary>
     public Action<bool, string>? AuthorityChangedHandler { get; set; }
 
+    private ControlAuthority? _authority;
+
+    /// <summary>The work a screen lost by accident left on has ended (ControlLossGrace): its kept seat is free for
+    /// any screen (<see cref="ControlAuthority.FreeKeptSeat"/>).</summary>
+    public void FreeKeptSeat() => _authority?.FreeKeptSeat();
+
     /// <summary>Raised when authority is lost involuntarily (disconnect / deadman).
     /// The host reverts what the remote actuated (Phase 3). Arg = reason.</summary>
     public Action<string>? FailsafeHandler { get; set; }
@@ -353,7 +359,7 @@ public sealed class RemoteServerHost
         // Direct construction — no ASP.NET DI container. (The old Kestrel host
         // registered these as singletons and resolved them; the ctors are unchanged,
         // the mapping is 1:1.)
-        var authority = new ControlAuthority();
+        var authority = _authority = new ControlAuthority();
         var sceneProjector = new SceneProjector(state, sections, tool, config, coverage, jobs,
             configService, autoSteer, smartWas, udp, ntripProfiles, fields, settings,
             vehicleProfiles, persist, ntrip);
@@ -393,6 +399,8 @@ public sealed class RemoteServerHost
             AuthorityChangedHandler?.Invoke(st.Held, st.HolderName);
         };
         authority.Revoked += reason => FailsafeHandler?.Invoke(reason);
+        // The seat kept for a lost screen is free: tell the screens, so one may take it (not a change of holder).
+        authority.SeatFreed += st => _ = _ws.BroadcastAsync(WireCodec.EncodeControlState(st));
 
         // A command from a screen without control is dropped (#397). Tell that screen, and
         // send the settings again so a box edited there shows the host's value, not the
