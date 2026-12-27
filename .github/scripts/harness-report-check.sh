@@ -34,10 +34,18 @@ fi
 out=$(python3 -B Tools/harness-round/round.py verify . "$pr_head" "$develop" "$signed_at"); rc=$?
 echo "$out"
 # Until the first sprint after Release 1 (the repository variable HARNESS_REPORT_REQUIRED, set then),
-# a PR with no report passes with a note; a report that is there is checked all the same.
-if [ "$rc" != 0 ] && [ "${HARNESS_REPORT_REQUIRED:-}" != true ] && grep -q '^FAIL: no report' <<< "$out"; then
-  echo "Not required yet: a harness report is required from the first sprint after Release 1." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  exit 0
+# a PR with no report passes with a note; a report that is there is checked all the same. A maintainer's PR
+# (MAINTAINER=true, from develop's workflow) needs no report either: the maintainers fix what the nightly
+# harnesses find in their own work (CONTRIBUTING.md).
+if [ "$rc" != 0 ] && grep -q '^FAIL: no report' <<< "$out"; then
+  if [ "${MAINTAINER:-}" = true ]; then
+    echo "A maintainer's PR: no harness report required." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    exit 0
+  fi
+  if [ "${HARNESS_REPORT_REQUIRED:-}" != true ]; then
+    echo "Not required yet: a harness report is required from the first sprint after Release 1." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    exit 0
+  fi
 fi
 {
   echo "## Harness report"

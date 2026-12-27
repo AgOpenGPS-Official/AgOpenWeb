@@ -15,6 +15,9 @@ name: Harness Report
 # runs on the report (Phase 4, 22 Dec 2026). GitHub blocks pull_request_target in public repositories by
 # default since 2 Dec 2026; the repository's Actions policy "allow pull_request_target: harness-report"
 # allows it for this file only (Settings > Actions > Policies).
+#
+# A maintainer's PR needs no report (CONTRIBUTING.md): MAINTAINERS lists them, as the claude-md check in
+# build-and-release.yml does. This file is develop's, so a PR cannot add its author to it.
 
 on:
   pull_request_target:
@@ -47,4 +50,10 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HARNESS_REPORT_REQUIRED: ${{ vars.HARNESS_REPORT_REQUIRED }}   # true from Sprint 1
-        run: .github/scripts/harness-report-check.sh "$PR_HEAD" "$HEAD_REPO" HEAD
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          MAINTAINERS: chriskinal
+        run: |
+          MAINTAINER=false
+          for a in $MAINTAINERS; do [ "$AUTHOR" = "$a" ] && MAINTAINER=true; done
+          export MAINTAINER
+          .github/scripts/harness-report-check.sh "$PR_HEAD" "$HEAD_REPO" HEAD
