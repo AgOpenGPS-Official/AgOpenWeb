@@ -1,0 +1,117 @@
+diff --git a/dotnet/SharpIsoTerm/IsoShim.cs b/dotnet/SharpIsoTerm/IsoShim.cs
+index dfe3825..e23edc9 100644
+--- a/dotnet/SharpIsoTerm/IsoShim.cs
++++ b/dotnet/SharpIsoTerm/IsoShim.cs
+@@ -66,6 +66,7 @@ public static unsafe class IsoShim
+     [DllImport(Lib)] public static extern int isoshim_soft_key(int terminal, ushort objectId, int state);
+     [DllImport(Lib)] public static extern int isoshim_button(int terminal, ushort objectId, int state);
+     [DllImport(Lib)] public static extern int isoshim_activate(int terminal, ulong name);
++    [DllImport(Lib)] public static extern int isoshim_read_ddop(byte[] pool, int length, ulong name, [Out] byte[] json, int capacity);
+     [DllImport(Lib)] public static extern int isoshim_select(int terminal, ushort objectId, int open);
+     [DllImport(Lib)] public static extern int isoshim_set_number(int terminal, ushort objectId, uint value);
+     [DllImport(Lib)] public static extern int isoshim_set_string(int terminal, ushort objectId, byte* utf8, int len);
+diff --git a/native/isoshim.cpp b/native/isoshim.cpp
+index e879a6c..6a59c84 100644
+--- a/native/isoshim.cpp
++++ b/native/isoshim.cpp
+@@ -5,6 +5,7 @@
+ // stack's hardware hooks (can_hardware_abstraction.hpp) itself, so HardwareIntegration and its
+ // threads stay out.
+ #include "isoshim.h"
++#include "isobus/isobus/isobus_device_descriptor_object_pool_helpers.hpp"
+ #include "render.hpp"
+ 
+ #include <algorithm>
+@@ -1021,6 +1022,79 @@ int32_t isoshim_escape(int32_t terminal) {
+ 	return done ? 1 : 0;
+ }
+ 
++int32_t isoshim_read_ddop(const uint8_t *pool, int32_t length, uint64_t name, uint8_t *output, int32_t capacity) {
++	if (!pool || length <= 0 || !output || capacity <= 0) return 0;
++	if (length < 31 || pool[0] != 'D' || pool[1] != 'V' || pool[2] != 'C') return 0;
++	const int softwareLength = 6 + pool[5];
++	if (softwareLength >= length) return 0;
++	const int serialLength = 15 + pool[5] + pool[softwareLength];
++	if (serialLength >= length) return 0;
++	const int labelEnd = serialLength + 15 + pool[serialLength];
++	if (labelEnd >= length) return 0;
++	// Version 4 inserts a length byte and an extended structure label after the localization label.
++	isobus::DeviceDescriptorObjectPool ddop(pool[labelEnd] <= 32 ? 4 : 3);
++	if (!ddop.deserialize_binary_object_pool(pool, static_cast<std::uint32_t>(length), isobus::NAME(name))) return 0;
++	const auto device = ddop.get_object_by_index(0);
++	if (!device) return 0;
++	const auto geometry = isobus::DeviceDescriptorObjectPoolHelper::get_implement_geometry(ddop);
++	isoshim::Json json;
++	json.begin_object().key("name").value(isoshim::utf8(device->get_designator())).key("sections").begin_array();
++	const auto value = [&json](const char *key, const auto &v) {
++		json.key(key);
++		if (v.exists()) json.value(static_cast<int>(v.get()));
++		else json.null();
++	};
++	const auto section = [&](const auto &s) {
++		json.begin_object().key("element").value(static_cast<int>(s.elementNumber));
++		value("width", s.width_mm);
++		value("x", s.xOffset_mm);
++		value("y", s.yOffset_mm);
++		value("z", s.zOffset_mm);
++		json.end_object();
++	};
++	for (const auto &boom : geometry.booms) {
++		for (const auto &sub : boom.subBooms)
++			for (const auto &s : sub.sections) section(s);
++		for (const auto &s : boom.sections) section(s);
++	}
++	json.end_array().key("singleBoom").value(geometry.booms.size() == 1 && geometry.booms.front().subBooms.empty());
++	if (geometry.booms.size() == 1) {
++		value("boomX", geometry.booms.front().xOffset_mm);
++		value("boomY", geometry.booms.front().yOffset_mm);
++		value("boomZ", geometry.booms.front().zOffset_mm);
++	}
++	using namespace isobus::task_controller_object;
++	json.key("references").begin_array();
++	for (std::uint16_t i = 0; i < ddop.size(); ++i) {
++		const auto object = ddop.get_object_by_index(i);
++		if (!object || object->get_object_type() != ObjectTypes::DeviceElement) continue;
++		const auto element = std::static_pointer_cast<DeviceElementObject>(object);
++		const auto type = element->get_type();
++		if (type != DeviceElementObject::Type::Connector && type != DeviceElementObject::Type::Device) continue;
++		json.begin_object().key("type").value(static_cast<int>(type)).key("label").value(isoshim::utf8(element->get_designator()));
++		for (const auto id : element->get_child_object_ids()) {
++			const auto child = ddop.get_object_by_id(id);
++			if (!child || child->get_object_type() != ObjectTypes::DeviceProperty) continue;
++			const auto property = std::static_pointer_cast<DevicePropertyObject>(child);
++			switch (property->get_ddi()) {
++			case 134: json.key("x").value(property->get_value()); break;
++			case 135: json.key("y").value(property->get_value()); break;
++			case 157: json.key("connector").value(property->get_value()); break;
++			case 264: json.key("connectorPivotX").value(property->get_value()); break;
++			case 306: json.key("rotationX").value(property->get_value()); break;
++			case 307: json.key("rotationY").value(property->get_value()); break;
++			default: break;
++			}
++		}
++		json.end_object();
++	}
++	json.end_array();
++	json.end_object();
++	if (json.str().size() > static_cast<std::size_t>(capacity)) return 0;
++	std::copy(json.str().begin(), json.str().end(), output);
++	return static_cast<int32_t>(json.str().size());
++}
++
+ int32_t isoshim_activate(int32_t terminal, uint64_t name) {
+ 	const auto t = terminalAt(terminal);
+ 	if (!t) return 0;
+diff --git a/native/isoshim.h b/native/isoshim.h
+index bd46e2f..83e7e2e 100644
+--- a/native/isoshim.h
++++ b/native/isoshim.h
+@@ -136,6 +136,8 @@ ISOSHIM_API int32_t isoshim_soft_key(int32_t terminal, uint16_t objectId, int32_
+ ISOSHIM_API int32_t isoshim_button(int32_t terminal, uint16_t objectId, int32_t state);
+ // Which implement the terminal shows, by its NAME (one connected to that terminal). 1: it is now active.
+ ISOSHIM_API int32_t isoshim_activate(int32_t terminal, uint64_t name);
++// Parses an independent DDOP without sending CAN. Returns the length of the UTF-8 JSON.
++ISOSHIM_API int32_t isoshim_read_ddop(const uint8_t *pool, int32_t length, uint64_t name, uint8_t *json, int32_t capacity);
+ 
+ // Input fields, in the active implement's pool and on its screen, enabled (a hit with kind input).
+ // Select one, or a button, or nothing (0xFFFF). open: an editor is up for it; the host gets an
