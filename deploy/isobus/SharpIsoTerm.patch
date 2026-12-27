@@ -72,3 +72,16 @@ index 4442ea3..ebeb246 100644
 +  target_include_directories(isoshim PRIVATE "${AOG_TC_DIR}/include")
 +  target_compile_definitions(isoshim PRIVATE ISOSHIM_EMBEDDED_TC NOMINMAX)
 +endif()
+diff --git a/native/isoshim.cpp b/native/isoshim.cpp
+index e879a6c..f66c887 100644
+--- a/native/isoshim.cpp
++++ b/native/isoshim.cpp
+@@ -152,7 +152,7 @@ public:
+ 	std::uint16_t get_data_mask_area_size_y_pixels() const override { return config_.mask_height; }
+ 	std::uint8_t get_supported_small_fonts_bitfield() const override { return config_.small_fonts; }
+ 	std::uint8_t get_supported_large_fonts_bitfield() const override { return config_.large_fonts; }
+-	void suspend_working_set(std::shared_ptr<WorkingSet>) override {}
++	void suspend_working_set(std::shared_ptr<WorkingSet>, std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t) override {}
+ 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t &ranges,
+ 	                                                     std::vector<std::uint8_t> &) override {
+ 		ranges = 0;
