@@ -39,6 +39,23 @@ public class AppBuildTests
     }
 
     [Test]
+    public void The_short_build_cuts_a_whole_commit_and_fits_an_isoxml_file()
+    {
+        var android = Assembly("AgOpenWeb.Android", "26.8.1+6a1810de44ede0119fded21dc3145b537006dc72");
+        var desktop = Assembly("AgOpenWeb.Desktop", "26.8.1+9e92e46-dirty");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(AppBuild.ShortOf(AppBuild.Of(null, new[] { android })), Is.EqualTo("26.8.1+6a1810d"));
+            Assert.That(AppBuild.ShortOf(AppBuild.Of(desktop, new[] { desktop })), Is.EqualTo("26.8.1+9e92e46-dirty"));
+            Assert.That(AppBuild.ShortOf(("26.8.1", "")), Is.EqualTo("26.8.1"), "a head built with no commit");
+            Assert.That(AppBuild.ShortOf(AppBuild.Of(null, Array.Empty<Assembly>())), Is.EqualTo("unknown"), "no head loaded");
+            Assert.That(AppBuild.ShortOf(AppBuild.Of(null, new[] { android })).Length, Is.LessThanOrEqualTo(32),
+                "ISO 11783-10 holds ManagementSoftwareVersion to 32 characters");
+        });
+    }
+
+    [Test]
     public void An_entry_assembly_that_is_no_head_is_not_the_app()
     {
         var testRunner = Assembly("testhost", "17.14.1+c0ffee1");
