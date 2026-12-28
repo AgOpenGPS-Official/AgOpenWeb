@@ -211,6 +211,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && editSession) { endEdit(); return; }    // cancel on-map edit
   if (e.key === 'Escape' && mapTap) { endMapTap(); return; }  // cancel on-map capture
   if (isTyping() || boundHotkey(e)) return; // a configured hotkey owns this key (#98)
+  if (HotkeyGate.typing(e)) return;         // a key in typed text moves no view (#1246)
   if (e.key === 'f' || e.key === 'F') cameraMode = 3; // resume map-follow
   // 3D tilt: 3 toggles between top-down and 60°, [ / ] nudge the pitch.
   else if (e.key === '3') pitch = pitch > 0.001 ? 0 : DEFAULT_PITCH;
@@ -228,7 +229,13 @@ const KEY_CMD = {
 addEventListener('keydown', e => {
   if (isTyping() || boundHotkey(e)) return; // a configured hotkey owns this key (#98)
   const cmd = KEY_CMD[e.key];
-  if (cmd) { e.preventDefault(); transport.send(cmd); }
+  if (!cmd) return;
+  e.preventDefault();
+  // Not in typed text: a space is sim.stop, and every space in a sentence typed by mistake stopped the
+  // simulator and took AutoSteer off with it (#1246). A held arrow keeps steering: its repeats act at once.
+  if (HotkeyGate.typing(e)) return;
+  if (e.repeat) { transport.send(cmd); return; }
+  HotkeyGate.act(e.key, () => transport.send(cmd), false);
 });
 // ---- configured hotkeys (#98) ----
 // Bindings live on the host (File → Hotkeys, ConfigStore.Hotkeys) and arrive on the AppInfo
@@ -283,7 +290,15 @@ const HotkeyGate = (() => {
     p.timer = setTimeout(() => { if (pending === p) pending = null; run(); }, AFTER_MS);
     pending = p;
   }
-  return { press, act, BEFORE_MS, AFTER_MS };
+  // The verdict for one key event, the same for every handler that asks; every key is counted, a letter
+  // bound to nothing too (it is what makes the space after it typing).
+  const verdicts = new WeakMap();
+  function verdict(e) {
+    if (!verdicts.has(e)) verdicts.set(e, press(e.key, performance.now()));
+    return verdicts.get(e);
+  }
+  addEventListener('keydown', verdict, true);
+  return { press, typing: verdict, act, BEFORE_MS, AFTER_MS };
 })();
 // The hotkeys that put a screen over the map do nothing while the tractor moves or AutoSteer is on (#1246),
 // as the card drawer can't be pulled to Full above walking pace.
@@ -301,7 +316,7 @@ function hotkeysBlocked() {
     || !!document.querySelector('#dialoghost.open, .sw-backdrop.open, .wz-overlay.open');
 }
 addEventListener('keydown', e => {
-  const burst = e.repeat ? true : HotkeyGate.press(e.key, performance.now());
+  const burst = HotkeyGate.typing(e) || e.repeat;
   const action = boundHotkey(e);
   if (!action || hotkeysBlocked()) return;
   e.preventDefault();

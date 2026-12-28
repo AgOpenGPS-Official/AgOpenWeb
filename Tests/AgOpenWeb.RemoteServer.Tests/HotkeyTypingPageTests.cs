@@ -31,6 +31,36 @@ public class HotkeyTypingPageTests
             """), Is.EqualTo("sent=[] screens=[]"));
     }
 
+    // The simulator's keys too (seen on the HAT unit after #1249): a space is sim.stop, so every space
+    // in a sentence typed by mistake stopped the simulator, and AutoSteer went off with it.
+    [Test]
+    public void A_sentence_typed_while_the_simulator_drives_stops_nothing_and_moves_no_view()
+    {
+        Assert.That(Run(Driving + """
+            type('the field by the road is next, then 3 more [maybe] after lunch');
+            report(); out(' view=' + cameraMode + '/' + pitch);
+            """), Is.EqualTo("sent=[] screens=[] view=0/0"));
+    }
+
+    [Test]
+    public void Simulator_keys_on_their_own_still_drive_it_a_held_arrow_steers_all_the_while()
+    {
+        Assert.That(Run(Driving + """
+            key(' ', 2000); advance(1000);
+            key('ArrowLeft', 1000); hold('ArrowLeft', 3); advance(1000);
+            key('ArrowUp', 1000); advance(1000);
+            report();
+            """), Is.EqualTo("sent=[sim.stop,sim.steerLeft,sim.steerLeft,sim.steerLeft,sim.steerLeft,sim.speedUp] screens=[]"));
+    }
+
+    [Test]
+    public void The_view_keys_on_their_own_still_work()
+    {
+        // [ and ] tilt the map (3 and F are hotkeys in the defaults: Section 3, the field menu).
+        Assert.That(Run(Parked + "key(']', 2000); advance(1000); key(']', 1000); advance(1000); out('view=' + cameraMode + '/' + pitch);"),
+            Is.EqualTo("view=0/0.2"));
+    }
+
     [Test]
     public void A_doubled_letter_at_the_end_of_a_word_is_typing_too()
     {
@@ -136,15 +166,19 @@ public class HotkeyTypingPageTests
             globalThis.tr = s => s;
             globalThis.flashHint = h => hints.push(h);
             globalThis.iHoldControl = true;
-            globalThis.isTyping = () => false;
+            globalThis.cameraMode = 0; globalThis.pitch = 0;
+            globalThis.DEFAULT_PITCH = 1, globalThis.PITCH_STEP = 0.1, globalThis.MAX_PITCH = 1.2;
+            globalThis.satBnd = null; globalThis.abFlow = null; globalThis.hlFlow = null; globalThis.editSession = null;
             globalThis.openSteerWizard = () => screens.push('SteerWizard');
             globalThis.PointerEvent = class { constructor(type) { this.type = type; } };
             globalThis.document = {
+              activeElement: null,
               getElementById: id => ({ classList: { contains: () => false }, dispatchEvent: () => screens.push(id) }),
               querySelector: () => null,
             };
-            let listener = null;
-            globalThis.addEventListener = (type, fn) => { if (type === 'keydown') listener = fn; };
+            // Every keydown listener of the section, the capture ones first, as the browser calls them.
+            const listeners = [];
+            globalThis.addEventListener = (type, fn, capture) => { if (type === 'keydown') listeners.push({ fn, capture: !!capture }); };
             // The defaults (HotkeyConfig.Defaults).
             globalThis.appInfo = { hotkeys: [
               ['AutoSteer', 'A'], ['CycleLines', 'C'], ['FieldMenu', 'F'], ['Flag', 'G'], ['ManualSection', 'M'],
@@ -157,11 +191,13 @@ public class HotkeyTypingPageTests
             """);
         script.AppendLine(HotkeySection());
         script.AppendLine("""
-            // A key as a keyboard sends it, gapMs after the one before.
-            function key(k, gapMs) {
-              advance(gapMs);
-              listener({ key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+            // A key as a keyboard sends it, gapMs after the one before; held, it repeats every 50 ms.
+            function press(k, repeat) {
+              const e = { key: k, repeat, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
+              for (const l of [...listeners.filter(l => l.capture), ...listeners.filter(l => !l.capture)]) l.fn(e);
             }
+            function key(k, gapMs) { advance(gapMs); press(k, false); }
+            function hold(k, repeats) { for (let i = 0; i < repeats; i++) { advance(50); press(k, true); } }
             // Typing at an ordinary pace (a key every 120 ms), then nothing for a second.
             function type(text) { for (const ch of text) key(ch, 120); advance(1000); }
             const out = v => process.stdout.write(String(v));
@@ -186,12 +222,13 @@ public class HotkeyTypingPageTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>js/map-input.js from its "configured hotkeys" section to the end, as it is written there.</summary>
+    /// <summary>js/map-input.js from its "map-tap capture mode" section to the end, as it is written there:
+    /// every key the page acts on (the view keys, the simulator's, the configured hotkeys).</summary>
     private static string HotkeySection()
     {
         var js = File.ReadAllText(Path.Combine(WwwRoot(), "js", "map-input.js"));
-        int at = js.IndexOf("// ---- configured hotkeys", StringComparison.Ordinal);
-        Assert.That(at, Is.GreaterThan(0), "the hotkey section is in js/map-input.js");
+        int at = js.IndexOf("// ---- map-tap capture mode", StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), "the keyboard sections are in js/map-input.js");
         return js[at..];
     }
 

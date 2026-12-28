@@ -41,7 +41,7 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 | `js/alerts.js` | Host prompts and failure notices, alert sounds |
 | `js/operator-text.js` | A host message of sentences with values (`OperatorText`): each sentence translated, a length in the operator's units |
 | `js/skia-setup.js` | Map theme, UI scale, the placement of the corner pad, panels and HUD, the Skia paints |
-| `js/map-input.js` | Camera controls (pan, zoom, tilt), map-tap capture, simulator drive keys, configured hotkeys (`HotkeyGate`: a key acts only on its own, never in typed text; no screen over the map from a key while moving or steering, #1246) |
+| `js/map-input.js` | Camera controls (pan, zoom, tilt), map-tap capture, simulator drive keys, configured hotkeys (`HotkeyGate`: every key the page acts on, the hotkeys, the simulator's and the view's, acts only on its own, never in typed text; no screen over the map from a key while moving or steering, #1246) |
 | `js/sim-bar.js` | The simulator bar |
 | `js/dialogs.js` | The dialog host and its cards: simulator coordinates, the lat/lon line, the shared confirm |
 | `js/osk.js` | The on-screen keyboard; the numeric-field filter |
