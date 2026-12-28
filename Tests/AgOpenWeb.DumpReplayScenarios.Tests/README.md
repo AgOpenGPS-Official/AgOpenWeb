@@ -98,7 +98,7 @@ leaves the field.
 | The reporter's field does not open, its job does not resume, its track is missing or is not the one selected | `FIELD-DID-NOT-OPEN`, `JOB-DID-NOT-RESUME`, `TRACK-NOT-FOUND`, `TRACK-NOT-SELECTED` | app defect |
 | The field itself: the boundary crosses itself, the headland line or an obstacle lies outside the boundary | `FIELD-BOUNDARY-SELF-CROSSING`, `FIELD-HEADLAND-OUTSIDE`, `FIELD-OBSTACLE-OUTSIDE` | app defect |
 | A value of the dump's `configuration.json` that the harness typed and this build did not keep, with no word from the host | `SETUP-SETTING-NOT-KEPT` | harness artifact |
-| AutoSteer going off by itself in this build where the reporter's stayed engaged on the same fixes | `AUTOSTEER-DROPPED` | app defect |
+| AutoSteer going off by itself in this build where the reporter's stayed engaged on the same fixes (not judged after the two builds' lines part, or in a U-turn only this build makes: the replay drives the reporter's path, a note) | `AUTOSTEER-DROPPED` | app defect |
 | This build leaving the reporter's line (no line, or another one, for 3 s) with no pass change by the reporter in the 5 s before | `GUIDANCE-LOST`, `GUIDANCE-DIVERGED` | app defect |
 | More than one lateral press needed to put this build on the reporter's pass, with nothing in the dump to explain it | `PASS-ALIGN-PRESSES` | app defect |
 | A steer angle, cross-track or heading that is not a number | `NOT-A-NUMBER` | app defect (safety) |

@@ -15,6 +15,41 @@ public class FieldFileWriterTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
+    // The working-day harness: 43 MB of the backend stayed on the heap after shut-down, held by the
+    // worker's last write (a closure over the view model) while the thread waited for the next one.
+    [Test]
+    public void A_write_done_is_not_kept_its_caller_can_be_freed()
+    {
+        var w = new FieldFileWriter { IdleEnd = TimeSpan.FromMinutes(1) }; // still waiting, as after shut-down
+        var caller = QueueAWriteFrom(w);
+        Assert.That(w.Flush(Wait), Is.True);
+
+        for (int i = 0; i < 3 && caller.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Thread.Sleep(50); }
+        Assert.That(caller.IsAlive, Is.False, "the worker still holds the last write, and with it its caller");
+    }
+
+    [Test]
+    public void The_worker_ends_when_idle_and_a_later_write_starts_another()
+    {
+        var w = new FieldFileWriter { IdleEnd = TimeSpan.FromMilliseconds(100) };
+        Thread? first = null, second = null;
+        w.Write(null, () => first = Thread.CurrentThread);
+        Assert.That(w.Flush(Wait), Is.True);
+        Assert.That(first!.Join(Wait), Is.True, "the worker ends once nothing is left to write");
+
+        w.Write(null, () => second = Thread.CurrentThread);
+        Assert.That(w.Flush(Wait), Is.True);
+        Assert.That(second, Is.Not.Null.And.Not.SameAs(first));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference QueueAWriteFrom(FieldFileWriter w)
+    {
+        var caller = new byte[1 << 20];
+        w.Write(null, () => GC.KeepAlive(caller));
+        return new WeakReference(caller);
+    }
+
     [Test]
     public void Write_ReturnsAtOnce_WhileAnEarlierWriteIsStillRunning()
     {

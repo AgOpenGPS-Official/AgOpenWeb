@@ -34,6 +34,7 @@ public class DomainCharacterizationTests
     private string _dir = null!;
     private string _name = null!;
     private MainViewModel _vm = null!;
+    private FieldService _fields = null!;
     private Dictionary<string, string> _last = null!;
     private string _lastFiles = "";
     private List<string> _record = null!;
@@ -69,7 +70,8 @@ public class DomainCharacterizationTests
             Track.FromCurve("Curve 1", Enumerable.Range(0, 201).Select(i => new Vec3(-20 + 4 * Math.Sin(i / 30.0), -100 + i, 0)).ToList()),
             Track.FromABLine("AB 2", new Vec3(-100, 0, 0), new Vec3(100, 30, 0)),
         });
-        var b = new MainViewModelBuilder { FieldService = new FieldService() };
+        _fields = new FieldService();
+        var b = new MainViewModelBuilder { FieldService = _fields };
         b.SettingsService.Settings.Returns(new AppSettings { FieldsDirectory = _root });
         _vm = b.Build();
     }
@@ -189,6 +191,9 @@ public class DomainCharacterizationTests
 
     private void Note(string what)
     {
+        // Some field files are written off the host loop (FieldFileWriter, #1245): what a step wrote is
+        // on disk once its queued writes are done, not when the step returns.
+        Assert.That(_fields.FlushWrites(TimeSpan.FromSeconds(10)), Is.True, "the field's queued writes finished");
         var now = VmStateReader.Read(_vm);
         string files = Files();
         _record.Add("== " + what);
