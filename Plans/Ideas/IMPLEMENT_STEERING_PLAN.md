@@ -1,9 +1,9 @@
 # Implement steering: a GPS on the implement, the tractor steered for it
 
 **Status:** research written up 2026-12-24, from the full papers and the code of three
-forks; the first proving step (real logs, steering nothing) run 2026-12-26 and 27 on four days of
-logs from the renatorgr fork, and the design changed in five places from it. Nothing agreed,
-nothing built. An enhancement: no code before Release 1.
+forks; the first proving step (real logs, steering nothing) run 2026-12-26 to 28 on five days of
+logs from the renatorgr fork (four of slope tests, one of real sowing), and the design changed in
+five places from it. Nothing agreed, nothing built. An enhancement: no code before Release 1.
 **Scope:** passive steering (the tractor is steered so a trailed implement stays on the line), with
 the place active steering (the implement has its own actuator) would take later.
 **Prompted by:** the tool-steer slot left in the GPS cycle (`GpsPipelineService.ProcessCycle`, after
@@ -189,8 +189,8 @@ tests of 23, 24, 26 and 27 December 2026: one row per implement fix at 10 Hz, 69
 fields on straight lines, a contour curve and S-curves (to 45 m radius, on 27 December to 30 m), the
 tractor's roll to 9° either way, about 7 km/h. Each strip of 24 December was driven with his option
 off and on; 27 December has option-off and option-on passes on fresh ground, and the measured wheel
-angle. Not in the repo. The passes were cut again here from the raw rows and the field's tracks, not
-taken from his tables.
+angle. 28 December is a day's sowing, not a test ("A day's sowing"). Not in the repo. The passes
+were cut again here from the raw rows and the field's tracks, not taken from his tables.
 
 **The rig.** Case IH Maxxum 135 (wheelbase 2.65 m, pin 1.70 m behind the axle) and a trailed 4.1 t
 no-till drill: two rows of discs 2.00 and 3.05 m behind the pin, wheels at 4.15 m (off the ground at
@@ -223,7 +223,7 @@ work). Two antennas per body, the drill's 3.7 m behind the pin and 2.14 m high, 
   wheels (Renato: 3.1 to 3.65 and 4.5 to 4.6). Neither is a length on the drawing: the discs' middle
   is at 2.55 m, the wheels at 4.15 m. The 30 m bends of 27 December settle it: a trailer turning at
   3.3 m leaves 1.8 cm (SD, after the slip by roll), one at 4.15 m leaves 6.3 cm; a straight line and
-  a 100 m curve cannot tell the two apart.
+  a 100 m curve cannot tell the two apart. The sowing of 28 December, with bends to 10 m, gives 3.2 m.
 - **The two rolls differ.** Drill and tractor by 1.0 to 1.3° (SD over 5 m pieces): 4 to 5 cm at the
   drill's antenna height.
 - **Pairing by GNSS time works.** 99.4 to 99.9 % of the drill's fixes paired on 24, 26 and
@@ -298,12 +298,69 @@ From 27 December, the option-off passes.
 - What is left in the 30 m S-curve is in the bends and is the tractor's: it moves 13 to 14 cm (SD)
   about its line along such a pass, the drill 4 to 6 cm.
 
+### A day's sowing: bends to 10 m, mud, the WORK switch
+
+28 December: 2.2 ha sown in a fourth field (no boundary), every strip once, about 7 km/h, the fork's
+option on all day. 8.3 km with the discs down, the roll to 6° either way; AutoSteer on 56 % of the
+metres, the bends driven by hand. So the bends show how the drill follows the tractor, not what
+guidance does in a bend, and no pass has the option off. Read here from the raw rows with a trailer
+model written apart from Renato's; his tables agree except in the length.
+
+Drill off the trailed model, after the slip by roll and climb, by the length the model turns at
+(RMS, and the share of the way over 5 cm off):
+
+| Radius of the bend | Metres sown | 3.2 m | 4.15 m (the wheels) |
+|---|---|---|---|
+| Over 200 m | 2403 | 1.8 cm, 2 % | 3.4 cm, 7 % |
+| 60 to 200 m | 2668 | 2.0 cm, 2 % | 4.3 cm, 11 % |
+| 30 to 60 m | 915 | 2.6 cm, 5 % | 7.4 cm, 28 % |
+| 20 to 30 m | 358 | 3.3 cm, 9 % | 9.5 cm, 44 % |
+| 10 to 20 m | 542 | 3.5 cm, 12 % | 11.8 cm, 60 % |
+| Under 10 m | 278 | 3.7 cm, 17 % | 11.8 cm, 63 % |
+
+- **One length holds from the straights to under 10 m radius: 3.19 m.** The same for left and right
+  bends (3.17 and 3.14 m) and for each half of the day (3.19). In the first 5 m after a bend it
+  leaves 2.7 cm where the wheels' length leaves 7.1; from 15 m on the two are the same (1.5 cm).
+- **A stepped model is out by half its step.** Renato's fit gave 3.31 m and the first one here
+  3.07 m, on the same rows: both step every 0.25 m, one moving the axle along its old heading, the
+  other putting it behind the new pin. The hitch equation with mid-point steps gives 3.19 m at
+  0.25, 0.1 and 0.05 m, and the two others close on it as the step shrinks. The app's model steps
+  every control tick (2 cm at 7 km/h), so 1 cm there; a fit of logs at 10 Hz must take it out.
+  27 December's 3.3 m was such a fit, by the second rule: about 3.4 m.
+- **The slip by roll in a fourth field: 0.93 cm per degree, 3.5 cm left at level** (1481 m of
+  straights). With the slope along the pass in the fit: 0.83 cm per degree, and 0.27 cm further left
+  for each 1 % of climb. The climb is not settled: Renato finds the tractor's roll changing with
+  it too, as a roll sensor turned in its mount would do.
+- **This mud made no difference that can be seen.** On 288 m of straights in the four places the
+  driver marked, at 6.5 km/h, the model leaves 2.8 cm RMS, against 1.8 in the rest of the field and
+  2.3 in the rest of that part of it; what changes within 10 m is 1.35 cm against 1.20 and 1.50.
+  A small sample, of mud that could be sown at 6 to 7 km/h.
+- **A rock slab level with the ground did**: 4.3 cm RMS over 54 m of four slow crossings, 2.2 cm
+  on the 323 m either side, to no fixed side.
+- **The option on the straights** (1198 m by AutoSteer): the line moved 3.4 cm on average (−3.8 to
+  11.0), and what it left of the slip is 1.6 cm RMS, 1 % of the way over 5 cm.
+- **The tractor ran 3.6 cm to one side of the line it was given**, both ways (3.9 and 3.2 cm; SD
+  2.5). Not the option: the pieces with no shift read the same (3.3 cm), and it does not follow the
+  shift (−0.12 cm per cm, r −0.18). Renato's count for 23 to 27 December is 0.3 to 1.4 cm. Not
+  explained; the measured wheel angle averaged 0.32° on these straights. The field file has no
+  tracks, so the drill against its own pass could not be counted this day.
+- **The WORK switch dropped out 1062 times**, 930 of them for under 3 s. With those bridged it was
+  off for 719 of the 8285 m in work (8.7 %): 0.21 ha sown and not painted. It follows the drill's
+  roll: 0.4 % of the time with the left side down over 4°, 5 to 7 % near level, 17 % at 3 to 4°
+  right side down, 34 % over 6°. A switch, not the app; but the design leans on this input (the
+  hold, the change of turning length, the sections in the fork).
+- **The tractor's yaw rate is 0.85 to 0.87 of what its wheels say** down to under 10 m radius and
+  29° of wheel angle (0.82 on 27 December).
+- The drill was RTK fixed on 97.6 % of the rows in work, the tractor on all. The trailer model
+  here, at the app's 4.15 m, is within 0.14 cm (SD) of the app's own once 20 m into a stretch.
+
 ### Limits
 
-One tractor, one drill, three fields, no mud. Six option-off passes on 27 December, two for each
-line. A 22.5 m S-curve was started and not finished (the planner ended the pass in its first bend,
-#1237): nothing under 30 m radius yet. The 26 December option-on passes are not a test. The integral
-has not steered anything yet.
+One tractor, one drill, four fields. Mud in one of them, a little. Bends under 30 m radius only
+driven by hand: the drill behind the tractor is known there, guidance in such a bend is not. Six
+option-off passes on 27 December, two for each line. A 22.5 m S-curve was started and not finished
+(the planner ended the pass in its first bend, #1237). The 26 December option-on passes are not a
+test. The integral has not steered anything yet.
 
 ## The design proposed
 
@@ -327,8 +384,9 @@ curve ahead plus a slow integral for the drift.
    ahead.** Deere's kinematics on the curvature ahead of the implement, less the tractor's own error
    in the bend, which is measured and not taken as zero (the logs' tractor ran 14.5 cm outside at
    30 m radius, as much as the lengths ask for), with the integral closing what is left. No curvature
-   gain for the operator; two lengths to trim, the implement's turning point in work and lifted (3.2 to 3.6 m
-   and 4.5 to 4.7 m on the drill of the logs), changed over by the work input.
+   gain for the operator; two lengths to trim, the implement's turning point in work and lifted (3.2 m
+   and 4.5 to 4.7 m on the drill of the logs; in work it held from the straights to bends under 10 m),
+   changed over by the work input.
 5. **The response is set by the implement's length and the speed**, not by fixed metres: nothing asked
    of the implement faster than it can follow. In the replay 2 to 5 turning lengths gave the same
    result, and faster was worse.
@@ -397,7 +455,7 @@ curve ahead plus a slow integral for the drift.
    follows the roll, a turn's swing reads as slip for some 15 m, and the roll start with the integral
    replayed takes the share of the way over 5 cm off from 25 to 11 %, from 48 to 11 % and from 24 to
    17 % on three days. It was **the decision point** for steering code; what it does not cover: a
-   second rig, mud, curves under 30 m radius.
+   second rig, deep mud, guidance (not the driver) in curves under 30 m radius.
 2. A unit test: the trailed model here against Deere's steady-curve geometry.
 3. A simulator that slides, written apart from the controller's model and with tyre relaxation
    length, since a design good on a kinematic model went unstable against one (Karkee).
@@ -414,7 +472,9 @@ curve ahead plus a slow integral for the drift.
    1.3° (SD), 4 to 5 cm at the drill's antenna.
 4. Without a WORK input: refuse, or take the app's own section state? The logs make it needed for
    more than the hold: the turning length changes by 1.2 m with it, and putting the discs down moved
-   the drill about 6 cm (Renato's count).
+   the drill about 6 cm (Renato's count). And it has to be a good one: on the sowing day the fork's
+   switch dropped out 1062 times, for 8.7 % of the way in work and a third of the time on a 6° lean.
+   A WORK input that chatters is faulty input (rule 8): a sensor for it, not a bridge over the gaps?
 5. The forks' port and sentence (UDP 9990, PANDA/PAOGI, `W1`/`W0`), so their boards work here?
    Anything on the network can send to it, and with the work-switch option that switches sections.
 6. Do sections and coverage use the measured position? A switch of its own in the renatorgr fork.
@@ -448,6 +508,6 @@ curve ahead plus a slow integral for the drift.
 - The curve geometry: [US 7,509,199](https://patents.google.com/patent/US7509199)
 - Deere help: [Implement Guidance](https://displaysimulator.deere.com/onscreen_help/4640/current/en/autotrac_guidance/guidance_information_and_settings_implement_guidance.htm), [implement receiver profile](https://displaysimulator.deere.com/onscreen_help/4640/current/en/implement_profiles/implement_profile_implement_receiver.htm)
 - Code: [farmerbriantee/Twol](https://github.com/farmerbriantee/Twol) (65b56e6), [renatorgr/AgOpenWeb](https://github.com/renatorgr/AgOpenWeb) (f034ead) and [renatorgr/Boards](https://github.com/renatorgr/Boards) (d42ea0d), [customfordfan/Claudesteer](https://github.com/customfordfan/Claudesteer) (a14b064)
-- Field logs: Renato's (`renatorgr`) slope tests with a trailed drill, 23, 24, 26 and 27 December 2026, with his
-  tables and scripts; sent to the maintainers, not in the repo
+- Field logs: Renato's (`renatorgr`) slope tests with a trailed drill, 23, 24, 26 and 27 December 2026, and a
+  day's sowing with it, 28 December, with his tables and scripts; sent to the maintainers, not in the repo
 - AgOpenGPS forum: [Tool Steering](https://discourse.agopengps.com/t/tool-steering/8629), [Control point on implement](https://discourse.agopengps.com/t/control-point-on-implement/9670)
