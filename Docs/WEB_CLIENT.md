@@ -93,6 +93,11 @@ Two rules follow from loading several files in order:
    find later files not loaded yet. In one big file this couldn't happen; at the end of the last
    file it still can't.
 
+The operator's input is such a callback too: a press or a key between two files reached a listener
+whose state a later file declares (`editDragIdx is not defined`). So `js/core.js` stops every press
+and key on the window, in the capture phase, until `js/frame.js` sets `pageLoaded`
+(`InputWaitsForPageTests`). A script before `core.js` must not handle input.
+
 A new file goes in `js/` with a lower-case name, the licence header and its one-line purpose,
 and a `<script src="/js/<name>.js">` in `index.html` at its place in the order. CI fails if a
 file in `js/` or `css/` isn't loaded by `index.html`, or if `index.html` loads one that
