@@ -238,7 +238,10 @@ function drawCoverageSk(canvas) {
         let i = batch.off || 0; // resume a batch we ran out of budget on last frame
         for (; i + st - 1 < c.length && budget > 0; i += st) {
           const x = c[i], y = c[i + 1], len = st === 4 ? c[i + 2] : 1, v = c[i + st - 1] >>> 0; // (a<<24)|(r<<16)|(g<<8)|b
-          if (v !== lastRgb) { paint.setColor(CK.Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, ((v >>> 24) & 0xFF) / 255)); lastRgb = v; covEdgeRgb = v & 0xFFFFFF; }
+          if (v !== lastRgb) { paint.setColor(CK.Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, ((v >>> 24) & 0xFF) / 255)); lastRgb = v;
+            // The outline takes the colour of the cells along it (part painted), not the darker
+            // shade of ground painted twice inside it (#1067).
+            if ((v >>> 24) < 255) covEdgeRgb = v & 0xFFFFFF; }
           sk.drawRect(CK.XYWHRect(x, H - 1 - y, len, 1), paint); // flip: high northing at top
           covCells += len; budget--;
         }
