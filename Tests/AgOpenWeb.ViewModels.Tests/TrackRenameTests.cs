@@ -65,6 +65,7 @@ public class TrackRenameTests
         Assert.That(vm.SavedTracks[1].Name, Is.EqualTo("Headland pass"), "trimmed, as AgOpenGPS");
         Assert.That(vm.SavedTracks[1].Points, Has.Count.EqualTo(2), "the geometry is untouched");
         Assert.That(vm.SelectedTrack, Is.SameAs(vm.SavedTracks[1]), "still the active track");
+        Assert.That(_fields.FlushWrites(TimeSpan.FromSeconds(5)), Is.True); // the save is the field writer's (#1245)
         var saved = GeoJsonFieldService.LoadTracks(_dir);
         Assert.That(saved.Select(t => t.Name), Is.EqualTo(new[] { "AB 1", "Headland pass" }).AsCollection, "in the field's file");
         Assert.That(_fields.FlushWrites(TimeSpan.FromSeconds(5)), Is.True, "ActiveTrack.txt is written off the host loop (#1245)");

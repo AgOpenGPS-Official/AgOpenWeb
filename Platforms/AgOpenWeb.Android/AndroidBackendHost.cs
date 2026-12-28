@@ -91,6 +91,7 @@ internal sealed class AndroidBackendHost
         try { _viewModel?.SaveOpenFieldForExit(TimeSpan.FromSeconds(10)); } catch (Exception ex) { Console.WriteLine($"[android-backend] save field failed: {ex.Message}"); }
         try { _configService?.SaveAppSettings(); } catch (Exception ex) { Console.WriteLine($"[android-backend] save config failed: {ex.Message}"); }
         try { _persistentState?.Save(); } catch (Exception ex) { Console.WriteLine($"[android-backend] save state failed: {ex.Message}"); }
+        try { _provider?.GetService<ISettingsService>()?.FlushWrites(TimeSpan.FromSeconds(5)); } catch { /* the settings saved off the host loop (#1245) */ }
         if (_remoteServer is { } server)
         {
             try { await server.StopAsync().ConfigureAwait(false); } catch (Exception ex) { Console.WriteLine($"[android-backend] server stop failed: {ex.Message}"); }

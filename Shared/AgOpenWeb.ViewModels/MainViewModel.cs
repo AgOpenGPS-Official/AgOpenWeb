@@ -2054,7 +2054,7 @@ public partial class MainViewModel : ObservableObject
         if (string.IsNullOrEmpty(dir)) return;
         try
         {
-            Services.GeoJson.GeoJsonFieldService.SaveFlags(dir, Flags.ToList());
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveFlags(dir, Flags), ex => _logger.LogWarning(ex, "[Flags] Failed to save flags"));
         }
         catch (Exception ex)
         {
@@ -2271,7 +2271,7 @@ public partial class MainViewModel : ObservableObject
         SaveTracksToFile();
         // Also remove the recorded path in use, else it reloads on next open.
         if (_fieldService.ActiveField is { } f)
-            Services.GeoJson.GeoJsonFieldService.DeleteCurrentRecordedPath(f.DirectoryPath);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(f.DirectoryPath, null), ex => _logger.LogDebug($"[RecPath] Delete failed: {ex.Message}"));
         var dropped = DropTramSystemsFollowing(names);
         StatusMessage = dropped.Count == 0
             ? "All tracks deleted"
@@ -4136,7 +4136,7 @@ public partial class MainViewModel : ObservableObject
                 headlandLine.Tracks.Add(headlandPath);
             }
 
-            Services.GeoJson.GeoJsonFieldService.SaveHeadlandLine(activeField.DirectoryPath, headlandLine);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveHeadlandLine(activeField.DirectoryPath, headlandLine), ex => _logger.LogDebug($"[Headland] Failed to save headland: {ex.Message}"));
             _logger.LogDebug($"[Headland] Saved headland to {activeField.DirectoryPath} ({headlandPoints?.Count ?? 0} points)");
         }
         catch (System.Exception ex)
@@ -4164,7 +4164,7 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            Services.GeoJson.GeoJsonFieldService.SaveTracks(activeField.DirectoryPath, TracksForSave());
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveTracks(activeField.DirectoryPath, TracksForSave()), ex => _logger.LogDebug("[NUDGE] SaveTracksToFile: FAILED - {ErrorMessage}", ex.Message));
             _logger.LogDebug("[NUDGE] SaveTracksToFile: Saved {TrackCount} tracks", SavedTracks.Count);
         }
         catch (System.Exception ex)

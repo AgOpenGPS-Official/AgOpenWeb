@@ -82,6 +82,11 @@ public interface IFieldService
     /// See <see cref="Fields.FieldFileWriter"/>.</summary>
     void WriteInBackground(string? key, Action write);
 
+    /// <summary>A save of the field made now and written off the host loop (#1245): its content was taken when
+    /// <paramref name="write"/> was made. <paramref name="failed"/> is told, on the writer's thread, if it fails.
+    /// The field's reads, its whole save and its delete wait for the writes queued before them.</summary>
+    void WriteInBackground(GeoJson.GeoJsonFieldService.FieldWrite write, Action<Exception> failed);
+
     /// <summary>Wait until the field writes given so far are done (a field closing, the app
     /// stopping). False when <paramref name="timeout"/> ran out first.</summary>
     bool FlushWrites(TimeSpan timeout);

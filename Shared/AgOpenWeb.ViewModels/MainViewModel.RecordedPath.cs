@@ -105,7 +105,7 @@ public partial class MainViewModel
             // The selected saved path becomes the one in use.
             var points = Services.GeoJson.GeoJsonFieldService.LoadRecordedPath(activeField.DirectoryPath, fileName);
             if (points != null && points.Count >= 2)
-                Services.GeoJson.GeoJsonFieldService.SaveCurrentRecordedPath(activeField.DirectoryPath, points);
+                _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(activeField.DirectoryPath, points), ex => _logger.LogDebug($"[RecPath] Save failed: {ex.Message}"));
             if (points != null && points.Count >= 2)
             {
                 State.RecordedPath.RecordedPoints = points;
@@ -225,7 +225,7 @@ public partial class MainViewModel
                     ReportFailure($"Failed to load: {fileName}");
                     return;
                 }
-                Services.GeoJson.GeoJsonFieldService.SaveCurrentRecordedPath(activeField.DirectoryPath, points);
+                _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(activeField.DirectoryPath, points), ex => _logger.LogDebug($"[RecPath] Save failed: {ex.Message}"));
                 LoadRecPathForPlayback();
                 SetProperty(ref _selectedRecFile, fileName, nameof(SelectedRecFile)); // already loaded
                 RecordedPathInfo = $"Selected: {fileName} ({State.RecordedPath.RecordedPoints.Count} points)";
@@ -504,6 +504,7 @@ public partial class MainViewModel
         // file it would lose a Reverse and its place, and no longer be the route AutoSteer follows.
         if (!State.RecordedPath.IsDrivingRecordedPath)
         {
+            _fieldService.FlushWrites(TimeSpan.FromSeconds(10)); // the path in use as saved (#1245)
             var points = Services.GeoJson.GeoJsonFieldService.LoadCurrentRecordedPath(activeField.DirectoryPath);
             if (points != null && points.Count >= 2)
             {
