@@ -50,7 +50,10 @@ public sealed class FieldFileWriter
             if (_worker == null)
             {
                 _worker = new Thread(Run) { IsBackground = true, Name = "FieldFileWriter" };
-                _worker.Start();
+                // Not the caller's execution context: a web command starts it inside its SettingSource
+                // scope, whose callback reaches the wiring and the view model, and Start would keep that
+                // for the thread's life: past shut-down, the whole backend (working-day harness, 68 MB).
+                _worker.UnsafeStart();
             }
             Monitor.PulseAll(_lock);
         }
