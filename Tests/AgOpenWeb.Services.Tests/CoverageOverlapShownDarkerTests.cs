@@ -98,24 +98,26 @@ public class CoverageOverlapShownDarkerTests
         });
     }
 
-    // A pass of three sections side by side, and a bend: the sections' seams and the quads' are
-    // painted twice by the coverage margin on every cycle, and are not drawn darker.
+    // A pass of three sections side by side, straight and round a bend, in the GPS cycle's steps
+    // and the 100 Hz tick's: the sections' seams and the quads' are painted twice by the coverage
+    // margin on every cycle, and are not drawn darker.
     [Test]
-    public void One_pass_of_several_sections_is_not_darker_anywhere()
+    public void One_pass_of_several_sections_is_not_darker_anywhere(
+        [Values(0.3, 0.03)] double step, [Values(40.0, double.PositiveInfinity)] double radius)
     {
         var svc = Field();
         double[] edges = { -6, -2, 2, 6 };
         for (int z = 0; z < 3; z++) svc.StartMapping(z, Edge(0, edges[z]), Edge(0, edges[z + 1]));
-        for (double a = 0.3; a <= 80; a += 0.3)
+        for (double a = step; a <= 80; a += step)
             for (int z = 0; z < 3; z++)
                 svc.AddCoveragePoint(z, Edge(a, edges[z]), Edge(a, edges[z + 1]));
         for (int z = 0; z < 3; z++) svc.StopMapping(z);
 
-        // Along a 40 m radius bend: x across the pass, a along it.
-        static Vec2 Edge(double a, double x)
+        // Along a bend of the radius: x across the pass, a along it.
+        Vec2 Edge(double a, double x)
         {
-            const double r = 40;
-            double t = a / r, rr = r - x;
+            if (double.IsInfinity(radius)) return new Vec2(x, a - 50);
+            double r = radius, t = a / r, rr = r - x;
             return new Vec2(-r + rr * Math.Cos(t), rr * Math.Sin(t) - 50);
         }
 

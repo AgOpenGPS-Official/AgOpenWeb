@@ -552,9 +552,14 @@ public class CoverageMapService : ICoverageMapService
         // Ground painted twice is drawn darker, as AgOpenGPS's (#1067: there each pass is drawn
         // half transparent, so a second one over it shows darker). Painted again counts only
         // inside the section's own edges moved in by the margin: the margin paints a few
-        // centimetres of the neighbour's ground and the quad before, on every cycle.
-        var (s0, s1) = Widen(lastEdges.Left, lastEdges.Right, -margin);
-        var (s3, s2) = Widen(currLeft, currRight, -margin);
+        // centimetres of the neighbour's ground and the quad before, on every cycle. A centimetre
+        // more on each side and at the quad's back edge, so a cell centre on a seam (the quad
+        // before shares the back edge) is never in it: those cells are painted twice by the
+        // seams of every pass, at 100 Hz every few centimetres.
+        var (s0, s1) = Widen(lastEdges.Left, lastEdges.Right, -(margin + SeamGap));
+        var (s3, s2) = Widen(currLeft, currRight, -(margin + SeamGap));
+        s0 = TowardBy(s0, s3, SeamGap);
+        s1 = TowardBy(s1, s2, SeamGap);
         var again = new SecondPass(s0, s1, s2, s3);
 
         // Find bounding box
@@ -597,6 +602,19 @@ public class CoverageMapService : ICoverageMapService
     /// Check if a point is inside a quad (4-point polygon).
     /// Uses cross product sign test - point is inside if all cross products have same sign.
     /// </summary>
+    // How far inside the section's painted edges and back edge ground painted again counts (#1067).
+    private const double SeamGap = 0.01;
+
+    /// <summary><paramref name="from"/> moved toward <paramref name="to"/> by <paramref name="d"/>,
+    /// at most half way.</summary>
+    private static (double E, double N) TowardBy((double E, double N) from, (double E, double N) to, double d)
+    {
+        double dE = to.E - from.E, dN = to.N - from.N, len = Math.Sqrt(dE * dE + dN * dN);
+        if (len < 1e-9) return from;
+        double t = Math.Min(d / len, 0.5);
+        return (from.E + dE * t, from.N + dN * t);
+    }
+
     /// <summary>The edge pair moved apart by <paramref name="margin"/> along its own line (together,
     /// at most to the middle, when it is negative).</summary>
     private static ((double E, double N) left, (double E, double N) right) Widen(
