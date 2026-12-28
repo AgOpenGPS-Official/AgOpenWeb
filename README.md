@@ -25,8 +25,15 @@ in a browser.
 | OS | Download | Run |
 |---|---|---|
 | Windows x64 | `agopenweb-win-x64.zip` | run `AgOpenWeb.Desktop.exe` |
-| macOS (Apple silicon) | `agopenweb-macos-arm64.dmg` | drag to Applications, launch |
+| macOS (Apple silicon) | `agopenweb-macos-arm64.dmg` | drag to Applications, launch (the first time: see below) |
 | Linux x64 / arm64 | `agopenweb-launcher-linux-<arch>.tar.gz` | `./run.sh` |
+
+**macOS, the first launch:** the app is not yet signed by Apple (notarized), so macOS refuses it
+the first time ("cannot be verified"). Click **Done**, then open **System Settings → Privacy &
+Security**, scroll down to the message about AgOpenWeb and click **Open Anyway**, then confirm with
+your password. macOS asks once; after that the app opens as usual. Or, in Terminal:
+`xattr -dr com.apple.quarantine /Applications/AgOpenWeb.app`. The same is needed after each new
+download.
 
 **🛰️ Headless** (Linux + Windows) — no window; UI in a browser at `http://<host>:5174`, auto-starts
 on boot (for an in-cab mini-PC / SBC):
