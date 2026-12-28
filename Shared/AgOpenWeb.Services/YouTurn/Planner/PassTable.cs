@@ -512,7 +512,7 @@ public sealed class PassTable
             bool closed = _in.Track.IsClosed;
             var made = Math.Abs(off) < 0.01
                 ? CurveProcessing.ReferencePass(_curve, closed)
-                : CurveProcessing.CurvePass(_curve, off, closed, _in.Settings.Radius);
+                : CurveProcessing.CurvePass(_curve, off, closed);
             if (made.Points.Count < 2) return null;
             if (closed) return Ring(made.Points);
             var points = CurveProcessing.ExtendPass(made);

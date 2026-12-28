@@ -77,14 +77,13 @@ internal sealed class GuidanceStep
     // ReferenceEquals gate in MainViewModel.ApplyResults then fired on every
     // cycle, defeating the VBO-rebuild gate downstream and re-uploading
     // boundary/track buffers at GPS rate. PERF-05 #403 sub-finding #5.
-    // Cache key: (source track ref, its points list and count, distAway, turn radius). All must
+    // Cache key: (source track ref, its points list and count, distAway). All must
     // match to reuse: a track whose points were replaced (extend A/B, Ref Nudge) keeps its object.
     private Models.Track.Track? _cachedOffsetTrack;
     private Models.Track.Track? _cachedOffsetSourceTrack;
     private List<Vec3>? _cachedOffsetSourcePoints;
     private int _cachedOffsetSourceCount;
     private double _cachedOffsetDistAway;
-    private double _cachedOffsetTurnRadius;
     private readonly OffsetPassCache _offsetPasses = new();
 
     // ── Curve limit warning throttling ──────────────────────────────────
@@ -275,7 +274,7 @@ internal sealed class GuidanceStep
             else
             {
                 // A pass the offset removed altogether has no points: nothing is drawn (#694).
-                var pass = _offsetPasses.Get(track, distAway, _configStore.Guidance.UTurnRadius);
+                var pass = _offsetPasses.Get(track, distAway);
                 var offsetPoints = extendDisp ? CurveProcessing.ExtendPass(pass) : new List<Vec3>(pass.Points);
                 displayTrack = new Models.Track.Track
                 {
@@ -637,7 +636,7 @@ internal sealed class GuidanceStep
         }
         else
         {
-            var cached = _offsetPasses.Get(track, distAway, _configStore.Guidance.UTurnRadius);
+            var cached = _offsetPasses.Get(track, distAway);
             double percentRemoved = cached.PercentRemoved;
             var offsetPoints = extendCurve ? CurveProcessing.ExtendPass(cached) : new List<Vec3>(cached.Points);
 
@@ -773,20 +772,19 @@ internal sealed class GuidanceStep
     /// cross-track error to it (m, the engaged guidance's sign) for the light bar.
     /// </summary>
     // The track's points are part of the key: a reference nudge or a smoothing gives the same track a new list.
-    private (Models.Track.Track Track, List<Vec3> Points, int Pass, double Width, double Nudge, bool Extend, double Radius) _toolPassKey;
+    private (Models.Track.Track Track, List<Vec3> Points, int Pass, double Width, double Nudge, bool Extend) _toolPassKey;
     private IReadOnlyList<Vec3>? _toolPass;
 
     /// <summary>
     /// Where the tool runs on the pass shown: the pass's centre, without the tool shift the
     /// tractor's line has (PassGeometry). The map draws the tool's width along it, as AgOpenGPS's
     /// shadow on the current AB line shows where the tool will land; on a curve it follows the
-    /// pass, its corners rounded as the tractor will drive them. The same list until the pass
+    /// pass, into a field's corner as AgOpenGPS's (#1264). The same list until the pass
     /// changes.
     /// </summary>
     private IReadOnlyList<Vec3> ToolPass(Models.Track.Track track, int pass, double widthMinusOverlap, double nudge, bool extend)
     {
-        double radius = _configStore.Guidance.UTurnRadius;
-        var key = (track, track.Points, pass, widthMinusOverlap, nudge, extend, radius);
+        var key = (track, track.Points, pass, widthMinusOverlap, nudge, extend);
         if (_toolPass != null && _toolPassKey.Equals(key)) return _toolPass;
         double dist = Models.Track.PassGeometry.Offset(track, pass, widthMinusOverlap, nudge);
         IReadOnlyList<Vec3> line;
@@ -800,7 +798,7 @@ internal sealed class GuidanceStep
         }
         else
         {
-            var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist, radius);
+            var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist);
             line = extend ? CurveProcessing.ExtendPass(made) : made.Points;
         }
         _toolPassKey = key;
@@ -846,7 +844,7 @@ internal sealed class GuidanceStep
                     lines.Add(new List<Vec3> { new(a.Easting + de, a.Northing + dn, a.Heading), new(b.Easting + de, b.Northing + dn, b.Heading) });
                     continue;
                 }
-                var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist, _configStore.Guidance.UTurnRadius);
+                var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist);
                 if (made.Points.Count < 2) continue; // no pass there (#694)
                 lines.Add(extend ? CurveProcessing.ExtendPass(made) : made.Points);
             }
@@ -896,7 +894,6 @@ internal sealed class GuidanceStep
         // the guidelines and the line shown while guiding, whether AutoSteer is engaged or not (#492).
         bool extend = track.Points.Count > 2 && !track.IsClosed;
         bool onReference = Math.Abs(distAway) < 0.01;
-        double turnRadius = _configStore.Guidance.UTurnRadius;
 
         Models.Track.Track resultTrack;
         if (onReference && !extend)
@@ -908,7 +905,6 @@ internal sealed class GuidanceStep
                  && ReferenceEquals(_cachedOffsetSourcePoints, track.Points)
                  && _cachedOffsetSourceCount == track.Points.Count
                  && _cachedOffsetDistAway == distAway
-                 && _cachedOffsetTurnRadius == turnRadius
                  && _cachedOffsetTrack != null)
         {
             // Inputs unchanged — reuse last offset track so the downstream
@@ -920,7 +916,7 @@ internal sealed class GuidanceStep
             // The extended reference is the line itself: the caller leaves baseTrack out so it
             // isn't drawn twice at the same position.
             // A pass the offset removed altogether has no points: nothing is drawn (#694).
-            var pass = onReference ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, distAway, turnRadius);
+            var pass = onReference ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, distAway);
             var offsetPoints = extend ? CurveProcessing.ExtendPass(pass) : new List<Vec3>(pass.Points);
             resultTrack = new Models.Track.Track
             {
@@ -934,7 +930,6 @@ internal sealed class GuidanceStep
             _cachedOffsetSourcePoints = track.Points;
             _cachedOffsetSourceCount = track.Points.Count;
             _cachedOffsetDistAway = distAway;
-            _cachedOffsetTurnRadius = turnRadius;
             _cachedOffsetTrack = resultTrack;
         }
 

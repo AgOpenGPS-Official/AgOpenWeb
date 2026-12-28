@@ -30,7 +30,7 @@ namespace AgOpenWeb.Services.Tests.Pipeline;
 [NonParallelizable] // ConfigurationStore is a singleton.
 public class CurvePassCollapseTests
 {
-    private const double Width = 21, Radius = 8;
+    private const double Width = 21;
 
     private static readonly Lazy<(List<Vec2> Fence, TrackModel D1, TrackModel D2)> Field = new(() =>
     {
@@ -50,7 +50,7 @@ public class CurvePassCollapseTests
     // run on straight past the ends the offset kept).
     private static (List<Vec3> Pass, List<Vec3> Line, bool StartKept, bool EndKept) Steered(TrackModel t, int pass)
     {
-        var made = new OffsetPassCache().Get(t, Offset(t, pass), Radius);
+        var made = new OffsetPassCache().Get(t, Offset(t, pass));
         return (made.Points, CurveProcessing.ExtendPass(made), made.StartKept, made.EndKept);
     }
 
