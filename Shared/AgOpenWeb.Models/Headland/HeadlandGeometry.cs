@@ -104,27 +104,44 @@ public static class HeadlandGeometry
         return inside * 2 > offset.Count;
     }
 
+    // How far back from an end of an offset line its extension takes its direction: a tap on a
+    // vertex where the boundary zigzags (a recorded boundary's jitter) left a last edge pointing
+    // back across the field, and the extension cut the field there (#1263).
+    private const double ExtensionDirectionSpan = 10.0;
+
     public static List<Vec3> BuildOffsetLineWithExtensions(Models.Headland.HeadlandSegment seg)
     {
         var line = new List<Vec3>();
-        if (seg.StartExtension > 0 && seg.OffsetPoints.Count >= 2)
+        var pts = seg.OffsetPoints;
+        if (seg.StartExtension > 0 && pts.Count >= 2)
         {
-            var s0 = seg.OffsetPoints[0]; var s1 = seg.OffsetPoints[1];
+            var s0 = pts[0]; var s1 = DirectionPoint(pts, 0, +1);
             double sdx = s0.Easting - s1.Easting, sdy = s0.Northing - s1.Northing;
             double slen = System.Math.Sqrt(sdx * sdx + sdy * sdy);
             if (slen > 0.01)
                 line.Add(new Vec3(s0.Easting + sdx / slen * seg.StartExtension, s0.Northing + sdy / slen * seg.StartExtension, s0.Heading));
         }
-        line.AddRange(seg.OffsetPoints);
-        if (seg.EndExtension > 0 && seg.OffsetPoints.Count >= 2)
+        line.AddRange(pts);
+        if (seg.EndExtension > 0 && pts.Count >= 2)
         {
-            var e0 = seg.OffsetPoints[^2]; var e1 = seg.OffsetPoints[^1];
+            var e1 = pts[^1]; var e0 = DirectionPoint(pts, pts.Count - 1, -1);
             double edx = e1.Easting - e0.Easting, edy = e1.Northing - e0.Northing;
             double elen = System.Math.Sqrt(edx * edx + edy * edy);
             if (elen > 0.01)
                 line.Add(new Vec3(e1.Easting + edx / elen * seg.EndExtension, e1.Northing + edy / elen * seg.EndExtension, e1.Heading));
         }
         return line;
+    }
+
+    // The first point at least ExtensionDirectionSpan from pts[from] walking in step, else the last one.
+    private static Vec3 DirectionPoint(List<Vec3> pts, int from, int step)
+    {
+        var o = pts[from];
+        double span2 = ExtensionDirectionSpan * ExtensionDirectionSpan;
+        int k = from + step;
+        for (; k >= 0 && k < pts.Count; k += step)
+            if (GeometryMath.DistanceSquared(o, pts[k]) >= span2) return pts[k];
+        return pts[k - step];
     }
 
     /// <summary>Intersect two infinite lines. Returns false if parallel.</summary>
@@ -285,7 +302,7 @@ public static class HeadlandGeometry
         return bestIdx;
     }
 
-    /// <summary>Boundary points along the shorter arc between two vertex indices.</summary>
+    /// <summary>Boundary points along the shorter arc (by length) between two vertex indices.</summary>
     public static List<Vec3> ExtractBoundaryRing(
         System.Collections.Generic.IReadOnlyList<AgOpenWeb.Models.BoundaryPoint> pts, int idx1, int idx2)
     {
@@ -313,7 +330,19 @@ public static class HeadlandGeometry
             if (reverse.Count > count + 1) break;
         }
 
-        return forward.Count <= reverse.Count ? forward : reverse;
+        // Shorter by length, not by the number of points (#1263): a drawn or imported boundary has
+        // few points on its straight sides and many on a curve, so the curve "has more points"
+        // and the straight way round was taken. AgOpenGPS counts points on a fence it spaces
+        // evenly, where the two are the same.
+        return PathLength(forward) <= PathLength(reverse) ? forward : reverse;
+    }
+
+    private static double PathLength(List<Vec3> path)
+    {
+        double total = 0;
+        for (int k = 1; k < path.Count; k++)
+            total += System.Math.Sqrt(GeometryMath.DistanceSquared(path[k - 1], path[k]));
+        return total;
     }
 
     /// <summary>

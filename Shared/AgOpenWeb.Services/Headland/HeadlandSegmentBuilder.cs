@@ -170,9 +170,37 @@ public static class HeadlandSegmentBuilder
             result.Add(new Vec3(last.bx, last.by, pts[^1].Heading));
         }
 
+        // Drop the points nearer the edge than the offset, as AgOpenGPS cleans a curve's offset: where
+        // the edge zigzags in steps shorter than the offset (a recorded boundary's jitter) the
+        // corners' intersections land back toward the edge and the line doubled back on itself,
+        // a spur into the field (#1263). The two ends are kept, for the extensions.
+        if (result.Count > 2)
+        {
+            double keep2 = (offset * 0.99) * (offset * 0.99);
+            var clean = new List<Vec3>(result.Count) { result[0] };
+            for (int i = 1; i < result.Count - 1; i++)
+                if (DistanceSquaredToPolyline(result[i], pts) >= keep2) clean.Add(result[i]);
+            clean.Add(result[^1]);
+            result = clean;
+        }
+
         // Remove self-intersections (inverted fillets when offset > corner radius)
         // Safe for all types since edge-based offset produces accurate distances
         segment.OffsetPoints = result.Count > 3 ? HeadlandGeometry.RemoveSelfIntersections(result) : result;
+    }
+
+    private static double DistanceSquaredToPolyline(Vec3 p, IReadOnlyList<Vec3> line)
+    {
+        double best = double.MaxValue;
+        for (int k = 1; k < line.Count; k++)
+        {
+            double ax = line[k - 1].Easting, ay = line[k - 1].Northing, dx = line[k].Easting - ax, dy = line[k].Northing - ay;
+            double l2 = dx * dx + dy * dy;
+            double t = l2 > 0 ? System.Math.Clamp(((p.Easting - ax) * dx + (p.Northing - ay) * dy) / l2, 0, 1) : 0;
+            double ex = ax + t * dx - p.Easting, ey = ay + t * dy - p.Northing;
+            best = System.Math.Min(best, ex * ex + ey * ey);
+        }
+        return best;
     }
 
     /// <summary>The headland the segments' offset lines cut out of <paramref name="bnd"/>, and how many
@@ -570,21 +598,30 @@ public static class HeadlandSegmentBuilder
                 var polyB = new List<Vec3>(pathB);
                 polyB.AddRange(divLine);
 
-                // Pick the polygon that contains the field centroid (= working area)
-                double cx = 0, cy = 0;
-                var bndPts = bnd.Points;
-                foreach (var bp in bndPts) { cx += bp.Easting; cy += bp.Northing; }
-                cx /= bndPts.Count; cy /= bndPts.Count;
-
-                bool aContains = GeometryMath.IsPointInPolygon(polyA, cx, cy);
-                bool bContains = GeometryMath.IsPointInPolygon(polyB, cx, cy);
-
-                logger.LogDebug($"[Headland] PathA: {polyA.Count} pts, PathB: {polyB.Count} pts, centroid: ({cx:F1},{cy:F1}), aContains={aContains}, bContains={bContains}");
-
-                List<Vec3> chosen;
-                if (aContains && !bContains) chosen = polyA;
-                else if (bContains && !aContains) chosen = polyB;
-                else chosen = System.Math.Abs(HeadlandGeometry.CalculateSignedArea(polyA)) >= System.Math.Abs(HeadlandGeometry.CalculateSignedArea(polyB)) ? polyA : polyB;
+                // Keep the working area: the side without the segment's own strip, between its edge
+                // and its offset line (#1263). The vertex average picked it before, and on a field
+                // with a curved side (many points on the curve, few on the straight sides) that lies
+                // in the strip along the curve: the strip was kept and the field cut away. Where the
+                // strip test can't tell (a line drawn outside the field), a point well inside it.
+                List<Vec3>? chosen = null;
+                foreach (var s in segs)
+                {
+                    if (!TryStripPoint(s, out double se, out double sn)) continue;
+                    bool aStrip = GeometryMath.IsPointInPolygon(polyA, se, sn);
+                    bool bStrip = GeometryMath.IsPointInPolygon(polyB, se, sn);
+                    logger.LogDebug($"[Headland] PathA: {polyA.Count} pts, PathB: {polyB.Count} pts, strip of '{s.Name}' at ({se:F1},{sn:F1}): in A={aStrip}, in B={bStrip}");
+                    if (aStrip != bStrip) { chosen = aStrip ? polyB : polyA; break; }
+                }
+                if (chosen == null)
+                {
+                    var (cx, cy) = HeadlandGeometry.FieldInteriorPoint(bnd.Points);
+                    bool aContains = GeometryMath.IsPointInPolygon(polyA, cx, cy);
+                    bool bContains = GeometryMath.IsPointInPolygon(polyB, cx, cy);
+                    logger.LogDebug($"[Headland] PathA: {polyA.Count} pts, PathB: {polyB.Count} pts, field interior: ({cx:F1},{cy:F1}), aContains={aContains}, bContains={bContains}");
+                    if (aContains && !bContains) chosen = polyA;
+                    else if (bContains && !aContains) chosen = polyB;
+                    else chosen = System.Math.Abs(HeadlandGeometry.CalculateSignedArea(polyA)) >= System.Math.Abs(HeadlandGeometry.CalculateSignedArea(polyB)) ? polyA : polyB;
+                }
                 if (chosen.Count > 0)
                 {
                     // Remove consecutive duplicate points
@@ -603,5 +640,47 @@ public static class HeadlandSegmentBuilder
         }
 
         return (headland, cutsApplied);
+    }
+
+    /// <summary>A point in the strip a segment cuts off: halfway from the middle of its edge on the
+    /// boundary to the nearest point of its offset line. False when the two lie together.</summary>
+    private static bool TryStripPoint(HeadlandSegment seg, out double e, out double n)
+    {
+        e = n = 0;
+        var edge = seg.BoundaryPoints;
+        var off = seg.OffsetPoints;
+        if (edge.Count < 2 || off.Count < 2) return false;
+
+        double total = 0;
+        for (int k = 1; k < edge.Count; k++) total += System.Math.Sqrt(GeometryMath.DistanceSquared(edge[k - 1], edge[k]));
+        double half = total / 2, walked = 0;
+        double pe = edge[^1].Easting, pn = edge[^1].Northing;
+        for (int k = 1; k < edge.Count; k++)
+        {
+            double len = System.Math.Sqrt(GeometryMath.DistanceSquared(edge[k - 1], edge[k]));
+            if (walked + len >= half && len > 0)
+            {
+                double t = (half - walked) / len;
+                pe = edge[k - 1].Easting + t * (edge[k].Easting - edge[k - 1].Easting);
+                pn = edge[k - 1].Northing + t * (edge[k].Northing - edge[k - 1].Northing);
+                break;
+            }
+            walked += len;
+        }
+
+        double best = double.MaxValue, qe = 0, qn = 0;
+        for (int k = 1; k < off.Count; k++)
+        {
+            double ax = off[k - 1].Easting, ay = off[k - 1].Northing, dx = off[k].Easting - ax, dy = off[k].Northing - ay;
+            double l2 = dx * dx + dy * dy;
+            double t = l2 > 0 ? System.Math.Clamp(((pe - ax) * dx + (pn - ay) * dy) / l2, 0, 1) : 0;
+            double xe = ax + t * dx, xn = ay + t * dy;
+            double d = (xe - pe) * (xe - pe) + (xn - pn) * (xn - pn);
+            if (d < best) { best = d; qe = xe; qn = xn; }
+        }
+        if (best < 0.01) return false;
+        e = (pe + qe) / 2;
+        n = (pn + qn) / 2;
+        return true;
     }
 }
