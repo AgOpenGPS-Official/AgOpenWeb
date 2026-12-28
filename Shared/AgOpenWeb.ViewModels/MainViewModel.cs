@@ -1925,7 +1925,7 @@ public partial class MainViewModel : ObservableObject
         _tramSystemLineRanges.Clear();
         if (config.Systems.Count > 0)
         {
-            foreach (var sys in config.Systems)
+            foreach (var sys in config.Systems.OrderBy(s => s.ReferenceBoundaryIndex >= 0 ? 0 : 1)) // the headland tram first: the others end at it (#1262)
             {
                 if (!sys.IsEnabled) continue;
 
@@ -1960,13 +1960,13 @@ public partial class MainViewModel : ObservableObject
         }
         else if (!_hasTramSystemsEverUsed && track is { IsABLine: true })
         {
-            // An AB line: tram lines parallel to it, clipped to the fence, plus the
-            // boundary tram track, as AgOpenGPS's CABLine.BuildTram. A straight line's
+            // An AB line: tram lines parallel to it plus the boundary tram track, as AgOpenGPS's
+            // CABLine.BuildTram; the lines end at that track (#1262). A straight line's
             // offsets can't fold, so this doesn't bring back the curved-field "web".
-            _tramLineService.GenerateParallelTramLines(track, fieldWidth);
-            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence)
+            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence) // first: the lines end at it (#1262)
                 _tramLineService.GenerateBoundaryTramTracks(
                     fence.Select(p => new Models.Base.Vec3(p.Easting, p.Northing, p.Heading)).ToList());
+            _tramLineService.GenerateParallelTramLines(track, fieldWidth);
         }
         else if (!_hasTramSystemsEverUsed)
         {
