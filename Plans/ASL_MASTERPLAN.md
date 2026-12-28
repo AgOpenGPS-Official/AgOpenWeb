@@ -68,7 +68,7 @@ The connector uses only what AOW already exposes.
 ### 3.2 Live data and watching: an ordinary observer client
 
 - The connector opens an ordinary WebSocket client to AOW's existing endpoint on the same machine
-  and **never takes control**: it sends no control claim and no command. A client without control
+  and **never keeps control**: it sends no control claim and no command but `control.release`, at once, because the host gives control to the first client that connects. A client without control
   is an observer and **cannot change anything** (#397: every command except the few `ObserverIds`
   is dropped), so a bug or a compromised cloud service in this path cannot steer, switch sections or
   change a setting.
@@ -230,7 +230,7 @@ AOW and what prevents it:
 | Touch point | Worst case for AOW | What prevents it |
 |---|---|---|
 | **Cloud, network or connector fails** | None: AOW never calls the connector, never waits for it, sends nothing to the cloud | Design (§2, requirement 4). Errors appear only in the connector's card and log |
-| **The connector as an observer** (an ordinary client of the frame feed) | A stalled or slow observer, or many of them, costs CPU, memory or bandwidth on the host | The spike measures the cost of 1, 5 and 20 observers at 10 Hz (§10); a stalled-observer test; a hard limit on observers from outside; remote observers are dropped first under load; *remote watching allowed* is off by default (PR B). The connector never takes control: control is only given when a client asks (`ControlAuthority.Acquire`), and it never asks; a client without control cannot change anything (#397) |
+| **The connector as an observer** (an ordinary client of the frame feed) | A stalled or slow observer, or many of them, costs CPU, memory or bandwidth on the host | The spike measures the cost of 1, 5 and 20 observers at 10 Hz (§10); a stalled-observer test; a hard limit on observers from outside; remote observers are dropped first under load; *remote watching allowed* is off by default (PR B). The host gives control to the first client that connects, so the connector releases it at once (`control.release`, no failsafe) until there is an observer-only connection (§7); a client without control cannot change anything (#397) |
 | **Reading the feed is a use the add-on guide does not yet name** | `Docs/ADD_ON_CARDS.md` says an add-on never sends AOW commands and takes guidance data from the modules' protocol (PGN), not from the web client. The connector sends no command, but it does read the web client's feed as an observer | Stated openly here for the maintainers to accept or refuse, and written into the guide with the wire docs (PR A). If refused, live status and watching are not possible and the rest of the plan (files, orders) is unaffected |
 | **PR A: protocol version** | A bug breaks the connection of every client | Small change; a test that old and new clients and the host agree; the connector refuses a version it does not know |
 | **PR B: "N watching"** | A wrong count or a missing label | Display only; it changes nothing the guidance does |
