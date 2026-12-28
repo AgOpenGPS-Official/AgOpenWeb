@@ -1,8 +1,8 @@
 # Implement steering: a GPS on the implement, the tractor steered for it
 
 **Status:** research written up 2026-12-24, from the full papers and the code of three
-forks; the first proving step (real logs, steering nothing) run 2026-12-26 on three days of
-logs from the renatorgr fork, and the design changed in four places from it. Nothing agreed,
+forks; the first proving step (real logs, steering nothing) run 2026-12-26 and 27 on four days of
+logs from the renatorgr fork, and the design changed in five places from it. Nothing agreed,
 nothing built. An enhancement: no code before Release 1.
 **Scope:** passive steering (the tractor is steered so a trailed implement stays on the line), with
 the place active steering (the implement has its own actuator) would take later.
@@ -139,9 +139,9 @@ Read from the code (clones of 2026-12-24); nothing built or run.
 | In a turn | Reset | Eased back; no slip for 15 m after | Biases held, and for 30 m after |
 | Implement fix lost | Old one reused | Eases back to the pass after 10 m | AutoSteer off after 0.3 s |
 | Size | A branch of `CGuidance.cs` | About 1,500 lines with the receiver | About 12,200 lines, 7,350 of tests |
-| Evidence | None in the repo | Field figures in comments; three days of logs sent 2026-12-26 (below) | Simulator only |
+| Evidence | None in the repo | Field figures in comments; four days of logs (below) | Simulator only |
 
-### renatorgr: the field figures (code comments; the logs of 23 to 26 Dec are read below)
+### renatorgr: the field figures (code comments; the logs of 23 to 27 Dec are read below)
 
 - 3 Dec 2026, 72 min of straight passes: the drill 5.1 cm left on average, over 10 cm off 15.5 % of the
   time. Replayed with the shift: 0.5 cm, 3.8 %.
@@ -184,11 +184,13 @@ uses, does not match and is to be put right from Twol.
 
 ## What real logs say
 
-Step 1 of "Proving it", run 2026-12-26. The logs are Renato's (`renatorgr`), from his slope tests of
-23, 24 and 26 December 2026: one row per implement fix at 10 Hz, 57 passes on straight lines, a
-contour curve and S-curves (no tighter than 45 m radius), the tractor's roll to 9° either way, about
-7 km/h, each strip of 24 December driven with his option off and on. Not in the repo. The passes
-were cut again here from the raw rows and the field's tracks, not taken from his tables.
+Step 1 of "Proving it", run 2026-12-26 and 27. The logs are Renato's (`renatorgr`), from his slope
+tests of 23, 24, 26 and 27 December 2026: one row per implement fix at 10 Hz, 69 passes in three
+fields on straight lines, a contour curve and S-curves (to 45 m radius, on 27 December to 30 m), the
+tractor's roll to 9° either way, about 7 km/h. Each strip of 24 December was driven with his option
+off and on; 27 December has option-off and option-on passes on fresh ground, and the measured wheel
+angle. Not in the repo. The passes were cut again here from the raw rows and the field's tracks, not
+taken from his tables.
 
 **The rig.** Case IH Maxxum 135 (wheelbase 2.65 m, pin 1.70 m behind the axle) and a trailed 4.1 t
 no-till drill: two rows of discs 2.00 and 3.05 m behind the pin, wheels at 4.15 m (off the ground at
@@ -200,7 +202,8 @@ work). Two antennas per body, the drill's 3.7 m behind the pin and 2.14 m high, 
   trailed model) varies by 2 to 3 cm (SD); under 1 cm of that changes faster than 10 m. It is slow
   enough for an integral.
 - **Does it follow the roll? Yes, by a value that changes with the field.** 0.83 cm per degree on
-  24 December (r 0.75 over 5 m pieces), 1.39 on 26 December in another field (r 0.94), the same rig.
+  24 December (r 0.75 over 5 m pieces), 1.39 on 26 December in another field (r 0.94) and 1.19 on
+  27 December in a third (r 0.95, against a model turning at 3.3 m), the same rig.
   Along a pass it moves with the roll at about the same rate. On 26 December it was steeper past
   1° either way (1.7 to 1.85) than overall: rising with the slope, as iGuide's manual says.
 - **What does a turn do? The swing reads as slip.** In the first 15 m with the discs down the largest
@@ -211,18 +214,20 @@ work). Two antennas per body, the drill's 3.7 m behind the pin and 2.14 m high, 
 
 ### What was not expected
 
-- **5 cm to the left on level ground**, on all three days and both ways (fits: −4.3, −5.2, −5.3 cm
-  at zero roll). The drill's own heading is 1.1° off its track there, so it is the drill and not a
-  measure: its two disc rows are angled opposite ways. Bevly's unexplained 10 cm on the flat may be
+- **5 cm to the left on level ground**, on every day and both ways (fits: −4.3, −5.2, −5.3 cm
+  at zero roll; −3.7 on 27 December, with the drill's roll zero set another way: 0.4° is 1.5 cm).
+  The drill's own heading is 1.1° off its track there, so it is the drill and not a measure: its two disc rows are angled opposite ways. Bevly's unexplained 10 cm on the flat may be
   the same. A tool offset had hidden most of it.
 - **The turning point moves 1.2 m with the discs.** The trailed model run from the pin's path fits the
   drill's heading best at 3.2 to 3.6 m behind the pin with the discs down and 4.5 to 4.7 m on its
   wheels (Renato: 3.1 to 3.65 and 4.5 to 4.6). Neither is a length on the drawing: the discs' middle
-  is at 2.55 m, the wheels at 4.15 m.
+  is at 2.55 m, the wheels at 4.15 m. The 30 m bends of 27 December settle it: a trailer turning at
+  3.3 m leaves 1.8 cm (SD, after the slip by roll), one at 4.15 m leaves 6.3 cm; a straight line and
+  a 100 m curve cannot tell the two apart.
 - **The two rolls differ.** Drill and tractor by 1.0 to 1.3° (SD over 5 m pieces): 4 to 5 cm at the
   drill's antenna height.
-- **Pairing by GNSS time works.** 99.4 to 99.8 % of the drill's fixes paired on 24 and 26 December,
-  one gap a day in its stream.
+- **Pairing by GNSS time works.** 99.4 to 99.9 % of the drill's fixes paired on 24, 26 and
+  27 December, one gap a day in its stream.
 
 ### The integral replayed
 
@@ -232,32 +237,73 @@ that, the slip unchanged. A replay, not a drive. Checked on 24 December's pairs:
 passes with their logged shift taken back out came within 1.4 cm (SD 1.4) of the same strip driven
 off. Drill off its own line after the first 25 m, RMS and the share of the way over 5 cm off:
 
-| | 24 Dec, 19 passes | 26 Dec, 9 passes |
-|---|---|---|
-| As driven | 4.2 cm, 24.5 % | 7.9 cm, 48.3 % |
-| The roll alone, an earlier day's value | 3.2 cm, 12.0 % | 5.6 cm, 33.3 % |
-| Integral on the drill's error, 11 m response | 3.0 cm, 9.7 % | 4.4 cm, 12.2 % |
-| Roll start and integral, held 15 m | 3.0 cm, 9.6 % | 4.0 cm, 12.3 % |
-| Measured, the fork's option on | 3.7 cm, 13.5 % | not a test (a wrong roll zero that day) |
+| | 24 Dec, 19 passes | 26 Dec, 9 passes | 27 Dec, 6 passes |
+|---|---|---|---|
+| As driven | 4.2 cm, 24.5 % | 7.9 cm, 48.3 % | 4.8 cm, 23.8 % |
+| The roll alone, another day's values | 4.2 cm, 24.8 % | 5.1 cm, 27.4 % | 3.8 cm, 16.6 % |
+| Integral on the drill's error, 11 m response | 3.0 cm, 9.7 % | 4.4 cm, 12.2 % | 4.2 cm, 16.8 % |
+| Roll start and integral, held 15 m | 3.1 cm, 11.1 % | 4.0 cm, 11.4 % | 3.9 cm, 17.2 % |
+| Measured, the fork's option on | 3.7 cm, 13.5 % | not a test (a wrong roll zero that day) | 3.8 cm, 17.4 % (other passes) |
 
-- **The integral does the work.** The roll start adds 0.4 cm at most; the roll alone falls short when
-  its value comes from another field (0.83 stored, 1.39 needed).
+The passes as driven had a tool offset of 4 cm in them, which made up for most of the drill's 5 cm at
+level; the level part of a stored value is counted against it.
+
+- **Neither part does it alone; together they are the best, or within 0.1 cm of it, each day.** The
+  roll alone is as good as its stored numbers: nothing gained on 24 December with a level value 2 cm
+  out, 5.1 cm on 26 December where that day's own values would have given 4.1. The integral alone
+  made a good pass worse on 27 December's 100 m curve (3.0 to 4.0 cm), where there was little to
+  correct; with the roll start it was 2.5.
 - **The gain is not delicate.** A response over 7 to 16 m (2 to 5 of the drill's turning lengths)
   gives the same; over 4 m is worse.
 - **The tractor pays little.** 95 % of the way it is within 12 cm of its pass as driven, 13 to 14 cm
-  with the correction.
-- **Curved passes gain as much as straight ones** at these radii (26 December: 10.2 to 4.0 cm RMS).
+  with the correction (24 and 26 December).
+- **Curved passes gain as much as straight ones** down to 45 m radius (26 December: 10.2 to 4.0 cm
+  RMS). **In 30 m bends less**: 6.5 cm as driven, 5.2 to 5.5 with any of the corrections.
 - The measured figure depends on where a pass is taken to start: the fork's option on is 4.5 cm RMS
-  counted from 15 m after the turn, 3.7 from 25 m, 3.2 from 40 m. Renato's own count (from the line's
-  start, two passes with an obstacle left out) is 4.4 cm off, 2.9 on.
+  on 24 December counted from 15 m after the turn, 3.7 from 25 m, 3.2 from 40 m. Renato's own count
+  (from the line's start, two passes with an obstacle left out) is 4.4 cm off, 2.9 on.
+
+### The option measured on fresh ground
+
+27 December: twelve passes on ground not driven before, the drill's roll zero right all day, two
+passes with the fork's option off and two with it on for each line. Drill off its own line from 45 m
+after the turn, RMS (Renato's count is the same within 0.2 cm):
+
+| | Option off | Option on |
+|---|---|---|
+| Straight across the slope | 3.8 cm | 2.3 cm |
+| Curve of 100 m radius | 2.6 cm | 2.2 cm |
+| S-curve of 30 m radius | 6.9 cm | 5.1 cm |
+| All, and the share over 5 cm off | 5.1 cm, 25.7 % | 3.6 cm, 15.1 % |
+
+- **The option does not change the slip.** On the option-on passes what the roll leaves of the slip
+  does not follow how far the line was moved (−0.04 cm per cm, r −0.09). The −0.28 of 24 December
+  was the first drive's slots under the second: the loop's gain is 1.
+
+### Tighter curves and the wheel angle
+
+From 27 December, the option-off passes.
+
+- **In a bend the tractor is not on its line.** At 30 m radius it ran 14.5 cm to the outside, both
+  ways round, and the drill 2.7 cm to the outside. The lengths alone put the drill 12.4 cm inside
+  the axle's path there: on this rig the tractor's own error is as large as the geometry and takes
+  it out. The lengths' curve term added on top made the replay worse (9.5 cm RMS in the 30 m bends
+  against 5.4 without it).
+- **The tractor turns less than its wheels say.** Its yaw rate is 0.82 of speed × tan(wheel angle) /
+  wheelbase (r 0.98), and a curve takes 14 % more wheel angle than the bicycle model gives.
+- **The wheels do what is asked**, 0.3 s later: within 0.13° (SD) of the asked angle once that delay
+  is taken out, 0.1° apart on average.
+- **No crab on these slopes.** Neither the wheel angle nor the heading against the axle's course
+  changes with the roll (0.00 and 0.01° per degree, the roll to 8°).
+- What is left in the 30 m S-curve is in the bends and is the tractor's: it moves 13 to 14 cm (SD)
+  about its line along such a pass, the drill 4 to 6 cm.
 
 ### Limits
 
-One tractor, one drill, two fields, no mud. No wheel angle in the logs. The slip was 1.4 cm more to
-the left with the option on than off, in step with how far the tractor was moved (−0.28 cm per cm,
-r −0.70): the second drive of a strip ran over the first one's slots, which may be all of it; if it
-is the drill, the loop's gain is 0.7 and not 1. The 26 December option-on passes are to be driven
-again. The integral has not steered anything yet.
+One tractor, one drill, three fields, no mud. Six option-off passes on 27 December, two for each
+line. A 22.5 m S-curve was started and not finished (the planner ended the pass in its first bend,
+#1237): nothing under 30 m radius yet. The 26 December option-on passes are not a test. The integral
+has not steered anything yet.
 
 ## The design proposed
 
@@ -274,11 +320,14 @@ curve ahead plus a slow integral for the drift.
    numbers of the implement: its offset on level ground (centimetres; the drill of the logs runs 5 cm
    to one side) and centimetres per degree of the tractor's roll. Both measured from the implement's
    error, shown to the operator and theirs to trim (as iGuide); the roll value not learned under 2°
-   of roll or on a curve. They are a start only: the roll value changed from 0.83 to 1.39 between two
-   fields, and the integral did the work in the replay. No slip estimator in the first design.
-4. **Curves come from the lengths, looked at ahead.** Deere's kinematics on the curvature
-   ahead of the implement, with the integral closing what geometry gets wrong. No curvature gain for
-   the operator; two lengths to trim, the implement's turning point in work and lifted (3.2 to 3.6 m
+   of roll or on a curve. They are a start only: the roll value was 0.83, 1.39 and 1.19 in three
+   fields. In the replay neither the start nor the integral did it alone, and the two together were
+   the best or within 0.1 cm of it each day. No slip estimator in the first design.
+4. **Curves come from the lengths and from where the tractor itself runs in a bend, looked at
+   ahead.** Deere's kinematics on the curvature ahead of the implement, less the tractor's own error
+   in the bend, which is measured and not taken as zero (the logs' tractor ran 14.5 cm outside at
+   30 m radius, as much as the lengths ask for), with the integral closing what is left. No curvature
+   gain for the operator; two lengths to trim, the implement's turning point in work and lifted (3.2 to 3.6 m
    and 4.5 to 4.7 m on the drill of the logs), changed over by the work input.
 5. **The response is set by the implement's length and the speed**, not by fixed metres: nothing asked
    of the implement faster than it can follow. In the replay 2 to 5 turning lengths gave the same
@@ -306,18 +355,19 @@ curve ahead plus a slow integral for the drift.
 4. **The drift integral.** On the implement's error, its rate tied to length over speed. Werner's
    rules against wind-up: held when the steering is at its limit or the error large, its rate limited,
    its total bounded. Held when lifted, reversing, in a turn, under 2 km/h, or with no fresh RTK pair.
-5. **Limits.** The total offset bounded; the tractor's heading not asked to be zero on a slope (it
-   crabs 2 to 3°). The operator sees both numbers: the implement's error and how far the tractor is
-   off the line.
+5. **Limits.** The total offset bounded; the tractor's heading not asked to be zero on a slope (Werner's
+   crabbed 2 to 3° on 20°; the logs' tractor did not, to 8°). The operator sees both numbers: the
+   implement's error and how far the tractor is off the line.
 
 ### What to expect
 
 - Straight passes on a slope: the implement within a few centimetres once settled (Werner 3 cm SD;
-  the replay on the logs 3 to 4.4 cm RMS, about a tenth of the way over 5 cm off where it was a
-  quarter to a half), the tractor up to some 25 cm uphill.
+  the replay on the logs 3 to 4.4 cm RMS; measured with the fork's option on fresh ground, 2.3 cm
+  where it was 3.8), the tractor up to some 25 cm uphill.
 - Steady curves: the same, the tractor outside.
 - Into and out of curves: little better than a trailing implement unless the planned offset is good;
-  this is where the work is, and where every source is weakest.
+  this is where the work is, and where every source is weakest. The logs' 30 m S-curve: 5.1 cm RMS
+  with the fork's option against 6.9 without, most of what is left the tractor's own path.
 - After a turn: nothing for the first metres, by rule 7. The logs' first 25 m are 15 to 19 cm RMS
   with or without a correction: that is the turn's hand-over, not this design's to mend.
 
@@ -343,10 +393,11 @@ curve ahead plus a slow integral for the drift.
 
 ## Proving it
 
-1. **Real logs first. Done 2026-12-26** ("What real logs say"): the error is steady on a slope, it
-   follows the roll, a turn's swing reads as slip for some 15 m, and the integral replayed takes the
-   share of the way over 5 cm off from 25 to 10 % and from 48 to 12 %. It was **the decision
-   point** for steering code; what it does not cover: a second rig, mud, curves under 45 m radius.
+1. **Real logs first. Done 2026-12-27** ("What real logs say"): the error is steady on a slope, it
+   follows the roll, a turn's swing reads as slip for some 15 m, and the roll start with the integral
+   replayed takes the share of the way over 5 cm off from 25 to 11 %, from 48 to 11 % and from 24 to
+   17 % on three days. It was **the decision point** for steering code; what it does not cover: a
+   second rig, mud, curves under 30 m radius.
 2. A unit test: the trailed model here against Deere's steady-curve geometry.
 3. A simulator that slides, written apart from the controller's model and with tyre relaxation
    length, since a design good on a kinematic model went unstable against one (Karkee).
@@ -369,6 +420,8 @@ curve ahead plus a slow integral for the drift.
 6. Do sections and coverage use the measured position? A switch of its own in the renatorgr fork.
 7. A ceiling on the working speed: the kinematic model holds to about 4.5 m/s (16 km/h).
 8. One antenna on the implement, or two? Twol needs two; Werner and Karkee used two for the heading.
+9. The tractor's own error in a bend (14.5 cm outside at 30 m radius on the logs' rig, the tractor
+   turning 0.82 of what its wheels say): the guidance's to put right first, or part of this correction?
 
 ## Not read
 
@@ -395,6 +448,6 @@ curve ahead plus a slow integral for the drift.
 - The curve geometry: [US 7,509,199](https://patents.google.com/patent/US7509199)
 - Deere help: [Implement Guidance](https://displaysimulator.deere.com/onscreen_help/4640/current/en/autotrac_guidance/guidance_information_and_settings_implement_guidance.htm), [implement receiver profile](https://displaysimulator.deere.com/onscreen_help/4640/current/en/implement_profiles/implement_profile_implement_receiver.htm)
 - Code: [farmerbriantee/Twol](https://github.com/farmerbriantee/Twol) (65b56e6), [renatorgr/AgOpenWeb](https://github.com/renatorgr/AgOpenWeb) (f034ead) and [renatorgr/Boards](https://github.com/renatorgr/Boards) (d42ea0d), [customfordfan/Claudesteer](https://github.com/customfordfan/Claudesteer) (a14b064)
-- Field logs: Renato's (`renatorgr`) slope tests with a trailed drill, 23, 24 and 26 December 2026, with his
+- Field logs: Renato's (`renatorgr`) slope tests with a trailed drill, 23, 24, 26 and 27 December 2026, with his
   tables and scripts; sent to the maintainers, not in the repo
 - AgOpenGPS forum: [Tool Steering](https://discourse.agopengps.com/t/tool-steering/8629), [Control point on implement](https://discourse.agopengps.com/t/control-point-on-implement/9670)
