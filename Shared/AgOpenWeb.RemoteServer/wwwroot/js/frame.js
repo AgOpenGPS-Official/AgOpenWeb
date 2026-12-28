@@ -144,6 +144,7 @@ function skFrame(ts) {
   requestAnimationFrame(skFrame);
 }
 // Start the connection and CanvasKit only now, with every script loaded: their callbacks reach into all of them.
+pageLoaded = true; // and the operator's input (core.js)
 transport.start();
 if (typeof CanvasKitInit === 'function') {
   CanvasKitInit({ locateFile: f => '/vendor/' + f }).then(ck => {

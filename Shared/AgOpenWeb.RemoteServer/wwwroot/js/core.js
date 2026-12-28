@@ -7,6 +7,22 @@
 // The client takes plain Scene + Tick objects from the transport interface and knows
 // nothing of the wire format (see transport.js).
 
+// Input waits for the page. A handler registered while the scripts load reaches into files that may not
+// have loaded yet (map-input.js's gestures use tracks.js's edit state): a press or a key in that window
+// threw (`editDragIdx is not defined`, the web client harness under load). Until frame.js, the last script,
+// says the page is loaded, these listeners, first of all on the window and in the capture phase, stop
+// every press and key before any other handler sees it.
+let pageLoaded = false;
+const INPUT_EVENTS = ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'click',
+  'dblclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown', 'keyup'];
+for (const type of INPUT_EVENTS) {
+  addEventListener(type, e => {
+    if (pageLoaded) return;
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();
+  }, { capture: true, passive: false });
+}
+
 const ckcv = document.getElementById('ck'); // CanvasKit (Skia) — the sole renderer
 
 // Logical (CSS-pixel) canvas size. The backing store is scaled by the device
