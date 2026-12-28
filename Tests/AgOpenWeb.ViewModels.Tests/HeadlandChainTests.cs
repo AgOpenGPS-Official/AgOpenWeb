@@ -840,7 +840,9 @@ public class HeadlandChainTests
     public void VeryCloseParallelChainLines_DontMergeIncorrectly()
     {
         // Two nearly parallel offset lines very close together
-        // They should NOT merge (parallel lines don't intersect)
+        // They should NOT merge (parallel lines don't intersect). Both face into the field from
+        // its bottom edge: lines facing each other across the middle cut each other's working
+        // area away, as each segment's strip is headland (#1263).
         var vm = CreateVmWithBoundary(200, 200);
 
         var segA = new HeadlandSegment
@@ -848,7 +850,7 @@ public class HeadlandChainTests
             Name = "Near-Parallel A",
             Type = HeadlandSegmentType.Line,
             Offset = 15,
-            BoundaryPoints = new() { new Vec3(10, 98, Math.PI / 2), new Vec3(190, 98, Math.PI / 2) },
+            BoundaryPoints = new() { new Vec3(10, 0, Math.PI / 2), new Vec3(190, 0, Math.PI / 2) },
             StartExtension = 50,
             EndExtension = 50
         };
@@ -857,7 +859,7 @@ public class HeadlandChainTests
             Name = "Near-Parallel B",
             Type = HeadlandSegmentType.Line,
             Offset = 15,
-            BoundaryPoints = new() { new Vec3(10, 102, Math.PI / 2), new Vec3(190, 102, Math.PI / 2) },
+            BoundaryPoints = new() { new Vec3(10, 4, Math.PI / 2), new Vec3(190, 4, Math.PI / 2) },
             StartExtension = 50,
             EndExtension = 50
         };

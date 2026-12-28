@@ -177,6 +177,35 @@ public class HeadlandGeometryTests
         Assert.That(back.Select(p => (p.Easting, p.Northing)), Is.EqualTo(new[] { (10.0, 0.0), (0.0, 0.0), (0.0, 10.0) }), "the other way round");
     }
 
+    // #1263: a field's straight sides have few points and a curved side many. The shorter way round
+    // is the shorter by length, not the one with fewer points.
+    [Test]
+    public void The_shorter_arc_is_the_shorter_by_length_not_by_its_number_of_points()
+    {
+        var pts = new List<(double, double)> { (0, 0), (200, 0), (200, 60) };
+        for (int k = 1; k < 40; k++)
+        {
+            double a = k * Math.PI / 2 / 40;
+            pts.Add((200 - 200 * Math.Sin(a), 60 * Math.Cos(a)));
+        }
+        var arc = HeadlandGeometry.ExtractBoundaryRing(Boundary(pts.ToArray()), 2, 0);
+        Assert.That(arc, Has.Count.EqualTo(41), "the 233 m curve, not the 260 m of the two straight sides");
+    }
+
+    // #1263: an offset line that ends on a short edge pointing back (a recorded boundary's jitter)
+    // is extended the way the line runs, not the way that edge points.
+    [Test]
+    public void An_extension_runs_the_way_the_line_runs_not_its_last_short_edge()
+    {
+        var seg = new HeadlandSegment
+        {
+            OffsetPoints = Ring((0, 0), (50, 0), (100, 0), (99.5, 0.3)),
+            StartExtension = 0, EndExtension = 100,
+        };
+        var line = HeadlandGeometry.BuildOffsetLineWithExtensions(seg);
+        Assert.That(line[^1].Easting, Is.GreaterThan(190), "on past the end, not back across the field");
+    }
+
     [Test]
     public void The_nearest_vertex_and_the_bounding_diagonal()
     {
