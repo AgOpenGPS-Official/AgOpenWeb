@@ -39,11 +39,21 @@ public sealed class FlowOp : IAsyncDisposable
 
     private FlowOp(Run run, Scenario s, Screen screen) { Run = run; S = s; Screen = screen; }
 
+    /// <summary>
+    /// A new cab tablet takes the seat: at once when it is free, after the grace when the scenario before
+    /// left work on (#1229). The harness closes a scenario's pages without a word, which the host takes
+    /// as a link lost by accident: the seat is kept for that screen until its work ends
+    /// (<see cref="AgOpenWeb.RemoteWiring.ControlLossGrace.GraceMs"/>), and a new tablet waiting less saw
+    /// the seat as never coming.
+    /// </summary>
+    public static Task<bool> WaitForControlAsync(Screen screen) =>
+        screen.WaitForAsync("iHoldControl", (int)AgOpenWeb.RemoteWiring.ControlLossGrace.GraceMs + 5000);
+
     /// <summary>The cab tablet, connected and holding control, with the page's messages recorded.</summary>
     public static async Task<FlowOp?> OpenAsync(Run run, Scenario s, Device? device = null)
     {
         var screen = await run.OpenAsync(device ?? Device.Tablet10, "cab tablet");
-        if (!await screen.WaitReadyAsync() || !await screen.WaitForAsync("iHoldControl", 5000))
+        if (!await screen.WaitReadyAsync() || !await WaitForControlAsync(screen))
         {
             s.Harness("the cab tablet did not connect and take control");
             await screen.DisposeAsync();
