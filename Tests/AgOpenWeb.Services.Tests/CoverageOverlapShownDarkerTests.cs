@@ -1,0 +1,170 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
+// SPDX-License-Identifier: Apache-2.0
+
+using AgOpenWeb.Models.Base;
+using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Coverage;
+using AgOpenWeb.Services.Coverage;
+
+namespace AgOpenWeb.Services.Tests;
+
+/// <summary>
+/// Ground painted twice is drawn darker, as AgOpenGPS's (#1067): AgOpenGPS draws each pass half
+/// transparent, so where one lies over another (a tight turn, a section left on, passes too
+/// close) the operator sees the product went on twice. AgOpenWeb kept one colour for ground
+/// painted once or more.
+/// </summary>
+[TestFixture, NonParallelizable]
+public class CoverageOverlapShownDarkerTests
+{
+    private string _jobDir = null!;
+    private ConfigurationStore _store = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _store = new ConfigurationStore();
+        ConfigurationStore.SetInstance(_store);
+        _jobDir = Path.Combine(Path.GetTempPath(), $"agopenweb_covagain_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_jobDir);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        try { Directory.Delete(_jobDir, true); } catch (IOException) { }
+    }
+
+    private CoverageMapService Field()
+    {
+        var svc = new CoverageMapService(_store);
+        svc.SetFieldBounds(-100, 100, -100, 100);
+        return svc;
+    }
+
+    // One section from (e0, n0) to (e0, n1), its edges at e0 - half and e0 + half, in 0.3 m steps.
+    private static void Pass(CoverageMapService svc, int zone, double left, double right, double n0, double n1)
+    {
+        double dir = Math.Sign(n1 - n0);
+        // Driving south the left edge is the east one.
+        (double l, double r) = dir > 0 ? (left, right) : (right, left);
+        svc.StartMapping(zone, new Vec2(l, n0), new Vec2(r, n0));
+        for (double n = n0 + dir * 0.3; dir * (n1 - n) >= 0; n += dir * 0.3)
+            svc.AddCoveragePoint(zone, new Vec2(l, n), new Vec2(r, n));
+        svc.StopMapping(zone);
+    }
+
+    private static Dictionary<(int, int), CoverageColor> Shown(CoverageMapService svc) =>
+        svc.GetPaintedDisplayCells().ToDictionary(c => (c.X, c.Y), c => c.Color);
+
+    private static (int X, int Y) CellAt(CoverageMapService svc, double e, double n)
+    {
+        var dim = svc.DisplayDimensions!.Value;
+        var b = svc.DisplayBoundsWorld!.Value;
+        return ((int)Math.Floor((e - b.MinE) / dim.CellSize), (int)Math.Floor((n - b.MinN) / dim.CellSize));
+    }
+
+    private static int Brightness(CoverageColor c) => c.R + c.G + c.B;
+
+    // Two 10 m passes, the second back 6 m over: the 4 m between them darker, the rest not.
+    [Test]
+    public void Ground_painted_twice_is_darker()
+    {
+        var svc = Field();
+        Pass(svc, 0, 0, 10, 0, 50);
+        Pass(svc, 0, 6, 16, 50, 0);
+
+        var shown = Shown(svc);
+        var once = shown[CellAt(svc, 3, 25)];
+        var twice = shown[CellAt(svc, 8, 25)];
+        TestContext.Out.WriteLine($"once {once.R},{once.G},{once.B}  twice {twice.R},{twice.G},{twice.B}");
+        Assert.That(Brightness(twice), Is.LessThan(Brightness(once) * 0.7), "painted twice is darker");
+        Assert.That(shown[CellAt(svc, 13, 25)], Is.EqualTo(once), "the second pass's own ground is not");
+
+        // Every cell well inside the 4 m is darker; none well outside it is.
+        int wrongInside = 0, wrongOutside = 0;
+        for (double n = 2; n <= 48; n += 0.5)
+            for (double e = 0.5; e <= 15.5; e += 0.25)
+            {
+                var c = shown[CellAt(svc, e, n)];
+                if (e > 6.5 && e < 9.5 && !c.Equals(twice)) wrongInside++;
+                if ((e < 5.5 || e > 10.5) && !c.Equals(once)) wrongOutside++;
+            }
+        Assert.Multiple(() =>
+        {
+            Assert.That(wrongInside, Is.Zero, "ground painted twice not darker");
+            Assert.That(wrongOutside, Is.Zero, "ground painted once drawn darker");
+        });
+    }
+
+    // A pass of three sections side by side, straight and round a bend, in the GPS cycle's steps
+    // and the 100 Hz tick's: the sections' seams and the quads' are painted twice by the coverage
+    // margin on every cycle, and are not drawn darker.
+    [Test]
+    public void One_pass_of_several_sections_is_not_darker_anywhere(
+        [Values(0.3, 0.03)] double step, [Values(40.0, double.PositiveInfinity)] double radius)
+    {
+        var svc = Field();
+        double[] edges = { -6, -2, 2, 6 };
+        for (int z = 0; z < 3; z++) svc.StartMapping(z, Edge(0, edges[z]), Edge(0, edges[z + 1]));
+        for (double a = step; a <= 80; a += step)
+            for (int z = 0; z < 3; z++)
+                svc.AddCoveragePoint(z, Edge(a, edges[z]), Edge(a, edges[z + 1]));
+        for (int z = 0; z < 3; z++) svc.StopMapping(z);
+
+        // Along a bend of the radius: x across the pass, a along it.
+        Vec2 Edge(double a, double x)
+        {
+            if (double.IsInfinity(radius)) return new Vec2(x, a - 50);
+            double r = radius, t = a / r, rr = r - x;
+            return new Vec2(-r + rr * Math.Cos(t), rr * Math.Sin(t) - 50);
+        }
+
+        var shown = Shown(svc).Values.Select(Brightness).ToList();
+        int once = shown.Max();
+        int darker = shown.Count(b => b < once * 0.7);
+        TestContext.Out.WriteLine($"{shown.Count} cells painted, {darker} darker");
+        Assert.That(darker, Is.Zero);
+    }
+
+    // The page is sent a cell again when it turns darker: the live stream ends where the snapshot is.
+    [Test]
+    public void The_live_stream_sends_ground_painted_twice()
+    {
+        var svc = Field();
+        double cell = svc.DisplayDimensions!.Value.CellSize;
+        var live = new Dictionary<(int, int), CoverageColor>();
+        void Drain()
+        {
+            foreach (var (x, y, c) in svc.GetNewCoverageBitmapCellsServer(cell)) live[(x, y)] = c;
+        }
+
+        Pass(svc, 0, 0, 10, 0, 50);
+        Drain();
+        Pass(svc, 0, 6, 16, 50, 0);
+        Drain();
+
+        var shown = Shown(svc);
+        var wrong = shown.Where(c => !live.TryGetValue(c.Key, out var v) || !v.Equals(c.Value)).ToList();
+        Assert.That(wrong, Is.Empty, $"{wrong.Count} of {shown.Count} cells differ between the live stream and the snapshot");
+        Assert.That(live[CellAt(svc, 8, 25)], Is.EqualTo(shown[CellAt(svc, 8, 25)]));
+    }
+
+    // The job opened again shows the same: the display tiles keep the darker shade.
+    [Test]
+    public void A_job_opened_again_shows_ground_painted_twice()
+    {
+        var svc = Field();
+        Pass(svc, 0, 0, 10, 0, 50);
+        Pass(svc, 0, 6, 16, 50, 0);
+        var before = Shown(svc);
+        svc.SaveToFile(_jobDir);
+
+        var reopened = Field();
+        reopened.LoadFromFile(_jobDir);
+        var after = Shown(reopened);
+        Assert.That(after[CellAt(reopened, 8, 25)], Is.EqualTo(before[CellAt(svc, 8, 25)]));
+        Assert.That(Brightness(after[CellAt(reopened, 8, 25)]), Is.LessThan(Brightness(after[CellAt(reopened, 3, 25)]) * 0.7));
+    }
+}

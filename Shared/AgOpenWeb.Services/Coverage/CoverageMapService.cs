@@ -549,6 +549,18 @@ public class CoverageMapService : ICoverageMapService
         double margin = _configStore.Tool.CoverageMarginMeters;
         var (p0, p1) = Widen(lastEdges.Left, lastEdges.Right, margin);   // prevLeft, prevRight
         var (p3, p2) = Widen(currLeft, currRight, margin);               // currLeft, currRight
+        // Ground painted twice is drawn darker, as AgOpenGPS's (#1067: there each pass is drawn
+        // half transparent, so a second one over it shows darker). Painted again counts only
+        // inside the section's own edges moved in by the margin: the margin paints a few
+        // centimetres of the neighbour's ground and the quad before, on every cycle. A centimetre
+        // more on each side and at the quad's back edge, so a cell centre on a seam (the quad
+        // before shares the back edge) is never in it: those cells are painted twice by the
+        // seams of every pass, at 100 Hz every few centimetres.
+        var (s0, s1) = Widen(lastEdges.Left, lastEdges.Right, -(margin + SeamGap));
+        var (s3, s2) = Widen(currLeft, currRight, -(margin + SeamGap));
+        s0 = TowardBy(s0, s3, SeamGap);
+        s1 = TowardBy(s1, s2, SeamGap);
+        var again = new SecondPass(s0, s1, s2, s3);
 
         // Find bounding box
         double minE = Math.Min(Math.Min(p0.E, p1.E), Math.Min(p2.E, p3.E));
@@ -576,7 +588,7 @@ public class CoverageMapService : ICoverageMapService
                 if (IsPointInTriangle(cellCenterE, cellCenterN, p0, p1, p2)
                     || IsPointInTriangle(cellCenterE, cellCenterN, p0, p2, p3))
                 {
-                    if (MarkCellCovered(ce, cn, zoneIndex))
+                    if (MarkCellCovered(ce, cn, zoneIndex, again))
                         UpdateBounds(ce, cn);
                 }
             }
@@ -590,14 +602,29 @@ public class CoverageMapService : ICoverageMapService
     /// Check if a point is inside a quad (4-point polygon).
     /// Uses cross product sign test - point is inside if all cross products have same sign.
     /// </summary>
-    /// <summary>The edge pair moved apart by <paramref name="margin"/> along its own line.</summary>
+    // How far inside the section's painted edges and back edge ground painted again counts (#1067).
+    private const double SeamGap = 0.01;
+
+    /// <summary><paramref name="from"/> moved toward <paramref name="to"/> by <paramref name="d"/>,
+    /// at most half way.</summary>
+    private static (double E, double N) TowardBy((double E, double N) from, (double E, double N) to, double d)
+    {
+        double dE = to.E - from.E, dN = to.N - from.N, len = Math.Sqrt(dE * dE + dN * dN);
+        if (len < 1e-9) return from;
+        double t = Math.Min(d / len, 0.5);
+        return (from.E + dE * t, from.N + dN * t);
+    }
+
+    /// <summary>The edge pair moved apart by <paramref name="margin"/> along its own line (together,
+    /// at most to the middle, when it is negative).</summary>
     private static ((double E, double N) left, (double E, double N) right) Widen(
         (double E, double N) left, (double E, double N) right, double margin)
     {
-        if (margin <= 0) return (left, right);
+        if (margin == 0) return (left, right);
         double dE = right.E - left.E, dN = right.N - left.N;
         double len = Math.Sqrt(dE * dE + dN * dN);
         if (len < 1e-9) return (left, right);
+        if (margin < 0) margin = Math.Max(margin, -len / 2); // moved in, at most to the middle
         dE *= margin / len; dN *= margin / len;
         return ((left.E - dE, left.N - dN), (right.E + dE, right.N + dN));
     }
@@ -772,7 +799,24 @@ public class CoverageMapService : ICoverageMapService
     /// (one display pixel may receive paint from many detection cells — the
     /// last writer wins, which matches the prior 2D-control behavior).
     /// </summary>
-    private bool MarkCellCovered(int cellE, int cellN, int zone)
+    private bool MarkCellCovered(int cellE, int cellN, int zone) => MarkCellCovered(cellE, cellN, zone, default);
+
+    /// <summary>The ground a quad paints that counts as painted a second time where it was
+    /// painted before (#1067): the section's own edges moved in by the margin.</summary>
+    private readonly struct SecondPass((double E, double N) a, (double E, double N) b,
+        (double E, double N) c, (double E, double N) d)
+    {
+        private readonly (double E, double N) _a = a, _b = b, _c = c, _d = d;
+        public readonly bool Counts = true;
+
+        public bool Holds(int cellE, int cellN)
+        {
+            double e = (cellE + 0.5) * BITMAP_CELL_SIZE, n = (cellN + 0.5) * BITMAP_CELL_SIZE;
+            return IsPointInTriangle(e, n, _a, _b, _c) || IsPointInTriangle(e, n, _a, _c, _d);
+        }
+    }
+
+    private bool MarkCellCovered(int cellE, int cellN, int zone, in SecondPass again)
     {
         if (_detectionBits == null || !_fieldBoundsSet)
             return false;
@@ -796,8 +840,9 @@ public class CoverageMapService : ICoverageMapService
 
         // Always paint the display pixel — even if the detection bit was set
         // by an earlier section pass, we want the most recent section color to
-        // win. (The 2D control behaved the same way.)
-        PaintDisplayPixel(cellE, cellN, zone);
+        // win. (The 2D control behaved the same way.) Painted again, it is the darker shade.
+        PaintDisplayPixel(cellE, cellN, zone,
+            wasAlreadyCovered && again.Counts && again.Holds(cellE, cellN));
 
         if (wasAlreadyCovered)
             return false;
@@ -828,7 +873,7 @@ public class CoverageMapService : ICoverageMapService
     /// paint the zone's RGB565 color there. Updates the dirty rect.
     /// Caller must hold _coverageLock.
     /// </summary>
-    private void PaintDisplayPixel(int cellE, int cellN, int zone)
+    private void PaintDisplayPixel(int cellE, int cellN, int zone, bool paintedAgain = false)
     {
         if (_displayPixels == null) return;
 
@@ -843,8 +888,19 @@ public class CoverageMapService : ICoverageMapService
         int dy = py - _displayOriginY;
         if (dx < 0 || dx >= _displayWidth || dy < 0 || dy >= _displayHeight) return;
 
-        ushort rgb565 = GetZoneColorRgb565(zone);
-        _displayPixels[(long)dy * _displayWidth + dx] = rgb565;
+        ushort rgb565 = GetZoneColorRgb565(zone), again = PaintedAgainShade(rgb565);
+        long at = (long)dy * _displayWidth + dx;
+        ushort was = _displayPixels[at];
+        if (paintedAgain)
+        {
+            if (was == again) return;
+            rgb565 = again;
+            // Already covered, so not in the new cells: the page is sent the cell again.
+            _newCellsServer.Add((cellE, cellN, zone));
+        }
+        else if (was == again)
+            return; // ground painted twice stays darker when a cell beside it is painted
+        _displayPixels[at] = rgb565;
         ExpandDirty(dx, dy);
 
         long tileKey = CoverageTileStore.Key(px >> CoverageTileStore.DisplayTileShift, py >> CoverageTileStore.DisplayTileShift);
@@ -879,6 +935,16 @@ public class CoverageMapService : ICoverageMapService
         _dirtyMaxX = Math.Max(0, _displayWidth - 1);
         _dirtyMaxY = Math.Max(0, _displayHeight - 1);
         _dirtyValid = _displayWidth > 0 && _displayHeight > 0;
+    }
+
+    /// <summary>The colour of ground painted a second time (#1067): the section's colour at 60 %, as
+    /// AgOpenGPS's passes, each drawn at 152/255 opacity, darken where they lie over each other.
+    /// Never 0, which reads as not painted.</summary>
+    internal static ushort PaintedAgainShade(ushort rgb565)
+    {
+        int r = (rgb565 >> 11) * 3 / 5, g = ((rgb565 >> 5) & 0x3F) * 3 / 5, b = (rgb565 & 0x1F) * 3 / 5;
+        int v = (r << 11) | (g << 5) | b;
+        return (ushort)(v == 0 ? 1 : v);
     }
 
     /// <summary>Compute RGB565 for a zone using the same policy as GetZoneColor (RGB888 → 565).</summary>
@@ -1295,12 +1361,23 @@ public class CoverageMapService : ICoverageMapService
                 int outCellX = (int)Math.Floor(worldE / cellSize) - originX;
                 int outCellY = (int)Math.Floor(worldN / cellSize) - originY;
                 if (_newCellsServerDedup.Add((outCellX, outCellY)))
-                    _newCellsServerResult.Add((outCellX, outCellY, GetZoneColor(zone)));
+                    _newCellsServerResult.Add((outCellX, outCellY, PaintedColor(outCellX, outCellY, cellSize, zone)));
             }
 
             _newCellsServer.Clear();
             return _newCellsServerResult.ToArray();
         }
+    }
+
+    // The colour a display cell is painted, the darker shade where the ground was painted twice
+    // (#1067); the section's colour when the cell is not on this display grid. Caller holds _coverageLock.
+    private CoverageColor PaintedColor(int x, int y, double cellSize, int zone)
+    {
+        if (_displayPixels != null && cellSize == _displayCellSize && _fieldBoundsSet
+            && x >= 0 && x < _displayWidth && y >= 0 && y < _displayHeight
+            && _displayPixels[(long)y * _displayWidth + x] is var px and not 0)
+            return Rgb565ToColor(px);
+        return GetZoneColor(zone);
     }
 
     public IReadOnlyList<CoveragePatch> GetPatches()

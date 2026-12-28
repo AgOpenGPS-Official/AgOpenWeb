@@ -39,8 +39,14 @@ public class SettingsSaveOffThreadTests
         var save = Task.Run(settings.Save);
         bool returned = save.Wait(TimeSpan.FromSeconds(2));
 
-        using (var reader = new StreamReader(new FileStream(scratch, FileMode.Open, FileAccess.Read)))
-            await reader.ReadToEndAsync(); // the write ends here, whatever the result above
+        // The write ends here, whatever the result above. Read by cat: a FileStream of this process takes the
+        // file's lock, and the save holds it once it has the pipe open, so the read failed whenever the save
+        // opened the pipe first (a Linux runner, now and then).
+        using (var cat = Process.Start(new ProcessStartInfo("cat") { ArgumentList = { scratch }, RedirectStandardOutput = true })!)
+        {
+            await cat.StandardOutput.ReadToEndAsync();
+            await cat.WaitForExitAsync();
+        }
         // (What reaches the pipe differs: on Linux the scratch file's lock or fsync fails on a pipe once it is
         // open. A_load_after_a_save_reads_what_was_saved checks the content.)
 
