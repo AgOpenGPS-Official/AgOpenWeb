@@ -192,7 +192,10 @@ Not now: section control from another machine's coverage by default, a field-for
 
 ## 7. Changes in AOW: each its own PR, each useful without ASL
 
-Apart from updating an open field (G to I), the ASL work needs no change to core AOW. PRs A to D are agreed as separate pull requests; E and F are proposed in
+Apart from updating an open field (G to I), the ASL work needs no change to core AOW. Two additions to A and B are also new
+proposals. Today the first client to connect gets control, so an add-on that connects first holds it
+until it releases it; releasing at once works without a change, the observer-only connection closes
+the gap. PRs A to D are agreed as separate pull requests; E and F are proposed in
 [ASL_PEER_LAYER_PLAN.md](ASL_PEER_LAYER_PLAN.md) (other machines on the map, optional shared
 coverage) and are optional extras: without them ASL still works. **G to I are new proposals** and
 not yet discussed. Each has to make sense without ASL
@@ -201,8 +204,8 @@ after the spike (§10, phase 0).
 
 | PR | Change | Useful without ASL because |
 |---|---|---|
-| A | **Protocol version in the handshake**, bumped when the frames change, and the **wire docs** (a spec of the frames kept in step with `WireCodec`/`transport.js`, like `FIELD_FILE_FORMATS.md`) | A cached or mismatched web client against a newer host is a problem today; every add-on that reads frames needs it |
-| B | **"N watching" in the status bar** and a **remote watching allowed** setting; a remote client says so at connect (a label) | LAN viewers (a second tablet, an adviser) are watchers too; the driver sees them without any card |
+| A | **Protocol version in the handshake**, bumped when the frames change, and the **wire docs** (a spec of the frames kept in step with `WireCodec`/`transport.js`, like `FIELD_FILE_FORMATS.md`). Also an **observer-only connection** on `/ws` that never takes control (new proposal) | A cached or mismatched web client against a newer host is a problem today; every add-on that reads frames needs it |
+| B | **"N watching" in the status bar** and a **remote watching allowed** setting; a remote client says so at connect (a label). Also a **watch request** an add-on can put to the driver, with yes or no (new proposal) | LAN viewers (a second tablet, an adviser) are watchers too; the driver sees them without any card |
 | C | **Reference coverage layer**: tiles from another job or folder, display only, own colour | Last season's pass; the sprayer seen from the spreader |
 | D | **Job inbox and field staging folder**: a `job.json` with status *Planned* is listed in the job list; new versions of a field's files put in its incoming folder are checked on open and applied only with the operator's OK, the old file kept. Fields generic and optional in `FIELD_FILE_FORMATS.md`; after Field Selection (#520). The inbox is listed when the job list opens or on a version change, never in the broadcast loop (as #604) | Planned work from any tool; any outside tool can deliver a field safely |
 | E | **Other vehicles layer**: a small file in the data root (`external/peers.json`) that an add-on writes every 10 s; AOW draws each other machine as a tractor image in another colour with its pass number. Display only. Up to 5 machines per field | Any tool can show other machines on the map (a second AOW on the LAN, a fleet tool); without the file nothing changes |
