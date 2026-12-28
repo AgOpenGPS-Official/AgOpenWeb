@@ -309,7 +309,7 @@ function drawAbDrawPreviewSk(canvas) {
 }
 // AgOpenGPS's shadow on the current line (CABLine.DrawABLines): the tool's width along the pass
 // shown, so you see where the tool will land. The host sends the pass's centre (the tool offset
-// already in it); on a curve it follows the pass, corners rounded as the tractor drives them. One
+// already in it); on a curve it follows the pass, into a field's corner as AgOpenGPS's. One
 // path of quads along it, skipping any behind the camera, so a tilted view draws no ghost. Each
 // edge point is projected once, and quads off the screen are left out.
 function drawToolBandSk(canvas) {

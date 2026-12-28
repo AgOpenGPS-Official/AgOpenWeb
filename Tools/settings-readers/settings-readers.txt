@@ -1833,11 +1833,6 @@ uturn.maxTurnLength
 uturn.radius
   writes   GuidanceConfig.UTurnRadius
   app      ContourStep.ProcessContour
-  app      GuidanceStep.CalculateTrackGuidance
-  app      GuidanceStep.GuideLines
-  app      GuidanceStep.Run
-  app      GuidanceStep.ToolPass
-  app      GuidanceStep.UpdateDisplayTrack
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
