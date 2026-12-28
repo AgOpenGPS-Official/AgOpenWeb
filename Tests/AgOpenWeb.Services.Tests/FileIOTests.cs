@@ -373,6 +373,7 @@ public class FileIOTests
         Assert.That(saveResult, Is.True);
 
         // Create a new service instance pointing at the same directory and load.
+        Assert.That(service.FlushWrites(TimeSpan.FromSeconds(5)), Is.True); // Save writes off its caller's thread (#1245)
         var service2 = new SettingsService(dir);
         var loadResult = service2.Load();
         Assert.That(loadResult, Is.True);

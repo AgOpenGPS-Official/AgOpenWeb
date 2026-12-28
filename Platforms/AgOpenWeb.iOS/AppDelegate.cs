@@ -45,6 +45,7 @@ public class AppDelegate : UIApplicationDelegate
 
             services.GetRequiredService<IConfigurationService>().SaveAppSettings();
             services.GetRequiredService<IPersistentStateService>().Save();
+            services.GetRequiredService<ISettingsService>().FlushWrites(TimeSpan.FromSeconds(4)); // saved off the host loop (#1245)
             Console.WriteLine("[AppDelegate] Saved configuration on app background/terminate");
 
             // The open field, as a close would save it: coverage to its job's folder (worked with

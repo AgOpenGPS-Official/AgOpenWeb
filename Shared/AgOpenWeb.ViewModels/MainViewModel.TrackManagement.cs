@@ -104,9 +104,8 @@ public partial class MainViewModel
             {
                 try
                 {
-                    var pointsCopy = new List<RecPathPoint>(_recPathRecordingPoints);
-                    Services.GeoJson.GeoJsonFieldService.SaveCurrentRecordedPath(activeField.DirectoryPath, pointsCopy);
-                    _logger.LogDebug($"[RecPath] Saved {pointsCopy.Count} points");
+                    _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(activeField.DirectoryPath, _recPathRecordingPoints), ex => _logger.LogDebug($"[RecPath] Save failed: {ex.Message}"));
+                    _logger.LogDebug($"[RecPath] Saving {_recPathRecordingPoints.Count} points");
                 }
                 catch (Exception ex) { _logger.LogDebug($"[RecPath] Save failed: {ex.Message}"); }
             }
@@ -392,7 +391,7 @@ private List<TrackModel> TransformImportedTracks(IReadOnlyList<TrackModel> sourc
         // removing it from SavedTracks alone isn't enough: it must go from the field too, else
         // it reappears after restart.
         if (wasRecPath && _fieldService.ActiveField is { } f)
-            Services.GeoJson.GeoJsonFieldService.DeleteCurrentRecordedPath(f.DirectoryPath);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(f.DirectoryPath, null), ex => _logger.LogDebug($"[RecPath] Delete failed: {ex.Message}"));
         var dropped = DropTramSystemsFollowing(new[] { trackName });
         StatusMessage = dropped.Count == 0
             ? $"Deleted track '{trackName}'"

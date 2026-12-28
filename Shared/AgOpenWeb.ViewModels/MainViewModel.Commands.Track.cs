@@ -35,7 +35,7 @@ public partial class MainViewModel
     private void DeleteContourFile()
     {
         if (State.Field.ActiveField == null) return;
-        try { Services.GeoJson.GeoJsonFieldService.DeleteContours(State.Field.ActiveField.DirectoryPath); }
+        try { _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareDeleteContours(State.Field.ActiveField.DirectoryPath), ex => _logger.LogDebug($"[Contour] Error deleting contours: {ex.Message}")); }
         catch (Exception ex) { _logger.LogDebug($"[Contour] Error deleting contours: {ex.Message}"); }
     }
 

@@ -47,6 +47,8 @@ public class MainViewModelBuilder
     internal static IFieldService InlineWrites(IFieldService fields)
     {
         fields.When(f => f.WriteInBackground(Arg.Any<string?>(), Arg.Any<Action>())).Do(c => c.ArgAt<Action>(1)());
+        fields.When(f => f.WriteInBackground(Arg.Any<AgOpenWeb.Services.GeoJson.GeoJsonFieldService.FieldWrite>(), Arg.Any<Action<Exception>>()))
+            .Do(c => { try { c.ArgAt<AgOpenWeb.Services.GeoJson.GeoJsonFieldService.FieldWrite>(0).Write(); } catch (Exception ex) { c.ArgAt<Action<Exception>>(1)(ex); } });
         fields.FlushWrites(Arg.Any<TimeSpan>()).Returns(true);
         return fields;
     }

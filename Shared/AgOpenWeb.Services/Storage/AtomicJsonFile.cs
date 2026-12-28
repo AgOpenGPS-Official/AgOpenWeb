@@ -64,7 +64,12 @@ public static class AtomicJsonFile
     /// promote a string that can't be read back), then write it atomically,
     /// rolling the previous good copy into <c>{path}.bak</c>.
     /// </summary>
-    public static void WriteJson<T>(string path, T value, JsonSerializerOptions options)
+    public static void WriteJson<T>(string path, T value, JsonSerializerOptions options) =>
+        WriteAtomic(path, SerializeChecked(path, value, options));
+
+    /// <summary>The JSON <see cref="WriteJson"/> writes, checked to read back: for a caller that
+    /// serializes now and writes later, off its own thread (#1245).</summary>
+    public static string SerializeChecked<T>(string path, T value, JsonSerializerOptions options)
     {
         var json = JsonSerializer.Serialize(value, options);
 
@@ -74,8 +79,7 @@ public static class AtomicJsonFile
         _ = JsonSerializer.Deserialize<T>(json, options)
             ?? throw new InvalidDataException(
                 $"Serialized JSON for '{Path.GetFileName(path)}' round-tripped to null; refusing to write.");
-
-        WriteAtomic(path, json);
+        return json;
     }
 
     /// <summary>

@@ -496,6 +496,7 @@ public sealed class DayRig : IAsyncDisposable
     {
         try { Vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(10)); } catch { /* the run is over; a save fault was already logged */ }
         try { Services.GetRequiredService<IConfigurationService>().SaveAppSettings(); } catch { }
+        try { Services.GetRequiredService<ISettingsService>().FlushWrites(TimeSpan.FromSeconds(10)); } catch { } // as the heads do (#1245)
         try { Services.GetRequiredService<IPersistentStateService>().Save(); } catch { }
         try { await Server.StopAsync(); } catch { }
         _hostLoop.Dispose();
