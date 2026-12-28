@@ -28,6 +28,37 @@ public class FieldFileWriterTests
         Assert.That(caller.IsAlive, Is.False, "the worker still holds the last write, and with it its caller");
     }
 
+    // The working-day harness: 68 MB stayed after shut-down, held by the worker thread's execution context.
+    // A web command started the worker inside its SettingSource scope (an AsyncLocal whose callback reaches
+    // the wiring and the view model); a thread started the usual way carries that context for its whole life.
+    [Test]
+    public void The_worker_does_not_keep_the_context_of_the_caller_that_started_it()
+    {
+        var w = new FieldFileWriter { IdleEnd = TimeSpan.FromMinutes(1) }; // still waiting, as after shut-down
+        var scoped = StartTheWorkerInAScope(w);
+        Assert.That(w.Flush(Wait), Is.True);
+
+        for (int i = 0; i < 3 && scoped.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Thread.Sleep(50); }
+        Assert.That(scoped.IsAlive, Is.False, "the worker thread holds the async context of the command that started it");
+    }
+
+    private static readonly AsyncLocal<object?> Scope = new();
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference StartTheWorkerInAScope(FieldFileWriter w)
+    {
+        WeakReference? scoped = null;
+        // As a web command's SettingSource scope: set for the command, gone after it.
+        ExecutionContext.Run(ExecutionContext.Capture()!, _ =>
+        {
+            var value = new byte[1 << 20];
+            Scope.Value = value;
+            scoped = new WeakReference(value);
+            w.Write(null, () => { });
+        }, null);
+        return scoped!;
+    }
+
     [Test]
     public void The_worker_ends_when_idle_and_a_later_write_starts_another()
     {
