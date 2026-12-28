@@ -73,7 +73,7 @@ public static class ControlLostScenarios
     private static async Task<Screen?> OperatorAsync(Run run, Scenario s, bool wifi = true)
     {
         var op = await run.OpenAsync(Device.Tablet10, "cab tablet", ownWifi: wifi);
-        if (!await op.WaitReadyAsync() || !await op.WaitForAsync("iHoldControl", 5000))
+        if (!await op.WaitReadyAsync() || !await FlowOp.WaitForControlAsync(op))
         { s.Harness("the cab tablet did not connect and take control"); await op.DisposeAsync(); return null; }
         return op;
     }

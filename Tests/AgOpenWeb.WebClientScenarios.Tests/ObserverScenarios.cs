@@ -42,7 +42,7 @@ public static class ObserverScenarios
     private static async Task<(Screen Op, Screen Obs)?> PairAsync(Run run, Scenario s, Device? obsDevice = null)
     {
         var op = await run.OpenAsync(Device.Tablet10, "cab tablet");
-        if (!await op.WaitReadyAsync() || !await op.WaitForAsync("iHoldControl", 5000))
+        if (!await op.WaitReadyAsync() || !await FlowOp.WaitForControlAsync(op))
         { s.Harness("the cab tablet did not connect and take control"); await op.DisposeAsync(); return null; }
         var obs = await run.OpenAsync(obsDevice ?? Device.Tablet10, "second tablet");
         if (!await obs.WaitReadyAsync()) { s.Harness("the second tablet did not connect"); await op.DisposeAsync(); await obs.DisposeAsync(); return null; }
