@@ -101,16 +101,29 @@ public static class ReplayJudge
         Alarms(S, R.Sounds, "replay", rows[a].T);
 
         // ---- AutoSteer: dropped by the app, then and now.
-        int dropsNow = 0; string? firstDrop = null; double firstDropT = 0;
+        // The replay feeds the reporter's fixes: it drives where the reporter's tractor went, not where this
+        // build steers. A drop after the two builds' lines parted, or in a U-turn of this build's the
+        // reporter's build was not running, comes from that (the tractor "runs wide" of a path it never
+        // drove, #1241) and is not judged, as the headland approaches after the parting are not.
+        int dropsNow = 0, dropsUnjudged = 0; string? firstDrop = null, firstUnjudged = null; double firstDropT = 0;
         for (int i = a + 1; i < b; i++)
         {
             if (now[i] is not { } n || now[i - 1] is not { } p) continue;
             if (p.Engaged && !n.Engaged && rows[i].AutoSteer)
             {
+                string at = F($"t {rows[i].T:0.0} s: {n.Disengage ?? "no reason given"}");
+                if (i >= R.DivergedRow || (p.YtExecuting && !rows[i].YtExecuting))
+                {
+                    dropsUnjudged++;
+                    firstUnjudged ??= at + (i >= R.DivergedRow ? " (after the lines parted)" : " (in a U-turn of this build's that the reporter's build did not make)");
+                    continue;
+                }
                 dropsNow++;
-                if (firstDrop == null) { firstDrop = F($"t {rows[i].T:0.0} s: {n.Disengage ?? "no reason given"}"); firstDropT = rows[i].T; }
+                if (firstDrop == null) { firstDrop = at; firstDropT = rows[i].T; }
             }
         }
+        if (dropsUnjudged > 0)
+            S.Note(F($"AutoSteer went off {dropsUnjudged}x where this build no longer steers the path the replay drives, not judged; first {firstUnjudged}"));
         int dropsThen = d.Log.Count(l => l.Text.Contains("[AutoSteer] Off", StringComparison.Ordinal) && !l.Text.Contains("button", StringComparison.OrdinalIgnoreCase) && d.LogT(l) is { } t && t >= rows[a].T && t <= rows[^1].T);
         // This build dropping AutoSteer where the reporter's stayed engaged, on the same fixes:
         // the operator loses steering this build would not have taken from them before.
