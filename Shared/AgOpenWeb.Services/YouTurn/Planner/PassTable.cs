@@ -25,7 +25,7 @@ namespace AgOpenWeb.Services.YouTurn.Planner;
 /// <item>it can be <i>driven</i> where the tractor is inside the fence, beside a hard fence the
 /// whole implement is too, the tractor is the U-turn distance from every obstacle and the
 /// implement is off them (the implement where <see cref="RigFit"/> puts it behind a tractor
-/// driving straight);</item>
+/// driving the pass: a trailed tool is carried along it, so in a bend it is where the bend has put it);</item>
 /// <item>it is <i>inside the turn line</i> where the tractor is the U-turn distance inside the
 /// fence. Only there can a turn begin or land.</item>
 /// </list>
@@ -228,6 +228,7 @@ public sealed class PassTable
         if (count < 2) return None;
         var block = new Block[count];
         var margin = new float[count];   // metres inside the turn line; negative outside it
+        var near = new bool[count];      // the tractor may be there, and the implement has to be asked about
 
         double fromBoundary = inputs.Settings.DistanceFromBoundary;
         double side = inputs.Rig.Tool.Offset;
@@ -239,33 +240,61 @@ public sealed class PassTable
         double offObstacle = obstacles ? AllowedArea.ReadsTooFarBy : double.NegativeInfinity;
         bool anyBlocked = false;
 
-        for (int i = 0; i < count; i++)
+        // The tractor going with the track and coming back: on the pass, or with a tool to one side beside it.
+        (Vec3 With, Vec3 Against) Tractor(int i)
         {
             var (e, n, h) = line.At(line.S0 + i * step);
             double re = PlannerMath.Cos(h), rn = -PlannerMath.Sin(h);   // a metre to the right of the pass
+            return (new Vec3(e - re * side, n - rn * side, h), new Vec3(e + re * side, n + rn * side, h + Math.PI));
+        }
 
-            // The tractor going with the track and coming back: on the pass, or with a tool to one side beside it.
-            var with = new Vec3(e - re * side, n - rn * side, h);
-            var against = new Vec3(e + re * side, n + rn * side, h + Math.PI);
+        for (int i = 0; i < count; i++)
+        {
+            var (with, against) = Tractor(i);
             double fence = Math.Min(goes ? area.ToFence(with.Easting, with.Northing) : double.MaxValue, comes ? area.ToFence(against.Easting, against.Northing) : double.MaxValue);
             double obstacle = Math.Min(goes ? area.ToObstacle(with.Easting, with.Northing) : double.MaxValue, comes ? area.ToObstacle(against.Easting, against.Northing) : double.MaxValue);
             margin[i] = (float)(fence - fromBoundary);
             inField |= fence > 0;
             var b = fence <= InsideFence ? Block.Fence : obstacle < fromBoundary ? Block.Obstacle : Block.None;
 
-            // The implement, straight behind the tractor either way. Not asked where the nearest
-            // fence or obstacle is further off than any of it reaches.
-            if (b == Block.None && ((hard && fence < reach) || (obstacles && obstacle < reach)))
-            {
-                var behindWith = rig.Start(with); var behindAgainst = rig.Start(against);
-                if (hard && !((!goes || rig.ImplementKeeps(with, behindWith, offFence, double.NegativeInfinity))
-                        && (!comes || rig.ImplementKeeps(against, behindAgainst, offFence, double.NegativeInfinity)))) b = Block.Fence;
-                else if (obstacles && !((!goes || rig.ImplementKeeps(with, behindWith, double.NegativeInfinity, offObstacle))
-                        && (!comes || rig.ImplementKeeps(against, behindAgainst, double.NegativeInfinity, offObstacle)))) b = Block.Obstacle;
-            }
+            // The implement is not asked about where the nearest fence or obstacle is further off than any of it reaches.
+            near[i] = b == Block.None && ((hard && fence < reach) || (obstacles && obstacle < reach));
             block[i] = b;
             anyBlocked |= b != Block.None;
         }
+
+        // The implement behind the tractor, driven each way it goes. A trailed tool is carried along the pass from look
+        // to look: in a bend it cuts in. Drawn straight behind the tractor instead, a 3 m drill's rear corner was 0.8 m
+        // further out in a 22.5 m bend than it is ever driven, and a pass 2 m from a hard fence was ended before the bend
+        // (#1237); its inner side was a metre short of where the drill cuts in to. The carrying begins with the tool
+        // straight behind, far enough back for that to be forgotten (round a closed pass: on the lap before).
+        int settle = (int)Math.Ceiling(rig.SettlesIn / step);
+        void Drive(Along way)
+        {
+            bool isWith = way == Along.WithTrack;
+            int Look(int j) => isWith ? j : count - 1 - j;   // the j-th look the way it is driven
+            Vec3 Pose(int j)
+            {
+                var (with, against) = Tractor(Look((j % count + count) % count));
+                return isWith ? with : against;
+            }
+            var tool = default(RigState);
+            int carriedTo = int.MinValue;
+            for (int j = 0; j < count; j++)
+            {
+                int i = Look(j);
+                if (!near[i] || block[i] == Block.Fence) continue;
+                int from = line.Closed ? j - settle : Math.Max(0, j - settle);
+                if (carriedTo < from) { carriedTo = from; tool = rig.Start(Pose(from)); }
+                while (carriedTo < j) tool = rig.Step(tool, Pose(++carriedTo));
+                var pose = Pose(j);
+                if (hard && !rig.ImplementKeeps(pose, tool, offFence, double.NegativeInfinity)) block[i] = Block.Fence;
+                else if (obstacles && !rig.ImplementKeeps(pose, tool, double.NegativeInfinity, offObstacle)) block[i] = Block.Obstacle;
+                anyBlocked |= block[i] != Block.None;
+            }
+        }
+        if (goes) Drive(Along.WithTrack);
+        if (comes) Drive(Along.AgainstTrack);
 
         // A pass along the turn line is on it (OnTurnLine): where it reads just outside, and is by the line a metre on
         // or before as well, it is inside.

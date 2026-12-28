@@ -56,6 +56,11 @@ public sealed class RigFit
     /// <summary>No part of the implement is further than this from the tractor's point.</summary>
     public double Reach { get; }
 
+    /// <summary>How far the tractor drives, metres, before a trailed tool is where the path has put it, wherever it
+    /// was before: five times all that is towed (what is left of an angle falls to a third in each length of a
+    /// drawbar). Nought for a fixed tool, which is where the tractor puts it.</summary>
+    public double SettlesIn { get; }
+
     public RigFit(PlannerInputs inputs, AllowedArea area)
     {
         _area = area;
@@ -68,10 +73,11 @@ public sealed class RigFit
         Reach = Math.Abs(_tool.AttachX) + Math.Abs(_tool.Offset) + Math.Max(0, _tool.Width) / 2 + Math.Max(0, _tool.Length)
             + (_trailed ? Math.Abs(_tool.TrailingHitchLength) + Math.Abs(_tool.TrailingToolToPivotLength) : 0)
             + (_tank ? Math.Abs(_tool.TankTrailingHitchLength) : 0);
+        SettlesIn = _trailed ? 5 * (Math.Abs(_tool.TrailingHitchLength) + (_tank ? Math.Abs(_tool.TankTrailingHitchLength) : 0)) : 0;
     }
 
     /// <summary>The tool behind a tractor that has been driving straight: where a turn begins, and
-    /// where the tool is on a pass.</summary>
+    /// where a tool carried along a pass (<see cref="PassTable"/>) is taken from.</summary>
     public RigState Start(Vec3 pose)
     {
         if (!_trailed) return new RigState(0, 0, 0, 0, pose.Heading, pose.Heading);

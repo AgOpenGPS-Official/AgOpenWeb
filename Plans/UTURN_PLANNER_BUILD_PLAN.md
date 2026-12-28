@@ -177,10 +177,11 @@ fit, fits, and nothing is checked afterwards. What it gives up: the search (1.5)
 of reaching the same pose as one, and they may have the tool at different angles; the one kept is
 the cheaper, so a turn may be missed, never a wrong one made.
 
-The pass table now asks the rig where the implement is on a pass (straight behind the tractor,
-going each way), so a tool behind the axle reaches an obstacle a metre sooner coming back than
-going. An edge of the implement costs two or three looks in open ground and one every half metre
-beside the fence; the table of the biggest farm field takes 20 to 30 ms.
+The pass table now asks the rig where the implement is on a pass (behind the tractor, driven
+each way; a trailed tool carried along the pass, so in a bend it is where the bend puts it,
+#1237), so a tool behind the axle reaches an obstacle a metre sooner coming back than going. An
+edge of the implement costs two or three looks in open ground and one every half metre beside the
+fence; the table of the biggest farm field takes 20 to 30 ms.
 
 Left for 1.5: the app takes a tractor's heading on a path from one point to the next, so with
 points half a metre apart on a 6 m bend it puts the end of a 21 m implement 0.4 m from where the

@@ -277,6 +277,90 @@ public class PassTableTests
         Assert.That(table.Stretches(10), Is.Empty);
     }
 
+    // ── A trailed tool in a bend ────────────────────────────────────────────────────────────────
+
+    // A drill trailed 4.15 m behind its pin, its rear corners 6.3 m behind the axle.
+    private static PlannerRig Drill(double width) => new(new ToolGeometry(ToolMount.Trailing, width, 0, -1.7, 4.15, -1.6, 0, 0.45), width);
+
+    /// <summary>The track: 60 m north, a quarter turn to the right at <paramref name="radius"/>, 60 m east, a point every half metre.</summary>
+    private static List<Vec3> QuarterTurn(double radius)
+    {
+        var line = new List<Vec3>();
+        for (double s = 0; s < 60; s += 0.5) line.Add(new Vec3(0, s, 0));
+        for (double a = 0; a < Math.PI / 2; a += 0.5 / radius) line.Add(new Vec3(radius * (1 - Math.Cos(a)), 60 + radius * Math.Sin(a), a));
+        for (double s = 0; s <= 60; s += 0.5) line.Add(new Vec3(radius + s, 60 + radius, Math.PI / 2));
+        return line;
+    }
+
+    /// <summary>The field round it: its fence <paramref name="gap"/> metres outside the track all along.</summary>
+    private static List<Vec2> RoundTheTurn(double radius, double gap)
+    {
+        var fence = new List<Vec2> { new(120, -10), new(-gap, -10), new(-gap, 60) };
+        for (double a = 0.05; a < Math.PI / 2; a += 0.05) fence.Add(new Vec2(radius - (radius + gap) * Math.Cos(a), 60 + (radius + gap) * Math.Sin(a)));
+        fence.Add(new Vec2(radius, 60 + radius + gap)); fence.Add(new Vec2(120, 60 + radius + gap));
+        return fence;
+    }
+
+    private static PlannerInputs OnTheQuarterTurn(double radius, double gap, double width, params IReadOnlyList<Vec2>[] obstacles) => new(
+        new PlannerField(RoundTheTurn(radius, gap), true, obstacles), new PlannerTrack(QuarterTurn(radius), false, true, 0, false),
+        Drill(width), new TurnSettings(8, 2, TurnSettings.DefaultMaxTurnLength));
+
+    /// <summary>The least room any corner of the implement has, driven along a stretch: to the fence, and to the obstacles.
+    /// It comes to the stretch along the pass, from far enough back to be where the pass puts it.</summary>
+    private static (double Fence, double Obstacle) RoomDriven(TurnJudge judge, RigFit rig, PassTable table, Stretch st, Along way, double every = 0.25)
+    {
+        double from = way == Along.WithTrack ? st.From : st.To, fence = double.MaxValue, obstacle = double.MaxValue;
+        bool obstacles = table.Inputs.Field.Obstacles.Count > 0;
+        var tool = rig.Start(table.PointOn(st.Id.Pass, from - (int)way * RunUp, way));
+        for (double d = -RunUp + every; d <= st.Length; d += every)
+        {
+            var pose = table.PointOn(st.Id.Pass, from + (int)way * d, way);
+            tool = rig.Step(tool, pose);
+            if (d < 0 || table.Area.Clearance(pose.Easting, pose.Northing) > rig.Reach + 1) continue;   // nothing within its reach
+            var f = rig.Footprint(pose, tool);
+            foreach (var c in new[] { f.FrontLeft, f.FrontRight, f.RearLeft, f.RearRight })
+            {
+                fence = Math.Min(fence, judge.FenceDistance(c.Easting, c.Northing));
+                if (obstacles) obstacle = Math.Min(obstacle, judge.ObstacleDistance(c.Easting, c.Northing));
+            }
+        }
+        return (fence, obstacle);
+    }
+
+    private const double RunUp = 25;
+
+    /// <summary>Found sowing on 27 Dec 2026 (#1237): in a 22.5 m bend beside a hard fence the pass was ended, and
+    /// AutoSteer drove onto the next one with the drill down. The drill fits: it cuts the bend.</summary>
+    [TestCase(22.5, 2.3)]
+    [TestCase(30, 2.1)]
+    public void A_trailed_tool_that_fits_round_a_bend_beside_a_hard_fence_does_not_end_the_pass(double radius, double gap)
+    {
+        var inputs = OnTheQuarterTurn(radius, gap, width: 2.96);
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var whole = table.Stretches(0);
+        Assert.That(whole, Has.Count.EqualTo(1), string.Join(" | ", whole.Select(s => FormattableString.Invariant($"{s.From:F1}..{s.To:F1}"))));
+        Assert.That(whole[0].Length, Is.GreaterThan(120 + radius * Math.PI / 2 - 2));
+        foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+            Assert.That(RoomDriven(new TurnJudge(inputs), new RigFit(inputs, table.Area), table, whole[0], way).Fence, Is.GreaterThan(0), $"driven {way}: the drill is inside the fence all the way");
+    }
+
+    [Test]
+    public void A_trailed_tool_that_cuts_a_bend_onto_an_obstacle_ends_the_pass()
+    {
+        // A post inside a 22.5 m bend, its near side 2.7 m from the pass: further than the tractor's U-turn distance. A 6 m
+        // drill drawn straight behind the tractor reaches 2.1 m in from the pass there; driven round it reaches 3.3 m.
+        const double r = 22.5, near = 2.7, half = 0.25;
+        double c = (r - near - half) * Math.Sqrt(0.5);
+        var inputs = OnTheQuarterTurn(r, gap: 6, width: 6, obstacles: Square(r - c - half, 60 + c - half, 2 * half));
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var cut = table.Stretches(0);
+        // The drill is behind the tractor: going it is on the post with the tractor past it, coming back with the tractor
+        // on the other side, and between the two is a short piece of its own.
+        Assert.That(cut, Has.Count.GreaterThan(1), "the drill is on the post in the middle of the bend");
+        Assert.That(cut[0].High.Cause, Is.EqualTo(EndCause.Obstacle));
+        Assert.That(cut[^1].Low.Cause, Is.EqualTo(EndCause.Obstacle));
+    }
+
     // ── The corpus ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -351,6 +435,46 @@ public class PassTableTests
         Assert.That(faults.Take(30), Is.Empty);
         Assert.That(worstLine, Is.LessThan(0.05), whereLine);
         Assert.That(stretches, Is.GreaterThan(10000));
+    }
+
+    /// <summary>
+    /// The same with a trailed tool, on every curve of the corpus beside a hard fence: driven along each stretch both
+    /// ways, the tool where the pass itself puts it, no corner of it is over the fence or on an obstacle.
+    /// </summary>
+    [Test, Category("Corpus")] // the whole corpus: nightly, not in PR CI (Docs/CI.md)
+    public void On_the_corpus_a_trailed_tool_is_driven_along_every_stretch_of_a_curve()
+    {
+        int stretches = 0; double metres = 0, worstFence = double.MaxValue, worstObstacle = double.MaxValue;
+        var faults = new List<string>(); var gate = new object(); var sw = Stopwatch.StartNew();
+        var cases = (from field in PlannerCorpus.Fields
+                     from t in Enumerable.Range(0, field.Tracks.Count)
+                     where field.Tracks[t].Points.Count > 2
+                     from width in new[] { 3.0, 12.0 }
+                     select (field, t, width)).ToList();
+        Parallel.ForEach(cases, c =>
+        {
+            var like = PlannerCorpus.Inputs(c.field, c.t, PlannerCorpus.Rigs[c.width < 6 ? 0 : 2], hard: true);
+            var inputs = like with { Rig = Drill(c.width) };
+            var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+            if (table.PassRange is not { } range) return;
+            var judge = new TurnJudge(inputs); var rig = new RigFit(inputs, table.Area);
+            for (int k = range.Lowest; k <= range.Highest; k++)
+                foreach (var st in table.Stretches(k))
+                    foreach (var way in new[] { Along.WithTrack, Along.AgainstTrack })
+                    {
+                        var (fence, obstacle) = RoomDriven(judge, rig, table, st, way, every: 0.5);
+                        lock (gate)
+                        {
+                            stretches++; metres += st.Length; worstFence = Math.Min(worstFence, fence); worstObstacle = Math.Min(worstObstacle, obstacle);
+                            // A quarter metre is how far apart the pass is looked at, and how well the grid reads.
+                            if (Math.Min(fence, obstacle) < -0.25)
+                                faults.Add(FormattableString.Invariant($"{c.field.Name}|{c.field.Tracks[c.t].Name}|{c.width} m {st.Id} {st.From:F1}..{st.To:F1} {way}: {-Math.Min(fence, obstacle):F2} m over the {(fence < obstacle ? "hard fence" : "edge of an obstacle")}"));
+                        }
+                    }
+        });
+        TestContext.Out.WriteLine(FormattableString.Invariant($"{cases.Count} tables, {stretches} stretches driven, {metres / 1000:F0} km, {sw.Elapsed.TotalSeconds:F1} s; the least room: {worstFence:F2} m to the fence, {worstObstacle:F2} m to an obstacle; {faults.Count} at fault"));
+        Assert.That(faults.Take(30), Is.Empty);
+        Assert.That(stretches, Is.GreaterThan(1000));
     }
 
     [Test]
