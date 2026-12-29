@@ -79,6 +79,10 @@ public class CoverageMapService : ICoverageMapService
     // Bit array for fast detection - 1 bit per cell, fixed size regardless of coverage
     // 582ha @ 0.1m = 582M cells / 8 = 72MB (much better than HashSet at high coverage)
     private byte[]? _detectionBits;
+    // Beside it, the same grid: the cells covered so far only by a section's margin, not by the
+    // section whose ground they are (OwnGround). The writer's only; not saved: coverage read
+    // from disk counts as painted.
+    private byte[]? _marginOnlyBits;
 
     // The same bits with their place, as the threads that take no lock read them (the 100 Hz section
     // control, the GPS cycle's U-turn step, the display alpha): one object replaced whole, once a new grid has the worked
@@ -550,17 +554,9 @@ public class CoverageMapService : ICoverageMapService
         var (p0, p1) = Widen(lastEdges.Left, lastEdges.Right, margin);   // prevLeft, prevRight
         var (p3, p2) = Widen(currLeft, currRight, margin);               // currLeft, currRight
         // Ground painted twice is drawn darker, as AgOpenGPS's (#1067: there each pass is drawn
-        // half transparent, so a second one over it shows darker). Painted again counts only
-        // inside the section's own edges moved in by the margin: the margin paints a few
-        // centimetres of the neighbour's ground and the quad before, on every cycle. A centimetre
-        // more on each side and at the quad's back edge, so a cell centre on a seam (the quad
-        // before shares the back edge) is never in it: those cells are painted twice by the
-        // seams of every pass, at 100 Hz every few centimetres.
-        var (s0, s1) = Widen(lastEdges.Left, lastEdges.Right, -(margin + SeamGap));
-        var (s3, s2) = Widen(currLeft, currRight, -(margin + SeamGap));
-        s0 = TowardBy(s0, s3, SeamGap);
-        s1 = TowardBy(s1, s2, SeamGap);
-        var again = new SecondPass(s0, s1, s2, s3);
+        // half transparent, so a second one over it shows darker). Painted again counts only on
+        // the section's own ground, its edges without the margin: see OwnGround.
+        var own = new OwnGround(lastEdges.Left, lastEdges.Right, currLeft, currRight);
 
         // Find bounding box
         double minE = Math.Min(Math.Min(p0.E, p1.E), Math.Min(p2.E, p3.E));
@@ -588,7 +584,7 @@ public class CoverageMapService : ICoverageMapService
                 if (IsPointInTriangle(cellCenterE, cellCenterN, p0, p1, p2)
                     || IsPointInTriangle(cellCenterE, cellCenterN, p0, p2, p3))
                 {
-                    if (MarkCellCovered(ce, cn, zoneIndex, again))
+                    if (MarkCellCovered(ce, cn, zoneIndex, own))
                         UpdateBounds(ce, cn);
                 }
             }
@@ -602,21 +598,7 @@ public class CoverageMapService : ICoverageMapService
     /// Check if a point is inside a quad (4-point polygon).
     /// Uses cross product sign test - point is inside if all cross products have same sign.
     /// </summary>
-    // How far inside the section's painted edges and back edge ground painted again counts (#1067).
-    private const double SeamGap = 0.01;
-
-    /// <summary><paramref name="from"/> moved toward <paramref name="to"/> by <paramref name="d"/>,
-    /// at most half way.</summary>
-    private static (double E, double N) TowardBy((double E, double N) from, (double E, double N) to, double d)
-    {
-        double dE = to.E - from.E, dN = to.N - from.N, len = Math.Sqrt(dE * dE + dN * dN);
-        if (len < 1e-9) return from;
-        double t = Math.Min(d / len, 0.5);
-        return (from.E + dE * t, from.N + dN * t);
-    }
-
-    /// <summary>The edge pair moved apart by <paramref name="margin"/> along its own line (together,
-    /// at most to the middle, when it is negative).</summary>
+    /// <summary>The edge pair moved apart by <paramref name="margin"/> along its own line.</summary>
     private static ((double E, double N) left, (double E, double N) right) Widen(
         (double E, double N) left, (double E, double N) right, double margin)
     {
@@ -624,7 +606,6 @@ public class CoverageMapService : ICoverageMapService
         double dE = right.E - left.E, dN = right.N - left.N;
         double len = Math.Sqrt(dE * dE + dN * dN);
         if (len < 1e-9) return (left, right);
-        if (margin < 0) margin = Math.Max(margin, -len / 2); // moved in, at most to the middle
         dE *= margin / len; dN *= margin / len;
         return ((left.E - dE, left.N - dN), (right.E + dE, right.N + dN));
     }
@@ -801,22 +782,43 @@ public class CoverageMapService : ICoverageMapService
     /// </summary>
     private bool MarkCellCovered(int cellE, int cellN, int zone) => MarkCellCovered(cellE, cellN, zone, default);
 
-    /// <summary>The ground a quad paints that counts as painted a second time where it was
-    /// painted before (#1067): the section's own edges moved in by the margin.</summary>
-    private readonly struct SecondPass((double E, double N) a, (double E, double N) b,
-        (double E, double N) c, (double E, double N) d)
+    /// <summary>
+    /// A section's own ground in one quad: between its edges as they are (no margin), from the
+    /// edge of the tick before to this tick's. Every cell centre the tool passes over is in the
+    /// own ground of exactly one section in exactly one tick: each line counts for one side only
+    /// (the back edge is the quad before's front edge, the right edge the next section's left,
+    /// the same numbers through the same sum), so a centre on a seam is nobody's twice. A cell
+    /// painted before that is on a quad's own ground was painted on another pass (#1067, #1277:
+    /// with the own ground cut back a centimetre at each seam instead, at 100 Hz a quad is 1 to
+    /// 6 cm long and a third to a half of the ground painted twice stayed light).
+    /// </summary>
+    private readonly struct OwnGround
     {
-        private readonly (double E, double N) _a = a, _b = b, _c = c, _d = d;
-        public readonly bool Counts = true;
+        private readonly (double E, double N) _l0, _r0, _l1, _r1;
+        // Which side of the back edge the quad lies, and which side of the left edge the right one.
+        private readonly double _ahead, _across;
+        public readonly bool Counts;
+
+        public OwnGround((double E, double N) l0, (double E, double N) r0, (double E, double N) l1, (double E, double N) r1)
+        {
+            _l0 = l0; _r0 = r0; _l1 = l1; _r1 = r1;
+            _ahead = Math.Sign(Side(l0, r0, l1.E, l1.N) + Side(l0, r0, r1.E, r1.N));
+            _across = Math.Sign(Side(l0, l1, r0.E, r0.N) + Side(l0, l1, r1.E, r1.N));
+            Counts = _ahead != 0 && _across != 0;
+        }
+
+        private static double Side((double E, double N) a, (double E, double N) b, double e, double n) =>
+            (b.E - a.E) * (n - a.N) - (b.N - a.N) * (e - a.E);
 
         public bool Holds(int cellE, int cellN)
         {
             double e = (cellE + 0.5) * BITMAP_CELL_SIZE, n = (cellN + 0.5) * BITMAP_CELL_SIZE;
-            return IsPointInTriangle(e, n, _a, _b, _c) || IsPointInTriangle(e, n, _a, _c, _d);
+            return _ahead * Side(_l0, _r0, e, n) > 0 && _ahead * Side(_l1, _r1, e, n) <= 0
+                && _across * Side(_l0, _l1, e, n) >= 0 && _across * Side(_r0, _r1, e, n) < 0;
         }
     }
 
-    private bool MarkCellCovered(int cellE, int cellN, int zone, in SecondPass again)
+    private bool MarkCellCovered(int cellE, int cellN, int zone, in OwnGround own)
     {
         if (_detectionBits == null || !_fieldBoundsSet)
             return false;
@@ -841,8 +843,17 @@ public class CoverageMapService : ICoverageMapService
         // Always paint the display pixel — even if the detection bit was set
         // by an earlier section pass, we want the most recent section color to
         // win. (The 2D control behaved the same way.) Painted again, it is the darker shade.
-        PaintDisplayPixel(cellE, cellN, zone,
-            wasAlreadyCovered && again.Counts && again.Holds(cellE, cellN));
+        // A cell first painted by a neighbour's margin only (the margin paints a few centimetres
+        // of the next section's ground, and of the ground beside the tool) was not yet painted
+        // by a section whose ground it is: its first such paint is not a second one.
+        bool mine = own.Counts && own.Holds(cellE, cellN);
+        bool marginOnly = _marginOnlyBits != null && (_marginOnlyBits[byteIndex] & mask) != 0;
+        if (_marginOnlyBits != null)
+        {
+            if (mine) { if (marginOnly) _marginOnlyBits[byteIndex] &= (byte)~mask; }
+            else if (!wasAlreadyCovered && own.Counts) _marginOnlyBits[byteIndex] |= mask;
+        }
+        PaintDisplayPixel(cellE, cellN, zone, wasAlreadyCovered && mine && !marginOnly);
 
         if (wasAlreadyCovered)
             return false;
@@ -1413,6 +1424,7 @@ public class CoverageMapService : ICoverageMapService
             _newCellsServer.Clear();
             if (_detectionBits != null)
                 Array.Clear(_detectionBits, 0, _detectionBits.Length);
+            if (_marginOnlyBits != null) Array.Clear(_marginOnlyBits);
             _cellCountPerZone.Clear();
             System.Threading.Interlocked.Exchange(ref _coveredCells, 0);
 
@@ -1552,9 +1564,16 @@ public class CoverageMapService : ICoverageMapService
         // arrays into the new ones, and a resize that leaves the size as it was (the box moved
         // by less than a cell) would clear the very array it copies from.
         if (!_inExpansion && _detectionBits != null && _detectionBits.LongLength == totalBytes)
+        {
             Array.Clear(_detectionBits, 0, _detectionBits.Length);
+            if (_marginOnlyBits?.LongLength == totalBytes) Array.Clear(_marginOnlyBits);
+            else _marginOnlyBits = new byte[totalBytes];
+        }
         else
+        {
             _detectionBits = new byte[totalBytes];
+            _marginOnlyBits = new byte[totalBytes];
+        }
         // A grown grid is still empty here: it is put before the readers once the worked area is in it.
         if (!_inExpansion) PublishReadView();
         // New field → drop stale ribbons. Expansion keeps them: edges are absolute-coordinate
@@ -1836,6 +1855,7 @@ public class CoverageMapService : ICoverageMapService
         // _displayCellSize). Detection origin is in 0.1m cells; display origin
         // derives from world bounds since the policy could change cell size.
         var oldBits = _detectionBits;
+        var oldMarginOnly = _marginOnlyBits;
         int oldWidth = _bitmapWidth;
         int oldHeight = _bitmapHeight;
         int oldOriginE = _bitmapOriginE;
@@ -1856,6 +1876,8 @@ public class CoverageMapService : ICoverageMapService
         // Copy old detection bits to new array
         if (oldBits != null)
             CopyDetectionBitsIn(oldBits, oldWidth, oldHeight, oldOriginE, oldOriginN);
+        if (oldMarginOnly != null && _marginOnlyBits != null && !ReferenceEquals(oldMarginOnly, _marginOnlyBits))
+            CopyBitsIn(_marginOnlyBits, oldMarginOnly, oldWidth, oldHeight, oldOriginE, oldOriginN);
         PublishReadView();
 
         // Copy old display pixels to new buffer. Same cell size: the grids share the world
@@ -1909,6 +1931,11 @@ public class CoverageMapService : ICoverageMapService
     private void CopyDetectionBitsIn(byte[] srcBits, int srcWidth, int srcHeight, int srcOriginE, int srcOriginN)
     {
         if (_detectionBits == null) return;
+        CopyBitsIn(_detectionBits, srcBits, srcWidth, srcHeight, srcOriginE, srcOriginN);
+    }
+
+    private void CopyBitsIn(byte[] into, byte[] srcBits, int srcWidth, int srcHeight, int srcOriginE, int srcOriginN)
+    {
         int offsetE = srcOriginE - _bitmapOriginE;
         int offsetN = srcOriginN - _bitmapOriginN;
         long srcCells = (long)srcWidth * srcHeight;
@@ -1927,7 +1954,7 @@ public class CoverageMapService : ICoverageMapService
                 if (newX >= 0 && newX < _bitmapWidth && newY >= 0 && newY < _bitmapHeight)
                 {
                     long newIdx = (long)newY * _bitmapWidth + newX;
-                    _detectionBits[newIdx / 8] |= (byte)(1 << (int)(newIdx % 8));
+                    into[newIdx / 8] |= (byte)(1 << (int)(newIdx % 8));
                 }
             }
         }
@@ -2374,6 +2401,7 @@ public class CoverageMapService : ICoverageMapService
                 return (false, false);
             _coverageGeneration++;   // under the lock, in the block that replaces the coverage
             Array.Clear(_detectionBits);
+            if (_marginOnlyBits != null) Array.Clear(_marginOnlyBits);
             Array.Clear(_displayPixels);
 
             const int n = CoverageTileStore.DetectTileCells, rowBytes = n / 8;
@@ -2751,6 +2779,7 @@ public class CoverageMapService : ICoverageMapService
                             width == _bitmapWidth && height == _bitmapHeight;
             long savedBytes = ((long)width * height + 7) / 8;
             Array.Clear(_detectionBits, 0, _detectionBits.Length);
+            if (_marginOnlyBits != null) Array.Clear(_marginOnlyBits);
             var decoded = sameGrid ? _detectionBits : new byte[savedBytes];
 
             // RLE decompress
