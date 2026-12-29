@@ -15,7 +15,8 @@ GitHub Actions workflows, split by purpose:
   `deploy/{linux,windows,macos}/package.sh` scripts + builds the signed Android APK on clean runners:
   - on a **`v*` tag** (or manual dispatch with a tag) → publishes one complete Release, marked
     prerelease so it never shows as "Latest" (the beta is the build users run), with every
-    artifact: Linux daemon (x64/arm64) + desktop launcher (x64/arm64) tarballs, Windows zip
+    artifact: the Linux tarballs (x64/arm64: the launcher, or the service by `install.sh --service`),
+    the HAT tarball (arm64, headless only, `package.sh --hat`), Windows zip
     (launcher + service installer), macOS `.dmg`, and the Android APK; its notes end with every
     PR merged since the previous version tag (GitHub's generated notes, `.github/release.yml`);
   - on a **daily schedule** → refreshes a rolling `beta` prerelease with the same artifacts, only

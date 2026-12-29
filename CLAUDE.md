@@ -88,6 +88,12 @@ headless on Linux. `--launcher --console` shows the supervisor page (start/stop,
 instead of the UI, for a box that only serves other devices. The backend is identical in
 every mode (`BackendHost`).
 
+**The HAT build** (`-p:AgOpenWebTarget=Hat`, `deploy/linux/package.sh --hat`, #1288) is the same source
+for a Pi with the AOW HAT: headless only, the `Launcher/` folder and Photino left out of the build
+(`AGOPENWEB_HAT` in `Program.cs`, the only conditional code; none outside the Desktop shell). Its bundle
+carries the settings of a first install (`deploy/linux/hat/appsettings.seed.json`, installed only where
+the unit has no `appsettings.json`). PR CI compiles it beside the Desktop head.
+
 ## Build Commands
 
 ```bash

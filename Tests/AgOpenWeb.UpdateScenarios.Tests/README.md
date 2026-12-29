@@ -10,7 +10,9 @@ by a program every night instead of by a person once.
 Two operators:
 
 - **The upgrader** runs an **older AgOpenWeb release** for a season and then installs this
-  build over it. The release's Linux x64 daemon bundle (`agopenweb-linux-x64.tar.gz` of the
+  build over it. The release's Linux x64 bundle (`agopenweb-linux-x64.tar.gz`, its `app/`
+  folder; the daemon bundle of releases before #1288, the one Linux bundle since: the name and
+  `app/` are the same, of the
   GitHub release) is downloaded once into a cache and checked against the SHA-256 the release
   publishes for it (the asset's `digest` in the GitHub API) before it is unpacked; a bundle that
   does not match is removed and is a `HARNESS` finding, and a cached one is checked again by the

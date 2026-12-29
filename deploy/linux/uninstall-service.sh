@@ -7,8 +7,10 @@
 # the unit and /opt/agopenweb. Keeps /home/agopenweb (field data + config) unless
 # --purge is given.
 #
-#   sudo ./uninstall.sh            # remove the service + program files
-#   sudo ./uninstall.sh --purge    # also delete /home/agopenweb and the user
+#   sudo ./uninstall-service.sh            # remove the service + program files
+#   sudo ./uninstall-service.sh --purge    # also delete /home/agopenweb and the user
+#
+# (In the HAT bundle this file is uninstall.sh.)
 
 set -euo pipefail
 PURGE=0

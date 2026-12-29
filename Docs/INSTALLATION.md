@@ -75,17 +75,17 @@ install-service.cmd -Action uninstall
 
 ## Linux
 
-Linux also has two flavors from **two different downloads** — a desktop launcher (opens a window)
-and a headless daemon (no window, runs as a system service). Both come in **x64** and **arm64**
-builds; arm64 is for SBCs and mini-PCs like Raspberry Pi or the Uno Q.
+Linux also has two flavors, from **one download**: a desktop launcher (opens a window), and for
+advanced users a headless daemon (no window, runs as a system service), installed from a terminal
+with a switch. The download is `agopenweb-linux-x64.tar.gz`, or `-arm64` for SBCs and mini-PCs
+like the Raspberry Pi or the Uno Q. (A Raspberry Pi with the AOW HAT has a download of its own,
+`agopenweb-hat-linux-arm64.tar.gz`, which the HAT's installer puts on the unit.)
 
 ### Option A — Desktop launcher (opens a window)
 
-Download: `agopenweb-launcher-linux-x64.tar.gz` (or `-arm64`).
-
 ```bash
-tar xzf agopenweb-launcher-linux-x64.tar.gz
-cd agopenweb-launcher-linux-x64
+tar xzf agopenweb-linux-x64.tar.gz
+cd agopenweb-linux-x64
 ./run.sh
 ```
 
@@ -109,15 +109,16 @@ sudo apt-get install libwebkit2gtk-4.1-0 libsoup-3.0-0 libicu-dev libfontconfig1
 This is the recommended setup for an in-cab mini-PC or SBC: no window, starts automatically at
 boot, restarts itself if it ever crashes, and serves the screen to any browser on the network.
 
-Download: `agopenweb-linux-x64.tar.gz` (or `-arm64`).
+The same download, installed with a switch:
 
 ```bash
 tar xzf agopenweb-linux-x64.tar.gz
 cd agopenweb-linux-x64
-sudo ./install.sh --from app
+sudo ./install.sh --service
 ```
 
-The installer publishes the app to `/opt/agopenweb`, creates a dedicated `agopenweb` user, installs
+It needs none of the launcher's prerequisites (no WebKit); the installer fetches the few
+libraries the service does need. The installer puts the app to `/opt/agopenweb`, creates a dedicated `agopenweb` user, installs
 a `systemd` service, and starts it. From then on it comes up on every boot.
 
 Open a browser (on the box or another device) to `http://<host-ip>:5174`.
@@ -128,8 +129,8 @@ Open a browser (on the box or another device) to `http://<host-ip>:5174`.
 systemctl status agopenweb       # is it running?
 journalctl -u agopenweb -f       # watch the live log
 systemctl restart agopenweb      # restart it
-sudo ./uninstall.sh              # remove it (keeps your field data)
-sudo ./uninstall.sh --purge      # remove it AND all field data
+sudo ./uninstall-service.sh          # remove it (keeps your field data)
+sudo ./uninstall-service.sh --purge  # remove it AND all field data
 ```
 
 Your field data, vehicle profiles, and settings live in `/home/agopenweb/AgOpenWeb/` and are

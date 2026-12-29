@@ -71,9 +71,10 @@ cp "$SCRIPT_DIR/install-service.ps1" "$SCRIPT_DIR/install-service.cmd" "$STAGE/"
 # regardless of how the working copy was checked out.
 [ -f "$STAGE/install-service.cmd" ] && perl -i -pe 's/\r?\n/\r\n/g' "$STAGE/install-service.cmd"
 
-# Strip debug symbols — not needed at runtime. SkiaSharp ships an ~84 MB native
-# libSkiaSharp.pdb that otherwise dominates the zip.
-find "$STAGE" -name '*.pdb' -delete
+# The app's debug symbols (.pdb) stay in (#1288): a crash in the log then names the file and the
+# line. SkiaSharp's native libSkiaSharp.pdb (~84 MB, a third of the zip) goes: .NET never reads
+# it, only a native debugger on a crash dump would.
+find "$STAGE" -name 'libSkiaSharp*.pdb' -delete
 
 mkdir -p "$OUT_DIR"
 ZIP="$OUT_DIR/$NAME.zip"
