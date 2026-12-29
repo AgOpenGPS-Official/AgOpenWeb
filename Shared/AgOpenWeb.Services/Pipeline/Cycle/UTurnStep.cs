@@ -93,6 +93,11 @@ internal sealed class UTurnStep
     /// <summary>A turn planned, triggered or driven: something to clear.</summary>
     public bool HasTurn => _youTurn.IsTriggered || _youTurn.IsExecuting || _youTurn.TurnPath != null;
 
+    /// <summary>With AutoSteer off: a turn triggered or driven, which AutoSteer off stops, or one planned by the
+    /// method before the planner, which plans only on AutoSteer. Not the turn the planner's drive shows by hand
+    /// (#702): planned, never triggered.</summary>
+    public bool HasTurnToStop => _youTurn.IsTriggered || _youTurn.IsExecuting || (_youTurn.TurnPath != null && _drive == null);
+
     /// <summary>Drop the turn, whatever it was doing.</summary>
     public void Clear()
     {

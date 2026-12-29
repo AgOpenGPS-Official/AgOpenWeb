@@ -57,7 +57,7 @@ internal enum PlannedDriveState
     Off,
     /// <summary>The planner is being made, or could not be.</summary>
     NoPlanner,
-    /// <summary>AutoSteer is off: the operator drives.</summary>
+    /// <summary>AutoSteer is off: the operator drives. With U-turns on the turn at the end ahead is shown, not taken (#702).</summary>
     ByHand,
     /// <summary>Before a stretch, the pass in the field to it: before a pass's first, or in a gap it stays in the field through.</summary>
     DrivingIn,
@@ -109,6 +109,10 @@ internal enum EndOutcome
 /// it keeps: the end ahead (<see cref="EndAhead"/>), the turn planned or driven (<see cref="PlannedTurn"/>), the
 /// stretch the last turn landed on while the tractor is still coming onto it (<see cref="Landed"/>), a manual
 /// turn asked, the side the work goes, and what was last told of the place.</para>
+/// <para><b>By hand</b> (AutoSteer off, U-turns on) the same look ahead runs, so the turn at the end ahead is on
+/// the map with its alarm, as AgOpenGPS plans its turns whether AutoSteer is on or not (#702). Nothing is triggered
+/// and nothing told: AutoSteer off is how a turn is stopped, and an end with no turn is told from the fix AutoSteer
+/// is engaged.</para>
 /// <para><b>Told once.</b> An end is told when its outcome is set: once for the end kept, and the end is
 /// dropped (so told again) when AutoSteer goes off. A place (past an end, driving in where the pass leaves the
 /// field, on a pass with no stretch) is told when it is another than the place before, and forgotten on a
@@ -220,6 +224,16 @@ internal sealed class PlannedDrive
     private readonly PolygonIndexCache _headlandIndex = new(); // the zone test, every fix
 
     private EndAhead? _end;
+    // The last fix was by hand with the turn ahead shown (#702), and what that look ahead may do, kept between
+    // fixes so none is made per fix.
+    private bool _shownByHand;
+    // This call of Automatic is the look ahead by hand: nothing is triggered.
+    private bool _byHand;
+    // The side the work goes was measured for an end looked at by hand: it is that end's, and measured again for
+    // another (on AutoSteer the side is measured once, where the work starts; by hand the operator is still on the
+    // way there).
+    private bool _sideByHand;
+    private readonly YouTurnEffects _handEffects = new();
     private PlannedTurn? _turn;
     private ManualAsk? _manual;
     // The place last looked at and told of, if it was one to tell.
@@ -285,6 +299,7 @@ internal sealed class PlannedDrive
         _leftUntold = null;
         _place = default;
         _across = 0;
+        _sideByHand = false;
         _turnsMade = 0;
         Publish(turn);
     }
@@ -357,21 +372,53 @@ internal sealed class PlannedDrive
             PressManual(left, engaged, in ctx, guidance, turn, view, effects = new YouTurnEffects());
         // A manual turn asked and not answered is no longer wanted without AutoSteer or a track.
         if (!engaged || !tickable) CallOffManual();
-        if (!engaged)
+        // By hand with U-turns on, the turn at the end ahead is shown and its alarm sounds, as AgOpenGPS plans
+        // its turns whether AutoSteer is on or not (#702). It is not triggered: AutoSteer off is how a turn is stopped.
+        bool shown = tickable && automatic && !engaged && !Turning;
+        if ((!engaged && !shown) || (engaged && _shownByHand))
         {
             // The operator drives. An end told with no turn is asked again when AutoSteer is engaged again, and told
             // again if there is still none (the operator who drove round an obstacle and engaged it again heard
             // nothing on the way to that end).
+            // (Shown by hand, the end is kept while the operator drives, so it is not asked on every fix, and nothing
+            // was told of it: it is asked and told from the fix AutoSteer is engaged.)
             if (_end is { Outcome: EndOutcome.NoTurn or EndOutcome.FieldDone }) _end = null;
             _place = default;
         }
+        _shownByHand = shown;
         // The operator drives, or there is no track: where the tractor is is read again.
         if (!engaged || !tickable) _landed = null;
         // What was asked early was for a landing on AutoSteer with U-turns on.
         if (!engaged || !tickable || !automatic) { DropEarly(); DropPassedOver(); }
 
         if (!tickable) State = PlannedDriveState.Off;
-        else if (!engaged) State = PlannedDriveState.ByHand;
+        else if (!engaged)
+        {
+            if (shown)
+            {
+                // Only the look ahead: the way the pass is driven stays the guidance's, and of what the drive would
+                // say on AutoSteer the operator, who is driving, gets the turn on the map and its alarm.
+                bool sameWay = guidance.IsHeadingSameWay;
+                var hand = _handEffects;
+                hand.SyncTurnPathToMap = hand.SyncNextTrackToMap = hand.ApproachAlarmSound = false;
+                hand.IsInYouTurnMapFlag = null;
+                _byHand = true;
+                Automatic(in ctx, guidance, turn, view, hand);
+                _byHand = false;
+                guidance.IsHeadingSameWay = sameWay;
+                hand.StatusMessage = hand.OperatorNotice = null;
+                hand.TellOperator = hand.TurnCreationFailedSound = hand.TurnCompleted = false;
+                if (hand.SyncTurnPathToMap || hand.SyncNextTrackToMap || hand.ApproachAlarmSound || hand.IsInYouTurnMapFlag != null)
+                {
+                    effects ??= new YouTurnEffects();
+                    effects.SyncTurnPathToMap |= hand.SyncTurnPathToMap;
+                    effects.SyncNextTrackToMap |= hand.SyncNextTrackToMap;
+                    effects.ApproachAlarmSound |= hand.ApproachAlarmSound;
+                    effects.IsInYouTurnMapFlag ??= hand.IsInYouTurnMapFlag;
+                }
+            }
+            State = PlannedDriveState.ByHand;
+        }
         else if (automatic)
         {
             turn.YouTurnCounter++;
@@ -514,6 +561,14 @@ internal sealed class PlannedDrive
         }
 
         var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+        // By hand the operator goes where they like: a turn shown for another pass, or for this one the other way,
+        // is not this end's any more.
+        if (_byHand && _turn is { Driven: false, From: { } shownFrom } && (shownFrom.Stretch.Pass != pass || (aligned && shownFrom.Way != way)))
+        {
+            DropPlanned(turn);
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
         var state = Turning ? PlannedDriveState.Turning
             : _manual != null ? PlannedDriveState.ManualAsked
             : view.Planner == null || (here == null && landed == null) ? PlannedDriveState.NoPlanner
@@ -643,6 +698,7 @@ internal sealed class PlannedDrive
         {
             _end?.CallOff();
             _end = end = new EndAhead(planner, on, way);
+            if (_sideByHand) { _across = 0; _sideByHand = false; }
         }
         if (end.Outcome != EndOutcome.Asking) return;
 
@@ -656,6 +712,7 @@ internal sealed class PlannedDrive
                 turn.HeldDirectionLeft = left;
                 // Left of the way driven is the lower passes driving with the track, the higher against it.
                 _across = left == (way == Along.WithTrack) ? -1 : 1;
+                _sideByHand = false;
                 end.Side?.CallOff();
                 end.Side = null;
             }
@@ -668,6 +725,7 @@ internal sealed class PlannedDrive
                 end.Side = null;
                 if (side.IsDropped) return; // asked again next fix, of the planner there is then
                 _across = side.Answer!.Across;
+                _sideByHand = _byHand;
                 if (_across == 0)
                 {
                     NoTurn(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
@@ -1130,6 +1188,8 @@ internal sealed class PlannedDrive
         }
         if (YouTurnStateMachine.IsOnPath(path, position, headingRadians))
         {
+            // By hand the turn stays shown while the operator drives along it; it is not taken (#702).
+            if (_byHand) return;
             planned.Driven = true;
             turn.HeldDirectionLeft = null;
             turn.NextUTurnDirectionLeftOverride = null;

@@ -1091,8 +1091,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // ApplyGpsCycleResult would then keep pushing it back to the map.
         // Re-engaging autosteer rebuilds the turn from scratch via the auto
         // tick or a manual trigger.
+        // (A turn the planner's drive only shows by hand, not triggered, is the drive's to keep and to drop: #702.)
         if (!autoSteerEngaged
-            && _uTurnStep.HasTurn)
+            && _uTurnStep.HasTurnToStop)
         {
             _uTurnStep.Clear();
             isYouTurnTriggered = false;
