@@ -1103,6 +1103,13 @@ sends PGN 241 with the opposite of the reported mode, repeated every 0.5 s until
 heartbeat shows it (3 s at most), and once more when a restarted task controller comes
 back with the other setting.
 
+While the heartbeat arrives and reports an implement with sections (n > 0), the map is painted from
+the implement's reported section states, matched by index, as AgOpenGPS: a section paints only when
+the implement has it on, whatever its state in AgOpenWeb (the implement's own terminal, its manual
+mode, a section it shuts by itself), and a section past n does not paint (#1102). AgOpenWeb's own
+sections still decide the bits it sends. With no heartbeat, or n = 0 (the AOW HAT daemon's task
+controller with no implement), AgOpenWeb's own sections paint.
+
 PGN 243 goes when a field opens (its name) and closes (empty), and when a task controller is heard
 after a second without a heartbeat (started after AgOpenWeb, or restarted), as AgOpenGPS
 (`CISOBUS.SendFieldName`); the task controller keeps its totals per field by it. A name over
