@@ -128,6 +128,63 @@ public class CoverageOverlapShownDarkerTests
         Assert.That(darker, Is.Zero);
     }
 
+    // Five sections of 1.5 m driven over their own ground again in the 100 Hz tick's steps (4, 11.5
+    // and 20 km/h), straight and round a bend: all of the ground is darker, with no light dots in
+    // it and no light line between two sections (#1277: a third to a half of it stayed light).
+    [Test]
+    public void Driven_over_again_at_the_control_rate_all_of_the_ground_is_darker(
+        [Values(0.011, 0.032, 0.056)] double step, [Values(12.0, double.PositiveInfinity)] double radius)
+    {
+        var svc = Field();
+        double[] edges = { -3.75, -2.25, -0.75, 0.75, 2.25, 3.75 };
+        const double length = 60;
+        void Drive()
+        {
+            for (int z = 0; z < 5; z++) svc.StartMapping(z, Edge(0, edges[z]), Edge(0, edges[z + 1]));
+            for (double a = step; a <= length; a += step)
+                for (int z = 0; z < 5; z++)
+                    svc.AddCoveragePoint(z, Edge(a, edges[z]), Edge(a, edges[z + 1]));
+            for (int z = 0; z < 5; z++) svc.StopMapping(z);
+        }
+        // Along a bend of the radius: x across the pass, a along it.
+        Vec2 Edge(double a, double x)
+        {
+            if (double.IsInfinity(radius)) return new Vec2(x, a - 30);
+            double r = radius, t = a / r, rr = r - x;
+            return new Vec2(-r + rr * Math.Cos(t), rr * Math.Sin(t) - 30);
+        }
+        // Where a point is on the pass: x across it, a along it.
+        (double X, double A) OnPass(double e, double n)
+        {
+            if (double.IsInfinity(radius)) return (e, n + 30);
+            double de = e + radius, dn = n + 30;
+            double t = Math.Atan2(dn, de);
+            if (t < 0) t += 2 * Math.PI;
+            return (radius - Math.Sqrt(de * de + dn * dn), t * radius);
+        }
+
+        Drive();
+        var first = Shown(svc).Values.Select(Brightness).ToList();
+        int once = first.Max();
+        Assert.That(first.Count(b => b < once * 0.7), Is.Zero, "darker after one pass");
+
+        Drive();
+        var dim = svc.DisplayDimensions!.Value;
+        var bounds = svc.DisplayBoundsWorld!.Value;
+        int inside = 0, light = 0;
+        foreach (var (cell, color) in Shown(svc))
+        {
+            var (x, a) = OnPass(bounds.MinE + (cell.Item1 + 0.5) * dim.CellSize, bounds.MinN + (cell.Item2 + 0.5) * dim.CellSize);
+            // Well inside the ground driven twice: not the tool's two ends, nor where the drive starts and stops.
+            if (Math.Abs(x) > 3.5 || a < 0.5 || a > length - 0.5) continue;
+            inside++;
+            if (Brightness(color) >= once * 0.7) light++;
+        }
+        TestContext.Out.WriteLine($"{inside} cells painted twice, {light} still light ({100.0 * light / inside:F1} %)");
+        Assert.That(inside, Is.GreaterThan(10000));
+        Assert.That(light, Is.Zero);
+    }
+
     // The page is sent a cell again when it turns darker: the live stream ends where the snapshot is.
     [Test]
     public void The_live_stream_sends_ground_painted_twice()
