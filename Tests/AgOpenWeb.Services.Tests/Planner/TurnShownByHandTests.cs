@@ -1,3 +1,5 @@
+// AgOpenWeb
+// Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 using System.Linq;
 using AgOpenWeb.Services.YouTurn;
