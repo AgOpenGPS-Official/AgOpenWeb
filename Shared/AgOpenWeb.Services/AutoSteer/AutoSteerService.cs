@@ -1127,9 +1127,10 @@ public class AutoSteerService : IAutoSteerService
         var pgn = PgnBuilder.BuildAutoSteerPgn(ref _state);
         SendSteerPgn(pgn);
 
-        // Send PGN 239 (Machine Data) - section control, speed, tramline state
-        // Sent every GPS cycle so machine module has current section/speed info
-        _udpService.SendToModules(BuildMachinePgn());
+        // PGN 239 (Machine Data: sections, speed, lift, tram) on the tick it changes, and every
+        // KeepaliveTicks while it does not (#802, see SendWhenDue).
+        var machine = BuildMachinePgn();
+        if (_machineSent.Due(machine)) _udpService.SendToModules(machine);
 
         // PGN 229 (64-section on/off) goes with every 239 while a field is open, whatever the
         // section count, as AgOpenGPS sends it on every fix with a job started. The ISOBUS task
@@ -1139,15 +1140,61 @@ public class AutoSteerService : IAutoSteerService
         // goes with no field (#1164), and one with every section off when the field closes. The
         // AiO machine firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254 and
         // goes back to 254 a second after the last one.
+        // Sent as 239 is: on the tick it changes and every KeepaliveTicks (#802).
         if (_fieldOpen)
         {
-            _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths));
+            var sections = PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths);
+            if (_sections64Sent.Due(sections)) _udpService.SendToModules(sections);
         }
-        else if (_sectionsOffPending)
+        else
         {
-            _sectionsOffPending = false;
-            _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(0, _toolTipSpeedTenths));
+            // No 229 with no field: the first of the next field goes at once.
+            _sections64Sent.Forget();
+            if (_sectionsOffPending)
+            {
+                _sectionsOffPending = false;
+                _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(0, _toolTipSpeedTenths));
+            }
         }
+    }
+
+    /// <summary>
+    /// Control ticks between two sends of a PGN 239 or 229 that has not changed: 10 ticks, 100 ms at
+    /// the 100 Hz loop, the rate AgOpenGPS sends them at (once a fix).
+    /// </summary>
+    internal const int KeepaliveTicks = 10;
+
+    // The control tick's (SendPgns): what was last sent of PGN 239 and 229.
+    private SentPgn _machineSent = new(PgnBuilder.MACHINE_PGN_SIZE);
+    private SentPgn _sections64Sent = new(PgnBuilder.SECTIONS_64_PGN_SIZE);
+
+    /// <summary>
+    /// When a PGN to the modules goes out (#802): on the tick its bytes change, so a section edge
+    /// decided between two fixes reaches the valves within one tick (#311), and every
+    /// <see cref="KeepaliveTicks"/> while they do not, so a module's watchdog and one just switched on
+    /// hear it at AgOpenGPS's rate. Sent on every tick, 239 and 229 were 200 broadcast packets a second
+    /// that changed about 10 times: every board on the network reads each one (an ENC28J60 filters
+    /// broadcasts by Ethernet address, not port), and AgOpenGPS's Nano modules overflowed their
+    /// receive buffer beside AgOpenWeb and not beside AgOpenGPS.
+    /// </summary>
+    private struct SentPgn(int size)
+    {
+        private readonly byte[] _last = new byte[size];
+        private int _ticksSince;
+        private bool _any;
+
+        /// <summary>True when <paramref name="pgn"/> is to go out on this tick; it is then kept as the last sent.</summary>
+        public bool Due(byte[] pgn)
+        {
+            if (_any && ++_ticksSince < KeepaliveTicks && pgn.AsSpan().SequenceEqual(_last)) return false;
+            pgn.AsSpan().CopyTo(_last);
+            _ticksSince = 0;
+            _any = true;
+            return true;
+        }
+
+        /// <summary>Nothing counts as sent: the next one goes at once.</summary>
+        public void Forget() => _any = false;
     }
 
     // Written by the host loop (SetFieldOpen, through the GPS pipeline), read by the control tick.
@@ -1221,10 +1268,11 @@ public class AutoSteerService : IAutoSteerService
     }
 
     /// <summary>
-    /// Build and send PGN 254 + PGN 239 from the current vehicle state.
-    /// Called by the host control loop (#313) on every tick (100 Hz) so the
-    /// firmware autosteer task — which also runs at 100 Hz — sees a fresh
-    /// PGN every cycle. Reads <c>_state</c> without locking; concurrent
+    /// Build PGN 254, 239 and 229 from the current vehicle state and send what is due.
+    /// Called by the host control loop (#313) on every tick (100 Hz). PGN 254 goes on every
+    /// tick, so the firmware autosteer task, which also runs at 100 Hz, sees a fresh one every
+    /// cycle; PGN 239 and 229 go on the tick they change and every
+    /// <see cref="KeepaliveTicks"/> unchanged (#802). Reads <c>_state</c> without locking; concurrent
     /// updates from the GPS pipeline thread may produce a torn read on
     /// individual fields, which the firmware tolerates by acting on
     /// whatever bits it has at its next loop iteration.

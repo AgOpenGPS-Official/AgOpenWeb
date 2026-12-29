@@ -1085,8 +1085,8 @@ Port = 5122<br>
 
 Spoken with [AOG-TaskController](https://github.com/AgOpenGPS-Official/AOG-TaskController)
 (standalone, or built into the AOW HAT daemon); its `docs/PROTOCOL.md` is the reference.
-The sections themselves reach it in PGN 229 (64 sections), which AgOpenWeb sends with every PGN 239
-whatever the section count, only while a field is open, as AgOpenGPS with a job started; it does not
+The sections themselves reach it in PGN 229 (64 sections), which AgOpenWeb sends as it sends PGN 239
+(on the tick it changes, and 10 times a second unchanged) whatever the section count, only while a field is open, as AgOpenGPS with a job started; it does not
 read them from PGN 254 or 239. The task controller takes the first 229 for a field opened and switches
 section control on, so none goes with no field, and one with every section off goes when the field
 closes (#1164).
@@ -1168,8 +1168,8 @@ AgOpenGPS sends every module PGN there:
 | Section dimensions | 235 | At start, when a profile is saved or loaded, and 10 s after the last edit of an unsaved layout; only if the section count or widths changed (to the module subnet too) |
 | Corrected position | 100 | When ticked, see above |
 
-The modules keep their own 100 Hz stream of 254 and 239; the loopback copy goes at the fix
-rate, as AgOpenGPS's does. PGN 235 waits for the layout to be finished because a rate
+The modules get 254 on every 100 Hz control tick, and 239 and 229 on the tick they change and 10
+times a second unchanged (#802); the loopback copy goes at the fix rate, as AgOpenGPS's does. PGN 235 waits for the layout to be finished because a rate
 controller asks the operator to accept each section layout it sees; each edit on the way
 to a new layout, or a save of other settings, would ask again. The edits apply at once,
 so a layout left unsaved (the panel or the page closed) is in use too: it goes out once the

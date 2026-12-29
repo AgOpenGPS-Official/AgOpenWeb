@@ -146,10 +146,10 @@ public interface IAutoSteerService
     void UpdateGuidanceResults(double steerAngle, double crossTrackError);
 
     /// <summary>
-    /// Build and send PGN 254 + PGN 239 from the current vehicle state.
-    /// Called by the host control loop (#313) on every tick (100 Hz) so the
-    /// firmware autosteer task — which also runs at 100 Hz — sees a fresh
-    /// PGN every cycle.
+    /// Build PGN 254, 239 and 229 from the current vehicle state and send what is due.
+    /// Called by the host control loop (#313) on every tick (100 Hz). PGN 254 goes on every
+    /// tick, so the firmware autosteer task, which also runs at 100 Hz, sees a fresh one every
+    /// cycle; PGN 239 and 229 go on the tick they change and every 10 ticks unchanged (#802).
     /// </summary>
     void SendPgnsForControlTick();
 
