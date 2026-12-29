@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Track;
 using NUnit.Framework;
 
@@ -240,5 +241,56 @@ public class BoundaryEdgeTracksTests
         var pts = new List<BoundaryPoint> { new(0, 0, 0), new(0, 150, 0), new(120, 0, 0) };
 
         Assert.That(BoundaryEdgeTracks.Build(pts), Has.Count.EqualTo(3));
+    }
+
+    // #1286: a field drawn on the map. The south and east sides have a point at each corner (the south side
+    // three more along it); the north-west side is a curve drawn by hand, a point every metre or two that
+    // wanders 0.3 m, bending hard for its first 15 m. Metres east and north of the field's origin; the
+    // corners are points 0 (south-west), 42 (north-east) and 44 (south-east).
+    private static List<BoundaryPoint> DrawnCurveBetweenLongSides() => new (double E, double N)[]
+    {
+        (-77.8, -24.2), (-77.3, -22.9), (-76.8, -19.4), (-76.3, -17.6), (-75.6, -15.7), (-75.4, -14.9), (-74.3, -13.3), (-73.9, -12.2),
+        (-71.9, -10.5), (-71.3, -9.3), (-70.3, -8.1), (-68.2, -6.7), (-67.5, -5.7), (-65.9, -4.9), (-63.6, -3.1), (-61.4, -2.3),
+        (-56.7, -0.1), (-51.8, 1.6), (-50.3, 2.4), (-41.7, 4.6), (-36.4, 5.5), (-26.8, 7.7), (-23.6, 8.2), (-16.5, 8.7),
+        (-2.1, 9.1), (17.9, 9.9), (31.1, 10.2), (45.4, 10.0), (54.7, 10.5), (61.3, 10.5), (62.8, 10.2), (63.7, 10.2),
+        (69.8, 10.5), (70.6, 10.5), (71.5, 9.9), (75.4, 9.8), (77.9, 9.0), (82.2, 8.5), (83.5, 8.5), (84.4, 7.8),
+        (86.8, 7.2), (87.7, 6.3), (89.6, 5.9), (82.7, -25.7), (75.9, -57.3), (37.4, -49.0), (-1.0, -40.8), (-39.4, -32.5),
+    }.Select(p => new BoundaryPoint(p.E, p.N, 0)).ToList();
+
+    [Test]
+    public void A_hand_drawn_curve_between_two_long_sides_gives_the_three_sides_between_their_corners()
+    {
+        var field = DrawnCurveBetweenLongSides();
+        var sides = BoundaryEdgeTracks.BuildSides(field);
+        // It gave a 167 m curve that began 13 m after the south-west corner and ended 3 m before the north-east
+        // one, the east side as a "curve" with those 3 m on its end, and the south side with those 13 m on its.
+        Assert.That(sides.Select(s => s.Track.Type), Is.EqualTo(new[] { TrackType.Curve, TrackType.ABLine, TrackType.ABLine }));
+        Assert.That(sides[0].Length, Is.EqualTo(183).Within(1), "the curve, corner to corner");
+        Assert.That(sides[1].Length, Is.EqualTo(64.6).Within(0.5), "the east side");
+        Assert.That(sides[2].Length, Is.EqualTo(157.2).Within(0.5), "the south side");
+
+        // The east side's line lies on the east side, and the south side's on the south side.
+        static double Off(AgOpenWeb.Models.Track.Track line, BoundaryPoint p)
+        {
+            var a = line.Points[0];
+            return Math.Abs((p.Easting - a.Easting) * Math.Cos(a.Heading) - (p.Northing - a.Northing) * Math.Sin(a.Heading));
+        }
+        foreach (int i in new[] { 42, 43, 44 }) Assert.That(Off(sides[1].Track, field[i]), Is.LessThan(0.05), $"east side, point {i}");
+        foreach (int i in new[] { 44, 45, 46, 47, 0 }) Assert.That(Off(sides[2].Track, field[i]), Is.LessThan(0.05), $"south side, point {i}");
+    }
+
+    [Test]
+    public void A_curve_runs_through_a_corner_that_turns_at_one_point()
+    {
+        // The curve was cut 6 m short of each corner (as for a driven boundary's rounded corners) and went on
+        // straight from there: where it bends by the corner it passed 2 m from the corner.
+        var field = DrawnCurveBetweenLongSides();
+        var curve = BoundaryEdgeTracks.Build(field)[0];
+        foreach (int corner in new[] { 0, 42 })
+            Assert.That(curve.Points.Min(p => GeometryMath.Distance(p.Easting, p.Northing, field[corner].Easting, field[corner].Northing)),
+                Is.LessThan(0.01), $"through corner {corner}");
+        // And still on past both, as far as an AB line runs past its corners.
+        Assert.That(GeometryMath.Distance(curve.Points[0].Easting, curve.Points[0].Northing, field[0].Easting, field[0].Northing), Is.GreaterThan(BoundaryEdgeTracks.LineExtension - 1));
+        Assert.That(GeometryMath.Distance(curve.Points[^1].Easting, curve.Points[^1].Northing, field[42].Easting, field[42].Northing), Is.GreaterThan(BoundaryEdgeTracks.LineExtension - 1));
     }
 }
