@@ -72,14 +72,14 @@ public sealed class TrackCopierService : ITrackCopierService
         // Step 1: project every point through source → WGS84 → target.
         // Heading is left at zero here; we recompute below from the
         // converted geometry so it's consistent with the new positions.
-        var convertedPoints = new List<Vec3>(source.Points.Count);
-        foreach (var p in source.Points)
+        Vec3 Convert(double easting, double northing)
         {
-            var sourceGeo = new GeoCoord(p.Northing, p.Easting);
-            var wgs = sourcePlane.ConvertGeoCoordToWgs84(sourceGeo);
+            var wgs = sourcePlane.ConvertGeoCoordToWgs84(new GeoCoord(northing, easting));
             var targetGeo = targetPlane.ConvertWgs84ToGeoCoord(wgs);
-            convertedPoints.Add(new Vec3(targetGeo.Easting, targetGeo.Northing, 0));
+            return new Vec3(targetGeo.Easting, targetGeo.Northing, 0);
         }
+        var convertedPoints = new List<Vec3>(source.Points.Count);
+        foreach (var p in source.Points) convertedPoints.Add(Convert(p.Easting, p.Northing));
 
         // Step 2: recompute headings from the converted geometry.
         RecomputeHeadings(convertedPoints, source.IsClosed);
@@ -94,6 +94,8 @@ public sealed class TrackCopierService : ITrackCopierService
             NudgeDistance = source.NudgeDistance,
             PassWidth = source.PassWidth,
             Nudge = source.Nudge,
+            Placed = source.Placed is { } ends
+                ? new PlacedEnds(Convert(ends.A.Easting, ends.A.Northing), Convert(ends.B.Easting, ends.B.Northing)) : null,
             IsVisible = true, // Copied tracks should be visible by default
             Points = convertedPoints,
             // Reset worked paths — they're meaningless in the new field's coordinate system

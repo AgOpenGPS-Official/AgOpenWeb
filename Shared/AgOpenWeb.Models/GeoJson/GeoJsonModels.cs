@@ -94,6 +94,9 @@ public static class FieldPropertyKeys
     public const string PassWidth = "passWidth";
     /// <summary>The nudge a track's <see cref="NudgeDistance"/> holds, m, written with <see cref="PassWidth"/>.</summary>
     public const string Nudge = "nudge";
+    /// <summary>Where the operator put a track's A and B, each [longitude, latitude], written together (<c>PlacedEnds</c>).</summary>
+    public const string PlacedA = "placedA";
+    public const string PlacedB = "placedB";
     public const string IsVisible = "isVisible";
     public const string IsDriveThrough = "isDriveThrough";
     public const string IsHard = "isHard";

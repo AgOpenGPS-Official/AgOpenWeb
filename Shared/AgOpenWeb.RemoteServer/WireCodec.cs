@@ -636,6 +636,7 @@ public static class WireCodec
         foreach (var line in s.GuideLines) WritePts(w, line);
         WriteOptPts(w, s.ToolPass);
         w.Write((byte)(s.HeadlandCanUndo ? 1 : 0));               // #978
+        WriteOptPts(w, s.AbPoints);                               // #1292
 
         return FrameIn(ms);
     }

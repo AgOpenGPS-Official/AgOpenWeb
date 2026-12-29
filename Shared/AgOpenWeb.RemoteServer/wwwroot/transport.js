@@ -136,11 +136,12 @@ window.RemoteTransport = {
           for (let k = 0; k < glc; k++) guideLines[k] = pts();
           const toolPass = optPts();
           const headlandCanUndo = !!u8(); // #978
+          const abPoints = optPts(); // #1292: where the active line's letters go; null: at its two ends
           handlers.onScene && handlers.onScene({
             version, originLat, originLon, fieldName, hasField, boundaries, boundaryInner, tracks,
             headland, guidanceLine, toolSections, uTurnPath, nextTrack, flags, imagery, trackList,
             headlandSegs, tramSystems, tramLines, recordedPaths, contourStrips, contourRef, contourLocked,
-            guideLines, toolPass, headlandCanUndo,
+            guideLines, toolPass, headlandCanUndo, abPoints,
           });
           break;
         }
