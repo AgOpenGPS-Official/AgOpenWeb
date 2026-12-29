@@ -291,6 +291,7 @@ function skSprite(s) { return s.ready ? (s.sk || (s.sk = CK.MakeImageFromCanvasI
 const harvesterSpr = loadSprite('/icons/HarvesterAoG.png');
 const artFrontSpr = loadSprite('/icons/ArticulatedFrontAoG.png');
 const artRearSpr = loadSprite('/icons/ArticulatedRearAoG.png');
+const toolAxleSpr = loadSprite('/icons/ToolAxle.png'); // a TBT tank's axle (AgOpenGPS z_Tool.png)
 
 // ---- background imagery: extent from the Scene, PNG fetched over HTTP. ----
 let imageryRect = null;  // { minE, minN, maxE, maxN, version }
