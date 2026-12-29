@@ -682,6 +682,9 @@ for (const b of qabRefSide.children)
 // Quick AB — the single creation hub: GPS-driven, from-boundary, and draw-on-map modes.
 document.getElementById('dlg-quickab').querySelectorAll('[data-qab]').forEach(b => b.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation(); closeDialog();
+  // Another line still being made (a curve drawn on the map and not finished) ends here: it left the map taking
+  // touches, and with Drive AB a touch set Point A (#1278).
+  if (abFlow) abCancel();
   const m = b.dataset.qab;
   if (m === 'aPlus' || m === 'driveAB' || m === 'recordCurve') transport.send('track.refSide|' + qabSide);
   if (m === 'aPlus') {

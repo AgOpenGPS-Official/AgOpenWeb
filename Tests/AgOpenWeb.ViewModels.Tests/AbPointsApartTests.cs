@@ -58,6 +58,25 @@ public class AbPointsApartTests
         Assert.That(Math.Abs(p[^1].Northing - p[0].Northing), Is.LessThan(1e-6), "the line runs east, the way it was driven");
     }
 
+    // #1278: the map still took touches from a line drawn before, and with Drive AB one touch set
+    // Point A where the tractor was; the first press of Set Point A then set B and made the line.
+    [Test]
+    public void DriveAB_ATouchOnTheMap_SetsNothing()
+    {
+        _vm.StartDriveABCommand!.Execute(null);
+        _vm.SetABPointCommand!.Execute(new Position { Easting = 40, Northing = 25 }); // a touch on the map
+
+        Assert.That(_vm.CurrentABPointStep, Is.EqualTo(ABPointStep.SettingPointA), "Point A is still to set");
+
+        _vm.State.Vehicle.Easting = 600;
+        _vm.SetABPointCommand.Execute(null); // Set Point A
+        Assert.Multiple(() =>
+        {
+            Assert.That(_vm.SavedTracks, Is.Empty, "one press of Set Point makes no line");
+            Assert.That(_vm.CurrentABPointStep, Is.EqualTo(ABPointStep.SettingPointB));
+        });
+    }
+
     [Test]
     public void DrawAB_TappingTheSameSpotTwice_IsRefused_AndTheNextTapElsewhereMakesTheLine()
     {
