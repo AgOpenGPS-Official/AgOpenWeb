@@ -402,6 +402,9 @@ const transport = RemoteTransport.create({
       lastTick = {
         e: t.pose.e, n: t.pose.n, heading: t.pose.heading, speed: t.pose.speed,
         tool: t.tool, goal: t.goal, t: performance.now(), hostT: t.hostMs,
+        // AutoSteer, the sections and the U-turn as this Tick says: the hotkeys and the steer wizard read
+        // lastTick.op.autoSteer (#1246), which was never set, so they acted as if AutoSteer were off.
+        op: t.op,
       };
       // Keep the buffer strictly increasing in host time. The 30 Hz render-pull vs 10 Hz
       // broadcast can occasionally resend the same pose (equal hostT) — a duplicate/
