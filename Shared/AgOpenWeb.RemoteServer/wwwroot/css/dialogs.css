@@ -102,6 +102,10 @@
 #osk .osk-pv .sel { background: #1f6fb2; color: #fff; border-radius: 3px; padding: 0 2px; } /* selected: the first key replaces it (#516) */
 /* AB creation selectors (Quick AB / Draw AB) — mode-button grid. */
 .dlg-wide { max-width: 460px; min-width: 420px; }
+/* Quick AB is the tallest dialog. It sits nearer the top, so it fits a 10" tablet (1280 x 800); on a screen it
+   is still taller than (that tablet at UI Size 115%) its methods scroll and Cancel stays in sight (#1279). */
+#dlg-quickab { margin-top: 12px; padding-bottom: 0; max-height: calc(100 * var(--vh) - 44px); overflow-y: auto; }
+#dlg-quickab .dlg-buttons { position: sticky; bottom: 0; margin-top: 0; padding: 16px 0 18px; background: var(--panel); }
 .dlg-sub { color: var(--text-muted); font: 700 13px system-ui, sans-serif; text-align: center; margin: 12px 0 6px; }
 .dlg-modes { display: flex; gap: 10px; justify-content: center; }
 .qab-heading { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px;
