@@ -12,6 +12,17 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- The HAT build (the AgOpenWebTarget=Hat property, which deploy/linux/package.sh sets for its HAT bundle; #1288): for a Pi with the
+       AOW HAT, which never shows a window. Headless only: the launcher's code and its WebView
+       packages are left out, and Program.cs starts the headless host whatever the arguments. This
+       is the only conditional code: guidance, fields and the services are the same build. -->
+  <PropertyGroup Condition="'$(AgOpenWebTarget)' == 'Hat'">
+    <DefineConstants>$(DefineConstants);AGOPENWEB_HAT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AgOpenWebTarget)' == 'Hat'">
+    <Compile Remove="Launcher\**" />
+  </ItemGroup>
+
   <!-- Embed git hash + dirty flag into AssemblyInformationalVersion (e.g. "26.2.0+9e92e46" or "26.2.0+9e92e46-dirty") -->
   <Target Name="SetGitHash" BeforeTargets="InitializeSourceControlInformation;CoreCompile">
     <Exec Command="git describe --always --dirty" ConsoleToMsBuild="true" StandardOutputImportance="low" IgnoreExitCode="true">
@@ -43,7 +54,7 @@
     <!-- The launcher window: one API over WebView2 (Windows), WKWebView (macOS) and WebKitGTK
          (Linux; needs libwebkit2gtk-4.1). Photino.Native carries the native library for
          win/osx/linux on x64 and arm64, and WebView2Loader.dll on Windows. -->
-    <PackageReference Include="Photino.NET" Version="4.0.16" />
+    <PackageReference Include="Photino.NET" Version="4.0.16" Condition="'$(AgOpenWebTarget)' != 'Hat'" />
     <!-- Native libSkiaSharp for the server's imagery work (same version as RemoteServer's
          SkiaSharp). The Linux build is the NoDependencies one: the imagery capture draws no
          text, so it needs no fontconfig on the daemon's box. -->

@@ -104,7 +104,7 @@ public class AppIconTests
     public void Linux_menu_entry_carries_the_logo()
     {
         var root = RepoRoot();
-        var script = File.ReadAllText(Path.Combine(root, "deploy", "linux", "launcher", "package.sh"));
+        var script = File.ReadAllText(Path.Combine(root, "deploy", "linux", "package.sh"));
         Assert.That(script, Does.Contain("cp \"$REPO_ROOT/Platforms/AgOpenWeb.Desktop/Assets/agopenweb.png\" \"$STAGE/AgOpenWeb.png\""),
             "the menu entry's icon (install.sh puts AgOpenWeb.png in the .desktop file)");
         Assert.That(script, Does.Not.Contain("TractorAoG.png"), "not the map's tractor");

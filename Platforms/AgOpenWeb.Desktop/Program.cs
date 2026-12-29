@@ -37,8 +37,12 @@ sealed class Program
         //   --headless → display-less daemon (force; systemd / Windows Service).
         //   --launcher → in-process WebView launcher window (force; app-like).
         //   no flag    → Windows + macOS: the all-in-one WebView launcher (a desktop app);
-        //                Linux: headless daemon (the SBC / mini-PC server case). Linux
-        //                launcher bundles pass --launcher; daemon bundles pass --headless.
+        //                Linux: headless daemon (the SBC / mini-PC server case). The Linux
+        //                bundle's run.sh passes --launcher; its service passes --headless.
+        // The HAT build (-p:AgOpenWebTarget=Hat, #1288) has no launcher in it: always headless.
+#if AGOPENWEB_HAT
+        HeadlessHost.RunAsync(args).GetAwaiter().GetResult();
+#else
         bool forceHeadless = Array.IndexOf(args, "--headless") >= 0;
         bool forceLauncher = Array.IndexOf(args, "--launcher") >= 0;
 
@@ -46,6 +50,7 @@ sealed class Program
             Launcher.LauncherEntry.Run(args);
         else
             HeadlessHost.RunAsync(args).GetAwaiter().GetResult();
+#endif
         GC.KeepAlive(single);
     }
 }

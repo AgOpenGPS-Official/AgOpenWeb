@@ -349,6 +349,11 @@ jobs:
       - name: Compile Desktop
         run: dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -c Release -p:DesktopOnly=true
 
+      # The HAT build leaves the launcher out (#1288): code that reaches into it from outside
+      # compiles above and not here.
+      - name: Compile Desktop, the HAT build
+        run: dotnet build Platforms/AgOpenWeb.Desktop/AgOpenWeb.Desktop.csproj -c Release -p:DesktopOnly=true -p:AgOpenWebTarget=Hat
+
   build-android:
     needs: changes
     # Skipped for a docs-only change (a skipped required check counts as passed); runs if `changes` failed.

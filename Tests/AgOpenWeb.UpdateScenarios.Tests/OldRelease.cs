@@ -10,8 +10,9 @@ using System.Text;
 namespace AgOpenWeb.UpdateScenarios.Tests;
 
 /// <summary>
-/// An older AgOpenWeb release as the farmer installed it: the Linux x64 daemon bundle of a GitHub
-/// release (agopenweb-linux-x64.tar.gz), fetched once into a cache folder and unpacked. Releases
+/// An older AgOpenWeb release as the farmer installed it: the Linux x64 bundle of a GitHub
+/// release (agopenweb-linux-x64.tar.gz: the daemon bundle before #1288, the one Linux bundle since,
+/// its app folder the same in both), fetched once into a cache folder and unpacked. Releases
 /// before v26.7.1 published no Linux bundle; such a tag is reported, not fetched. A release can
 /// also be given as a folder with a published app (AGOPENWEB_UPDATE_FROM=tag=/path/to/app).
 /// </summary>

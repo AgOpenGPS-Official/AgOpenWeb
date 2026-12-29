@@ -3,10 +3,11 @@ name: Build Deployment Bundles
 # Builds the AgOpenWeb deployment bundles on clean runners and publishes ONE complete Release
 # with every user-facing artifact (the single release publisher; build-and-release.yml is for
 # per-commit CI only):
-#   - Linux x64 / arm64 daemon: self-contained host + systemd unit + install scripts (.tar.gz),
-#     via deploy/linux/package.sh — the in-cab headless daemon for mini-PCs / SBCs.
-#   - Linux x64 / arm64 launcher: self-contained desktop app (.tar.gz), via
-#     deploy/linux/launcher/package.sh — the all-in-one window (host + embedded WebView UI).
+#   - Linux x64 / arm64: one bundle (.tar.gz), via deploy/linux/package.sh — the all-in-one
+#     window (host + embedded WebView UI) by default, or `sudo ./install.sh --service` for the
+#     headless systemd daemon of an in-cab mini-PC / SBC (#1288).
+#   - The HAT bundle (linux-arm64, .tar.gz), via deploy/linux/package.sh --hat — headless only,
+#     built without the launcher, for a Pi with the AOW HAT (the AgOpenWeb-HAT repo installs it).
 #   - Windows x64: self-contained all-in-one launcher app + Windows Service installer (.zip),
 #     via deploy/windows/package.sh — double-click launcher OR install-service.cmd for a daemon.
 #   - macOS arm64 .dmg, deploy/macos/package.sh, on a Blacksmith macOS runner (below).
@@ -105,8 +106,10 @@ jobs:
 
       # package.sh cross-publishes self-contained (-p:DesktopOnly=true collapses the shared
       # projects' net10.0;net10.0-ios multi-target to net10.0, avoiding the Mono runtime-pack
-      # NU1102 on a cross-arch publish) and tars it with the systemd unit + install scripts.
-      - name: Build Linux appliance bundle (${{ matrix.arch }})
+      # NU1102 on a cross-arch publish) and tars it with the run wrapper, the .desktop entry,
+      # both installers and the systemd unit. The embedded WebView needs a system WebKit on the
+      # target (documented in the bundle README); not bundled — normal for a desktop app.
+      - name: Build Linux bundle (${{ matrix.arch }})
         run: ./deploy/linux/package.sh --arch ${{ matrix.arch }} --out "$GITHUB_WORKSPACE/dist"
 
       - name: Upload bundle artifact
@@ -116,13 +119,9 @@ jobs:
           path: dist/agopenweb-linux-*.tar.gz
           retention-days: 30
 
-  linux-launcher:
+  linux-hat:
     needs: changed
     if: needs.changed.outputs.build == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x64, arm64]   # desktop Linux (amd64) and ARM desktop / SBC with a display
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,17 +133,17 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      # The desktop twin of the Windows/macOS launcher: self-contained app + run wrapper +
-      # .desktop entry + per-user installer. The embedded WebView needs a system WebKit on the
-      # target (documented in the bundle README); not bundled — normal for a desktop app.
-      - name: Build Linux desktop launcher bundle (${{ matrix.arch }})
-        run: ./deploy/linux/launcher/package.sh --arch ${{ matrix.arch }} --out "$GITHUB_WORKSPACE/dist"
+      # The same source built headless only (-p:AgOpenWebTarget=Hat: no launcher, no WebView
+      # packages), with the service's install scripts and the settings of a first install, in
+      # the layout the HAT's installer reads (#1288).
+      - name: Build HAT bundle (arm64)
+        run: ./deploy/linux/package.sh --hat --out "$GITHUB_WORKSPACE/dist"
 
       - name: Upload bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: agopenweb-launcher-linux-${{ matrix.arch }}
-          path: dist/agopenweb-launcher-linux-*.tar.gz
+          name: agopenweb-hat-linux-arm64
+          path: dist/agopenweb-hat-linux-arm64.tar.gz
           retention-days: 30
 
   windows:
@@ -343,7 +342,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: [linux, linux-launcher, windows, android, macos]   # macos continues on error: the beta never waits on it
+    needs: [linux, linux-hat, windows, android, macos]   # macos continues on error: the beta never waits on it
     # Publish for a v* tag push, the scheduled beta refresh, or a dispatch with publish = beta /
     # release. Skipped with the builds when the scheduled run found nothing new. A dispatch with publish = none still builds the artifacts (above) but skips this.
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish != 'none')
@@ -465,12 +464,13 @@ jobs:
             | OS | Download | Run |
             |---|---|---|
             | Windows x64 | `agopenweb-win-x64.zip` | run `AgOpenWeb.Desktop.exe` (needs the WebView2 Runtime, pre-installed on Windows 11) |
-            | Linux x64 / arm64 | `agopenweb-launcher-linux-<arch>.tar.gz` | extract, `./run.sh` (needs system WebKitGTK — see the bundle README) |
+            | Linux x64 / arm64 | `agopenweb-linux-<arch>.tar.gz` | extract, `./run.sh` (needs system WebKitGTK — see the bundle README) |
 
             ### 🛰️ Headless — no window; UI in a browser/tablet at `http://<host>:5174` (in-cab mini-PC / SBC)
             | OS | Download | Install (auto-starts on boot) |
             |---|---|---|
-            | Linux x64 / arm64 | `agopenweb-linux-<arch>.tar.gz` | `sudo ./install.sh --from app` (systemd; installs ICU + libfontconfig/libGL) |
+            | Linux x64 / arm64 | `agopenweb-linux-<arch>.tar.gz` (the same download) | `sudo ./install.sh --service` (systemd; installs ICU + libfontconfig/libGL) |
+            | Raspberry Pi with the AOW HAT | `agopenweb-hat-linux-arm64.tar.gz` | installed by the HAT's own installer (AgOpenWeb-HAT) |
             | Windows x64 | `agopenweb-win-x64.zip` | right-click `install-service.cmd` → **Run as administrator** (Windows Service) |
 
             ### 📱 Mobile — all-in-one (host + UI on the device)
