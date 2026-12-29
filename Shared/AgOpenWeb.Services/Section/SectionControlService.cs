@@ -203,6 +203,26 @@ public class SectionControlService : ISectionControlService
     /// <inheritdoc/>
     public bool HoldPainting { get => _holdPainting; set => _holdPainting = value; }
 
+    // The ISOBUS task controller, joined once before the control loop starts (WebBackend.WireCrossServices);
+    // its status is read on the control loop's thread, at the start of each Update.
+    private IIsobusTaskControllerService? _taskController;
+    // This Update's: the implement reports its sections (#1102), and which are on, section 1 in bit 0.
+    private bool _implementReports;
+    private ulong _implementOn;
+
+    /// <summary>
+    /// Paint the coverage from the sections the ISOBUS implement reports, as AgOpenGPS does (#1102):
+    /// while the task controller is heard and reports an implement with sections, a section paints
+    /// only when the implement has it on, matched by index, whatever its own state here. A section in
+    /// manual mode on the implement's terminal, or one the implement shut by itself, is what was
+    /// applied. With no task controller, or one with no implement, nothing changes.
+    /// </summary>
+    public void SetTaskController(IIsobusTaskControllerService taskController) => _taskController = taskController;
+
+    // The implement's state of a section this Update: true on, false off, null not reported (#1102).
+    private bool? ImplementHas(int index) =>
+        _implementReports ? index < 64 && (_implementOn & (1UL << index)) != 0 : null;
+
     public void SetFieldContext(AgOpenWeb.Models.Sections.SectionFieldContext context) => Volatile.Write(ref _field, context);
 
     // The headland line's strip index for the per-tick headland test.
@@ -212,6 +232,16 @@ public class SectionControlService : ISectionControlService
     {
         var tool = _configStore.Tool;
         int numSections = NumSections;
+        if (_taskController?.Status is { IsAlive: true, SectionCount: > 0 } implement)
+        {
+            _implementReports = true;
+            // Bits past the implement's count are not its sections: those are off (AgOpenGPS IsSectionOn).
+            _implementOn = implement.SectionCount >= 64
+                ? implement.ReportedSections
+                : implement.ReportedSections & ((1UL << implement.SectionCount) - 1);
+        }
+        else
+            _implementReports = false;
 
         // Calculate tool vs vehicle heading difference (for trailed implements)
         // When tool is "catching up" after a turn, this difference is large
@@ -293,6 +323,16 @@ public class SectionControlService : ISectionControlService
                 continue;
             UpdateSection(i, toolPosition, toolHeading, speed);
         }
+
+        // A section the implement has on paints whatever its state here (#1102): one off here was
+        // not painted by the loop above (its strip is kept, see StopMapping).
+        if (_implementReports)
+            for (int i = 0; i < numSections; i++)
+                if (!_sectionStates[i].IsOn && ImplementHas(i) == true)
+                {
+                    var (left, right) = GetSectionWorldPosition(i, toolPosition, toolHeading);
+                    UpdateMapping(i, left, right, toolHeading);
+                }
 
         // Flush coverage updates after all sections processed (fires event once, not 16 times)
         _coverageMapService.FlushCoverageUpdate();
@@ -648,10 +688,10 @@ public class SectionControlService : ISectionControlService
     private void StartMapping(int index, Vec2 leftEdge, Vec2 rightEdge, double toolHeading)
     {
         var section = _sectionStates[index];
-        if (_holdPainting)
+        if (_holdPainting || ImplementHas(index) == false)
         {
-            // The module is not answering: no strip starts. Its start-up wait begins again
-            // when it answers, as for a section just switched on.
+            // The module is not answering, or the implement has the section off (#1102): no strip
+            // starts. Its start-up wait begins again when it answers, as for a section just switched on.
             section.MappingOnTimer = 0;
             return;
         }
@@ -697,10 +737,11 @@ public class SectionControlService : ISectionControlService
             return;
         }
 
-        if (_holdPainting)
+        if (_holdPainting || ImplementHas(index) == false)
         {
-            // The module is not answering: the strip ends here (after StopMapping's own
-            // debounce, painting nothing meanwhile) and starts again when it answers.
+            // The module is not answering, or the implement has the section off (#1102): the strip
+            // ends here (after StopMapping's own debounce, painting nothing meanwhile) and starts
+            // again when it answers.
             StopMapping(index);
             return;
         }
@@ -723,6 +764,12 @@ public class SectionControlService : ISectionControlService
     private void StopMapping(int index)
     {
         var section = _sectionStates[index];
+        if (!_holdPainting && ImplementHas(index) == true)
+        {
+            // Off here, on on the implement (#1102): the strip goes on, painted at the end of Update.
+            section.MappingOffTimer = 0;
+            return;
+        }
         section.MappingOffTimer++;
 
         if (section.MappingOffTimer > MappingOffDelayTicks && section.IsMappingOn)

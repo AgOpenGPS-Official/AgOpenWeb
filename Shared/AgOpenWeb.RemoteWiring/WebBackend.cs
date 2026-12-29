@@ -173,6 +173,10 @@ public sealed class WebBackend
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetTramLineService(sp.GetRequiredService<ITramLineService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetToolPositionService(sp.GetRequiredService<IToolPositionService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetSmartWasService(sp.GetRequiredService<ISmartWasCalibrationService>());
+        // Section control paints from the sections an ISOBUS implement reports (#1102).
+        if (sp.GetService<ISectionControlService>() is Services.Section.SectionControlService sections
+            && sp.GetService<IIsobusTaskControllerService>() is { } taskController)
+            sections.SetTaskController(taskController);
         if (sp.GetService<ISteerMachineLoopService>() is { } controlLoop)
         {
             // The control tick's work (ControlTick), joined before the loop starts, as the view
