@@ -40,7 +40,7 @@ public static class CarefulOperator
             sc.Step("Field, AB line, job, master Auto");
             var w = await DriveAsync(sc, s, 15, "Spraying 15 s");
             double rate = module.Count(239) / Math.Max(1, sc.Seconds);
-            sc.Note(F($"AgOpenWeb sent PGN 239 about {rate:0} times a second (the 100 Hz control tick plus each GPS fix; AgOpenGPS sends it once per fix). The module's 2 s timeout never fired: link down {w.LinkDownSeconds:0.0} s"));
+            sc.Note(F($"AgOpenWeb sent PGN 239 about {rate:0} times a second (on the tick it changes and 10 times a second unchanged, #802; AgOpenGPS sends it once per fix). The module's 2 s timeout never fired: link down {w.LinkDownSeconds:0.0} s"));
             CheckWire(sc, module);
             sc.ModuleSnapshot(module, sc.Seconds);
             journal.Add(sc.Row);

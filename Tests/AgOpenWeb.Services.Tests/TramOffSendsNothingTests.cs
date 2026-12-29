@@ -88,16 +88,17 @@ public class TramOffSendsNothingTests
     private void TramUnderTheTool()
         => _tram.AddTramLine(new List<Vec2> { new Vec2(-5, -HitchLength), new Vec2(5, -HitchLength) });
 
-    /// <summary>A fix through the control loop, then the control tick's PGN send: the 239 frame.</summary>
+    /// <summary>A fix through the control loop, then the control ticks' PGN sends: the 239 frame the
+    /// module has after them (a frame that did not change goes at the keepalive, #802).</summary>
     private byte[] MachineFrameAfterAFix()
     {
         _autoSteer.ProcessSimulatedPosition(43.7, -74.0, 0, headingDegrees: 0, speedMps: SpeedMps,
             fixQuality: 4, satellites: 12, hdop: 0.7, easting: 0, northing: 0, measuredBy: true);
         _sent.Clear();
-        _autoSteer.SendPgnsForControlTick();
+        for (int i = 0; i < AutoSteerService.KeepaliveTicks; i++) _autoSteer.SendPgnsForControlTick();
         var frames = _sent.Where(f => f.Length > 3 && f[3] == PgnBuilder.PGN_MACHINE).ToList();
-        Assert.That(frames, Has.Count.EqualTo(1), "one PGN 239 per control tick");
-        return frames[0];
+        Assert.That(frames, Is.Not.Empty, "a PGN 239 within the keepalive");
+        return frames[^1];
     }
 
     private byte TramState => _autoSteer.LatestSnapshot!.Value.TramState;
@@ -205,8 +206,8 @@ public class TramOffSendsNothingTests
         Assert.That(MachineFrameAfterAFix()[8], Is.EqualTo(AgOpenGpsControlByte(0, 1.5, 1.8, true, true, false, false)), "off");
     }
 
-    // The ISOBUS task controller reads the sections from PGN 229 only: it goes with every 239,
-    // with one section as with 64, as AgOpenGPS sends it on every fix (#696's harness), with a
+    // The ISOBUS task controller reads the sections from PGN 229 only: it goes as 239 does (on its
+    // first tick here), with one section as with 64, as AgOpenGPS sends it on every fix (#696's harness), with a
     // field open (#1164).
     [Test]
     public void Pgn229_goes_with_every_239_whatever_the_section_count()

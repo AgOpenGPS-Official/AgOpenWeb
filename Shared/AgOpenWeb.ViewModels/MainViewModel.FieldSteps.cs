@@ -549,7 +549,7 @@ public partial class MainViewModel
     {
         // The sections too, switched on by hand included: with no field the section bar is
         // gone, so the operator could not switch them off, and the module went on getting
-        // the on bits every tick (PGN 239, 229). Opening another field closes this one here
+        // the on bits (PGN 239, 229). Opening another field closes this one here
         // first, so that is covered too (web client flows F6, F7).
         SwitchAllSectionsOff();
     }

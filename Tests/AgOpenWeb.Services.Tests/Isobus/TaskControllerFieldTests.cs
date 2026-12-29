@@ -64,13 +64,16 @@ public class Pgn229OnlyWithAFieldOpenTests
     }
 
     [Test]
-    public void A_field_open_sends_229_every_tick()
+    public void A_field_open_sends_229_at_once_and_at_the_keepalive()
     {
         _autoSteer.SetFieldOpen(true);
 
-        Ticks(5);
+        Ticks(1);
+        Assert.That(Pgn229s(), Has.Count.EqualTo(1), "on the first tick of the field");
 
-        Assert.That(Pgn229s(), Has.Count.EqualTo(5));
+        // Unchanged, it goes every KeepaliveTicks, AgOpenGPS's rate (#802).
+        Ticks(2 * AutoSteerService.KeepaliveTicks);
+        Assert.That(Pgn229s(), Has.Count.EqualTo(3));
     }
 
     [Test]
@@ -100,8 +103,8 @@ public class Pgn229OnlyWithAFieldOpenTests
         _sent.Clear();
 
         _autoSteer.SetFieldOpen(true);
-        Ticks(3);
+        Ticks(1);
 
-        Assert.That(Pgn229s(), Has.Count.EqualTo(3));
+        Assert.That(Pgn229s(), Has.Count.EqualTo(1), "on the first tick, not at the next keepalive");
     }
 }
