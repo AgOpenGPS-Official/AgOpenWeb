@@ -61,7 +61,7 @@ function renderSkia(canvas, rp) {
   drawEditHandlesSk(canvas); // stage-4 on-map edit handles (drag points to reshape)
   drawHitchSk(canvas); // implement hitch line (under the tool footprint)
   toolFootprintSk(canvas);
-  if (rp) { vehicleSk(canvas, rp); svennArrowSk(canvas, rp); }
+  if (rp) { vehicleSk(canvas, rp); svennArrowSk(canvas, rp); antennaDotSk(canvas, rp); }
   drawGoalSk(canvas); // #95 — Pure Pursuit target (over the vehicle)
   lightbarSk(canvas); // screen-space overlay, still inside the dpr scale
   if (outOfBounds) canvas.drawRect(CK.LTRBRect(4, 4, vw - 4, vh - 4), SKP.outFrame); // #494

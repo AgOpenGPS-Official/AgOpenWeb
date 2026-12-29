@@ -1402,7 +1402,7 @@ tool.offset
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       offset: field-builder.js, tracks.js, vt.js; shown in index.html
+  js       offset: field-builder.js, map-draw.js, tracks.js, vt.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService, ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tool.offsetSide
@@ -1431,7 +1431,7 @@ tool.offsetSide
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       offset: field-builder.js, tracks.js, vt.js; shown in index.html
+  js       offset: field-builder.js, map-draw.js, tracks.js, vt.js; shown in index.html
   save     AgOpenGpsSettings, ConfigurationService, ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tool.overlap
@@ -1533,7 +1533,7 @@ tool.pivotSide
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       trailingToolToPivotLength: used by no script; shown in cfg-controls.js, index.html
+  js       trailingToolToPivotLength: map-draw.js; shown in cfg-controls.js, index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tool.sectionColor
@@ -1655,7 +1655,7 @@ tool.trailingHitchLength
   page     SceneProjector.BuildConfig -> TrailingHitchLength
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
-  js       trailingHitchLength: used by no script; shown in index.html
+  js       trailingHitchLength: map-draw.js; shown in index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tool.trailingToolToPivotLength
@@ -1669,7 +1669,7 @@ tool.trailingToolToPivotLength
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       trailingToolToPivotLength: used by no script; shown in cfg-controls.js, index.html
+  js       trailingToolToPivotLength: map-draw.js; shown in cfg-controls.js, index.html
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tool.turnOffDelay
@@ -1902,7 +1902,7 @@ vehicle.antennaOffset
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       antennaOffset: wizards.js; shown in cfg-controls.js, index.html
+  js       antennaOffset: map-draw.js, wizards.js; shown in cfg-controls.js, index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.antennaPivot
@@ -1916,7 +1916,7 @@ vehicle.antennaPivot
   page     SceneProjector.BuildConfig -> AntennaPivot
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
-  js       antennaPivot: wizards.js; shown in index.html
+  js       antennaPivot: map-draw.js, wizards.js; shown in index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.antennaSide
@@ -1930,7 +1930,7 @@ vehicle.antennaSide
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
   routing  RemoteServerWiring.ApplyConfigSet
-  js       antennaOffset: wizards.js; shown in cfg-controls.js, index.html
+  js       antennaOffset: map-draw.js, wizards.js; shown in cfg-controls.js, index.html
   save     ConfigurationService, ProfileJsonServiceV1, VehicleProfileJsonService
 
 vehicle.frontHitchLength
