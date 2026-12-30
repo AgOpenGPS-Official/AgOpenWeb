@@ -131,6 +131,19 @@ public class Track : INotifyPropertyChanged
     public double? Nudge { get; set; }
 
     /// <summary>
+    /// Where the operator put A and B, when known (<see cref="PlacedEnds"/>): the points run on past them to the fence and
+    /// beyond. Only the map's letters read it. Null for a track saved before it was kept, and for one with no run-on.
+    /// </summary>
+    public PlacedEnds? Placed { get; set; }
+
+    /// <summary>This track, made from <paramref name="a"/> to <paramref name="b"/> and run on past them (<see cref="Placed"/>).</summary>
+    public Track PlacedAt(Vec3 a, Vec3 b)
+    {
+        Placed = new PlacedEnds(a, b) is { IsKept: true } ends ? ends : null;
+        return this;
+    }
+
+    /// <summary>
     /// Set of path numbers that have been worked (driven with sections on).
     /// Used by skip-and-fill mode to find the next unworked path.
     /// </summary>

@@ -358,11 +358,13 @@ function toolBandEdges(c, w) {
   _bandSrc = c; _bandW = w;
   return _bandEdges = { L, R };
 }
-// The active line's A and B, as AgOpenGPS marks them: a red A and a cyan B at its ends (labels
-// in renderAbDotLabels), so you see which way A→B runs. Not while a line is being made.
+// The active line's A and B, as AgOpenGPS marks them: a red A and a cyan B (labels in
+// renderAbDotLabels), so you see which way A→B runs. Where the operator put them (scene.abPoints:
+// the line is run on past them), else at its ends. Not while a line is being made.
 const ACTIVE_A_COLOR = 'rgb(242,0,0)', ACTIVE_B_COLOR = 'rgb(0,230,242)'; // CABLine pointARed / pointBCyan
 function activeAbPoints() {
   if (drawPts.length || abFlow || !scene || !scene.tracks || !scene.tracks.length) return null;
+  if (scene.abPoints) return scene.abPoints;
   const p = scene.tracks[0].points;
   return p && p.length >= 2 ? [p[0], p[p.length - 1]] : null;
 }

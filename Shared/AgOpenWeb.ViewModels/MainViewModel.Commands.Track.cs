@@ -174,7 +174,7 @@ public partial class MainViewModel
             IsVisible = true,
             IsClosed = false,
         };
-        AddSavedTrack(track);
+        AddSavedTrack(track.PlacedAt(headed[0], headed[^1]));
         SelectedTrack = track;
         SaveTracksToFile();
         StatusMessage = $"Created boundary curve ({curvePoints.Count} points)";
@@ -354,7 +354,7 @@ public partial class MainViewModel
                 isClosed: false);
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            AddSavedTrack(newTrack);
+            AddSavedTrack(newTrack.PlacedAt(refPoints[0], refPoints[^1]));
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -454,7 +454,7 @@ public partial class MainViewModel
             }
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            AddSavedTrack(newTrack);
+            AddSavedTrack(newTrack.PlacedAt(_drawnCurvePoints[0], _drawnCurvePoints[^1]));
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -607,7 +607,7 @@ public partial class MainViewModel
                         extendedB);
 
                     // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-                    AddSavedTrack(newTrack);
+                    AddSavedTrack(newTrack.PlacedAt(new Vec3(aE, aN, 0), new Vec3(bE, bN, 0)));
                     SelectedTrack = newTrack;
                     SaveTracksToFile();
                     StatusMessage = $"Created AB line: {newTrack.Name} ({heading:F1})";
@@ -1725,7 +1725,7 @@ public partial class MainViewModel
             var p = track.Points[i];
             reversed.Add(new Vec3(p.Easting, p.Northing, (p.Heading + Math.PI) % (2 * Math.PI)));
         }
-        track.Points = reversed;
+        (track.Points, track.Placed) = (reversed, track.Placed?.Swapped());
 
         // "Right of the line" flips with the direction, so mirror the pass number and
         // nudge to keep the guidance line where it physically is (an engaged tractor on

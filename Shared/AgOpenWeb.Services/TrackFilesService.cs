@@ -167,6 +167,8 @@ namespace AgOpenWeb.Services
                     else if (curvePoints.Count > 0)
                     {
                         track.Points = new List<Vec3>(curvePoints);
+                        // AgOpenGPS keeps the A and the B picked beside the curve, which it runs on past them
+                        if (!track.IsClosed) track.PlacedAt(new Vec3(aEasting, aNorthing, 0), new Vec3(bEasting, bNorthing, 0));
                     }
                     else
                     {
