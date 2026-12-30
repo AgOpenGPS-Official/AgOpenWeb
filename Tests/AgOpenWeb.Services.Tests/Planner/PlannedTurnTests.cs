@@ -222,8 +222,8 @@ public class PlannedTurnTests
     /// from the reference curve runs another way than the curve's nearest point (pass -28 at 187 degrees, the curve
     /// 164 m away at 161). The tractor was taken as not aligned with the track, so on AutoSteer no end was asked
     /// and nothing told: it drove out of the field. Each end is asked, or told, on such a pass too.</summary>
+    [TestCase("G25 tip|Curve wave|6m-r6|hard|normal", -27)]
     [TestCase("G25 tip|Curve wave|6m-r6|hard|normal", -28)]
-    [TestCase("G25 tip|Curve wave|6m-r6|hard|normal", -29)]
     public void A_pass_running_another_way_than_the_reference_curve_is_planned(string id, int pass)
     {
         using var rig = new PlannedTurnRig(Case(id));

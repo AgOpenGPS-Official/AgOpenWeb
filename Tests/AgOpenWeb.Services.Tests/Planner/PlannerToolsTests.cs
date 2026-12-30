@@ -174,7 +174,7 @@ public class PlannerToolsTests
         var judge = new TurnJudge(c.Inputs);
         var from = planner.Stretches(-35)[0];
         var to = planner.Stretches(-33)[0];
-        var pose = planner.PointOn(-35, 285.2, Along.AgainstTrack);
+        var pose = planner.PointOn(-35, from.From + 6.2, Along.AgainstTrack);
         var answer = planner.Turn(TurnAsk.From(planner, pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
         var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
         var path = answer.Path!.ToList();
