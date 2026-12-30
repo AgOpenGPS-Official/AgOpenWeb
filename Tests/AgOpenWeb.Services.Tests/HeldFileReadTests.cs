@@ -71,6 +71,18 @@ public class HeldFileReadTests
         Assert.That(clock.ElapsedMilliseconds, Is.LessThan(400), "not tried again");
     }
 
+    /// <summary>A field.geojson that could not be opened was renamed as a damaged one, once its holder had let go: the
+    /// field opened empty, with no boundary and no lines.</summary>
+    [Test]
+    public void A_field_file_that_is_held_is_not_set_aside_as_damaged()
+    {
+        using (new FileStream(File_, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.That(() => new FieldService().LoadField(_dir), Throws.InstanceOf<InvalidDataException>());
+
+        Assert.That(Directory.GetFiles(_dir).Select(Path.GetFileName), Is.EqualTo(new[] { "field.geojson" }));
+        Assert.That(new FieldService().LoadField(_dir).Name, Is.EqualTo("Held"));
+    }
+
     /// <summary>What happened in the field jobs: a save on the writer's thread and a read, over and over.</summary>
     [Test]
     public void A_field_read_while_it_is_saved_on_the_writers_thread_always_has_its_lines()

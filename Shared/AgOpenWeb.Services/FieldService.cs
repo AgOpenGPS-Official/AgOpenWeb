@@ -277,11 +277,13 @@ public class FieldService : IFieldService
         catch (Exception ex)
         {
             // Unreadable (truncated write, power loss): set it aside for inspection so the next
-            // save starts a fresh one, and report it.
+            // save starts a fresh one, and report it. One another program holds is not damaged:
+            // it stays where it is, with the whole field in it.
             var path = Path.Combine(fieldDirectory, "field.geojson");
             try
             {
-                File.Move(path, Path.Combine(fieldDirectory, $"field.geojson.corrupt.{DateTime.UtcNow:yyyyMMdd_HHmmss}"));
+                if (ex is not (IOException or UnauthorizedAccessException))
+                    File.Move(path, Path.Combine(fieldDirectory, $"field.geojson.corrupt.{DateTime.UtcNow:yyyyMMdd_HHmmss}"));
             }
             catch
             {
