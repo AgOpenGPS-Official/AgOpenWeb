@@ -253,7 +253,7 @@ RLE payloads are records of `[run: u16][value]`, where the value is one byte for
 - **No manifest:** AgOpenWeb rebuilds one from the detection tile names. With no display tiles, it redraws the display layer from detection in one colour, so a writer can produce detection tiles only.
 - **Writers:** write each tile to `<name>.tmp`, flush, then rename over the target. Write all tiles first and `manifest.json` last. Delete tiles that no longer hold coverage.
 - **Cleared job:** an empty coverage is a manifest with no tile files; delete the old tiles rather than leaving them.
-- **Display colours:** each section's colour converted with `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`. Pure black would encode as 0 and read as uncovered. Ground painted twice or more is that colour darkened: each of the three fields (5, 6, 5 bits) times 3 / 5, rounded down, and 1 if the result is 0. A reader that shows the display layer shows the overlap as AgOpenWeb does; the detection layer does not record it.
+- **Display colours:** each section's colour converted with `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`. Pure black would encode as 0 and read as uncovered. Ground painted twice or more is that colour darkened: each of the three fields (5, 6, 5 bits) times 3 / 5, rounded down, and 1 if the result is 0. A display cell coarser than the 0.1 m detection cell is darkened when half of it was painted again. A reader that shows the display layer shows the overlap as AgOpenWeb does; the detection layer does not record it.
 
 For showing coverage on a web map, decode the detection layer (or the display layer for colour), then project each cell's corners from plane metres to WGS84 with the section 3 formulas.
 
