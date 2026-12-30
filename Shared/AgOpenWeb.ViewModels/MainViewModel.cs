@@ -2049,7 +2049,7 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     private void SaveFlagsToField()
     {
-        if (_suppressFlagSave || !IsFieldOpen) return;
+        if (_suppressFlagSave || !IsFieldOpen || _sessionData.FlagsNotRead) return;
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (string.IsNullOrEmpty(dir)) return;
         try
@@ -2210,11 +2210,13 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var loaded = new List<Flag>();
+            _sessionData.FlagsNotRead = !string.IsNullOrEmpty(fieldPath) && Services.GeoJson.GeoJsonFieldService.Exists(fieldPath);
             if (!string.IsNullOrEmpty(fieldPath))
             {
                 try
                 {
                     loaded = Services.GeoJson.GeoJsonFieldService.LoadFlags(fieldPath);
+                    _sessionData.FlagsNotRead = false;
                 }
                 catch (Exception ex)
                 {
@@ -4157,7 +4159,7 @@ public partial class MainViewModel : ObservableObject
     public void SaveTracksToFile(bool refreshNudgeFromGuidance)
     {
         var activeField = _fieldService.ActiveField;
-        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath)) return; // no field to save to
+        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath) || _sessionData.TracksNotRead) return; // no field, or its tracks would be lost
 
         // The selected track keeps the pass and nudge it is driven on, only while the cycle's mirror is its own (#107).
         if (refreshNudgeFromGuidance) KeepWhereDriven(SelectedTrack);
@@ -4182,8 +4184,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Load tracks from field directory.
-    /// Supports WinForms TrackLines.txt format (primary) and legacy ABLines.txt format (fallback).
+    /// The field's tracks, from its field.geojson. Not read, they are not saved over (TracksNotRead).
     /// </summary>
     private void LoadTracksFromField(Field? field)
     {
@@ -4198,18 +4199,16 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            int loadedCount = 0;
-
+            _sessionData.TracksNotRead = Services.GeoJson.GeoJsonFieldService.Exists(field.DirectoryPath); // until they are
             foreach (var track in Services.Track.TrackFile.Load(field.DirectoryPath, PassWidth))
             {
                 AddSavedTrack(track); // mirrors into State.Field.Tracks
 
                 // Debug: log track details
                 _logger.LogDebug("[TrackFiles] Track: '{TrackName}', Points: {PointCount}, Type: {TrackType}, IsCurve: {IsCurve}", track.Name, track.Points.Count, track.Type, track.IsCurve);
-                loadedCount++;
             }
-
-            _logger.LogDebug($"[TrackFiles] Loaded {loadedCount} tracks");
+            _sessionData.TracksNotRead = false;
+            _logger.LogDebug($"[TrackFiles] Loaded {SavedTracks.Count} tracks");
 
             // Rebuild recorded paths and contour strips from loaded tracks
             RebuildRecordedPathsAndContours();
@@ -4219,7 +4218,8 @@ public partial class MainViewModel : ObservableObject
         }
         catch (System.Exception ex)
         {
-            _logger.LogDebug($"[TrackFiles] Failed to load tracks: {ex.Message}");
+            _logger.LogWarning($"[TrackFiles] Failed to load tracks: {ex.Message}");
+            if (_sessionData.TracksNotRead) ReportFailure("The field's lines could not be read. They are still in its file: close the field and open it again.");
         }
     }
 
