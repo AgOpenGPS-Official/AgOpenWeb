@@ -882,7 +882,8 @@ internal sealed class GuidanceStep
         // The pass is picked again at most every 0.66 s, as AgOpenGPS (CABLine / CABCurve
         // BuildCurrentLine): between picks the line stays put, so it doesn't flick between two
         // passes when the tractor is halfway. A new track is picked at once. With Auto Track on it also stays
-        // put while the tractor is turned off the line (AutoTrackPicker.IsAlong).
+        // put while the tractor is turned off the line (AutoTrackPicker.IsAlong). Only with AutoSteer off, as the
+        // whole of this pick: with it on the cycle doesn't come here and the pass is the one engaged on.
         long now = Clock.Current.GetTimestamp();
         bool isNewTrack = !ReferenceEquals(track, _passPickTrack);
         if (isNewTrack || (Clock.Current.ElapsedSeconds(_lastPassPick, now) >= PassPickIntervalSeconds

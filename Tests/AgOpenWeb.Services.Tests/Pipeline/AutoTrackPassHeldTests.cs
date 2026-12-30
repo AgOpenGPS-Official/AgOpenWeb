@@ -104,10 +104,10 @@ public class AutoTrackPassHeldTests
 
     // An AB line north, a 3 m implement: the pass shown, by its number, with the tractor at a place and a heading, a
     // second after the last (the pass is picked again every 0.66 s).
-    private int PassShown(Models.Track.Track? newLine, double eastM, double headingDeg)
+    private int PassShown(Models.Track.Track? newLine, double eastM, double headingDeg, bool autoSteer = false)
     {
         if (newLine != null) _pipeline.SetActiveTrack(newLine, passNumber: 0, nudgeOffset: 0);
-        _pipeline.SetAutoSteerEngaged(false);
+        _pipeline.SetAutoSteerEngaged(autoSteer);
         _clock.Advance(TimeSpan.FromSeconds(1));
         _gpsService.UpdateGpsData(new GpsData
         {
@@ -132,6 +132,22 @@ public class AutoTrackPassHeldTests
         {
             Assert.That(PassShown(null, 10.5, 90), Is.EqualTo(shownAcross), "9 m on, turned across the line (looked at ahead of the pivot, a pass further on)");
             Assert.That(PassShown(null, 10.5, 180), Is.EqualTo(3), "turned back along the line: the nearest");
+        });
+    }
+
+    // The pass is picked, and held, only with AutoSteer off: with it on the pass is the one engaged on, Auto Track or not.
+    [TestCase(true, TestName = "With AutoSteer on the pass stays the one engaged on, Auto Track on")]
+    [TestCase(false, TestName = "With AutoSteer on the pass stays the one engaged on, Auto Track off")]
+    public void With_AutoSteer_on(bool autoTrack)
+    {
+        ConfigurationStore.Instance.Display.AutoTrack = autoTrack;
+        Assert.That(PassShown(Line(), 1.5, 0), Is.EqualTo(0), "along the first pass");
+        Assert.Multiple(() =>
+        {
+            Assert.That(PassShown(null, 10.5, 90, autoSteer: true), Is.EqualTo(0), "9 m on, turned across the line");
+            Assert.That(PassShown(null, 10.5, 0, autoSteer: true), Is.EqualTo(0), "along the line, on the fourth pass");
+            Assert.That(_results.Exists(r => r.AutoSteerDisengagedThisCycle), Is.False, "AutoSteer stayed on");
+            Assert.That(PassShown(null, 10.5, 0), Is.EqualTo(3), "AutoSteer off again: the nearest");
         });
     }
 }
