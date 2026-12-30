@@ -647,8 +647,10 @@ public class TurnPlannerServiceTests
         // big sprayer's turn from pass 0 onto pass -2 was not found in the time allowed, and the operator was handed
         // the end though a turn fits there. (With a bend beyond the plain turn's counted three times that turn is
         // found in the time allowed; the same is shown here with half the time.)
+        // The searches are what this is about: with the wide turn along the edge (#1273) these ends have a turn
+        // with no search, so it is off here.
         var c = PlannerCorpus.AllCases().First(x => x.Id == "G02 endbay|Curve wave|36m-r10|hard|snake");
-        var inputs = c.Inputs with { Search = c.Inputs.Search with { MaxPoses = SearchOptions.DefaultMaxPoses / 2 } };
+        var inputs = c.Inputs with { Search = c.Inputs.Search with { MaxPoses = SearchOptions.DefaultMaxPoses / 2, AlongTheEdge = false } };
         var planner = TurnPlanner.Make(inputs);
         var hint = new FillHint(c.Mode, 0);
         while (planner.Turns.FillStep(hint, default, out _)) { }

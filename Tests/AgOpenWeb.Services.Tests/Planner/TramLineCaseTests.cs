@@ -78,22 +78,13 @@ public class TramLineCaseTests
     // ── Today ───────────────────────────────────────────────────────────────────────────────────
 
     [Test]
-    public void Today_the_turn_from_pass_5_onto_6_at_the_north_end_leaves_the_tram_lines()
+    public void The_turn_from_pass_11_onto_12_cuts_across_the_north_east_corner_as_the_radius_makes_it()
     {
-        // The plain turn: a quarter circle, 8 m along the top, a quarter circle. Its top touches the
-        // headland's tram line at one point; that line runs at a slant here, so the rest of the top and
-        // the arcs leave it by more than corners at the turn radius would.
-        var answer = NeighbourTurn(5, Along.WithTrack, 6);
-        Assert.That(answer.Path, Is.Not.Null, answer.Refusal?.Sentence());
-        Assert.That(answer.Length, Is.EqualTo(answer.PlainLength).Within(0.5));
-        var (worst, metres, _) = TramLineCase.Trams().Judge(answer.Path!, TramLineCase.Radius);
-        Assert.That(worst, Is.GreaterThan(0.5));
-        Assert.That(metres, Is.GreaterThan(5));
-    }
-
-    [Test]
-    public void Today_the_turn_from_pass_11_onto_12_cuts_across_the_north_east_corner()
-    {
+        // The headland's tram line runs east from pass 11 for 9 m, turns south round the corner of the fence and
+        // runs south under 10 m east of pass 11: a tractor that bends no tighter than 6 m cannot drive up pass 11
+        // and come down that leg (12 m apart at the least). The wide turn (#1273) joins the line at the first
+        // place a bend from the pass reaches it, beyond the corner; nothing along the tram lines can be driven
+        // there.
         // Pass 12 meets the headland's tram line 21 m further south than pass 11 does: the fence cuts the
         // corner of the field. The turn leaves pass 11 about as far before its end and goes straight
         // across the headland's crop to pass 12.
@@ -112,8 +103,10 @@ public class TramLineCaseTests
 
     // ── What #1127 asks ─────────────────────────────────────────────────────────────────────────
 
-    [Test, Ignore("#1127: the planner has no tram lines; today 8.7 m of this turn are up to 1.1 m further off them than corners at the turn radius allow")]
-    public void Asked_the_turn_from_pass_5_onto_6_runs_on_the_tram_lines()
+    // With Distance from boundary at half the tram width the wide turn (#1273) runs along the turn line, which is
+    // then the headland's tram line: before it 8.7 m of this turn were up to 1.1 m off the tram lines.
+    [Test]
+    public void The_turn_from_pass_5_onto_6_runs_on_the_tram_lines()
     {
         var answer = NeighbourTurn(5, Along.WithTrack, 6);
         Assert.That(answer.Path, Is.Not.Null, answer.Refusal?.Sentence());
@@ -121,7 +114,7 @@ public class TramLineCaseTests
         Assert.That(worst, Is.LessThanOrEqualTo(0), $"off the tram lines at ({at.Easting:F1}, {at.Northing:F1})");
     }
 
-    [Test, Ignore("#1127: the planner has no tram lines; today the turn leaves pass 11 21 m before the headland's tram line and 15 m of it are up to 4.8 m off the tram lines")]
+    [Test, Ignore("#1127: cannot be driven at a 6 m radius (The_turn_from_pass_11_onto_12_cuts_across_the_north_east_corner_as_the_radius_makes_it)")]
     public void Asked_the_turn_from_pass_11_onto_12_follows_the_headland_tram_line_round_the_corner()
     {
         var answer = NeighbourTurn(11, Along.WithTrack, 12);
@@ -130,11 +123,21 @@ public class TramLineCaseTests
         Assert.That(worst, Is.LessThanOrEqualTo(0), $"off the tram lines at ({at.Easting:F1}, {at.Northing:F1})");
     }
 
-    [Test, Ignore("#1127: the planner has no tram lines; today 34 of the 46 turns it makes between two neighbouring tram passes leave them")]
-    public void Asked_every_turn_between_neighbouring_tram_passes_runs_on_the_tram_lines()
+    [Test]
+    public void Every_turn_between_neighbouring_tram_passes_runs_on_the_tram_lines_where_the_radius_allows()
     {
-        var off = Turns().Where(t => t.Made && t.Worst > 0).Select(t => t.Name).ToList();
-        Assert.That(off, Is.Empty);
+        // Before the wide turn (#1273) 34 of the 46 turns left the tram lines. The four that still do cannot be
+        // driven on them at a 6 m radius: the two in the north-east corner (above), and two at the south end
+        // where the headland's tram line itself bends between passes 6 and 7, which a bend of the radius cuts by
+        // a few centimetres more than the check allows (it allows for a bend only where a pass meets the line).
+        var turns = Turns();
+        Assert.That(turns.Count(t => t.Made), Is.EqualTo(46));
+        var off = turns.Where(t => t.Made && t.Worst > 0).ToList();
+        Assert.That(off.Select(t => t.Name), Is.EquivalentTo(new[]
+        {
+            "6 -> 7, south end", "7 -> 6, south end", "11 -> 12, north end", "12 -> 11, north end",
+        }));
+        Assert.That(off.Where(t => t.Name.Contains("south")).Max(t => t.Worst), Is.LessThan(0.2));
     }
 
     // ── The numbers ─────────────────────────────────────────────────────────────────────────────

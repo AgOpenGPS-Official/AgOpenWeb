@@ -119,6 +119,8 @@ public sealed record TurnSettings(
 /// it beyond this is weighted. Poses nearer than this are ordered as at a weight of 1, so a turn onto a pass near by
 /// is the one it was (weighted, a loop onto the next pass of 34.7 m came out 39.2 m, with a second change of hand),
 /// and a far turn is found after the same poses: all its far poses lose the same from their price.</param>
+/// <param name="AlongTheEdge">A turn onto a pass more than twice the radius away runs along the edge of the field
+/// where it can (<see cref="TurnSearch"/>, "A wide turn"). Off for the search's own turn there, as it was.</param>
 public sealed record SearchOptions(
     int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
@@ -130,7 +132,8 @@ public sealed record SearchOptions(
     bool Curls = false,
     double FarWayWeight = 1.25,
     double FarWayFrom = 40.0,
-    bool KeptLines = true)
+    bool KeptLines = true,
+    bool AlongTheEdge = true)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported
