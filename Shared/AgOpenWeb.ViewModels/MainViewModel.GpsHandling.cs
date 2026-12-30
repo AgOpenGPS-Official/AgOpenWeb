@@ -6,8 +6,10 @@ using System;
 using System.Linq;
 
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Track;
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 
 namespace AgOpenWeb.ViewModels;
 
@@ -226,8 +228,8 @@ public partial class MainViewModel
             UpdateRecordedPathPlayback();
         }
 
-        // Auto-select closest track when autosteer is not engaged (#143)
-        UpdateAutoTrackSelection(data.CurrentPosition);
+        // Auto Track while AutoSteer is off (#143), by the pivot, as AgOpenGPS
+        UpdateAutoTrackSelection(new Position { Easting = pivotE, Northing = pivotN, Heading = pivotHeading, Speed = hasPivot ? vehicle.Speed : data.CurrentPosition.Speed });
 
         // Phase C C4: the YouTurn tick now runs on the cycle worker
         // (GpsPipelineService.ProcessCycle) and mirrors back to State.YouTurn
@@ -250,43 +252,31 @@ public partial class MainViewModel
         }
     }
 
-    private DateTime _lastAutoTrackTime = DateTime.MinValue;
-    private const double AUTO_TRACK_INTERVAL_SECONDS = 1.0; // AgOpenGPS autoTrack3SecTimer (1 s loop)
+    private readonly Services.Track.AutoTrackPicker _autoTrack = new();
 
     /// <summary>
-    /// Auto Track, as AgOpenGPS (Position.designer.cs + CTrack.FindClosestRefTrack):
-    /// while AutoSteer is off and a track is active, every second switch to the closest
-    /// visible, heading-aligned track. With no active track it does nothing, so turning
-    /// a track off sticks. It used to pick a track only when none was active and then
-    /// never switch (#111).
+    /// Auto Track, as AgOpenGPS (CTrack.UpdateAutoTrack): while AutoSteer is off and a track is active, the
+    /// line the tractor (its pivot, <paramref name="pivot"/>) is on; the rules are <see cref="Services.Track.AutoTrackPicker"/>'s.
+    /// With no active track it does nothing, so turning a track off sticks (#111).
     /// </summary>
-    internal void UpdateAutoTrackSelection(AgOpenWeb.Models.Position position)
+    internal void UpdateAutoTrackSelection(AgOpenWeb.Models.Position pivot)
     {
-        if (!IsAutoTrackEnabled || IsAutoSteerEngaged)
-            return;
-
-        if (SelectedTrack == null)
-            return;
-
         var tracks = State.Field.Tracks;
-        if (tracks.Count < 2)
-            return;
-
-        var now = DateTime.UtcNow;
-        if ((now - _lastAutoTrackTime).TotalSeconds < AUTO_TRACK_INTERVAL_SECONDS)
-            return;
-        _lastAutoTrackTime = now;
-
-        double headingRadians = position.Heading * Math.PI / 180.0;
-        var vehiclePos = new Models.Base.Vec2(position.Easting, position.Northing);
-
-        var closest = Services.Track.AutoTrackSelectionService.FindClosestTrack(
-            tracks, vehiclePos, headingRadians);
-
-        if (closest != null && !ReferenceEquals(closest, SelectedTrack))
+        if (!IsAutoTrackEnabled || IsAutoSteerEngaged || IsContourModeOn || SelectedTrack is not { } selected || tracks.Count < 2)
         {
-            SelectedTrack = closest;
+            _autoTrack.Forget();
+            return;
         }
+
+        var g = State.Guidance;
+        double width = ConfigStore.ActualToolWidth, passWidth = width - Tool.Overlap;
+        double nudge = ReferenceEquals(g.ActiveTrack, selected) ? g.NudgeOffset : TrackPassPosition.Read(selected, passWidth).Nudge;
+        var line = _autoTrack.Pick(tracks, selected, nudge,
+            new(pivot.Easting, pivot.Northing, pivot.Heading * Math.PI / 180.0, pivot.Speed, g.IsReverse || pivot.Speed < 0),
+            new(passWidth, width, Tool.Offset));
+        if (ReferenceEquals(line, selected)) return;
+        _logger.LogInformation("[Auto Track] '{From}' -> '{To}'", selected.Name, line.Name);
+        SelectedTrack = line;
     }
 
     private bool _autoCoverageBoundsInitialized;
