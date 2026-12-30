@@ -276,7 +276,7 @@ public partial class GeoJsonFieldService
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("field.geojson not found", path);
-        return JsonSerializer.Deserialize<GeoJsonFeatureCollection>(File.ReadAllText(path), SerializerOptions)
+        return JsonSerializer.Deserialize<GeoJsonFeatureCollection>(AtomicJsonFile.ReadAllText(path), SerializerOptions)
             ?? throw new InvalidDataException("Failed to deserialize GeoJSON");
     }
 

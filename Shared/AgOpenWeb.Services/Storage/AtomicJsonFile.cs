@@ -157,7 +157,8 @@ public static class AtomicJsonFile
         MoveIntoPlace(tmp, path);
     }
 
-    /// <summary>The waits between the tries of <see cref="MoveIntoPlace"/>, half a second in all.</summary>
+    /// <summary>The waits between the tries of <see cref="MoveIntoPlace"/> and <see cref="ReadAllText"/>, half a
+    /// second in all.</summary>
     private static readonly int[] HeldFileWaitsMs = { 10, 20, 40, 80, 150, 200 };
 
     /// <summary>
@@ -189,6 +190,30 @@ public static class AtomicJsonFile
                 throw ex is UnauthorizedAccessException
                     ? new UnauthorizedAccessException(message, ex)
                     : new IOException(message, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Read a file that is written with <see cref="MoveIntoPlace"/>. On Windows a read is refused in the moment the
+    /// file is replaced (a field's saves are written on a thread of their own while the field is read) or while
+    /// another program holds it: tried again for half a second. The file is replaced whole, so what is read is one
+    /// save's or the next one's, never half of each. The read lets the file be replaced meanwhile.
+    /// </summary>
+    public static string ReadAllText(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var text = new StreamReader(file);
+                return text.ReadToEnd();
+            }
+            catch (Exception ex) when (attempt < HeldFileWaitsMs.Length && (ex is UnauthorizedAccessException
+                                       or (IOException and not FileNotFoundException and not DirectoryNotFoundException)))
+            {
+                Thread.Sleep(HeldFileWaitsMs[attempt]);
             }
         }
     }
