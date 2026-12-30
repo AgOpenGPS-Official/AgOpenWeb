@@ -28,6 +28,9 @@ public sealed class TurnPlanner : ITurnPlanner
 
     /// <summary>The field's distances to its fence and obstacles.</summary>
     internal AllowedArea Area => _area;
+    /// <summary>The line a wide turn runs along.</summary>
+    internal EdgeLine EdgeLine => _search.EdgeLine;
+    internal IReadOnlyList<EdgeLine> EdgeLines => _search.EdgeLines;
     private readonly PassTable _table;
     private readonly TurnSearch _search;
     private readonly RigFit _rig;
