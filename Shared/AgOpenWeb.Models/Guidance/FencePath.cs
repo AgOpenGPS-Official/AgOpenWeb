@@ -15,6 +15,9 @@ namespace AgOpenWeb.Models.Guidance;
 /// </summary>
 public static class FencePath
 {
+    /// <summary>Points nearer than this (metres) are one place: a tap is sent to the millimetre.</summary>
+    private const double SamePlace = 0.01;
+
     /// <summary>The side (ring point i to i + 1) nearest a point, how far along it, the point on it and the distance.</summary>
     public static (int Side, double T, Vec2 Point, double Distance) Project(IReadOnlyList<Vec2> ring, Vec2 p)
     {
@@ -50,6 +53,39 @@ public static class FencePath
         return CurveProcessing.Densify(pts, spacing);
     }
 
+    /// <summary>
+    /// The points tapped with the fence between each two in a row that lie on it (within a
+    /// centimetre: the map snaps a tap near the fence onto it), or null when no two do. No point is
+    /// repeated: the map snaps a tap to a corner of the fence and sends it to the millimetre, so its
+    /// place on the fence is a hair from that corner, and with both in the line its first or last
+    /// piece was that hair, pointing anywhere, and the line ran on past that end the way it pointed.
+    /// </summary>
+    public static List<Vec3>? Follow(IReadOnlyList<Vec2> ring, IReadOnlyList<Vec3> taps)
+    {
+        if (ring.Count < 3 || taps.Count < 2) return null;
+        var onFence = new List<Vec2?>(taps.Count);
+        foreach (var tap in taps)
+        {
+            var at = Project(ring, new Vec2(tap.Easting, tap.Northing));
+            onFence.Add(at.Distance < SamePlace ? at.Point : null);
+        }
+
+        var path = new List<Vec3> { onFence[0] is { } first ? new Vec3(first.Easting, first.Northing, 0) : taps[0] };
+        bool any = false;
+        for (int i = 0; i + 1 < taps.Count; i++)
+        {
+            if (onFence[i] is not { } a || onFence[i + 1] is not { } b)
+            {
+                path.Add(taps[i + 1]);
+                continue;
+            }
+            any = true;
+            foreach (var p in ShorterRun(ring, a, b))
+                if (!Same(p, path[^1])) path.Add(p);
+        }
+        return any && path.Count > 1 ? path : null;
+    }
+
     private static List<Vec2> Walk(IReadOnlyList<Vec2> ring, (int Side, double T, Vec2 Point, double D) a,
         (int Side, double T, Vec2 Point, double D) b, int dir)
     {
@@ -70,6 +106,9 @@ public static class FencePath
         path.Add(b.Point);
         return path;
     }
+
+    private static bool Same(Vec3 a, Vec3 b) =>
+        Math.Abs(a.Easting - b.Easting) < SamePlace && Math.Abs(a.Northing - b.Northing) < SamePlace;
 
     private static double Length(List<Vec2> path)
     {

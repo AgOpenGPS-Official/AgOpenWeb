@@ -1556,32 +1556,11 @@ public partial class MainViewModel
     /// </summary>
     private bool _recordingPivot;
 
-    /// <summary>
-    /// The drawn points with the fence between each two in a row that lie on it (within a
-    /// centimetre: the map snaps a tap near the fence onto it), or null when no two do.
-    /// </summary>
-    private System.Collections.Generic.List<Vec3>? FollowFence(System.Collections.Generic.IReadOnlyList<Vec3> taps)
-    {
-        var fence = State.Field.CurrentBoundary?.OuterBoundary?.Points;
-        if (fence == null || fence.Count < 3 || taps.Count < 2) return null;
-        var ring = fence.Select(p => new Models.Base.Vec2(p.Easting, p.Northing)).ToList();
-        bool OnFence(Vec3 p) => Models.Guidance.FencePath.Project(ring, new Models.Base.Vec2(p.Easting, p.Northing)).Distance < 0.01;
-
-        var path = new System.Collections.Generic.List<Vec3> { taps[0] };
-        bool any = false;
-        for (int i = 0; i + 1 < taps.Count; i++)
-        {
-            if (OnFence(taps[i]) && OnFence(taps[i + 1]))
-            {
-                var run = Models.Guidance.FencePath.ShorterRun(ring,
-                    new Models.Base.Vec2(taps[i].Easting, taps[i].Northing), new Models.Base.Vec2(taps[i + 1].Easting, taps[i + 1].Northing));
-                path.AddRange(run.Skip(1));
-                any = true;
-            }
-            else path.Add(taps[i + 1]);
-        }
-        return any ? path : null;
-    }
+    /// <summary>The drawn points along the fence where they lie on it (<see cref="Models.Guidance.FencePath.Follow"/>), or null.</summary>
+    private System.Collections.Generic.List<Vec3>? FollowFence(System.Collections.Generic.IReadOnlyList<Vec3> taps) =>
+        State.Field.CurrentBoundary?.OuterBoundary?.Points is { } fence
+            ? Models.Guidance.FencePath.Follow(fence.Select(p => new Models.Base.Vec2(p.Easting, p.Northing)).ToList(), taps)
+            : null;
 
     // Width of a pass (width − overlap), for a pivot's reference circle.
     private double PassWidth => Math.Max(ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap, 0.1);

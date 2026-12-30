@@ -54,4 +54,64 @@ public class FencePathTests
         var run = FencePath.ShorterRun(Ring, new Vec2(10, 60), new Vec2(70, 60));
         Assert.That(run.All(p => Math.Abs(p.Northing - 60) < 1e-9 && p.Easting >= 10 - 1e-9 && p.Easting <= 70 + 1e-9));
     }
+
+    // A rounded outline as driven round: a point every few metres, bending everywhere.
+    private static List<Vec2> Rounded() => Enumerable.Range(0, 90)
+        .Select(i => 2 * Math.PI * i / 90)
+        .Select(a => (a, r: 90 + 25 * Math.Cos(2 * a) + 12 * Math.Sin(3 * a)))
+        .Select(q => new Vec2(q.r * Math.Sin(q.a), q.r * Math.Cos(q.a)))
+        .ToList();
+
+    // The page sends a tap to the millimetre.
+    private static Vec3 Tap(Vec2 at) => new(Math.Round(at.Easting, 3), Math.Round(at.Northing, 3), 0);
+
+    private static double Heading(Vec3 a, Vec3 b) => Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing);
+
+    private static double DegreesApart(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, 2 * Math.PI)) * 180 / Math.PI;
+
+    [Test]
+    public void A_line_drawn_from_corner_to_corner_of_the_fence_starts_and_ends_the_way_the_fence_goes()
+    {
+        var ring = Rounded();
+        Assert.Multiple(() =>
+        {
+            for (int a = 0; a < ring.Count; a++)
+            {
+                // 20 corners on, clockwise as the ring is, then the same two taps the other way.
+                int b = (a + 20) % ring.Count;
+                double out_ = Math.Atan2(ring[(a + 1) % ring.Count].Easting - ring[a].Easting, ring[(a + 1) % ring.Count].Northing - ring[a].Northing);
+                double in_ = Math.Atan2(ring[b].Easting - ring[b - 1 < 0 ? ring.Count - 1 : b - 1].Easting, ring[b].Northing - ring[b - 1 < 0 ? ring.Count - 1 : b - 1].Northing);
+
+                var there = FencePath.Follow(ring, new[] { Tap(ring[a]), Tap(ring[b]) })!;
+                Assert.That(DegreesApart(Heading(there[0], there[1]), out_), Is.LessThan(1), $"start at corner {a}");
+                Assert.That(DegreesApart(Heading(there[^2], there[^1]), in_), Is.LessThan(1), $"end at corner {b}");
+
+                var back = FencePath.Follow(ring, new[] { Tap(ring[b]), Tap(ring[a]) })!;
+                Assert.That(DegreesApart(Heading(back[0], back[1]), in_ + Math.PI), Is.LessThan(1), $"start at corner {b}, back");
+                Assert.That(DegreesApart(Heading(back[^2], back[^1]), out_ + Math.PI), Is.LessThan(1), $"end at corner {a}, back");
+            }
+        });
+    }
+
+    [Test]
+    public void The_same_corner_tapped_twice_at_the_end_does_not_turn_the_line_there()
+    {
+        var ring = Rounded();
+        var once = FencePath.Follow(ring, new[] { Tap(ring[10]), Tap(ring[30]) })!;
+        var twice = FencePath.Follow(ring, new[] { Tap(ring[10]), Tap(ring[30]), Tap(ring[30]) })!;
+        Assert.That(twice, Is.EqualTo(once));
+    }
+
+    [Test]
+    public void Only_the_taps_on_the_fence_are_joined_along_it()
+    {
+        var path = FencePath.Follow(Ring, new[] { new Vec3(0, 40, 0), new Vec3(20, 60, 0), new Vec3(50, 30, 0) })!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(path.Any(p => p.Easting == 0 && p.Northing == 60), "through the corner between the two on the fence");
+            Assert.That((path[^1].Easting, path[^1].Northing), Is.EqualTo((50.0, 30.0)));
+            Assert.That((path[^2].Easting, path[^2].Northing), Is.EqualTo((20.0, 60.0)), "straight from the fence to the one inside");
+            Assert.That(FencePath.Follow(Ring, new[] { new Vec3(0, 40, 0), new Vec3(50, 30, 0) }), Is.Null, "one on the fence only");
+        });
+    }
 }
