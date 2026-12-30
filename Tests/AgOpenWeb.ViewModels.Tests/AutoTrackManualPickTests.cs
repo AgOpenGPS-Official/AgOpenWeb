@@ -49,8 +49,9 @@ public class AutoTrackManualPickTests
         vm.SavedTracks.Add(Line("B", 20));
         vm.ActivateTrackAt(1);   // "B", and Auto Track off
 
-        // Sitting next to "A": with Auto Track off nothing moves the choice.
-        vm.UpdateAutoTrackSelection(new Models.Position { Easting = 0, Northing = 50, Heading = 0 });
+        // Driven along "A": with Auto Track off nothing moves the choice.
+        for (double n = 50; n < 60; n += 0.2)
+            vm.UpdateAutoTrackSelection(new Models.Position { Easting = 0, Northing = n, Heading = 0, Speed = 2 });
 
         Assert.That(vm.SelectedTrack?.Name, Is.EqualTo("B"));
     }

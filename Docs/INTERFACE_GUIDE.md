@@ -172,7 +172,7 @@ rest are direct actions. Many are operator-only.
 ### Inside the AB line menu
 
 - **Tracks Manager** — list of saved tracks: activate, rename, delete, swap A/B, or import.
-- **Auto Track Select** — automatically pick the nearest track.
+- **Auto Track Select** — while AutoSteer is off, change to the track the tractor is driving along as it turns onto another one. Tracks hidden in the Tracks list are left out.
 - **Quick AB Creator** — make a new AB line by driving (A+ from current heading, drive A-to-B, or
   record a curve).
 - **Boundary Edge / Draw AB** — create a line from a field boundary edge, or draw one on the map.
