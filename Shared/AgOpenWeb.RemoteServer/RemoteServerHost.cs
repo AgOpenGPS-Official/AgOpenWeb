@@ -270,6 +270,14 @@ public sealed class RemoteServerHost
     }
     private Func<IReadOnlyList<DataStreamDto>?>? _dataQualityProvider;
 
+    /// <summary>A receiver is heard with no position in its sentences: why the GPS is lost.</summary>
+    public Func<bool>? GpsHasNoPositionProvider
+    {
+        get => _broadcaster?.Projector.GpsHasNoPositionProvider;
+        set { _gpsHasNoPositionProvider = value; if (_broadcaster is not null) _broadcaster.Projector.GpsHasNoPositionProvider = value; }
+    }
+    private Func<bool>? _gpsHasNoPositionProvider;
+
     /// <summary>The control loop's delivered rate, its target and its worst gap in the last
     /// second (Hz, Hz, ms): the dev overlay's TICK readout and the bug report dump.</summary>
     public Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? ControlLoopProvider
@@ -388,6 +396,7 @@ public sealed class RemoteServerHost
         _broadcaster.Projector.FieldDataProvider = _fieldDataProvider;
         _broadcaster.Projector.SystemDataProvider = _systemDataProvider;
         _broadcaster.Projector.DataQualityProvider = _dataQualityProvider;
+        _broadcaster.Projector.GpsHasNoPositionProvider = _gpsHasNoPositionProvider;
         _broadcaster.Projector.ControlLoopProvider = _controlLoopProvider;
         _broadcaster.Projector.TramLinesProvider = _tramLinesProvider;
 

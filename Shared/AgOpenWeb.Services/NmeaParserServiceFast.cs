@@ -454,7 +454,7 @@ public class NmeaParserServiceFast
 
         // Latitude direction (field 3): N or S
         var latDirField = GetField(data, commas, FIELD_LAT_DIR);
-        if (latDirField.Length > 0 && latDirField[0] == 'S')
+        if (latField.Length > 0 && latDirField.Length > 0 && latDirField[0] == 'S')
             state.Latitude = -state.Latitude;
 
         // Longitude (field 4): DDDMM.MMMMM
@@ -466,12 +466,15 @@ public class NmeaParserServiceFast
 
         // Longitude direction (field 5): E or W
         var lonDirField = GetField(data, commas, FIELD_LON_DIR);
-        if (lonDirField.Length > 0 && lonDirField[0] == 'W')
+        if (lonField.Length > 0 && lonDirField.Length > 0 && lonDirField[0] == 'W')
             state.Longitude = -state.Longitude;
 
         // Fix quality (field 6)
         var fixField = GetField(data, commas, FIELD_FIX);
-        if (fixField.Length > 0)
+        // With no position in the sentence it is no fix, also when the quality is left out (the last one stayed).
+        if (latField.Length == 0 || lonField.Length == 0)
+            state.FixQuality = 0;
+        else if (fixField.Length > 0)
         {
             Utf8Parser.TryParse(fixField, out state.FixQuality, out _);
         }
@@ -658,7 +661,7 @@ public class NmeaParserServiceFast
 
     /// <summary>
     /// GGA: utc, lat, N/S, lon, E/W, fix, sats, hdop, alt, M, sep, M, age, station. The
-    /// age is what $KSXT lacks. Empty position fields read as 0 with the fix as printed
+    /// age is what $KSXT lacks. With the position fields empty it is no fix, whatever is printed
     /// (a receiver without a fix prints them empty with fix 0).
     /// </summary>
     private static bool DecodeGga(ReadOnlySpan<byte> data, Span<int> commas, int fieldCount, ref EpochMemberData m)
@@ -669,6 +672,7 @@ public class NmeaParserServiceFast
         DecodePositionFields(data, commas, 2, ref m);
         var fix = GetField(data, commas, 6);
         if (fix.Length > 0) Utf8Parser.TryParse(fix, out m.FixQuality, out _);
+        if (GetField(data, commas, 2).Length == 0 || GetField(data, commas, 4).Length == 0) m.FixQuality = 0;
         var sats = GetField(data, commas, 7);
         if (sats.Length > 0) Utf8Parser.TryParse(sats, out m.Satellites, out _);
         var hdop = GetField(data, commas, 8);
@@ -701,6 +705,7 @@ public class NmeaParserServiceFast
             int q = mode switch { (byte)'R' => 4, (byte)'F' => 5, (byte)'D' => 2, (byte)'P' => 2, (byte)'A' => 1, (byte)'E' => 6, _ => 0 };
             if (Rank(q) > Rank(m.FixQuality)) m.FixQuality = q;
         }
+        if (GetField(data, commas, 2).Length == 0 || GetField(data, commas, 4).Length == 0) m.FixQuality = 0;
         var sats = GetField(data, commas, 7);
         if (sats.Length > 0) Utf8Parser.TryParse(sats, out m.Satellites, out _);
         var hdop = GetField(data, commas, 8);

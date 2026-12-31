@@ -60,6 +60,9 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<SystemDataDto?>? SystemDataProvider { get; set; }
     // How each stream from the modules arrives (System Data card, the status bar's rate).
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
+
+    /// <summary>A receiver is heard with no position in its sentences (IGpsService): why the GPS is lost.</summary>
+    public System.Func<bool>? GpsHasNoPositionProvider { get; set; }
     // The control loop's delivered rate, the rate it asks for and its worst gap in the last
     // second (Hz, Hz, ms) — the dev overlay's TICK readout and the bug report dump. 0 = not
     // measured. Host-supplied; null when there is no timed loop (tests, a manual one).
@@ -521,7 +524,8 @@ public sealed class SceneProjector : System.IDisposable
             BuildNtripSession(cfg.NtripProfilePerField, c),
             DataQualityProvider?.Invoke(),
             // The control loop's delivered rate (dev overlay TICK, the dump).
-            loopHz, loopTargetHz, loopWorstMs, loopStalled);
+            loopHz, loopTargetHz, loopWorstMs, loopStalled,
+            GpsHasNoPositionProvider?.Invoke() ?? false);
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.

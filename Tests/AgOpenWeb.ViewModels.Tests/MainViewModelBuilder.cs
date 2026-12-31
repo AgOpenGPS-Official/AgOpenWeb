@@ -70,6 +70,7 @@ public class MainViewModelBuilder
         // Sensible defaults so the VM constructor doesn't NullRef
         var settings = new AppSettings { FieldsDirectory = Path.GetTempPath() };
         SettingsService.Settings.Returns(settings);
+        GpsService.WhyNoFix(Arg.Any<string>()).Returns(c => c.Arg<string>());
         SettingsService.GetSettingsFilePath().Returns(Path.Combine(Path.GetTempPath(), "appsettings.json"));
 
         VehicleProfileService.VehiclesDirectory.Returns(Path.GetTempPath());

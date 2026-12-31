@@ -147,8 +147,8 @@ public partial class MainViewModel
     private void HandleGpsUiUpdates(AgOpenWeb.Models.GpsData data)
     {
         AssertHostLoop();
-        // State.Vehicle is now written exclusively by ApplyGpsCycleResult
-        // (Phase B completion — Rule 2: only one State writer per domain).
+        // State.Vehicle is written by ApplyGpsCycleResult; here only with no position, when no cycle runs (nothing is recorded then).
+        if (!data.HasPosition) { State.Vehicle.UpdateWithoutPosition(data); return; }
 
         // Compute local coordinates for recording operations
         double posEasting = data.CurrentPosition.Easting;

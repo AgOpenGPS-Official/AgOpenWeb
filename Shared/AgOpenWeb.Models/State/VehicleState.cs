@@ -210,6 +210,17 @@ public class VehicleState : ObservableObject
     }
 
     /// <summary>
+    /// A receiver heard with no position (<see cref="GpsData.HasPosition"/>): the tractor stays where it was last, with
+    /// no fix, and its roll is shown as before.
+    /// </summary>
+    public void UpdateWithoutPosition(GpsData data)
+    {
+        FixQuality = 0;
+        SatelliteCount = data.SatellitesInUse;
+        Roll = data.ImuRoll;
+    }
+
+    /// <summary>
     /// Update from GPS data
     /// </summary>
     public void UpdateFromGps(Position position, int fixQuality, int satellites, double hdop, double age)

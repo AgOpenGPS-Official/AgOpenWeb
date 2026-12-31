@@ -448,6 +448,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     private void OnGpsDataUpdated(object? sender, GpsData data)
     {
+        // A receiver that sees no satellites: its sentence has no position, and read as one the tractor stood at 0, 0,
+        // the field's origin, and AutoSteer steered from there with nothing to take it off. No cycle, as with a silent
+        // receiver: the 1 s guidance check and "GPS data lost" take AutoSteer and the sections off, saying why.
+        // PGN 214 still tells the programs that listen to it that there is no fix.
+        if (!data.HasPosition)
+        {
+            _autoSteerService.SendGpsData(data, toLoopback: _configStore.Connections.SendCorrectedPosition);
+            return;
+        }
+
         if (SynchronousMode)
         {
             // Test mode: process inline, no back-pressure, no threading

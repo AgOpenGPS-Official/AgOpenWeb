@@ -60,6 +60,12 @@ public interface IGpsService
     /// </summary>
     void MarkRealGpsParsed();
 
+    /// <summary>A receiver is heard, but with no position in its sentences (<see cref="GpsData.HasPosition"/>).</summary>
+    bool HasNoPosition { get; }
+
+    /// <summary>Why no fix comes, for the operator: the receiver has no position, else <paramref name="otherwise"/>.</summary>
+    string WhyNoFix(string otherwise);
+
     /// <summary>
     /// True when real (parsed-from-NMEA) GPS data has arrived recently. Used to
     /// keep the internal simulator and a live GPS source mutually exclusive.

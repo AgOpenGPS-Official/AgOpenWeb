@@ -2,6 +2,7 @@
 // Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using AgOpenWeb.Models;
 using AgOpenWeb.Services.Interfaces;
 using NSubstitute;
 
@@ -106,5 +107,30 @@ public class GpsLostTests
         vm.UpdateGpsLost(false, T0.AddMilliseconds(MainViewModel.GpsLostAfterMs));
 
         b.SectionControlService.DidNotReceive().SetAllSections(Arg.Any<SectionButtonState>());
+    }
+
+    /// <summary>A receiver that sees no satellites sends its sentence with no position: the tractor stays where it was, "no
+    /// fix" shows at once, nothing is recorded there, and AutoSteer goes off with the true reason.</summary>
+    [Test]
+    public void AReceiverWithNoPosition_LeavesTheTractorWhereItWas_AndIsNamedAsTheReason()
+    {
+        var b = new MainViewModelBuilder();
+        var vm = b.Build();
+        var v = vm.State.Vehicle;
+        v.UpdateFromGps(new Position { Easting = 100, Northing = 50, Latitude = 38.5, Longitude = -8.9 }, 4, 20, 0.6, 1);
+        vm.IsAutoSteerEngaged = true;
+        b.BoundaryRecordingService.IsRecording.Returns(true);
+        b.GpsService.WhyNoFix(Arg.Any<string>()).Returns("the receiver has no position");
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+
+        b.GpsService.GpsDataUpdated += Raise.Event<EventHandler<GpsData>>(b.GpsService,
+            new GpsData { FixQuality = 0, SatellitesInUse = 0, ImuRoll = 1.5, CurrentPosition = new Position { Latitude = 38.5 } });
+        b.AutoSteerService.GuidanceLost += Raise.Event();
+
+        Assert.That((v.Easting, v.Northing, v.FixQuality, v.SatelliteCount, v.Roll), Is.EqualTo((100.0, 50.0, 0, 0, 1.5)));
+        b.BoundaryRecordingService.DidNotReceive().AddPoint(Arg.Any<double>(), Arg.Any<double>(), Arg.Any<double>());
+        Assert.That(vm.IsAutoSteerEngaged, Is.False);
+        Assert.That(told, Has.Some.EqualTo("AutoSteer off: the receiver has no position"));
     }
 }
