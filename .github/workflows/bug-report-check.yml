@@ -14,6 +14,11 @@ name: Bug report check
 # An issue the maintainers have accepted (label `accepted`) needs nothing more: the label comes
 # off and the reminder says so. Without that, a bug relabelled from an enhancement with nothing
 # to dump (a missing readout, #1104) got `needs-info` back on every comment and label.
+#
+# The second job says who fixes an accepted issue: when `accepted` goes on, the issue's author is
+# asked for the pull request, once (a label taken off and put back adds nothing). Every kind of
+# issue, not only bugs. Not on a maintainer's own issue, nor on one the app's reports filed (no
+# person to ask).
 
 on:
   issues:
@@ -106,3 +111,57 @@ jobs:
                 body: `${MARKER}\n✅ Thanks, the dump is attached.` });
               core.notice(`#${issue_number}: dump attached`);
             }
+
+  accepted:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.action == 'labeled' &&
+      github.event.label.name == 'accepted' &&
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const MARKER = '<!-- accepted-who-fixes -->';
+            const RULES = 'https://github.com/AgOpenGPS-Official/AgOpenWeb/blob/develop/CONTRIBUTING.md#before-you-open-a-pull-request';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+            const author = issue.user.login;
+            if (issue.user.type === 'Bot') {
+              core.notice(`#${issue_number}: filed by ${author}, nobody to ask`);
+              return;
+            }
+
+            // A maintainer's own issue needs no asking. As in the job above: the payload's
+            // author_association misses a private org membership, so ask for the permission.
+            try {
+              const { data: p } = await github.rest.repos.getCollaboratorPermissionLevel(
+                { owner, repo, username: author });
+              if (p.permission === 'admin' || p.permission === 'write') {
+                core.notice(`#${issue_number}: a maintainer's issue, no comment`);
+                return;
+              }
+            } catch (e) {
+              core.info(`#${issue_number}: permission lookup failed (${e.message}); treated as a reporter`);
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number, per_page: 100 });
+            if (comments.some(c => c.user.type === 'Bot' && (c.body || '').includes(MARKER))) {
+              core.notice(`#${issue_number}: already asked`);
+              return;
+            }
+
+            const bug = issue.labels.some(l => (typeof l === 'string' ? l : l.name) === 'bug');
+            const what = bug
+              ? 'please submit a pull request when the fix is ready, with a test that fails on `develop`'
+              : 'please submit a pull request when it is ready, the whole of it in one, with its tests';
+            await github.rest.issues.createComment({ owner, repo, issue_number, body: [
+              MARKER,
+              `✅ Accepted by the maintainers. @${author}, this one is yours: ${what}. If you can't take it on, say so here and someone else can. The rules for a pull request are in [CONTRIBUTING.md](${RULES}).`,
+            ].join('\n') });
+            core.notice(`#${issue_number}: accepted, ${author} asked for the pull request`);
