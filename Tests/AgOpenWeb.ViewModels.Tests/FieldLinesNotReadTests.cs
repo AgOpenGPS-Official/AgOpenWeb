@@ -88,4 +88,56 @@ public class FieldLinesNotReadTests
         _fields.FlushWrites(TimeSpan.FromSeconds(10));
         Assert.That(GeoJsonFieldService.LoadTracks(_dir).Select(t => t.Name), Is.EqualTo(new[] { "AB2" }));
     }
+
+    /// <summary>The field's own file held as it opened: it was open as an empty field at the origin of the field before
+    /// it, and the close wrote that origin over its own, so the whole field moved.</summary>
+    [Test]
+    public async Task A_field_whose_file_can_t_be_read_is_not_opened_and_stays_as_it_was()
+    {
+        var other = Path.Combine(_dir, "Other");
+        Directory.CreateDirectory(other);
+        GeoJsonFieldService.Save(new Field { Name = "O", DirectoryPath = other, Origin = new Position { Latitude = 40, Longitude = -8 } }, Array.Empty<Track>());
+        var vm = new MainViewModelBuilder { FieldService = _fields }.Build();
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        await vm.OpenFieldAsync(other, "Other");
+        var before = File.ReadAllText(Path.Combine(_dir, "field.geojson"));
+
+        using (new FileStream(Path.Combine(_dir, "field.geojson"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            await vm.OpenFieldAsync(_dir, "F");
+        Assert.Multiple(() =>
+        {
+            Assert.That(vm.IsFieldOpen, Is.False);
+            Assert.That(vm.ActiveField, Is.Null);
+            Assert.That(told, Has.Some.Contains("in use by another program"));
+        });
+
+        await vm.CloseFieldAsync();
+        _fields.FlushWrites(TimeSpan.FromSeconds(10));
+        Assert.That(File.ReadAllText(Path.Combine(_dir, "field.geojson")), Is.EqualTo(before));
+
+        await vm.OpenFieldAsync(_dir, "F");
+        Assert.Multiple(() =>
+        {
+            Assert.That(vm.ActiveField!.Origin!.Latitude, Is.EqualTo(52).Within(1e-9));
+            Assert.That(vm.SavedTracks.Select(t => t.Name), Is.EqualTo(new[] { "AB1" }));
+        });
+    }
+
+    /// <summary>The flags not read were left out without a word.</summary>
+    [Test]
+    public async Task Flags_that_could_not_be_read_are_told()
+    {
+        var vm = new MainViewModelBuilder { FieldService = _fields }.Build();
+        var told = new List<string>();
+        vm.FailureReported += told.Add;
+        FileStream? held = null;
+        _fields.ActiveFieldChanged += (_, f) =>
+        {
+            if (f != null) held ??= new FileStream(Path.Combine(_dir, "field.geojson"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        };
+        await vm.OpenFieldAsync(_dir, "F");
+        held!.Dispose();
+        Assert.That(told, Has.Some.Contains("flags could not be read"));
+    }
 }
