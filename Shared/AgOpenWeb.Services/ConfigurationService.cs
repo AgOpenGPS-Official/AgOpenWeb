@@ -241,6 +241,17 @@ public class ConfigurationService(
         SaveProfiles(vehicleName, toolName);
     }
 
+    public void SaveToolProfileAs(string toolName)
+    {
+        toolProfileService.Save(toolName, Store);
+        Store.ActiveToolProfileName = toolName;
+        Store.ActiveToolProfilePath = Path.Combine(toolProfileService.ToolsDirectory, $"{toolName}.json");
+        settingsService.Settings.LastUsedToolProfile = toolName;
+        settingsService.Save();
+        Store.OnProfileSaved();
+        ProfileSaved?.Invoke(this, Store.ActiveVehicleProfileName);
+    }
+
     public void CreateProfile(string name) => CreateProfile(name, vehicle: true, tool: true);
 
     public void CreateProfile(string name, bool vehicle, bool tool)

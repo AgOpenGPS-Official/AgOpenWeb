@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using SharpIsoTerm;
+using AgOpenWeb.Services.Isobus;
 using AgOpenWeb.Services;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -160,6 +161,79 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
     public void SetString(int terminal, ushort objectId, string text) => Call(terminal, vt => vt.SetStringAsync(objectId, text), Entered);
     public void Escape(int terminal) => Call(terminal, vt => vt.EscapeAsync());
     public void Activate(int terminal, ulong name) => Call(terminal, vt => vt.ActivateAsync(name));
+    public AgOpenWeb.Services.Isobus.IsobusToolGeometry? ReadLocalToolGeometry(
+        AgOpenWeb.Services.Isobus.IsobusImplementAnnouncement announcement)
+    {
+#if ENABLEDDOP
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AOG-TaskController");
+        if (!Directory.Exists(directory)) return null;
+        var output = new byte[16384];
+        AgOpenWeb.Services.Isobus.IsobusToolGeometry? match = null;
+        int bestScore = -1;
+        int matches = 0;
+        foreach (var device in Directory.EnumerateDirectories(directory))
+        {
+            if (!ulong.TryParse(Path.GetFileName(device), out var name)) continue;
+            var received = Path.Combine(device, "received");
+            var pools = Directory.EnumerateFiles(device, "*.ddop");
+            if (Directory.Exists(received)) pools = pools.Concat(Directory.EnumerateFiles(received, "*.ddop"));
+            bool foundExactForDevice = false;
+            bool foundPartialForDevice = false;
+            foreach (var path in pools.OrderByDescending(File.GetLastWriteTimeUtc))
+            {
+                var file = new FileInfo(path);
+                if (file.Length is <= 0 or > 1048576) continue;
+                var pool = File.ReadAllBytes(path);
+                int length = SharpIsoTerm.Interop.IsoShim.isoshim_read_ddop(pool, pool.Length, name, output, output.Length);
+                if (length <= 0) continue;
+                using var doc = System.Text.Json.JsonDocument.Parse(output.AsMemory(0, length));
+                var root = doc.RootElement;
+                if (root.GetProperty("name").GetString()?.Trim() != announcement.Name) continue;
+                var geometry = ParseGeometry(root);
+                var sections = geometry.Sections;
+                if (sections.Length != announcement.Sections) continue;
+                bool completeWidths = sections.All(s => s.WidthMm is > 0);
+                if (announcement.WidthMeters is double width && completeWidths &&
+                    Math.Abs(sections.Sum(s => (double)s.WidthMm!.Value) / 1000 - width) > 0.02)
+                    continue;
+                int score = completeWidths ? 1 : 0;
+                if (foundExactForDevice || (score == 0 && foundPartialForDevice)) continue;
+                if (score == 1) foundExactForDevice = true;
+                else foundPartialForDevice = true;
+                if (score < bestScore) continue;
+                if (score == bestScore) { matches++; continue; }
+                bestScore = score;
+                matches = 1;
+                match = geometry;
+                if (foundExactForDevice) break;
+            }
+        }
+        return matches == 1 ? match : null;
+
+#else
+        return null;
+#endif
+    }
+#if ENABLEDDOP
+    private static IsobusToolGeometry ParseGeometry(System.Text.Json.JsonElement root)
+    {
+        static int? Read(System.Text.Json.JsonElement element, string key) =>
+            element.TryGetProperty(key, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.Number
+                ? value.GetInt32() : null;
+
+        var sections = root.GetProperty("sections").EnumerateArray().Select(s =>
+            new AgOpenWeb.Services.Isobus.IsobusSectionGeometry(s.GetProperty("element").GetInt32(),
+                Read(s, "width"), Read(s, "x"), Read(s, "y"), Read(s, "z"))).ToArray();
+        var references = root.GetProperty("references").EnumerateArray().Select(r =>
+            new AgOpenWeb.Services.Isobus.IsobusGeometryReference(
+                r.GetProperty("type").GetInt32(), r.GetProperty("label").GetString() ?? "",
+                Read(r, "x"), Read(r, "y"), Read(r, "connector"), Read(r, "connectorPivotX"),
+                Read(r, "rotationX"), Read(r, "rotationY"))).ToArray();
+        return new(root.GetProperty("name").GetString()?.Trim() ?? "", sections, root.GetProperty("singleBoom").GetBoolean(),
+            Read(root, "boomX"), Read(root, "boomY"), Read(root, "boomZ"), references);
+    }
+#endif
+
     public void AbortKeys() => Keys()?.AbortAll();
 
     private KeyRepeater? Keys() { lock (_gate) return _keys; }

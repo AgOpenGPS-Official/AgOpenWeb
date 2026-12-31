@@ -5,6 +5,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using AgOpenWeb.Services;
 using AgOpenWeb.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -56,6 +57,166 @@ public static partial class RemoteServerWiring
 
                     // The ISOBUS virtual terminal (VT card), when this head has one.
                     var vt = services.GetService<IVirtualTerminalService>();
+                    var tcUdp = services.GetRequiredService<IUdpCommunicationService>();
+                    var tcService = services.GetRequiredService<IIsobusTaskControllerService>();
+                    var toolStore = configService.Store;
+                    var connectedImplements = new System.Collections.Generic.Dictionary<string, AgOpenWeb.Services.Isobus.IsobusImplementAnnouncement>();
+                    var toolOffers = new System.Collections.Generic.Queue<(AgOpenWeb.Services.Isobus.IsobusImplementAnnouncement Offer,
+                        AgOpenWeb.Services.Isobus.IsobusToolGeometry? Geometry)>();
+
+                    void OfferNextIsobusTool()
+                    {
+                        if (vm.IsPromptPending) return;
+                        while (toolOffers.TryDequeue(out var item))
+                        {
+                            var (offer, geometry) = item;
+                            if (!connectedImplements.TryGetValue(offer.Name, out var current) || !ReferenceEquals(current, offer))
+                                continue;
+                            if (offer.HasSavedProfile(configService.ToolsDirectory, configService.GetAvailableToolProfiles()))
+                                continue;
+                            var vehicle = toolStore.ActiveVehicleProfileName;
+                            var tool = toolStore.ActiveToolProfileName;
+                            string NewProfileName()
+                            {
+                                var baseName = offer.ProfileBaseName;
+                                var existing = configService.GetAvailableToolProfiles();
+                                string candidate = baseName;
+                                for (int suffix = 2; existing.Contains(candidate, StringComparer.OrdinalIgnoreCase); suffix++)
+                                    candidate = FormattableString.Invariant($"{baseName} ({suffix})");
+                                return candidate;
+                            }
+                            var profile = NewProfileName();
+                            var culture = System.Globalization.CultureInfo.CurrentCulture;
+                            var text = new System.Text.StringBuilder();
+                            text.AppendLine(culture, $"{offer.Name} · sections: {offer.Sections} · working width: {Meters(offer.WidthMeters * 1000)}");
+                            var lateralOffset = geometry?.LateralOffsetMeters();
+                            var setup = geometry?.LongitudinalSetup();
+                            if (geometry is null)
+                                text.AppendLine(offer.WidthMeters.HasValue
+                                    ? "No matching local DDOP. The working width will be divided equally among the sections."
+                                    : "No matching local DDOP or working width. Only the section count will change.");
+                            else
+                            {
+                                foreach (var connector in geometry.References.Where(r => r.Type == 6))
+                                    text.AppendLine(culture, $"Hitch {connector.Label}: ISO type {connector.Connector?.ToString(culture) ?? "—"}, X / Y: {Meters(connector.Xmm)} / {Meters(connector.Ymm)}, pivot pin X: {Meters(connector.ConnectorPivotXmm)}");
+                                text.AppendLine(culture, $"Rotation point X / Y: {Meters(geometry.Device?.RotationXmm)} / {Meters(geometry.Device?.RotationYmm)}");
+                                text.AppendLine(culture, $"Boom offset X / Y / Z: {Meters(geometry.BoomXmm)} / {Meters(geometry.BoomYmm)} / {Meters(geometry.BoomZmm)}");
+                                text.AppendLine("Section · width · offset X / Y / Z");
+                                for (int i = 0; i < geometry.Sections.Length; i++)
+                                {
+                                    var s = geometry.Sections[i];
+                                    text.AppendLine(culture, $"{i + 1} · {Meters(s.WidthMm)} · {Meters(s.Xmm)} / {Meters(s.Ymm)} / {Meters(s.Zmm)}");
+                                }
+                                if (lateralOffset.HasValue) text.AppendLine(culture, $"Tool lateral offset: {Meters(lateralOffset * 1000)}");
+                                if (setup is { } geometrySetup)
+                                {
+                                    text.AppendLine(geometrySetup.Type switch
+                                    {
+                                        "front" => "Front-mounted implement.",
+                                        "rear" => "Rear-mounted implement.",
+                                        _ => "Trailed implement.",
+                                    });
+                                    if (geometrySetup.HitchToPivot is double hitchToPivot)
+                                        text.AppendLine(culture, $"Hitch to axle {Meters(hitchToPivot * 1000)}, axle to working point {Meters(geometrySetup.PivotToWorkingPoint * 1000)}.");
+                                    else
+                                        text.AppendLine(culture, $"Hitch to working point {Meters(geometrySetup.WorkingPoint * 1000)}.");
+                                }
+                                else
+                                    text.AppendLine("Hitch and axle positions are ambiguous. Check the distances in the new profile before use.");
+                            }
+                            text.Append(culture, $"Create and select {profile} using the current tool profile as a starting point?");
+                            vm.ShowConfirmationDialog("Set up this ISOBUS implement?",
+                                text.ToString(), "Yes", "No", () =>
+                                {
+                                    if (!tcService.Status.IsAlive || !connectedImplements.TryGetValue(offer.Name, out var active) ||
+                                        !ReferenceEquals(active, offer) || toolStore.ActiveVehicleProfileName != vehicle ||
+                                        toolStore.ActiveToolProfileName != tool)
+                                    {
+                                        server.ShowToast("The ISOBUS machine or active profile changed");
+                                        return;
+                                    }
+                                    if (vm.IsAutoSteerEngaged || vm.IsSectionMasterOn || vm.IsManualSectionMode)
+                                    {
+                                        vm.ShowErrorDialog("ISOBUS profile was not saved", "Disengage autosteer and turn off section control, then confirm again.");
+                                        toolOffers.Enqueue(item);
+                                        return;
+                                    }
+                                    toolStore.Tool.IsSectionsNotZones = true;
+                                    toolStore.NumSections = offer.Sections;
+                                    if (geometry is not null)
+                                    {
+                                        var widths = (double[])toolStore.Tool.SectionWidths.Clone();
+                                        for (int i = 0; i < geometry.Sections.Length; i++)
+                                            if (geometry.Sections[i].WidthMm is > 0 and <= 100000)
+                                                widths[i] = geometry.Sections[i].WidthMm!.Value / 10.0;
+                                        toolStore.Tool.SectionWidths = widths;
+                                        if (lateralOffset.HasValue) toolStore.Tool.Offset = lateralOffset.Value;
+                                        if (geometry.Connector?.Connector is >= 1 and <= 10 and int hitchType)
+                                            toolStore.Tool.HitchType = hitchType;
+                                        if (setup is { } newSetup)
+                                        {
+                                            toolStore.Tool.SetToolType(newSetup.Type);
+                                            if (newSetup.HitchToPivot.HasValue)
+                                            {
+                                                toolStore.Tool.TrailingHitchLength = newSetup.HitchToPivot.Value;
+                                                toolStore.Tool.TrailingToolToPivotLength = newSetup.PivotToWorkingPoint!.Value;
+                                            }
+                                            else toolStore.Tool.WorkingPointFromHitch = newSetup.WorkingPoint;
+                                        }
+                                    }
+                                    else if (offer.WidthMeters is double width)
+                                        toolStore.ApplyDefaultSectionWidth(width * 100 / offer.Sections);
+                                    toolStore.Tool.Width = toolStore.ActualToolWidth;
+                                    var created = NewProfileName();
+                                    configService.SaveToolProfileAs(created);
+                                    server.ShowToast($"Created ISOBUS profile: {created}");
+                                });
+                            return;
+                        }
+                    }
+                    static string Meters(double? mm) => mm is double value
+                        ? (value / 1000).ToString("0.###", System.Globalization.CultureInfo.CurrentCulture) + " m"
+                        : "—";
+
+                    void OnIsobusToolMessage(object? sender, UdpDataReceivedEventArgs e)
+                    {
+                        if (e.PGN != AgOpenWeb.Models.PgnNumbers.HARDWARE_MESSAGE ||
+                            !AgOpenWeb.Services.Isobus.IsobusImplementAnnouncement.TryReadMessage(e.Data, out var text))
+                            return;
+                        if (text.StartsWith("Implement lost: ", StringComparison.Ordinal))
+                        {
+                            dispatcher.Post(() => connectedImplements.Remove(text["Implement lost: ".Length..].Trim()));
+                            return;
+                        }
+                        if (AgOpenWeb.Services.Isobus.IsobusImplementAnnouncement.Parse(text) is not { } announcement) return;
+                        dispatcher.Post(() =>
+                        {
+                            if (connectedImplements.TryGetValue(announcement.Name, out var known) && known == announcement)
+                                return;
+                            connectedImplements[announcement.Name] = announcement;
+                            _ = Task.Run(() =>
+                            {
+                                AgOpenWeb.Services.Isobus.IsobusToolGeometry? geometry = null;
+                                try
+                                {
+                                    if (System.Net.IPAddress.IsLoopback(e.RemoteEndPoint.Address) ||
+                                        tcUdp.GetLocalIpAddresses().Contains(e.RemoteEndPoint.Address.ToString()))
+                                        geometry = vt?.ReadLocalToolGeometry(announcement);
+                                }
+                                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or EntryPointNotFoundException)
+                                {
+                                    // The announcement is still usable if a local DDOP cannot be read.
+                                }
+                                dispatcher.Post(() =>
+                                {
+                                    toolOffers.Enqueue((announcement, geometry));
+                                    OfferNextIsobusTool();
+                                });
+                            });
+                        });
+                    }
+                    tcUdp.DataReceived += OnIsobusToolMessage;
+                    server.Stopped += () => tcUdp.DataReceived -= OnIsobusToolMessage;
                     if (vt is not null) VirtualTerminalRemote.Start(server, vt);
 
                     // Capture + save the aerial imagery covering a boundary in a
@@ -547,7 +708,10 @@ public static partial class RemoteServerWiring
                                 {                     // host's pending confirm/error (#109). Gated.
                                     var pa = arg.Split(',');
                                     if (pa.Length == 3 && int.TryParse(pa[0], out var pseq))
+                                    {
                                         vm.AnswerPrompt(pseq, pa[1] == "1", pa[2] == "1");
+                                        OfferNextIsobusTool();
+                                    }
                                     return;
                                 }
                                 case "flag.deleteAll":

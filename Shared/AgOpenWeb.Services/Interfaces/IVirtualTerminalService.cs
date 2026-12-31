@@ -50,6 +50,8 @@ public interface IVirtualTerminalService
     /// their terminal go and come back, and load their pools from the store.</summary>
     void SetCount(int count);
 
+    Isobus.IsobusToolGeometry? ReadLocalToolGeometry(Isobus.IsobusImplementAnnouncement announcement) => null;
+
     /// <summary>A soft key (<paramref name="button"/> false) or a button on the terminal's mask.
     /// A press is repeated as held while it is down, and must end in a release or an abort.</summary>
     void Key(int terminal, bool button, ushort objectId, VtKeyAction action);

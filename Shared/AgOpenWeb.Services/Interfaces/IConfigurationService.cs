@@ -79,6 +79,7 @@ public interface IConfigurationService
     /// tool profile (#346 split).
     /// </summary>
     void SaveProfiles(string vehicleName, string toolName);
+    void SaveToolProfileAs(string toolName);
 
     /// <summary>
     /// Saves the live settings under these names and makes them the active pair, so the
