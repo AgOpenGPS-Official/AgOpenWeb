@@ -280,4 +280,36 @@ public class RefNudgeTests
         Assert.That(vm.State.Operation.RefNudgeMoved, Is.EqualTo(0));
         Assert.That(vm.State.Operation.RefNudgePending, Is.False);
     }
+
+    [TestCase("swap")]
+    [TestCase("extend")]
+    [TestCase("edit on the map")]
+    public void A_line_moved_and_not_saved_takes_no_other_change_of_its_points(string change)
+    {
+        // #1325. A and B swapped with the move pending: the file got the line as it was with the pass and nudge the other way round,
+        // and the next step or Undo put the unswapped line back under the swapped pass.
+        var vm = NewVm();
+        var line = vm.SavedTracks[0];
+        line.NudgeDistance = 0.3;
+        var said = new List<string>();
+        vm.FailureReported += said.Add;
+        vm.RefNudgeRightCommand!.Execute(null);
+        double moved = line.Points[0].Easting;
+
+        if (change == "swap") vm.SwapTrackABAt(0);
+        else if (change == "extend") vm.ExtendTrackBCommand!.Execute(null);
+        else vm.RemoteSaveTrackEdit(0, new List<(double e, double n)> { (10, 0), (10, 100) });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(said, Is.EqualTo(new[] { "Save or undo the reference line move first" }));
+            Assert.That(line.Points[0].Easting, Is.EqualTo(moved).Within(1e-9));
+            Assert.That(line.Points[^1].Northing, Is.EqualTo(100).Within(1e-9), "neither turned round nor longer");
+            Assert.That(line.NudgeDistance, Is.EqualTo(0.3).Within(1e-9));
+        });
+
+        vm.RefNudgeSaveCommand!.Execute(null);
+        vm.SwapTrackABAt(0);
+        Assert.That(line.Points[0].Northing, Is.EqualTo(100).Within(1e-9), "saved, it can be swapped");
+    }
 }
