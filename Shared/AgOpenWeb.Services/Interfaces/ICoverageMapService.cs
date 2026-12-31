@@ -184,6 +184,14 @@ public interface ICoverageMapService
     IReadOnlyList<IReadOnlyList<Vec2>> GetCoveragePerimeter();
 
     /// <summary>
+    /// The direction markers of the worked area (#1304) from index <paramref name="from"/> on, a
+    /// copy. Marks are only added, until the worked area is cleared or a job's is loaded:
+    /// <paramref name="generation"/> changes then, and a reader that holds marks of another
+    /// generation asks again from 0. Any thread.
+    /// </summary>
+    DirectionMark[] GetDirectionMarks(int from, out int generation);
+
+    /// <summary>
     /// Get patches for a specific zone
     /// </summary>
     /// <param name="zoneIndex">Zone index (0-based)</param>
