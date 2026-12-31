@@ -15,6 +15,7 @@ using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Contour;
 using AgOpenWeb.Services.Geometry;
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
 using Microsoft.Extensions.Logging;
 
@@ -880,9 +881,13 @@ internal sealed class GuidanceStep
         int nearestPass = Models.Track.PassGeometry.Nearest(track, sampleDist, widthMinusOverlap, nudgeOffset, toolShift);
         // The pass is picked again at most every 0.66 s, as AgOpenGPS (CABLine / CABCurve
         // BuildCurrentLine): between picks the line stays put, so it doesn't flick between two
-        // passes when the tractor is halfway. A new track is picked at once.
+        // passes when the tractor is halfway. A new track is picked at once. With Auto Track on it also stays
+        // put while the tractor is turned off the line (AutoTrackPicker.IsAlong). Only with AutoSteer off, as the
+        // whole of this pick: with it on the cycle doesn't come here and the pass is the one engaged on.
         long now = Clock.Current.GetTimestamp();
-        if (!ReferenceEquals(track, _passPickTrack) || Clock.Current.ElapsedSeconds(_lastPassPick, now) >= PassPickIntervalSeconds)
+        bool isNewTrack = !ReferenceEquals(track, _passPickTrack);
+        if (isNewTrack || (Clock.Current.ElapsedSeconds(_lastPassPick, now) >= PassPickIntervalSeconds
+            && (!config.Display.AutoTrack || AutoTrackPicker.IsAlong(track, pivotEasting, pivotNorthing, pos.Heading * Math.PI / 180.0))))
         {
             _passPickTrack = track;
             _lastPassPick = now;

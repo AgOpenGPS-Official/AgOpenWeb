@@ -224,4 +224,62 @@ public class CoverageOverlapShownDarkerTests
         Assert.That(after[CellAt(reopened, 8, 25)], Is.EqualTo(before[CellAt(svc, 8, 25)]));
         Assert.That(Brightness(after[CellAt(reopened, 8, 25)]), Is.LessThan(Brightness(after[CellAt(reopened, 3, 25)]) * 0.7));
     }
+
+    // ── A large field: the map's cells are coarser than the 0.1 m the coverage is kept at ──
+
+    // 3.3 km by 1.2 km, as the field of the report: 0.5 m cells on the map.
+    private CoverageMapService LargeField()
+    {
+        var svc = new CoverageMapService(_store);
+        svc.SetFieldBounds(-1673, 1673, -607, 607);
+        Assert.That(svc.DisplayDimensions!.Value.CellSize, Is.EqualTo(0.5).Within(1e-9), "the case needs coarse cells");
+        return svc;
+    }
+
+    // A 16 m pass 80 m long, at 23.3 degrees to the grid, its middle `across` metres to the right of the origin's.
+    private static void SlantedPass(CoverageMapService svc, double across)
+    {
+        double h = 23.3 * Math.PI / 180, fe = Math.Sin(h), fn = Math.Cos(h), re = fn, rn = -fe;
+        Vec2 Edge(double along, double side) => new(fe * along + re * (across + side), fn * along + rn * (across + side));
+        svc.StartMapping(0, Edge(0, -8), Edge(0, 8));
+        for (double along = 0.3; along <= 80; along += 0.3)
+            svc.AddCoveragePoint(0, Edge(along, -8), Edge(along, 8));
+        svc.StopMapping(0);
+    }
+
+    private static int Darker(CoverageMapService svc)
+    {
+        var shown = Shown(svc).Values.ToList();
+        int light = shown.Max(Brightness);
+        return shown.Count(c => Brightness(c) < light * 0.7);
+    }
+
+    // Two passes side by side, a few centimetres over each other: one 0.1 m cell painted twice made its whole
+    // 0.5 m map cell darker, a stepped dark strip half a metre wide along the seam (131 cells, 32 m2, where
+    // 1.6 m2 was painted twice).
+    [TestCase(0.01)]
+    [TestCase(0.02)]
+    [TestCase(0.05)]
+    [TestCase(0.10)]
+    public void On_a_large_field_passes_a_little_over_each_other_are_not_darker_along_their_seam(double overlap)
+    {
+        var svc = LargeField();
+        SlantedPass(svc, 16 - overlap);
+        SlantedPass(svc, 0);
+
+        Assert.That(Darker(svc), Is.Zero, $"map cells drawn darker for {overlap * 80:F1} m2 painted twice");
+    }
+
+    // A second pass 6 m over the first: the ground painted twice is darker, as wide as it is (to a map cell
+    // at each side: a cell half over is darker, one less is not).
+    [Test]
+    public void On_a_large_field_ground_painted_twice_is_darker()
+    {
+        var svc = LargeField();
+        SlantedPass(svc, 10);
+        SlantedPass(svc, 0);
+
+        double darker = Darker(svc) * 0.25, twice = 6 * 80;
+        Assert.That(darker, Is.EqualTo(twice).Within(twice * 0.05), "m2 drawn darker, of 480 m2 painted twice");
+    }
 }

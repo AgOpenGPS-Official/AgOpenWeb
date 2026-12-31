@@ -1039,6 +1039,8 @@ tool.defaultSectionWidth
   app      MainViewModel.SwapTrackAB  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.TramValueRefused  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
+  app      MainViewModel.UpdateAutoTrackSelection  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.UpdateAutoTrackSelection  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.UpdateIsobusSectionCount  (via ConfigurationStore.NumSections)
   app      MainViewModel.WarnSectionsWithoutRelay  (via ConfigurationStore.NumSections)
   app      MainViewModel.ctor  (via ConfigurationStore.NumSections)
@@ -1304,6 +1306,8 @@ tool.numSections
   app      MainViewModel.SwapTrackAB  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.TramValueRefused  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.ImplementWidthAfter > VehicleToolLimits.Check)
+  app      MainViewModel.UpdateAutoTrackSelection  (via ConfigurationStore._numSections > ConfigurationStore.ActualToolWidth)
+  app      MainViewModel.UpdateAutoTrackSelection  (via ToolConfig._sectionWidths > ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.UpdateIsobusSectionCount
   app      MainViewModel.WarnSectionsWithoutRelay
   app      MainViewModel.ctor
@@ -1386,6 +1390,7 @@ tool.offset
   app      JobRig.From
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
+  app      MainViewModel.UpdateAutoTrackSelection
   app      PassEnds.RigSides
   app      PlannedDrive.Aim
   app      RigGeometry.Geometry
@@ -1415,6 +1420,7 @@ tool.offsetSide
   app      JobRig.From
   app      MainViewModel.RefSideOffset
   app      MainViewModel.SteeringGeometry
+  app      MainViewModel.UpdateAutoTrackSelection
   app      PassEnds.RigSides
   app      PlannedDrive.Aim
   app      RigGeometry.Geometry
@@ -1451,6 +1457,7 @@ tool.overlap
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      MainViewModel.UpdateAutoTrackSelection
   app      PlannedDrive.Aim
   app      PlannedDrive.Complete
   app      PlannerInputsFromApp.Build
@@ -1495,6 +1502,7 @@ tool.overlapSide
   app      MainViewModel.SteeringGeometry
   app      MainViewModel.SwapTrackAB
   app      MainViewModel.TramValueRefused  (via VehicleToolLimits.Check)
+  app      MainViewModel.UpdateAutoTrackSelection
   app      PlannedDrive.Aim
   app      PlannedDrive.Complete
   app      PlannerInputsFromApp.Build
@@ -1570,6 +1578,7 @@ tool.sectionWidth
   app      MainViewModel.SteeringGeometry  (via ToolConfig.GetSectionWidth)
   app      MainViewModel.SwapTrackAB  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      MainViewModel.TramValueRefused  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth > VehicleToolLimits.Check)
+  app      MainViewModel.UpdateAutoTrackSelection  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PassEnds.RigSides  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)
   app      PgnBuilder.BuildSectionDimensionsPgn  (via ToolConfig.GetSectionWidth)
   app      PlannedDrive.Aim  (via ToolConfig.GetSectionWidth > ConfigurationStore.ActualToolWidth)

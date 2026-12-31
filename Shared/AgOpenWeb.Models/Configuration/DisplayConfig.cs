@@ -165,7 +165,7 @@ public class DisplayConfig : SettingsObject
         set => SetProperty(ref _extraGuidelines, value);
     }
 
-    // Auto Track: keep switching to the nearest track while AutoSteer is off. Off by
+    // Auto Track: while AutoSteer is off, keep to the track the tractor is on. Off by
     // default, like AgOpenGPS (CTrack.isAutoTrack) — on, it overrides the track the
     // operator picked a second later. Persisted, unlike AgOpenGPS, so the choice survives
     // restarts; picking a track by hand turns it off.

@@ -49,6 +49,13 @@ public class CoverageMapService : ICoverageMapService
     // via GetDisplayPixels() / ConsumeDirtyRect() and uploaded to a GL texture
     // via glTexSubImage2D. The 2D control's old WriteableBitmap is gone.
     private ushort[]? _displayPixels;
+    // Per display cell, how many of its 0.1 m cells were painted again (up to 255): a display cell
+    // coarser than 0.1 m takes the darker shade only when half of it was (PaintDisplayPixel).
+    // Made when first needed, for the display buffer it counts (_againCountsFor); not saved: a
+    // job opened again has the shades it was saved with, and counts from nothing, as a grid that
+    // grew does.
+    private byte[]? _againCounts;
+    private ushort[]? _againCountsFor;
     private int _displayWidth;
     private int _displayHeight;
     private double _displayCellSize = BITMAP_CELL_SIZE;
@@ -905,6 +912,7 @@ public class CoverageMapService : ICoverageMapService
         if (paintedAgain)
         {
             if (was == again) return;
+            if (!HalfPaintedAgain(px, py, at)) return;
             rgb565 = again;
             // Already covered, so not in the new cells: the page is sent the cell again.
             _newCellsServer.Add((cellE, cellN, zone));
@@ -920,6 +928,32 @@ public class CoverageMapService : ICoverageMapService
             _lastDisplayTileKey = tileKey;
             _dirtyDisplayTiles.Add(tileKey);
         }
+    }
+
+    /// <summary>
+    /// One more 0.1 m cell of a display cell was painted again: whether half of the display cell now
+    /// was. A display cell is one 0.1 m cell on most fields, and is darker at once. On a large field
+    /// it is coarser (0.5 m on 3 km by 1 km), and one cell of 25 painted again made all of it darker:
+    /// two passes a centimetre over each other had a stepped dark strip half a metre wide along their
+    /// seam, twenty times the ground painted twice (#1067). Half, as the painted area's edge is cut
+    /// where a display cell is half painted. The same 0.1 m cell painted a third time counts again.
+    /// Caller holds _coverageLock.
+    /// </summary>
+    private bool HalfPaintedAgain(int px, int py, long at)
+    {
+        var (ce0, ce1) = DetectionRange(px);
+        var (cn0, cn1) = DetectionRange(py);
+        int cells = (ce1 - ce0) * (cn1 - cn0);
+        if (cells <= 1) return true;
+        if (!ReferenceEquals(_againCountsFor, _displayPixels))
+        {
+            if (_againCounts?.LongLength == _displayPixels!.LongLength) Array.Clear(_againCounts);
+            else _againCounts = new byte[_displayPixels.LongLength];
+            _againCountsFor = _displayPixels;
+        }
+        int count = _againCounts![at];
+        if (count < byte.MaxValue) _againCounts[at] = (byte)++count;
+        return count >= Math.Min(byte.MaxValue, (cells + 1) / 2);
     }
 
     /// <summary>Expand the dirty rect to include the given display pixel. Caller holds lock.</summary>
@@ -1420,6 +1454,7 @@ public class CoverageMapService : ICoverageMapService
             // Clear display pixel buffer and detection bits in lockstep
             if (_displayPixels != null)
                 Array.Clear(_displayPixels, 0, _displayPixels.Length);
+            _againCountsFor = null;
             ExpandDirtyAll();
             _newCellsServer.Clear();
             if (_detectionBits != null)
@@ -1590,6 +1625,7 @@ public class CoverageMapService : ICoverageMapService
             Array.Clear(_displayPixels, 0, _displayPixels.Length);
         else
             _displayPixels = new ushort[totalDisplayPixels];
+        _againCountsFor = null;
         _dirtyValid = false;
 
         // A new field (or reopen) replaces the coverage: the next save rewrites every tile.
@@ -1717,6 +1753,7 @@ public class CoverageMapService : ICoverageMapService
                 Array.Clear(_displayPixels, 0, _displayPixels.Length);
             else
                 _displayPixels = new ushort[total];
+            _againCountsFor = null;
             _dirtyValid = false;
             RepaintDisplayFromDetection();
         }
@@ -2403,6 +2440,7 @@ public class CoverageMapService : ICoverageMapService
             Array.Clear(_detectionBits);
             if (_marginOnlyBits != null) Array.Clear(_marginOnlyBits);
             Array.Clear(_displayPixels);
+            _againCountsFor = null;
 
             const int n = CoverageTileStore.DetectTileCells, rowBytes = n / 8;
             int stride = _bitmapWidth / 8;

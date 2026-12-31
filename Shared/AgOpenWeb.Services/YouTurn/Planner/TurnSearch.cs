@@ -298,6 +298,8 @@ public sealed class TurnSearch
         !IsRound(from, way, to, landWay) || _rounds.ContainsKey((from.Id, way, maxPoses ?? 0));
 
     // ── The ways round one obstacle, on one line ────────────────────────────────────────────────
+    // First the obstacle's own outline ("A way round: along the obstacle's outline", below); what follows is for a
+    // way round the outline gives nothing better for.
     // The passes an obstacle cuts are each taken round it, and each search finds its own line beside it: a few
     // metres apart, one cutting back sooner than the next (a bug report of 15 Dec 2026). A driver goes round by
     // the line already there. So the way round is asked of the pass beside this one whose gap at the obstacle is
@@ -363,11 +365,27 @@ public sealed class TurnSearch
         }
         var answer = own;
         bool settled = true;
+        // Along the obstacle's own outline first: taken while it is worth what a line kept is (KeptLineWorth,
+        // KeptLineGivesUp). Held to costing no more than the search's own, one pass in three at an obstacle kept its
+        // own line and the lines lay metres apart again. Where the search found nothing the outline is weighed against
+        // what the lines of the other passes give (below): taken unweighed it left up to 31 m more of a pass unworked.
+        bool onOutline = false;
+        TurnAnswer? outline = null;
+        if (_in.Search.RoundTheObstacle)
+        {
+            outline = AlongTheOutline(asked, from, to, cancel);
+            if (cancel.IsCancellationRequested) return CalledOff();
+            if (outline != null && own.Path != null && Worth(outline, own))
+            {
+                answer = outline with { Report = own.Report };
+                onOutline = true;
+            }
+        }
         TurnAnswer CalledOff() => TurnAnswer.Refused(new TurnRefusal(RefusalReason.Cancelled), own.Report with { Stop = SearchStop.Cancelled }) with { PlainLength = own.PlainLength };
         var (lo, hi) = way == Along.WithTrack ? (from, to) : (to, from);
         bool followed = false;
         // The line of the pass beside it; where that pass has no way round, of the one beside that, and so on.
-        for (var wider = WiderBeside(lo, hi); wider is { } w && w.Lo.Allows(way) && w.Hi.Allows(way); wider = WiderBeside(w.Lo, w.Hi))
+        for (var wider = onOutline ? null : WiderBeside(lo, hi); wider is { } w && w.Lo.Allows(way) && w.Hi.Allows(way); wider = WiderBeside(w.Lo, w.Hi))
         {
             var (wFrom, wTo) = way == Along.WithTrack ? (w.Lo, w.Hi) : (w.Hi, w.Lo);
             TurnAnswer? beside;
@@ -385,7 +403,7 @@ public sealed class TurnSearch
         }
         // The widest gap's line: the other way's, driven backwards, where it is the cheaper.
         var back = way == Along.WithTrack ? Along.AgainstTrack : Along.WithTrack;
-        if (!followed && settled && to.Allows(back) && from.Allows(back))
+        if (!onOutline && !followed && settled && to.Allows(back) && from.Allows(back))
         {
             var otherKey = (to.Id, back, maxPoses ?? 0);
             if (!_own.TryGetValue(otherKey, out var other))
@@ -427,8 +445,14 @@ public sealed class TurnSearch
             if (free.Report.Stop == SearchStop.Cancelled) return CalledOff();
             if (free.Path != null) answer = free.Length <= _longest ? free with { Report = own.Report } : answer with { Refusal = answer.Refusal with { Needed = free.Length } };
         }
+        if (!onOutline && outline != null && own.Path == null && (answer.Path == null || Worth(outline, answer)))
+            answer = outline with { Report = own.Report };
         if (settled && !cancel.IsCancellationRequested) _rounds.TryAdd(key, answer);
         return answer;
+
+        // A line offered is taken over a way round while it costs no more than KeptLineWorth times as much and leaves
+        // no more than KeptLineGivesUp more of the pass unworked.
+        bool Worth(TurnAnswer line, TurnAnswer than) => Cost(line) <= KeptLineWorth * Cost(than) && Unworked(line) <= Unworked(than) + KeptLineGivesUp;
 
         // What a way round costs: its metres in the body of the field, and the pass it leaves unworked at either end.
         double Unworked(TurnAnswer a) => Math.Abs(from.Exit(way) - a.LeavesAt) + Math.Abs(a.LandsAt - to.Entry(way));
@@ -439,6 +463,58 @@ public sealed class TurnSearch
             for (int i = 1; i < a.Path!.Count; i++) turned += Math.Abs(Math.IEEERemainder(a.Path[i].Heading - a.Path[i - 1].Heading, 2 * Math.PI));
             return _in.Search.BodyCost * a.Length + _in.Search.EarlyTurnCost * Unworked(a) + _in.Search.ExcessTurnCost * Math.Max(0, turned - 2 * Math.PI);
         }
+    }
+
+    // ── A way round: along the obstacle's outline ───────────────────────────────────────────────
+    // The line every pass an obstacle cuts can take is the obstacle's own: its outline moved out by what the implement
+    // needs (its reach to the side and the U-turn distance, as beside a hard fence), going round its corners at that
+    // distance and across where it draws back at the radius. Given to the search as a line kept, either way round the
+    // obstacle, the cheaper taken; all the rules of a turn are asked of the whole. Where the implement's end swings
+    // out at a corner the first of a few lines further out that it fits on. The search's own way round is one search's
+    // luck: the same field with the passes 0.4 m over gave a way round 70 m off an obstacle where it had kept within
+    // 30 m (391 m for 383 m), the passes beside followed it, and a pass the search found nothing for in its poses took
+    // the other way's line backwards and came back onto the pass 60 m late (#1309).
+
+    // The outline is taken within this of where the pass stops and of where it starts again, with this much more of
+    // it at either end for the bends onto it and off it, metres.
+    private const double OutlineWithin = 40, OutlineMore = 30;
+    private EdgeLine[][]? _outlines;
+
+    // The obstacles' outlines, each moved out by what the implement needs and by the same more as beside a hard fence,
+    // in the order tried.
+    private EdgeLine[][] Outlines()
+    {
+        if (Volatile.Read(ref _outlines) is { } made) return made;
+        var tool = _in.Rig.Tool;
+        double reach = tool.Width / 2 + Math.Abs(tool.Offset);
+        var lines = HardEdgeIn.Select(more => _in.Field.Obstacles.Select(o => new EdgeLine(o, _fromBoundary + reach + more, _r, outward: true)).ToArray()).ToArray();
+        return Interlocked.CompareExchange(ref _outlines, lines, null) ?? lines;
+    }
+
+    /// <summary>The way round along the obstacle's outline, the cheaper of the two ways round it; null when there is
+    /// none (or the question was called off).</summary>
+    private TurnAnswer? AlongTheOutline(in Question asked, Stretch from, Stretch to, CancellationToken cancel)
+    {
+        var way = asked.Way;
+        var a = _table.PointOn(asked.Pass, from.Exit(way), way); var b = _table.PointOn(asked.Pass, to.Entry(way), way);
+        Vec2 stops = new(a.Easting, a.Northing), starts = new(b.Easting, b.Northing);
+        foreach (var lines in Outlines())
+        {
+            TurnAnswer? best = null; double bestCost = 0;
+            foreach (var line in lines)
+                for (int step = 1; step >= -1; step -= 2)
+                {
+                    if (line.Around(stops, starts, step, OutlineWithin, OutlineMore, _longest) is not { Count: >= 4 } kept) continue;
+                    var joined = Run(asked with { Kept = kept }, _longest, 0, cancel).Answer;
+                    if (cancel.IsCancellationRequested) return null;
+                    if (joined.Path == null) continue;
+                    double cost = _in.Search.BodyCost * joined.Length
+                        + _in.Search.EarlyTurnCost * (Math.Abs(from.Exit(way) - joined.LeavesAt) + Math.Abs(joined.LandsAt - to.Entry(way)));
+                    if (best == null || cost < bestCost) { best = joined; bestCost = cost; }
+                }
+            if (best != null) return best;
+        }
+        return null;
     }
 
     /// <summary>The gap of a pass beside this one that lies by this gap and is wider (of two as wide, the lower
