@@ -721,7 +721,7 @@ namespace AgOpenWeb.Models.Guidance
 
         // How near an end of the curve (metres along it) a point the offset took away counts as a bend at
         // that end: the pass's direction there is taken over its last points, and few are left past the bend.
-        private const double BendAtEndMeters = 15;
+        public const double BendAtEndMeters = 15;
 
         // Points of its run-on a pass gets past a bend at its end: enough in one line for ExtendPass to run on
         // along them (it takes its direction from the last five).
