@@ -20,13 +20,12 @@ namespace AgOpenWeb.Models.Tests;
 [TestFixture]
 public class CurvePassPastBendTests
 {
-    // Down the west side of a field, both corners rounded: `turn` degrees turned to the east by A and by B,
-    // on a 15 m radius, a point a metre; 20 m straight past A and B, as the drawn curve is stored.
-    private static List<Vec3> WestSide(double side, double turn, double turnAtB)
+    // A curve of stretches, each so many metres long and turning so many degrees, a point a metre.
+    private static List<Vec3> Curve(double heading, params (double Metres, double Degrees)[] stretches)
     {
         var pts = new List<Vec3> { new(0, 0, 0) };
-        double head = Math.PI + GeometryMath.ToRadians(turn), e = 0, n = 0; // towards the south-west at A
-        void Go(double metres, double degrees)
+        double head = GeometryMath.ToRadians(heading), e = 0, n = 0;
+        foreach (var (metres, degrees) in stretches)
         {
             int steps = (int)Math.Round(metres);
             for (int i = 0; i < steps; i++)
@@ -36,13 +35,15 @@ public class CurvePassPastBendTests
                 pts.Add(new Vec3(e, n, 0));
             }
         }
-        Go(20, 0);
-        Go(15 * GeometryMath.ToRadians(turn), -turn);
-        Go(side, 0);
-        Go(15 * GeometryMath.ToRadians(turnAtB), -turnAtB);
-        Go(20, 0);
         return CurveProcessing.CalculateHeadings(pts);
     }
+
+    private static double Arc(double radius, double degrees) => radius * GeometryMath.ToRadians(degrees);
+
+    // Down the west side of a field, both corners rounded: `turn` degrees turned to the east by A and by B,
+    // on a 15 m radius; 20 m straight past A and B, as the drawn curve is stored.
+    private static List<Vec3> WestSide(double side, double turn, double turnAtB) =>
+        Curve(180 + turn, (20, 0), (Arc(15, turn), -turn), (side, 0), (Arc(15, turnAtB), -turnAtB), (20, 0));
 
     private static List<Vec3> Pass(List<Vec3> curve, double offset) =>
         CurveProcessing.ExtendPass(CurveProcessing.CurvePass(curve, offset));
@@ -87,6 +88,94 @@ public class CurvePassPastBendTests
             Assert.That(pass.Min(p => FarFrom(reference, p)), Is.GreaterThan(Math.Abs(offset) - 0.3), "never nearer the curve than the pass is");
             Assert.That(pass.Zip(pass.Skip(1), GeometryMath.Distance).Max(), Is.LessThan(8), "no jump across the field");
         });
+    }
+
+    // One corner, so near A that A's run-on takes away nearly all of the pass past it: the pass still ends at B
+    // the way the curve runs there, not the way the last of the corner's points lie.
+    [TestCase(90, 120, 133.5)]
+    [TestCase(90, 120, 134)]
+    [TestCase(90, 120, 135)]
+    [TestCase(90, 120, 150)] // all of it taken away: from A's run-on over into B's
+    [TestCase(60, 120, 219)]
+    [TestCase(60, 120, 222.5)]
+    [TestCase(120, 180, 100)]
+    [TestCase(120, 180, 101)]
+    public void A_corner_near_A_leaves_the_far_end_of_the_pass_along_the_curve(double corner, double side, double offset)
+    {
+        var fromA = Curve(0, (20, 0), (Arc(15, corner), corner), (side, 0));
+        var fromB = Curve(0, (side, 0), (Arc(15, corner), corner), (20, 0));
+        Assert.Multiple(() =>
+        {
+            foreach (var curve in new[] { fromA, fromB })
+            {
+                var pass = Pass(curve, offset);
+                var theirs = AsAgOpenGps(curve, offset);
+                Assert.That(WayAt(pass, true), Is.EqualTo(WayAt(curve, true)).Within(0.5), "before A");
+                Assert.That(WayAt(pass, false), Is.EqualTo(WayAt(curve, false)).Within(0.5), "past B");
+                Assert.That(theirs.Max(p => FarFrom(pass, p)), Is.LessThan(0.5), "all of AgOpenGPS's pass is on it");
+            }
+        });
+    }
+
+    // The way (degrees) a line runs at its start or end, over its last 10 points.
+    private static double WayAt(IReadOnlyList<Vec3> line, bool start)
+    {
+        var (a, b) = start ? (line[0], line[Math.Min(10, line.Count - 1)]) : (line[^Math.Min(11, line.Count)], line[^1]);
+        double way = GeometryMath.ToDegrees(Math.Atan2(b.Easting - a.Easting, b.Northing - a.Northing));
+        return way < -90 ? way + 360 : way;
+    }
+
+    [Test]
+    public void A_wavering_start_does_not_turn_the_end_of_the_pass()
+    {
+        // The first metres of a driven curve waver (30 degrees one way, 45 back), and it bends at B: the pass
+        // runs on before A the way the curve is run on there.
+        var curve = Curve(0, (4, 30), (4, -45), (120, 0), (Arc(15, 60), 60), (20, 0));
+        foreach (double offset in new[] { 18.0, -18.0 })
+        {
+            var pass = Pass(curve, offset);
+            var runOn = CurveProcessing.ExtendCurveEnds(curve);
+            Assert.That(WayAt(pass, true), Is.EqualTo(WayAt(runOn, true)).Within(0.5), $"{offset} m");
+        }
+    }
+
+    [Test]
+    public void A_side_the_offset_takes_away_leaves_a_pass_only_where_the_ways_past_A_and_B_meet()
+    {
+        // 30 m between two 45 degree bends: 72 m inside there is nothing beside the side itself, and the ways past
+        // A and past B meet, 72 m from the curve all along, as in AgOpenGPS.
+        var curve = WestSide(30, 45, 45);
+        var pass = Pass(curve, -72);
+        var theirs = AsAgOpenGps(curve, -72);
+        var reference = CurveProcessing.ExtendCurveEnds(curve, 400);
+        Assert.Multiple(() =>
+        {
+            Assert.That(theirs.Max(p => FarFrom(pass, p)), Is.LessThan(0.5), "all of AgOpenGPS's pass is on it");
+            Assert.That(Between(pass).Min(p => FarFrom(reference, p)), Is.GreaterThan(71.7), "never nearer the curve than the pass is");
+        });
+    }
+
+    // The points of a line half a metre apart, those between its own points with them.
+    private static IEnumerable<Vec3> Between(IReadOnlyList<Vec3> line)
+    {
+        for (int i = 1; i < line.Count; i++)
+        {
+            int steps = Math.Max(1, (int)Math.Ceiling(GeometryMath.Distance(line[i - 1], line[i]) / 0.5));
+            for (int k = 0; k <= steps; k++)
+                yield return new Vec3(line[i - 1].Easting + (line[i].Easting - line[i - 1].Easting) * k / steps,
+                    line[i - 1].Northing + (line[i].Northing - line[i - 1].Northing) * k / steps, 0);
+        }
+    }
+
+    [Test]
+    public void A_line_moved_sideways_to_be_saved_gets_nothing_past_its_ends()
+    {
+        // A driven curve is moved to the implement's edge and a reference line is nudged by the plain offset, and
+        // the line that comes out is saved: a hook at its end (8 m radius) is left out, and nothing is put past it.
+        var curve = Curve(0, (150, 0), (Arc(8, 60), 60), (4, 0));
+        var moved = CurveProcessing.CreateOffsetCurve(curve, 12);
+        Assert.That(moved.Max(p => p.Northing), Is.LessThan(curve.Max(p => p.Northing)), "it ends where the hook begins");
+        Assert.That(Length(moved), Is.LessThan(Length(curve)));
     }
 
     [Test]

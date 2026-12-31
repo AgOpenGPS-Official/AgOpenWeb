@@ -280,7 +280,8 @@ namespace AgOpenWeb.Models.Guidance
         /// Pass <paramref name="distAway"/> of a curve, before its ends are extended: the one routine
         /// the line the tractor steers, the line drawn, the guidelines and the U-turn build a curve's
         /// pass with, so they can't differ (#694). The offset with the collision test
-        /// (<see cref="CreateOffsetCurveWithInfo"/>): an inner pass keeps a field's corner, as in
+        /// (<see cref="CreateOffsetCurveWithInfo"/>), going on past a bend near an end
+        /// (<see cref="PastBends"/>): an inner pass keeps a field's corner, as in
         /// AgOpenGPS, not rounded to the turn radius (#1264: an operator who backs into the corner
         /// works it to the corner). A pass the offset removes
         /// altogether has no points: there is no pass there, as in AgOpenGPS (CABCurve.BuildNewOffsetList),
@@ -289,7 +290,7 @@ namespace AgOpenWeb.Models.Guidance
         /// </summary>
         public static (List<Vec3> Points, double PercentRemoved, bool StartKept, bool EndKept, bool StartIsEnd, bool EndIsEnd) CurvePass(
             IReadOnlyList<Vec3> reference, double distAway, bool closed = false)
-            => CreateOffsetCurveWithInfo(reference, distAway, closed);
+            => Offset(reference, distAway, closed, pastBends: true);
 
         /// <summary>
         /// The reference itself (pass 0) as a pass, without copying it: its ends as they are, with
@@ -539,14 +540,19 @@ namespace AgOpenWeb.Models.Guidance
         /// whether the pass goes on past the reference's start and end: whether the offset of the
         /// reference's straight extension there clears the same test, as in AgOpenGPS, whose pass is
         /// the offset of the extended reference (an end the offset removed gets no extension,
-        /// <see cref="ExtendPass"/>, but past a bend near it, where the pass has the first points of its
-        /// run-on already, <see cref="PastBends"/>; always true on a closed loop). Fewer than two points left is
+        /// <see cref="ExtendPass"/>; always true on a closed loop). Fewer than two points left is
         /// no curve: the list is empty, as AgOpenGPS's (CABCurve.BuildNewOffsetList), not a chord
         /// between the offset ends that ran across the field (#694).</returns>
         /// <param name="closed">The curve is a closed loop (its last point repeats the first): the
         /// offset curve is closed too, so the pass does not stop short at the seam.</param>
         public static (List<Vec3> Points, double PercentRemoved, bool StartKept, bool EndKept, bool StartIsEnd, bool EndIsEnd) CreateOffsetCurveWithInfo(
             IReadOnlyList<Vec3> originalPoints, double offsetDistance, bool closed = false)
+            => Offset(originalPoints, offsetDistance, closed, pastBends: false);
+
+        // The offset of a curve. `pastBends`: it is a pass, which goes on past a bend near an end of the curve
+        // (PastBends); a line moved sideways to be saved (a driven curve, a reference line nudged) does not.
+        private static (List<Vec3> Points, double PercentRemoved, bool StartKept, bool EndKept, bool StartIsEnd, bool EndIsEnd) Offset(
+            IReadOnlyList<Vec3> originalPoints, double offsetDistance, bool closed, bool pastBends)
         {
             WorkCounters.OffsetCurvePoints += originalPoints?.Count ?? 0;
             if (originalPoints == null || originalPoints.Count < 2)
@@ -580,11 +586,10 @@ namespace AgOpenWeb.Models.Guidance
             bool endKept = closed || ExtensionClear(originalPoints, atStart: false, offsetDistance, distSqAway, near);
 
             // A bend near an end: the pass goes on past it, as AgOpenGPS's.
-            if (!closed && skippedCount > 0
-                && PastBends(originalPoints, offsetDistance, distSqAway,
-                    startIsEnd, endIsEnd,
-                    !startIsEnd && (!startKept || TakenNearEnd(originalPoints, true, firstSkipped)),
-                    !endIsEnd && (!endKept || TakenNearEnd(originalPoints, false, lastSkipped))) is { } past)
+            if (pastBends && !closed && skippedCount > 0
+                && ((!startIsEnd && (!startKept || TakenNearEnd(originalPoints, true, firstSkipped)))
+                    || (!endIsEnd && (!endKept || TakenNearEnd(originalPoints, false, lastSkipped))))
+                && PastBends(originalPoints, offsetDistance, distSqAway, startIsEnd, endIsEnd) is { } past)
             {
                 offsetPoints = past.Points;
                 startKept |= past.Start;
@@ -722,6 +727,9 @@ namespace AgOpenWeb.Models.Guidance
         // along them (it takes its direction from the last five).
         private const int RunOnPastBend = 10;
 
+        // How much nearer the curve (metres) than the pass is the straight from the pass to its run-on may come.
+        private const double ChordNearer = 0.5;
+
         /// <summary>
         /// The pass on the inside of a bend near an end of the curve, going on past the bend; null when there
         /// is no bend there, or nothing past it. The offset takes away the bend, the curve's end and the first
@@ -729,14 +737,16 @@ namespace AgOpenWeb.Models.Guidance
         /// middle of the field: a curve picked off the fence with A and B in rounded corners. AgOpenGPS offsets
         /// the curve with its 200 m extensions on (CABCurve.GetExtendedReferenceCurve), and its pass goes on
         /// along them; so does this one, by <see cref="RunOnPastBend"/> points, and
-        /// <see cref="ExtendPass"/> runs on from there. The straight from the pass to the run-on must be as far
-        /// from the curve as the pass is: past the arms of a U there is none for a pass that does not fit
-        /// between them (#694).
+        /// <see cref="ExtendPass"/> runs on from there. At both ends, a bend there or not: the run-on past a
+        /// sharp corner at one end can take away the pass's points up to the other end, and the few left near the
+        /// corner do not lie along the curve there. Where a run-on comes back past the middle of a curve that turns
+        /// back on itself, it takes away the pass there too, as in AgOpenGPS. The straight from the pass to the
+        /// run-on must be as far from the curve as the pass is (<see cref="ChordNearer"/>): past the arms of a U
+        /// there is none for a pass that does not fit between them (#694).
         /// </summary>
         private static (List<Vec3> Points, bool Start, bool End)? PastBends(IReadOnlyList<Vec3> points, double offset, double distSqAway,
-            bool startIsEnd, bool endIsEnd, bool bendAtStart, bool bendAtEnd)
+            bool startIsEnd, bool endIsEnd)
         {
-            if (!bendAtStart && !bendAtEnd) return null;
             int before = startIsEnd ? 0 : (int)DefaultExtension;
             int after = endIsEnd ? 0 : (int)DefaultExtension;
             var extended = RunOn(points, before, after, 1.0);
@@ -757,8 +767,8 @@ namespace AgOpenWeb.Models.Guidance
             int start = own, end = past;
             while (start > 0 && own - start < RunOnPastBend && (start == own || from[start] - from[start - 1] <= 2)) start--;
             while (end < made.Count && end - past < RunOnPastBend && (end == past || from[end] - from[end - 1] <= 2)) end++;
-            bool runsOnBefore = bendAtStart && own - start == RunOnPastBend;
-            bool runsOnAfter = bendAtEnd && end - past == RunOnPastBend;
+            bool runsOnBefore = own - start == RunOnPastBend;
+            bool runsOnAfter = end - past == RunOnPastBend;
             if (!runsOnBefore) start = own;
             if (!runsOnAfter) end = past;
             if (own == past)
@@ -774,11 +784,15 @@ namespace AgOpenWeb.Models.Guidance
             if (!runsOnBefore && !runsOnAfter) return null;
             return (made.GetRange(start, end - start), runsOnBefore, runsOnAfter);
 
+            // As far from the curve all along as the pass is, but for the middle of a chord round the outside of a
+            // bend (two points as far from the same place), and never half a metre nearer.
             bool Clear(Vec3 a, Vec3 b)
             {
                 double de = b.Easting - a.Easting, dn = b.Northing - a.Northing, gap = Math.Sqrt(de * de + dn * dn);
+                double nearest = Math.Max(0, Math.Abs(offset) - ChordNearer);
+                double clearSq = Math.Max(distSqAway - gap * gap / 4, nearest * nearest);
                 for (double way = 1; way < gap; way++)
-                    if (near.AnyCloser(extended, a.Easting + de * way / gap, a.Northing + dn * way / gap, distSqAway)) return false;
+                    if (near.AnyCloser(extended, a.Easting + de * way / gap, a.Northing + dn * way / gap, clearSq)) return false;
                 return true;
             }
         }
