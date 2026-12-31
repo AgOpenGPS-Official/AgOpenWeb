@@ -175,6 +175,7 @@ public class CurvePassPastBendTests
         var curve = Curve(0, (150, 0), (Arc(8, 60), 60), (4, 0));
         var moved = CurveProcessing.CreateOffsetCurve(curve, 12);
         Assert.That(moved.Max(p => p.Northing), Is.LessThan(curve.Max(p => p.Northing)), "it ends where the hook begins");
+        Assert.That(moved.Min(p => p.Northing), Is.EqualTo(curve[0].Northing).Within(0.01), "and starts beside its start");
         Assert.That(Length(moved), Is.LessThan(Length(curve)));
     }
 

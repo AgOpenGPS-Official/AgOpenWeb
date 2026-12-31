@@ -215,7 +215,7 @@ public sealed class YouTurnPathingService
         double length = 0;
         if (track.Points.Count > 2)
         {
-            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            var curve = CurveProcessing.CurvePass(track.Points, distAway).Points;
             for (int i = 1; i < curve.Count && length < stopAt; i++)
                 if (IsPointInsideCultivatedArea(curve[i].Easting, curve[i].Northing, boundary, headlandLine))
                     length += GeometryMath.Distance(curve[i - 1].Easting, curve[i - 1].Northing, curve[i].Easting, curve[i].Northing);
@@ -346,7 +346,7 @@ public sealed class YouTurnPathingService
 
         if (track.Points.Count > 2)
         {
-            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            var curve = CurveProcessing.CurvePass(track.Points, distAway).Points;
             if (curve.Count < 2) return default;
             int near = 0;
             double best = double.MaxValue;
@@ -548,7 +548,7 @@ public sealed class YouTurnPathingService
 
         if (track.Points.Count > 2)
         {
-            var curve = CurveProcessing.CreateOffsetCurve(track.Points, distAway);
+            var curve = CurveProcessing.CurvePass(track.Points, distAway).Points;
             if (curve.Count < 2) return false;
             int near = 0;
             double best = double.MaxValue;
@@ -618,7 +618,7 @@ public sealed class YouTurnPathingService
         // bug). Offsetting the real curve points is accurate for either direction.
         if (currentTrack.Points.Count > 2)
         {
-            var offsetCurve = CurveProcessing.CreateOffsetCurve(currentTrack.Points, nextDistAway);
+            var offsetCurve = CurveProcessing.CurvePass(currentTrack.Points, nextDistAway).Points;
             foreach (var p in offsetCurve)
                 if (IsPointInsideCultivatedArea(p.Easting, p.Northing, boundary, headlandLine))
                     return true;
@@ -823,8 +823,12 @@ public sealed class YouTurnPathingService
             // Every point of the offset curve is tested: the area's strip index, built once here.
             var areaIndex = area != null ? PolygonSlabIndex.Build(area) : null;
 
-            foreach (var p in CurveProcessing.CreateOffsetCurve(reference, distAway))
+            Vec3? last = null;
+            foreach (var p in CurveProcessing.CurvePass(reference, distAway).Points)
             {
+                // The first metres past a bend at an end have a point every 2 m: each metre counts the same.
+                if (last is { } before && GeometryMath.DistanceSquared(before, p) < 0.64 * SpacingSq) continue;
+                last = p;
                 if (area != null
                     && (p.Easting < minE || p.Easting > maxE || p.Northing < minN || p.Northing > maxN
                         || !(areaIndex?.Contains(p.Easting, p.Northing) ?? false)))
