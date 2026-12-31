@@ -252,6 +252,9 @@ applyUnits();   // fill the static labels now (metric default) — the first Sta
 let cov = null;        // { cellSize, originE, originN, width, height, canvas, cctx }
 let covCells = 0;
 let coverageEdges = null;   // crisp worked-area perimeter polylines (server-fed, field-local m)
+// The worked area's direction markers (#1304), six numbers each: e, n (field-local m), the sine and cosine of
+// the heading, the strip's width (m) and the colour of the mark's base. Drawn by drawDirectionMarksSk.
+let dirMarks = [];
 let covEdgeRgb = 0x98fb98;  // last coverage colour seen → the perimeter stroke matches the fill
 const EDGE_OFF = new URLSearchParams(location.search).has('noedge'); // ?noedge → A/B the edge off
 
@@ -478,6 +481,16 @@ const transport = RemoteTransport.create({
     cov.pending.push({ cells: msg.runs, stride: 4, t: performance.now() });
   },
   onCoverageEdge(polylines) { coverageEdges = polylines; }, // crisp worked-area perimeter (~2 Hz)
+  // The marks from index `from` on (five numbers each, as sent): the ones before it are kept, so the same
+  // frame twice changes nothing and from 0 replaces them all. The base is the opposite of the strip's colour,
+  // see-through, as AgOpenGPS.
+  onDirectionMarks(from, marks) {
+    if (from * 6 > dirMarks.length) return; // marks between were never sent here: the next whole set puts it right
+    dirMarks.length = from * 6;
+    for (let k = 0; k < marks.length; k += 5)
+      dirMarks.push(marks[k], marks[k + 1], Math.sin(marks[k + 2]), Math.cos(marks[k + 2]), marks[k + 3],
+        ((150 << 24) | (~marks[k + 4] & 0xFFFFFF)) >>> 0);
+  },
   onStatusBar(s) { statusBar = s; syncUnits(); if (typeof applySimBarVisible === 'function') applySimBarVisible(); syncUnsavedCov(); syncDualHeadingWarning(s); syncGpsLost(s); },
   onConfig(c) { config = c; configDirty = true; applyTheme(c && c.display && c.display.isDayMode); applyUiScale(c && c.display && c.display.uiScale); },
   onProfiles(p) { profiles = p; profilesDirty = true; },

@@ -46,6 +46,9 @@ public sealed class MapBroadcaster : IAsyncDisposable
     private int _statusTick;
     private IsobusDto? _lastIsobus;
     private int _perimTick; // throttles the crisp-edge perimeter broadcast to ~2 Hz
+    // The direction markers the screens have (#1304): how many, and of which generation (the worked
+    // area cleared or a job's loaded starts another, and the screens get them all again). Loop only.
+    private int _marksSent, _marksGeneration = -1;
     // Set by the host (App.axaml.cs) — projects the live SteerWizardViewModel to a
     // WizardDto, or null when the remote wizard isn't open. Sent every tick while open
     // (the calibration steps need live phase/angle updates).
@@ -134,6 +137,9 @@ public sealed class MapBroadcaster : IAsyncDisposable
             if (_coverageProjector.Snapshot() is { } snap)
                 frames.Add(WireCodec.EncodeCoverageRuns(snap));
         }
+        // All the direction markers. A frame of the loop's that overlaps these replaces them from its
+        // own first index, so none is there twice.
+        frames.Add(WireCodec.EncodeDirectionMarks(0, _coverage.GetDirectionMarks(0, out _)));
         return frames;
     }
 
@@ -446,6 +452,20 @@ public sealed class MapBroadcaster : IAsyncDisposable
             if (_coverageInitSent)
                 await _ws.BroadcastAsync(WireCodec.EncodeCoverageEdge(_coverage.GetCoveragePerimeter()), ct)
                     .ConfigureAwait(false);
+
+            // The direction markers made since the last look (one every 60 m of a painted strip), or
+            // all of them when they are others than the screens have.
+            var marks = _coverage.GetDirectionMarks(_marksSent, out int generation);
+            if (generation != _marksGeneration)
+            {
+                marks = _coverage.GetDirectionMarks(0, out generation);
+                _marksGeneration = generation;
+                _marksSent = 0;
+                await _ws.BroadcastAsync(WireCodec.EncodeDirectionMarks(0, marks), ct).ConfigureAwait(false);
+            }
+            else if (marks.Length > 0)
+                await _ws.BroadcastAsync(WireCodec.EncodeDirectionMarks(_marksSent, marks), ct).ConfigureAwait(false);
+            _marksSent += marks.Length;
         }
 
         // Status bar changes slowly (fix/age/modules) — send at ~2 Hz, not

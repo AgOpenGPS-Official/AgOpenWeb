@@ -237,6 +237,7 @@ public static partial class RemoteServerWiring
             case "display.fieldTextureMoveable": disp.FieldTextureMoveable = B(); cfg.SaveAppSettings(); return;
             case "display.svennArrowVisible": disp.SvennArrowVisible = B(); cfg.SaveAppSettings(); return;
             case "display.headlandDistanceVisible": disp.HeadlandDistanceVisible = B(); cfg.SaveAppSettings(); return;
+            case "display.directionMarkersVisible": disp.DirectionMarkersVisible = B(); cfg.SaveAppSettings(); return;
             case "display.lineSmoothEnabled": disp.LineSmoothEnabled = B(); cfg.SaveAppSettings(); return;
             case "display.autoDayNight": disp.AutoDayNight = B(); cfg.SaveAppSettings(); return;
             case "display.hardwareMessagesEnabled": disp.HardwareMessagesEnabled = B(); cfg.SaveAppSettings(); return;

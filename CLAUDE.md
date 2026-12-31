@@ -130,7 +130,8 @@ The map is drawn by the web client with CanvasKit (Skia compiled to WebAssembly,
 frames (`WireCodec` on the host, `transport.js` on the client): a 10 Hz `Tick` (pose, cross-track,
 sections), the `Scene` (tracks, boundary, imagery extent), `Config`, `Status`, coverage as an
 init, a seed of runs along each row (one entry a cell made a 40 ha job one 77 MB frame, #1105) and
-incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
+incremental cell deltas, its direction markers (#1304: a mark every 60 m of a painted strip, a run of sections painting side by side, kept in the
+job's `coverage/directions.csv`, drawn with Direction Markers on), and smaller frames for dialogs, prompts, sounds and toasts.
 Position between ticks is extrapolated client-side (`RENDER_DELAY`); the pose estimator on the
 host does the same for the 100 Hz control loop.
 Long lines cost the most to draw: Skia strokes a bent, anti-aliased path through a CPU mask the

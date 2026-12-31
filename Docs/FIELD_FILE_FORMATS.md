@@ -172,6 +172,7 @@ A job's worked area is stored as square binary tiles on the field's plane grid: 
     manifest.json         written last; switches the display folder
     d/<tx>_<ty>.tile      detection: 1024 x 1024 cells at 0.1 m (102.4 m square)
     s<µm>/<tx>_<ty>.tile  display: 256 x 256 RGB565 pixels at the display cell size
+    directions.csv        the direction markers (optional)
 ```
 
 `<field>/jobs/_unsaved/` holds the coverage of a field opened with no job (Open Field Only), autosaved as above
@@ -254,6 +255,17 @@ RLE payloads are records of `[run: u16][value]`, where the value is one byte for
 - **Writers:** write each tile to `<name>.tmp`, flush, then rename over the target. Write all tiles first and `manifest.json` last. Delete tiles that no longer hold coverage.
 - **Cleared job:** an empty coverage is a manifest with no tile files; delete the old tiles rather than leaving them.
 - **Display colours:** each section's colour converted with `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`. Pure black would encode as 0 and read as uncovered. Ground painted twice or more is that colour darkened: each of the three fields (5, 6, 5 bits) times 3 / 5, rounded down, and 1 if the result is 0. A display cell coarser than the 0.1 m detection cell is darkened when half of it was painted again. A reader that shows the display layer shows the overlap as AgOpenWeb does; the detection layer does not record it.
+
+### directions.csv
+
+The worked area's direction markers: a mark now and then along each painted strip, pointing the way it was driven (AgOpenWeb draws them with Direction Markers on). A strip is a run of sections side by side that paint together, or each section when the sections have a colour each. UTF-8 without a byte-order mark. Header `easting,northing,heading,width,color`, then one row per mark:
+
+- `easting`, `northing`: the middle of the strip where the mark is, in plane metres.
+- `heading`: the way the strip was painted there, in radians clockwise from north (a strip painted backing up points backwards).
+- `width`: the strip's width in metres. AgOpenWeb draws a triangle with its base across the middle of the strip (from 37 % to 63 % of the width) and its tip 0.39 of the width ahead.
+- `color`: the colour the strip's first section painted with, `RRGGBB` in hexadecimal.
+
+AgOpenWeb makes a strip's first mark after 20 m and one every 60 m from there, and rewrites the file whole (aside, then put in place; the one before kept as `directions.csv.bak`). A reader leaves out a row that does not read. No file means no marks: a job cleared, or one worked before the marks were kept. A writer that makes coverage may leave the file out; one that clears a job's coverage deletes it.
 
 For showing coverage on a web map, decode the detection layer (or the display layer for colour), then project each cell's corners from plane metres to WGS84 with the section 3 formulas.
 
