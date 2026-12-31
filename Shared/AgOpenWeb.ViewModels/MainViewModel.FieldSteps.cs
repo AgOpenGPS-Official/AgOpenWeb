@@ -104,12 +104,9 @@ public partial class MainViewModel
         {
             var fieldInfo = loadedField = _fieldService.LoadField(fieldPath);
 
-            // Recovery: if the field has no origin or a zero origin, fall
-            // back to field.origin — a separate file written at field-
-            // create time and never touched by close-save. Fields
-            // corrupted by the pre-#270 save-with-zero bug can be healed
-            // this way; next close writes the real origin back to
-            // field.geojson.
+            // Recovery: if the field has no origin or a zero origin, fall back to field.origin, a
+            // separate file written at field-create time and never touched by close-save (the pre-#270
+            // save-with-zero bug); next close writes the real origin back to field.geojson.
             if (fieldInfo.Origin == null
                 || (fieldInfo.Origin.Latitude == 0 && fieldInfo.Origin.Longitude == 0))
             {
@@ -152,6 +149,9 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[Field] Could not load field {FieldName}", fieldName);
+            // Its file is still there, held by another program: opened without it, the close wrote it anew at another origin.
+            if (loadedField == null && Services.GeoJson.GeoJsonFieldService.Exists(fieldPath))
+                throw new IOException("its file is in use by another program. Nothing in it was changed: try again in a moment.", ex);
         }
         o.LoadedField = loadedField;
         return Task.CompletedTask;
