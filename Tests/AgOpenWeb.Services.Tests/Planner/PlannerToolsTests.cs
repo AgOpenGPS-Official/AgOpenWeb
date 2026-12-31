@@ -130,7 +130,7 @@ public class PlannerToolsTests
         var judge = new TurnJudge(c.Inputs);
         var from = planner.Stretches(-51)[0];
         var to = planner.Stretches(-50)[0];
-        var pose = planner.PointOn(-51, 489.7, Along.AgainstTrack);
+        var pose = planner.PointOn(-51, from.From + 7.0, Along.AgainstTrack);
         var answer = planner.Turn(TurnAsk.From(planner, pose, from.Id, Along.AgainstTrack, to.Id, Along.WithTrack));
         var runs = JudgedTurn.ShortRuns(from, Along.AgainstTrack, to, Along.WithTrack);
         var bare = judge.Judge(new JudgedTurn(answer.Path!, -51, Along.AgainstTrack, -50, Along.WithTrack, pose, runs));
