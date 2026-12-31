@@ -801,11 +801,14 @@ public sealed class YouTurnPathingService
             // 5 m as well: a curve or a headland line has a point every metre or so.
             const double CurveSampleSpacing = 5.0;
             const double SpacingSq = CurveSampleSpacing * CurveSampleSpacing;
+            // The last points at each end are all kept: a pass runs on past them the way they point, and this
+            // one must run on the way the one steered does.
+            const int EndPoints = 6;
             var reference = new List<Vec3>();
-            foreach (var p in track.Points)
-                if (reference.Count == 0 || GeometryMath.DistanceSquared(reference[^1], p) >= SpacingSq)
-                    reference.Add(p);
-            if (reference.Count < 2) reference = track.Points;
+            for (int i = 0; i < track.Points.Count; i++)
+                if (i < EndPoints || i >= track.Points.Count - EndPoints
+                    || GeometryMath.DistanceSquared(reference[^1], track.Points[i]) >= SpacingSq)
+                    reference.Add(track.Points[i]);
 
             double minE = double.MaxValue, maxE = double.MinValue, minN = double.MaxValue, maxN = double.MinValue;
             if (area != null)
