@@ -37,6 +37,10 @@ public sealed class LoadResult<T>
     /// <summary>Last-write time of the backup that was recovered from (only set for <see cref="LoadOutcome.RecoveredFromBackup"/>).</summary>
     public DateTime? BackupTimestamp { get; init; }
 
+    /// <summary>The primary is there but could not be opened (another program holds it, no permission): it is not
+    /// damaged, so it is not set aside, and a caller must not write its older backup over it.</summary>
+    public bool Held { get; init; }
+
     public bool Loaded => Outcome is LoadOutcome.Ok or LoadOutcome.RecoveredFromBackup;
     public bool Recovered => Outcome is LoadOutcome.RecoveredFromBackup;
 }
@@ -254,19 +258,21 @@ public static class AtomicJsonFile
             return new LoadResult<T> { Outcome = LoadOutcome.Missing };
 
         // Primary first.
-        if (primaryExists && TryDeserialize(path, options, validate, out var primary))
+        bool held = false;
+        if (primaryExists && TryDeserialize(path, options, validate, out var primary, out held))
             return new LoadResult<T> { Outcome = LoadOutcome.Ok, Value = primary };
 
         // Primary missing/damaged — try the last-known-good backup.
-        if (backupExists && TryDeserialize(bak, options, validate, out var backup))
+        if (backupExists && TryDeserialize(bak, options, validate, out var backup, out _))
         {
             // Move the damaged primary aside (forensics) so the next save can
             // promote a fresh file and re-establish a clean backup.
-            if (primaryExists && quarantineOnFailure)
+            if (primaryExists && quarantineOnFailure && !held)
                 Quarantine(path);
 
             return new LoadResult<T>
             {
+                Held = held,
                 Outcome = LoadOutcome.RecoveredFromBackup,
                 Value = backup,
                 BackupTimestamp = SafeLastWriteTime(bak),
@@ -274,22 +280,25 @@ public static class AtomicJsonFile
         }
 
         // Nothing usable. Quarantine whatever damaged primary exists.
-        if (primaryExists && quarantineOnFailure)
+        if (primaryExists && quarantineOnFailure && !held)
             Quarantine(path);
 
-        return new LoadResult<T> { Outcome = LoadOutcome.CorruptNoBackup };
+        return new LoadResult<T> { Outcome = LoadOutcome.CorruptNoBackup, Held = held };
     }
 
     private static bool TryDeserialize<T>(
         string path,
         JsonSerializerOptions options,
         Func<T, bool>? validate,
-        out T? value)
+        out T? value,
+        out bool held)
     {
         value = default;
+        held = false;
         try
         {
-            var json = File.ReadAllText(path);
+            // Held for a moment by another program, it is not a damaged one: tried again before its backup is used.
+            var json = ReadAllText(path);
 
             // Truncated / zero-length files are the most common power-loss
             // outcome; treat them as corrupt rather than letting the
@@ -309,6 +318,7 @@ public static class AtomicJsonFile
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
+            held = ex is not JsonException;
             return false;
         }
     }

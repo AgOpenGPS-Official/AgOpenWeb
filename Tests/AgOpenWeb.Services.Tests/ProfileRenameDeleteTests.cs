@@ -208,7 +208,7 @@ public class ProfileRenameDeleteTests
     [Test]
     public void RenameVehicleProfile_OntoADeletedVehiclesName_DoesNotTakeItsAutoSteerSettings()
     {
-        // A deleted vehicle's AutoSteer file stays behind (DeleteVehicleProfile removes the .json only).
+        // A vehicle deleted with an older build left its AutoSteer file behind (since #1314 it goes with it).
         var store = _configService.Store;
         store.ActiveVehicleProfileName = "Old Puma";
         store.AutoSteer.WasOffset = 999;
@@ -217,7 +217,8 @@ public class ProfileRenameDeleteTests
         store.AutoSteer.ResetToDefaults();
         _configService.SaveProfiles("Tractor", "Tool");
         Assert.That(_configService.DeleteVehicleProfile("Old Puma"), Is.True);
-        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Old Puma.AutoSteer.json")), Is.True, "left behind by the delete");
+        Assert.That(File.Exists(Path.Combine(_vehiclesDir, "Old Puma.AutoSteer.json")), Is.False, "goes with the profile");
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Old Puma.AutoSteer.json"), "{\"WasOffset\":999}");
 
         // The renamed vehicle's own file takes the place of the stray one.
         store.AutoSteer.WasOffset = 12;
@@ -233,6 +234,7 @@ public class ProfileRenameDeleteTests
         File.Delete(Path.Combine(_vehiclesDir, "Spare.AutoSteer.json"));
         store.ActiveVehicleProfileName = "Other";
         Assert.That(_configService.DeleteVehicleProfile("Old Puma"), Is.True);
+        File.WriteAllText(Path.Combine(_vehiclesDir, "Old Puma.AutoSteer.json"), "{\"WasOffset\":999}");
         Assert.That(_configService.RenameVehicleProfile("Spare", "Old Puma"), Is.True);
         store.AutoSteer.WasOffset = 55;
         Assert.That(_configService.LoadProfiles("Old Puma", "Tool"), Is.True);

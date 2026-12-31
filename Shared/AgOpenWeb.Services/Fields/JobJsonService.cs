@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgOpenWeb.Models.Job;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services.Fields;
 
@@ -58,8 +59,11 @@ public static class JobJsonService
     public static string JobFilePath(string fieldDirectory, string taskName) =>
         Path.Combine(JobDirectory(fieldDirectory, taskName), JobFileName);
 
-    public static bool Exists(string fieldDirectory, string taskName) =>
-        File.Exists(JobFilePath(fieldDirectory, taskName));
+    public static bool Exists(string fieldDirectory, string taskName) => IsThere(JobFilePath(fieldDirectory, taskName));
+
+    // The copy of the save before alone is a job too: a damaged job.json is set aside, and a power cut as the file is
+    // replaced can leave only the copy (Windows moves the old one aside, then the new one in).
+    private static bool IsThere(string path) => File.Exists(path) || File.Exists(path + AtomicJsonFile.BackupSuffix);
 
     /// <summary>
     /// List task names of every job in this field's <c>jobs/</c> folder.
@@ -71,7 +75,7 @@ public static class JobJsonService
         if (!Directory.Exists(root)) return Array.Empty<string>();
 
         return Directory.GetDirectories(root)
-            .Where(d => File.Exists(Path.Combine(d, JobFileName)))
+            .Where(d => IsThere(Path.Combine(d, JobFileName)))
             .Select(Path.GetFileName)
             .Where(n => !string.IsNullOrEmpty(n))
             .Cast<string>()
@@ -100,7 +104,10 @@ public static class JobJsonService
 
         var dto = JobDto.FromJob(job);
         var json = JsonSerializer.Serialize(dto, SerializerOptions);
-        File.WriteAllText(path, json);
+        // Whole and on the disk before it takes its place, the one before kept (.bak). It is written as a field is closed
+        // and as the app closes, when a tractor's key takes the power away: written over in place, it could be left cut
+        // short, and the job was no longer listed (#1314).
+        AtomicJsonFile.WriteAtomic(path, json);
     }
 
     /// <summary>
@@ -118,7 +125,7 @@ public static class JobJsonService
         if (!File.Exists(path)) return CurrentSchemaVersion;
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            using var doc = JsonDocument.Parse(AtomicJsonFile.ReadAllText(path));
             foreach (var p in doc.RootElement.EnumerateObject())
                 if (string.Equals(p.Name, "schemaVersion", StringComparison.OrdinalIgnoreCase)
                     && p.Value.TryGetInt32(out int v))
@@ -130,23 +137,40 @@ public static class JobJsonService
 
     /// <summary>
     /// Load a single job by task name. Returns null if the directory or
-    /// <c>job.json</c> is missing.
+    /// <c>job.json</c> is missing. A damaged one is set aside and the copy of the save before is read; with no
+    /// copy, a job with a painted area is made again from its folder, its notes saying so (any other is an
+    /// <see cref="InvalidDataException"/>). One another program holds is an <see cref="IOException"/>, never its
+    /// older copy.
     /// </summary>
     public static Job? Load(string fieldDirectory, string taskName)
     {
         var path = JobFilePath(fieldDirectory, taskName);
-        if (!File.Exists(path)) return null;
+        if (!IsThere(path)) return null;
 
-        var json = File.ReadAllText(path);
-        var dto = JsonSerializer.Deserialize<JobDto>(json, SerializerOptions)
-                  ?? throw new InvalidDataException($"job.json at {path} deserialized to null");
+        var fieldName = ResolveFieldName(fieldDirectory);
+        var read = AtomicJsonFile.Read<JobDto>(path, SerializerOptions, quarantineOnFailure: false);
+        if (read.Held) throw new IOException($"{JobFileName} of '{taskName}' is in use by another program");
+        if (read.Recovered) // aside: the next save would put the damaged one in the place of its good copy
+            read = AtomicJsonFile.Read<JobDto>(path, SerializerOptions);
+        if (read.Value is { } dto) return dto.ToJob(fieldName: fieldName, taskName: taskName);
 
-        return dto.ToJob(fieldName: ResolveFieldName(fieldDirectory), taskName: taskName);
+        if (!Directory.Exists(Path.Combine(JobDirectory(fieldDirectory, taskName), "coverage")))
+            throw new InvalidDataException($"{JobFileName} of '{taskName}' does not read");
+        var when = Directory.GetLastWriteTime(JobDirectory(fieldDirectory, taskName));
+        return new Job
+        {
+            FieldName = fieldName,
+            TaskName = taskName,
+            Notes = "This job's file was damaged: its painted area is kept, its notes and times are not.",
+            StartedAt = when,
+            LastOpenedAt = when,
+            Status = JobStatus.InProgress,
+        };
     }
 
     /// <summary>
-    /// Load every job in this field's <c>jobs/</c> folder. Skips entries
-    /// whose <c>job.json</c> fails to parse — caller can log the skip if
+    /// Load every job in this field's <c>jobs/</c> folder. Skips one another
+    /// program holds, or that is damaged with nothing painted — caller can log the skip if
     /// desired by listing task names separately.
     /// </summary>
     public static IReadOnlyList<Job> LoadAll(string fieldDirectory)

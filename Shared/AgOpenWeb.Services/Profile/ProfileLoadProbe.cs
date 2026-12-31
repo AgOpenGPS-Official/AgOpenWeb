@@ -14,6 +14,8 @@ public enum ProfileKind
 {
     Vehicle,
     Tool,
+    /// <summary>The vehicle's AutoSteer settings, in a file of their own beside its profile.</summary>
+    AutoSteer,
 }
 
 /// <summary>
@@ -32,6 +34,9 @@ public sealed class ProfileFileProbe
 
     /// <summary>Last-write time of the recoverable backup, when <see cref="Outcome"/> is <see cref="LoadOutcome.RecoveredFromBackup"/>.</summary>
     public DateTime? BackupTimestamp { get; init; }
+
+    /// <summary>The file is whole but another program held it: nothing is written over it (<see cref="LoadResult{T}.Held"/>).</summary>
+    public bool Held { get; init; }
 }
 
 /// <summary>
