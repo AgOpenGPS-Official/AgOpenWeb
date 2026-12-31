@@ -69,6 +69,13 @@ public interface IConfigurationService
     ProfileLoadProbe ProbeProfiles(string vehicleName, string toolName);
 
     /// <summary>
+    /// "New from defaults" in the start-up prompt: what <paramref name="damaged"/> says was damaged goes to its factory
+    /// defaults and the pair in use is saved. The AutoSteer settings alone damaged leave the vehicle and the tool as
+    /// they are.
+    /// </summary>
+    void ResetDamagedToDefaults(ProfileLoadProbe damaged);
+
+    /// <summary>
     /// Recovery summary from the most recent <see cref="LoadProfiles"/>, or
     /// <c>null</c> if nothing was damaged.
     /// </summary>

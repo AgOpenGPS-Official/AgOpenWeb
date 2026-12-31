@@ -218,8 +218,8 @@ public partial class LoadVehicleToolDialogViewModel : ObservableObject
             // Name the profile you'd stay on — the *current* one of the same
             // kind as the damaged target (e.g. switching to a damaged tool keeps
             // your current tool).
-            var keepWord = d.Kind == ProfileKind.Vehicle ? "vehicle" : "tool";
-            var keepName = d.Kind == ProfileKind.Vehicle ? CurrentVehicle : CurrentTool;
+            var keepWord = d.Kind == ProfileKind.Tool ? "tool" : "vehicle";
+            var keepName = d.Kind == ProfileKind.Tool ? CurrentTool : CurrentVehicle;
 
             _confirmChoice(
                 $"The {d.Label} file is damaged on disk.\n\n" +
