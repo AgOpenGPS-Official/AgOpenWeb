@@ -350,7 +350,9 @@ public record StatusDto(
     double ControlLoopWorstMs = 0,
     // Running but not ticking (a subscriber blocking or thrown): 0 Hz would otherwise read as
     // "not measured yet", which is not a fault at all.
-    bool ControlLoopStalled = false);
+    bool ControlLoopStalled = false,
+    // With GpsLost: a receiver is heard, but with no position in its sentences. Written in GpsLost's own byte (2).
+    bool GpsHasNoPosition = false);
 
 /// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
 /// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>

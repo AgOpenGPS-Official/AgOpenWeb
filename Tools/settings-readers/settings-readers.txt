@@ -550,6 +550,7 @@ conn.rtcmBroadcast
 
 conn.sendCorrectedPosition
   writes   ConnectionConfig.SendCorrectedPosition
+  app      GpsPipelineService.OnGpsDataUpdated
   app      GpsPipelineService.SendPgns
   page     SceneProjector.BuildStatus -> SendCorrectedPosition
   js       sendCorrectedPosition: not decoded by transport.js under this name

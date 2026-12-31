@@ -1115,6 +1115,7 @@ public static partial class RemoteServerWiring
                         }
                         return list;
                     };
+                    server.GpsHasNoPositionProvider = () => gpsSvc.HasNoPosition;
                     // The control loop's delivered rate against the rate it asks for, and its
                     // worst gap in the last second: the dev overlay's TICK readout, and the same
                     // numbers in the bug report dump. A host whose timer cannot keep the 10 ms

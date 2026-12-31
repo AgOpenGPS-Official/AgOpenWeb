@@ -842,7 +842,7 @@ public static class WireCodec
             w.Write((int)Math.Min(sd.IncompleteEpochs, int.MaxValue));
         }
         // GPS data lost (append-only): the host's debounced flag, so client and host agree.
-        w.Write((byte)(s.GpsLost ? 1 : 0));
+        w.Write((byte)(!s.GpsLost ? 0 : s.GpsHasNoPosition ? 2 : 1));
         // ISOBUS task controller (append-only, #312): [u8 present] then u8 section control,
         // u8 sections, u8 clients, u32 reported low, u32 reported high.
         var iso = s.Isobus;

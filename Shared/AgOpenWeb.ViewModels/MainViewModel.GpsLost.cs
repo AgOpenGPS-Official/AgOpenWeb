@@ -42,7 +42,7 @@ public partial class MainViewModel
             return;
 
         State.Connections.IsGpsLost = true;
-        _logger.LogWarning("GPS data lost; autosteer and sections off");
+        _logger.LogWarning("GPS data lost ({Why}); autosteer and sections off", _gpsService.WhyNoFix("no sentences"));
 
         if (IsAutoSteerEngaged)
         {
@@ -50,7 +50,7 @@ public partial class MainViewModel
             _autoSteerService.Disengage();
             SyncGuidanceStateToPipeline();
             _audioService.Play(SoundEffect.AutoSteerOff);
-            LogAutoSteerOff("GPS data lost");
+            LogAutoSteerOff(_gpsService.WhyNoFix("GPS data lost"));
         }
 
         if (SwitchAllSectionsOff())

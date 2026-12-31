@@ -244,7 +244,7 @@ window.RemoteTransport = {
             systemData.incompleteEpochs = i32();
           }
           // GPS data lost (append-only): the host's debounced flag.
-          const gpsLost = !!u8();
+          const gpsLost = u8(); // 1 nothing heard, 2 a receiver heard with no position
           // ISOBUS task controller (append-only, #312); null while none is heard.
           // reported = the implement's own section states, one boolean per section.
           let isobus = null;
