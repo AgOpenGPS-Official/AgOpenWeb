@@ -181,6 +181,8 @@ internal sealed class PlannedDrive
     /// shows of it.</summary>
     private sealed class PlannedTurn(List<Vec3> path, NextStretch onto, double leavesAt, double landsAt)
     {
+        /// <summary>The planner that made it, and so the field, the implement and the settings it was made for.</summary>
+        public ITurnPlanner? MadeBy { get; init; }
         public List<Vec3> Path { get; } = path;
         public NextStretch Onto { get; } = onto;
         public double LeavesAt { get; } = leavesAt;
@@ -551,6 +553,18 @@ internal sealed class PlannedDrive
 
         // A manual turn asked for: nothing else is planned until it is answered.
         PollManual(in ctx, track, guidance, turn, effects, view);
+
+        // Made for another field, implement or setting than now (#1315): the planner is made again for each change, and the
+        // turn waiting to be driven, up to a pass long, was kept and driven as it was. While the planner is being made it
+        // waits (Trigger does not start it): inputs that came out the same keep the planner they had, and the turn with it.
+        _beingMade = view is { Planner: null, HasInputs: true, Failure: null };
+        if (_turn is { Driven: false } waiting && !_beingMade && !ReferenceEquals(waiting.MadeBy, view.Planner))
+        {
+            _logger.LogInformation("[YouTurn] The field, the implement or a U-turn setting changed since the turn was planned - planning it again");
+            DropPlanned(turn);
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
 
         // The operator's arrow with a turn planned and not yet driven: planned again to that side.
         if (turn.NextUTurnDirectionLeftOverride.HasValue && _turn is { Driven: false })
@@ -1109,7 +1123,7 @@ internal sealed class PlannedDrive
         YouTurnEffects effects, EndAhead end, NextStretch onto, TurnAnswer answer, IReadOnlyList<Vec3> path)
     {
         end.Outcome = EndOutcome.Turn;
-        _turn = new PlannedTurn(WithLeadOut(end.Planner, path, onto), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way) };
+        _turn = new PlannedTurn(WithLeadOut(end.Planner, path, onto), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way), MadeBy = end.Planner };
         Aim(_turn, track, abHeading, guidance, effects, "Planner");
         turn.YouTurnCounter = 0;
         effects.SyncTurnPathToMap = true;
@@ -1191,7 +1205,8 @@ internal sealed class PlannedDrive
         if (YouTurnStateMachine.IsOnPath(path, position, headingRadians))
         {
             // By hand the turn stays shown while the operator drives along it; it is not taken (#702).
-            if (_byHand) return;
+            // Nor while the planner is being made: it may be for another field, implement or setting than the turn's.
+            if (_byHand || _beingMade) return;
             planned.Driven = true;
             // The turn shown by hand is taken on AutoSteer: its side is the work's from here (#1276: left as that
             // end's only, the side was measured again at the next end, and the second turn went back onto the
@@ -1216,6 +1231,9 @@ internal sealed class PlannedDrive
 
     // A tractor this far from the planned path's start, past it and not on the path, has missed the turn.
     private const double OnPathLateralMeters = 1.5;
+
+    // The planner for the field and the settings as they are now is not made yet.
+    private bool _beingMade;
 
     /// <summary>The turn planned and not driven is dropped, with its end: planned again. The operator's side from
     /// the U-turn arrow goes into the next plan too (#577).</summary>
