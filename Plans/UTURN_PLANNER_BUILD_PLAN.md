@@ -242,6 +242,27 @@ What changed from the spike, each for a reason:
   a line only where it is known already, and is kept as a quick turn is; the filling of the table
   settles the lines with nothing waiting on it. The longest wait is then 4 s as before, and the
   turns settled are the same.
+- *A way round runs along the obstacle's outline* (`TurnSearch.AlongTheOutline`, `EdgeLine`, #1309): which
+  line a search finds beside an obstacle is one search's luck. A drive of 2026-12-30, the field of the
+  24 Dec report with the passes 0.4 m over and driven the other way: round the long tip the ways round
+  ran 70 m off the obstacle (391 m and 349 m, where they had kept within 30 m at 383 m and 340 m), and a
+  pass the search found nothing for in its poses took the other way's line backwards and came back onto
+  the pass 60 m late, a strip 60 m by 16 m left unworked. The line every pass can take is the obstacle's
+  own: its outline moved out by the implement's reach and the U-turn distance (and 1, 2 and 4 m more
+  where the implement's end swings out at a corner: the first it fits on), round its corners at that
+  distance and across where it draws back at the radius, as the wide turn's line is the fence's (#1273).
+  It is a line kept: either way round the obstacle is tried and the cheaper taken, with the pass's own
+  curves onto it and off it, while it is worth what a line kept is (`KeptLineWorth`, `KeptLineGivesUp`)
+  against the search's own; where the search found nothing, against what the lines of the other passes
+  give (taken unweighed there it left up to 31 m more of a pass unworked). Else the way round is as
+  above. It needs no other pass searched, so a tractor waiting on it has it at once.
+  `SearchOptions.RoundTheObstacle` off gives the ways round as they were. Every way round of the corpus
+  (39,664 asked, 2026-12-30): 24,494 found where 24,050 were (+444, 1.8 %), none lost. Of the 24,050
+  both find: 4,401 m less driven of 1,571,298 m (0.3 %), 92,989 degrees less turned of 4,715,616 (2.0 %),
+  and 1,423 m more of the passes unworked of 383,061 m (0.4 %): 2,581 leave more (2,314 of them under
+  2 m, 3 over 10 m) and 1,051 less (64 over 10 m). An ask takes 41 ms more on a c7a core (the lines
+  tried); what that is on a Compute Module 4 is not measured (the planner cost run asks no way round:
+  its 906 searches have the same answers and times before and after).
 - *A turn that leaves its pass early says what it left* (#1113, a tester's drive of 2026-12-19): an
   obstacle over the end of the next pass puts the landing past it, so the turn begins in the crop,
   well before the headland line. The tool works the pass into the turn's first metres; the ground
