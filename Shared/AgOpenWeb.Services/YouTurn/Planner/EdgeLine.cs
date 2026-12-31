@@ -33,7 +33,11 @@ internal sealed class EdgeLine
     private readonly List<Vec2[]> _rings = new();
 
     /// <summary>The fence moved in by <paramref name="distance"/>, rounded at <paramref name="radius"/>.</summary>
-    public EdgeLine(IReadOnlyList<Vec2> fence, double distance, double radius)
+    public EdgeLine(IReadOnlyList<Vec2> fence, double distance, double radius) : this(fence, distance, radius, false) { }
+
+    /// <summary>With <paramref name="outward"/> the outline is an obstacle's and is moved out from it: the line
+    /// goes round its corners at the distance, and across where it draws back at the radius.</summary>
+    public EdgeLine(IReadOnlyList<Vec2> fence, double distance, double radius, bool outward)
     {
         var ring = new Path64(fence.Count);
         foreach (var p in fence) ring.Add(new Point64((long)Math.Round(p.Easting * Scale), (long)Math.Round(p.Northing * Scale)));
@@ -44,8 +48,9 @@ internal sealed class EdgeLine
         // than the radius for the way it was drawn.
         const double arc = 0.0005 * Scale;
         double bend = radius * Wider;
-        var inner = Clipper.InflatePaths(new Paths64 { ring }, -(distance + bend) * Scale, JoinType.Round, EndType.Polygon, 2, arc);
-        var rounded = Clipper.InflatePaths(inner, bend * Scale, JoinType.Round, EndType.Polygon, 2, arc);
+        double side = outward ? -1 : 1;
+        var inner = Clipper.InflatePaths(new Paths64 { ring }, -side * (distance + bend) * Scale, JoinType.Round, EndType.Polygon, 2, arc);
+        var rounded = Clipper.InflatePaths(inner, side * bend * Scale, JoinType.Round, EndType.Polygon, 2, arc);
         foreach (var path in rounded)
         {
             if (path.Count < 3) continue;
@@ -149,6 +154,32 @@ internal sealed class EdgeLine
         return null;
 
         static int Wrap(int i, int n) => ((i % n) + n) % n;
+    }
+
+    /// <summary>
+    /// The line round an obstacle from by <paramref name="from"/> to by <paramref name="to"/>, the way
+    /// <paramref name="step"/> goes round its ring (1 or -1), with <paramref name="more"/> metres of the ring before
+    /// and after; each point with the heading the tractor has there. Null when either place is further than
+    /// <paramref name="within"/> from the line, or the way is longer than <paramref name="longest"/>.
+    /// </summary>
+    public List<Vec3>? Around(Vec2 from, Vec2 to, int step, double within, double more, double longest)
+    {
+        if (Nearest(from, within) is not { } a || Nearest(to, within, a.Ring) is not { } b) return null;
+        var ring = _rings[a.Ring];
+        int n = ring.Length;
+        int count = (((b.At - a.At) * step) % n + n) % n;
+        if (count * Spacing > longest) return null;
+        int extra = Math.Max(1, Math.Min((int)(more / Spacing), (n - count - 1) / 2));
+        var line = new List<Vec3>(count + 2 * extra + 1);
+        for (int k = -extra; k <= count + extra; k++)
+        {
+            var p = ring[W(a.At + k * step)]; var before = ring[W(a.At + (k - 1) * step)]; var after = ring[W(a.At + (k + 1) * step)];
+            double heading = Math.Atan2(after.Easting - before.Easting, after.Northing - before.Northing);
+            line.Add(new Vec3(p.Easting, p.Northing, heading < 0 ? heading + 2 * Math.PI : heading));
+        }
+        return line;
+
+        int W(int i) => ((i % n) + n) % n;
     }
 
     // The first of the places that is on the ring: the ring's point nearest it.
