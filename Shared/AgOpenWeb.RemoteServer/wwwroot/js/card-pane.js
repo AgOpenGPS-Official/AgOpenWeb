@@ -52,7 +52,7 @@ const CardPane = (() => {
   // Every card: { card, fit(w, h) in its own pixels, name(), isOpen() }; order = when opened.
   let cards = [], order = [], open = [], curW = 0;
   const split = () => layout !== 'float';
-  const home = c => { c.card.classList.remove('in-pane', 'cp-hide'); c.card.style.order = ''; document.body.insertBefore(c.card, document.getElementById('vt-card-tpl')); c.fit(null); };
+  const home = c => { c.card.classList.remove('in-pane', 'cp-hide'); c.card.style.order = ''; document.body.insertBefore(c.card, document.getElementById('vt-card-tpl')); c.fit(null); keepCardInReach(c.card); };
   const into = c => { c.card.classList.add('in-pane'); if (c.card.parentNode !== slots) slots.appendChild(c.card); };
   // The pane's paddings (zoomed px): the window's safe-area inset on its outer side, the handle on the inner.
   const pads = () => { const s = getComputedStyle(pane); return { l: parseFloat(s.paddingLeft) || 0, r: parseFloat(s.paddingRight) || 0, t: parseFloat(s.paddingTop) || 0, b: parseFloat(s.paddingBottom) || 0 }; };
