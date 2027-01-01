@@ -1692,7 +1692,7 @@ public partial class MainViewModel
     /// number and nudge flip too so the guidance line stays where it physically is.</summary>
     private void SwapTrackAB(Track track)
     {
-        if (track.Points.Count < 2) return;
+        if (track.Points.Count < 2 || HasUnsavedChange(track)) return;
 
         // Reverse the direction: points in reverse order AND each heading turned 180°.
         // Guidance reads the travel direction from ptA.Heading but the cross-track sign
@@ -1767,7 +1767,7 @@ public partial class MainViewModel
             ReportFailure("This track has no ends to adjust");
             return;
         }
-
+        if (HasUnsavedChange(track)) return;
         var moved = Models.Guidance.CurveProcessing.MoveTrackEnd(track.Points, atStart, meters);
         if (moved == null)
         {

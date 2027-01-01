@@ -22,7 +22,7 @@ public partial class MainViewModel
     /// recomputing per-point heading. Mirrors native CreateABLineFromPoints / curve create.</summary>
     public void RemoteSaveTrackEdit(int index, List<(double e, double n)> pts)
     {
-        if (index < 0 || index >= SavedTracks.Count || pts.Count < 2) return;
+        if (index < 0 || index >= SavedTracks.Count || pts.Count < 2 || HasUnsavedChange(SavedTracks[index])) return;
         var track = SavedTracks[index];
         // A point that isn't a number would be saved and break guidance on this track; A and B on
         // one spot give it no heading (the same rule as Drive AB / Draw AB, #627).
