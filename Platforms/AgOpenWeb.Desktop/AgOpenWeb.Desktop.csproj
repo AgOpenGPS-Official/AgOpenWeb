@@ -38,7 +38,7 @@
 
   <PropertyGroup>
     <IncludeSourceRevisionInInformationalVersion>true</IncludeSourceRevisionInInformationalVersion>
-    <Version>26.8.1</Version>
+    <Version>27.1.1</Version>
   </PropertyGroup>
 
   <ItemGroup>
