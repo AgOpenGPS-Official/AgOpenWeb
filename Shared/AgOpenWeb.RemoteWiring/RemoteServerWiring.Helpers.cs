@@ -660,7 +660,8 @@ public static partial class RemoteServerWiring
                         ntripSummary: AgOpenWeb.Services.NtripSupportReport.Summary(services.GetService<INtripClientService>()),
                         browsersSummary: browsersSummary?.Invoke(),
                         dataQualityReport: vm.DataQualityReport(),
-                        controlLoop: services.GetService<AgOpenWeb.Services.Interfaces.ISteerMachineLoopService>());
+                        controlLoop: services.GetService<AgOpenWeb.Services.Interfaces.ISteerMachineLoopService>(),
+                        tramLines: services.GetService<AgOpenWeb.Services.Interfaces.ITramLineService>());
                 }
                 catch (Exception ex) { state.BugReportStatus = "Error: " + ex.Message; return; }
                 var job = ActiveJobForDump(services, state);

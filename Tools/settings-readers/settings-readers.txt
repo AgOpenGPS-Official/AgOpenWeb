@@ -1747,6 +1747,7 @@ tram.display
   page     SceneProjector.BuildConfig -> Display
   page     SceneProjector.BuildTick
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       display: app-menu.js, bars.js, card-pane.js, core.js, fields.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, osk.js, overlays.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
@@ -1754,6 +1755,7 @@ tram.line
   writes   GuidanceConfig.TramLine
   app      MainViewModel.ctor
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tram.outerInverted
@@ -1762,6 +1764,7 @@ tram.outerInverted
   app      TramLineService.DetectTramWheels
   page     SceneProjector.BuildConfig -> OuterInverted
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       outerInverted: used by no script; shown in index.html
   save     AgOpenGpsSettings, ToolProfileJsonService
 
@@ -1770,6 +1773,7 @@ tram.passes
   app      MainViewModel.ctor
   page     SceneProjector.BuildConfig -> Passes
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       passes: used by no script
   save     AgOpenGpsSettings, ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
@@ -1783,6 +1787,7 @@ tram.width
   app      TramLineService.GenerateParallelTramLines
   page     SceneProjector.BuildConfig -> Width
   page     SceneProjector.ConfigFingerprint
+  report   DebugDumpService.BuildConfigSnapshot
   js       width: alerts.js, app-menu.js, card-pane.js, core.js, field-builder.js, hud-tools.js, map-draw.js, map-layers.js, overlays.js, skia-setup.js, vt.js, wizards.js; shown in index.html
   save     AgOpenGpsSettings, ToolProfileJsonService, ToolProfileService
 

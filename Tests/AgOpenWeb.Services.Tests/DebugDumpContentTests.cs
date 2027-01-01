@@ -60,6 +60,69 @@ public class DebugDumpContentTests
         });
     }
 
+    /// <summary>
+    /// #1346 reported tram lines in the wrong place and its dump had not one tram setting in it
+    /// (#1350): what the tool's Tram tab sets, the Field Builder's tram systems, and what is on the map.
+    /// </summary>
+    [Test]
+    public void Dump_includes_the_tram_settings_the_tram_systems_and_the_lines_on_the_map()
+    {
+        var store = new ConfigurationStore();
+        store.Tram.TramWidth = 15;
+        store.Tram.IsOuterInverted = true;
+        store.Tram.StartPass = 1;
+        store.Tram.DisplayMode = TramDisplayMode.All;
+        store.Guidance.TramPasses = 5;
+        store.Guidance.TramLine = 2;
+        store.Tram.Systems.Add(new AgOpenWeb.Models.Tram.TramSystem
+        {
+            Name = "Sprayer", ReferenceTrackName = "AB 90", TramWidth = 15, Offset = 1.5, PassCount = 4,
+            Mode = AgOpenWeb.Models.Tram.TramSystemMode.Edge, Direction = AgOpenWeb.Models.Tram.TramDirection.Left
+        });
+        var line = new List<AgOpenWeb.Models.Base.Vec2> { new(0, 0), new(0, 100) };
+        var tram = Substitute.For<ITramLineService>();
+        tram.HasTramLines.Returns(true);
+        tram.OuterBoundaryTrack.Returns(new List<AgOpenWeb.Models.Base.Vec2>());
+        tram.InnerBoundaryTrack.Returns(new List<AgOpenWeb.Models.Base.Vec2>());
+        tram.BoundaryExtraLines.Returns(new List<IReadOnlyList<AgOpenWeb.Models.Base.Vec2>>());
+        tram.ParallelTramLines.Returns(new List<IReadOnlyList<AgOpenWeb.Models.Base.Vec2>> { line, line, line });
+
+        var svc = Substitute.For<ISettingsService>();
+        svc.Settings.Returns(new AppSettings());
+        var snap = DebugDumpService.Capture(svc, RuntimeStateCapture.From(new ApplicationState()), store, tramLines: tram);
+        var zip = DebugDumpService.WriteDump(snap, outputDirectory: _dir);
+        using var a = ZipFile.OpenRead(zip);
+        var files = a.Entries.ToDictionary(e => e.FullName, e => new StreamReader(e.Open()).ReadToEnd());
+
+        using var cfg = JsonDocument.Parse(files["configuration.json"]);
+        var t = cfg.RootElement.GetProperty("Tram");
+        var sys = t.GetProperty("Systems")[0];
+        using var run = JsonDocument.Parse(files["runtime_state.json"]);
+        var onMap = run.RootElement.GetProperty("TramLines");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(t.GetProperty("TramWidth").GetDouble(), Is.EqualTo(15));
+            Assert.That(t.GetProperty("TramPasses").GetInt32(), Is.EqualTo(5));
+            Assert.That(t.GetProperty("FirstTramPass").GetInt32(), Is.EqualTo(2));
+            Assert.That(t.GetProperty("StartPass").GetInt32(), Is.EqualTo(1));
+            Assert.That(t.GetProperty("IsOuterInverted").GetBoolean(), Is.True);
+            Assert.That(t.GetProperty("DisplayMode").GetString(), Is.EqualTo("All"));
+            Assert.That(t.GetProperty("Systems").GetArrayLength(), Is.EqualTo(1));
+            Assert.That(sys.GetProperty("Name").GetString(), Is.EqualTo("Sprayer"));
+            Assert.That(sys.GetProperty("ReferenceTrackName").GetString(), Is.EqualTo("AB 90"));
+            Assert.That(sys.GetProperty("TramWidth").GetDouble(), Is.EqualTo(15));
+            Assert.That(sys.GetProperty("Offset").GetDouble(), Is.EqualTo(1.5));
+            Assert.That(sys.GetProperty("Mode").GetString(), Is.EqualTo("Edge"));
+            Assert.That(sys.GetProperty("Direction").GetString(), Is.EqualTo("Left"));
+            Assert.That(sys.GetProperty("PassCount").GetInt32(), Is.EqualTo(4));
+            Assert.That(onMap.GetProperty("HasTramLines").GetBoolean(), Is.True);
+            Assert.That(onMap.GetProperty("ParallelLines").GetInt32(), Is.EqualTo(3));
+            // The rest of the runtime state is still there.
+            Assert.That(run.RootElement.TryGetProperty("Field", out _), Is.True);
+        });
+    }
+
     [Test]
     public void Dump_never_contains_credentials()
     {
