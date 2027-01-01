@@ -27,6 +27,9 @@ namespace AgOpenWeb.Services
             string newDirectory, string newName,
             bool copyFlags, bool copyMapping, bool copyHeadland, bool copyLines)
         {
+            // The source as it was saved last: its saves are queued (#1245).
+            if (!fieldService.FlushWrites(TimeSpan.FromSeconds(10)))
+                throw new IOException("the field's last changes are still being saved. Try again in a moment.");
             var field = fieldService.PeekField(sourceDirectory);
             Directory.CreateDirectory(newDirectory);
             field.Name = newName;

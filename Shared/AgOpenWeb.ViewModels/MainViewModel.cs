@@ -1534,8 +1534,7 @@ public partial class MainViewModel : ObservableObject
             // next open (#1244); otherwise that folder goes.
             var savePath = ActiveField.DirectoryPath;
             var activeJob = _jobService.ActiveJob;
-            var taskName = activeJob?.TaskName
-                ?? (_coverageMapService.PatchCount > 0 ? Services.Fields.JobJsonService.UnsavedTaskName : null);
+            var taskName = CoverageTask;
             if (taskName != null)
             {
                 await Task.Run(() => _coverageMapService.SaveToFile(savePath, taskName));
