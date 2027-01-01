@@ -343,6 +343,61 @@ public class AutoMotorCalKpRampTests
     }
 
     [Test]
+    public async Task MotorCal_StoppedAsTheWheelsComeToRest_KeepsTheDirectionSeen()
+    {
+        // A motor wired the other way round: the second try turns the wheels right, and the test is stopped before they rest.
+        _store.AutoSteer.InvertMotor = false;
+        var step = CreateStep(kp => kp < 40 ? ModuleAt(0.0, 0) : ModuleAt(_store.AutoSteer.InvertMotor ? 2.0 : -2.0, 25));
+        var delay = step.DelayFunc;
+        int turned = 0;
+        step.DelayFunc = (ms, token) => _store.AutoSteer.InvertMotor && _store.AutoSteer.ProportionalGain >= 40 && ++turned > 1
+            ? throw new System.OperationCanceledException() : delay(ms, token);
+        SetActive(step, true);
+
+        await step.RunKpRampAsync();
+
+        Assert.That(_store.AutoSteer.InvertMotor, Is.True, "the wheels were seen turning the right way with it");
+    }
+
+    [TestCase("stopped")]
+    [TestCase("no movement")]
+    [TestCase("wrong both ways")]
+    [TestCase("left")]
+    public async Task MotorCal_AFirstMovementTheWrongWayNotConfirmed_PutsInvertMotorBack(string end)
+    {
+        // A motor wired right; at the first movement the wheels read 2 deg the other way (a hand on the wheel, a tyre that
+        // let go). The ramp tries again with Invert Motor turned round, and ends without the wheels seen turning right
+        // with it: the profile was saved with the motor the wrong way round.
+        _store.AutoSteer.ProportionalGain = 17;
+        _store.AutoSteer.InvertMotor = false;
+        var step = CreateStep(kp => kp < 40 ? ModuleAt(0.0, 0)
+            : !_store.AutoSteer.InvertMotor || end == "wrong both ways" ? ModuleAt(-2.0, 25) : ModuleAt(0.0, 25));
+        var delay = step.DelayFunc;
+        var waiting = new TaskCompletionSource();
+        step.DelayFunc = (ms, token) => !_store.AutoSteer.InvertMotor ? delay(ms, token)
+            : end == "stopped" ? throw new System.OperationCanceledException()
+            : end == "left" ? waiting.Task : delay(ms, token);
+        SetActive(step, true);
+
+        var ramp = step.RunKpRampAsync();
+        if (end == "left")
+        {
+            Assert.That(_store.AutoSteer.InvertMotor, Is.True, "turned round for the second try");
+            SetActive(step, false); // the wizard closed: the profile is saved right after this
+            Assert.That(_store.AutoSteer.InvertMotor, Is.False, "the operator's, before the save");
+            waiting.SetResult();
+        }
+        await ramp;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_store.AutoSteer.InvertMotor, Is.False, "the operator's Invert Motor");
+            Assert.That(step.DetectedInvertMotor, Is.False);
+            Assert.That(_store.AutoSteer.ProportionalGain, Is.EqualTo(17));
+        });
+    }
+
+    [Test]
     public async Task MotorCal_DetectsRunaway_AbortsBeforeRampCompletes()
     {
         // Defensive: if the wheel races more than 15° from the start
