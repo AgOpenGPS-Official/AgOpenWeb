@@ -60,6 +60,9 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<SystemDataDto?>? SystemDataProvider { get; set; }
     // How each stream from the modules arrives (System Data card, the status bar's rate).
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
+
+    /// <summary>A receiver is heard with no position in its sentences (IGpsService): why the GPS is lost.</summary>
+    public System.Func<bool>? GpsHasNoPositionProvider { get; set; }
     // The control loop's delivered rate, the rate it asks for and its worst gap in the last
     // second (Hz, Hz, ms) — the dev overlay's TICK readout and the bug report dump. 0 = not
     // measured. Host-supplied; null when there is no timed loop (tests, a manual one).
@@ -521,7 +524,8 @@ public sealed class SceneProjector : System.IDisposable
             BuildNtripSession(cfg.NtripProfilePerField, c),
             DataQualityProvider?.Invoke(),
             // The control loop's delivered rate (dev overlay TICK, the dump).
-            loopHz, loopTargetHz, loopWorstMs, loopStalled);
+            loopHz, loopTargetHz, loopWorstMs, loopStalled,
+            GpsHasNoPositionProvider?.Invoke() ?? false);
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.
@@ -918,7 +922,7 @@ public sealed class SceneProjector : System.IDisposable
             d.UTurnButtonVisible, d.LateralButtonVisible,
             d.AutoSteerSound, d.UTurnSound, d.HydraulicSound, d.SectionsSound,
             d.KeyboardEnabled, d.StartFullscreen, d.ElevationLogEnabled, rm,
-            _persist.State.IsDayMode, d.UiScale, d.ImageryVisible);
+            _persist.State.IsDayMode, d.UiScale, d.ImageryVisible, d.DirectionMarkersVisible);
     }
 
     // Profiles read-frame (Phase 9) — the Vehicle & Tool picker hub: available
@@ -995,7 +999,7 @@ public sealed class SceneProjector : System.IDisposable
             | (dp.UTurnButtonVisible ? 512 : 0) | (dp.LateralButtonVisible ? 1024 : 0) | (dp.AutoSteerSound ? 2048 : 0)
             | (dp.UTurnSound ? 4096 : 0) | (dp.HydraulicSound ? 8192 : 0) | (dp.SectionsSound ? 16384 : 0)
             | (dp.KeyboardEnabled ? 32768 : 0) | (dp.StartFullscreen ? 65536 : 0) | (dp.ElevationLogEnabled ? 131072 : 0)
-            | (dp.ImageryVisible ? 262144 : 0);
+            | (dp.ImageryVisible ? 262144 : 0) | (dp.DirectionMarkersVisible ? 524288 : 0);
         h = h * 31 + db;
         h = h * 31 + dp.ExtraGuidelinesCount * 7 + dp.DisplayResolutionMultiplier.GetHashCode();
         h = h * 31 + dp.UiScale;

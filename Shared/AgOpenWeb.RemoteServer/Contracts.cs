@@ -350,7 +350,9 @@ public record StatusDto(
     double ControlLoopWorstMs = 0,
     // Running but not ticking (a subscriber blocking or thrown): 0 Hz would otherwise read as
     // "not measured yet", which is not a fault at all.
-    bool ControlLoopStalled = false);
+    bool ControlLoopStalled = false,
+    // With GpsLost: a receiver is heard, but with no position in its sentences. Written in GpsLost's own byte (2).
+    bool GpsHasNoPosition = false);
 
 /// <summary>One data quality sensor's judgement (<c>DataReading</c>, <c>DataQualityMonitor</c>).</summary>
 /// <param name="Name">"GPS positions", "GPS position times", "Steer module data (PGN 253)", ...</param>
@@ -487,7 +489,9 @@ public record DisplayConfigDto(
     // UI size in percent (100/115/130/150): the client zooms its controls, not the map.
     int UiScale,
     // The field's aerial imagery shown on the map (#500).
-    bool ImageryVisible);
+    bool ImageryVisible,
+    // The worked area's direction markers shown on the map (#1304).
+    bool DirectionMarkersVisible);
 
 /// <summary>Tool/Implement tab (ConfigStore.Tool + NumSections). Type: 0 front, 1 rear,
 /// 2 TBT, 3 trailing. Arrays fixed-size (16 widths/colours, 9 zone ranges).</summary>

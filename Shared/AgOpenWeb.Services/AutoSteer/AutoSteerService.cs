@@ -939,6 +939,8 @@ public class AutoSteerService : IAutoSteerService
                     // Publish the parsed fix to GpsService. This is the sole event the
                     // cycle worker listens to; everything else runs there.
                     PublishGpsData();
+                    // No position, no cycle (GpsData.HasPosition): the state's readers get the roll from here.
+                    if (_state.FixQuality <= 0) NotifyStateUpdated();
                 }
             }
         }

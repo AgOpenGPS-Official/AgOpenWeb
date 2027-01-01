@@ -25,7 +25,7 @@ public static class WireCodec
         ControlState = 6, Hello = 7, Config = 8, Profiles = 9, Wizard = 10, NtripProfiles = 11,
         FieldOps = 12, AgShare = 13, AppInfo = 14, FieldTools = 15, RecordedPath = 16, Boundary = 17,
         Sound = 18, Pong = 19, CoverageEdge = 20, ViewPrefs = 21, Prompt = 22, Toast = 23, DrivePick = 24, HardwareMessage = 25,
-        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29, CoverageRuns = 30;
+        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29, CoverageRuns = 30, DirectionMarks = 31;
 
     // The buffer the biggest frames are written in (the Scene at every U-turn laid out, App Info at every line logged),
     // kept from one frame to the next: a new one each time, doubled as it grew, left behind up to three times the frame.
@@ -469,6 +469,7 @@ public static class WireCodec
         DB(d.IsDayMode); // day/night theme — web switches its full palette + map colours
         w.Write(d.UiScale); // i32 — UI size, percent
         DB(d.ImageryVisible); // the field's aerial imagery on the map (#500)
+        DB(d.DirectionMarkersVisible); // the worked area's direction markers (#1304)
 
         // AutoSteer config tab (full 9-tab surface). Append-only; field order mirrors
         // AutoSteerConfigDto exactly so transport.js decodes it positionally.
@@ -841,7 +842,7 @@ public static class WireCodec
             w.Write((int)Math.Min(sd.IncompleteEpochs, int.MaxValue));
         }
         // GPS data lost (append-only): the host's debounced flag, so client and host agree.
-        w.Write((byte)(s.GpsLost ? 1 : 0));
+        w.Write((byte)(!s.GpsLost ? 0 : s.GpsHasNoPosition ? 2 : 1));
         // ISOBUS task controller (append-only, #312): [u8 present] then u8 section control,
         // u8 sections, u8 clients, u32 reported low, u32 reported high.
         var iso = s.Isobus;
@@ -927,6 +928,23 @@ public static class WireCodec
         {
             w.Write(pl.Count);
             foreach (var p in pl) { w.Write((float)p.Easting); w.Write((float)p.Northing); }
+        }
+        return ms.ToArray();
+    }
+
+    // The worked area's direction markers (#1304) from index `from` on: the page keeps its marks below
+    // that index and puts these after them, so the same frame twice changes nothing and from 0 replaces
+    // them all. [i32 from][i32 count][ per mark: f32 e, f32 n, f32 heading, f32 width, u32 rgb ].
+    public static byte[] EncodeDirectionMarks(int from, IReadOnlyList<AgOpenWeb.Models.Coverage.DirectionMark> marks)
+    {
+        using var ms = new MemoryStream(9 + marks.Count * 20);
+        using var w = new BinaryWriter(ms);
+        w.Write(DirectionMarks);
+        w.Write(from);
+        w.Write(marks.Count);
+        foreach (var m in marks)
+        {
+            w.Write(m.Easting); w.Write(m.Northing); w.Write(m.Heading); w.Write(m.Width); w.Write(m.Rgb);
         }
         return ms.ToArray();
     }

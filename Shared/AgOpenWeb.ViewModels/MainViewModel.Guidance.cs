@@ -32,8 +32,8 @@ public partial class MainViewModel
     {
         _logger.LogWarning("[AutoSteer] No guidance update for {Limit:F1} s while engaged — AutoSteer turned off (#169)",
             AutoSteerService.GuidanceStaleLimit.TotalSeconds);
-        if (IsAutoSteerEngaged) ToggleAutoSteerCommand?.Execute("no GPS/guidance update for over 1 s");
-        ReportFailure("AutoSteer off: no GPS/guidance update for over 1 s");
+        if (IsAutoSteerEngaged) ToggleAutoSteerCommand?.Execute(_gpsService.WhyNoFix("no GPS/guidance update for over 1 s"));
+        ReportFailure("AutoSteer off: " + _gpsService.WhyNoFix("no GPS/guidance update for over 1 s"));
     });
 
     /// <summary>

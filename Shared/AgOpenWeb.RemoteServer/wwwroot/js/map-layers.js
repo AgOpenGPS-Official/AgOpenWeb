@@ -670,6 +670,81 @@ function drawCoverageEdgeSk(canvas) {
     p.setShader(null); sh.delete();
   }
 }
+// Direction markers (#1304): a triangle now and then on each painted strip (a run of sections painting side by side) that points the way it was
+// driven, as AgOpenGPS draws them: its base across the strip's middle (from 37 % to 63 % of the width), one and a
+// half times as long as the base is wide, the base the opposite of the strip's colour and see-through, the tip
+// near white. All the marks on the screen are one triangle mesh with a colour at each corner, drawn in one call:
+// a path of them would be filled through a mask the size of the screen (see the edge above), and a mesh has
+// no anti-aliasing of its own, so each mark's sides are faded over a pixel in the mesh itself. A mark under
+// MARK_MIN_PX across on the screen is left out (zoomed far out, a narrow section's would be a speck each).
+const MARK_HALF_BASE = 0.13, MARK_LONG = 0.39; // of the strip's width: half the base, and base to tip
+const MARK_MIN_PX = 2;         // CSS px across the base
+const MARK_TIP = 0xFFD9D9FF;   // 0.85, 0.85, 1
+const MARK_FEATHER = 1;        // device pixels a mark's sides fade over
+const MARK_MESH = 8192;        // marks a mesh holds: 6 vertices each, under 16-bit indices
+const _markPos = new Float32Array(MARK_MESH * 12), _markCol = new Uint32Array(MARK_MESH * 6);
+const _markIdx = new Uint16Array(MARK_MESH * 21);
+function drawDirectionMarksSk(canvas) {
+  const disp = config && config.display;
+  if (!disp || !disp.directionMarkersVisible || !dirMarks.length || !perspM) return;
+  const p = SKP.dirMark || (SKP.dirMark = new CK.Paint());
+  const M = perspM, m0 = M[0], m1 = M[1], m3 = M[3], m4 = M[4], m5 = M[5], m7 = M[7], m12 = M[12], m13 = M[13], m15 = M[15];
+  // A corner at or behind the near plane projects to a huge or flipped place: such a mark is left out (it is
+  // off the screen: the screen's lowest edge is tens of metres deep). From above w is 1 everywhere.
+  const NEAR = Math.abs(m12) + Math.abs(m13) <= 1e-9 * Math.abs(m15) ? 0.02 : 1;
+  const fade = MARK_FEATHER / dpr / 2; // CSS px each way of a side's true place
+  let n = 0;
+  const flush = () => {
+    if (!n) return;
+    // No shader: the corners' own colours, whatever the paint's.
+    const verts = CK.MakeVertices(CK.VertexMode.Triangles, _markPos.subarray(0, n * 12), null, _markCol.subarray(0, n * 6),
+      _markIdx.subarray(0, n * 21), false);
+    try { canvas.drawVertices(verts, CK.BlendMode.Dst, p); } finally { verts.delete(); }
+    n = 0;
+  };
+  for (let k = 0; k < dirMarks.length; k += 6) {
+    const e = dirMarks[k] - camE, nn = dirMarks[k + 1] - camN, s = dirMarks[k + 2], c = dirMarks[k + 3];
+    const hb = dirMarks[k + 4] * MARK_HALF_BASE, lg = dirMarks[k + 4] * MARK_LONG;
+    // The base's left and right ends (the way driven is (s, c), its right (c, -s)) and the tip.
+    const le = e - c * hb, ln = nn + s * hb, re = e + c * hb, rn = nn - s * hb, te = e + s * lg, tn = nn + c * lg;
+    const lw = m12 * le + m13 * ln + m15, rw = m12 * re + m13 * rn + m15, tw = m12 * te + m13 * tn + m15;
+    if (!(lw >= NEAR && rw >= NEAR && tw >= NEAR)) continue;
+    const lx = (m0 * le + m1 * ln + m3) / lw, ly = (m4 * le + m5 * ln + m7) / lw;
+    const rx = (m0 * re + m1 * rn + m3) / rw, ry = (m4 * re + m5 * rn + m7) / rw;
+    const base = Math.hypot(rx - lx, ry - ly);
+    if (base < MARK_MIN_PX) continue;
+    const tx = (m0 * te + m1 * tn + m3) / tw, ty = (m4 * te + m5 * tn + m7) / tw;
+    if (Math.max(lx, rx, tx) < 0 || Math.min(lx, rx, tx) > vw || Math.max(ly, ry, ty) < 0 || Math.min(ly, ry, ty) > vh) continue;
+    if (n === MARK_MESH) flush();
+    // The sides faded across their true place, or a mark's edge jumps a whole pixel as the map moves and the
+    // marks shimmer: the triangle half the feather smaller in its own colours, and one half the feather larger
+    // in the same colours see-through, joined by a band along each side. A triangle is made smaller by d on
+    // every side by pulling its corners towards the centre of its inscribed circle (radius r) by d / r.
+    const sl = Math.hypot(tx - rx, ty - ry), sr = Math.hypot(tx - lx, ty - ly), sum = base + sl + sr; // sides opposite l, r, tip
+    const ix = (sl * lx + sr * rx + base * tx) / sum, iy = (sl * ly + sr * ry + base * ty) / sum;
+    const r = Math.abs((rx - lx) * (ty - ly) - (tx - lx) * (ry - ly)) / sum;
+    if (!(r > 1e-6)) continue;
+    const fi = Math.max(0, 1 - fade / r), fo = 1 + fade / r;
+    const v = n * 12, col = n * 6, baseCol = dirMarks[k + 5];
+    _markPos[v] = ix + (lx - ix) * fi; _markPos[v + 1] = iy + (ly - iy) * fi;
+    _markPos[v + 2] = ix + (rx - ix) * fi; _markPos[v + 3] = iy + (ry - iy) * fi;
+    _markPos[v + 4] = ix + (tx - ix) * fi; _markPos[v + 5] = iy + (ty - iy) * fi;
+    _markPos[v + 6] = ix + (lx - ix) * fo; _markPos[v + 7] = iy + (ly - iy) * fo;
+    _markPos[v + 8] = ix + (rx - ix) * fo; _markPos[v + 9] = iy + (ry - iy) * fo;
+    _markPos[v + 10] = ix + (tx - ix) * fo; _markPos[v + 11] = iy + (ty - iy) * fo;
+    _markCol[col] = baseCol; _markCol[col + 1] = baseCol; _markCol[col + 2] = MARK_TIP;
+    _markCol[col + 3] = baseCol & 0xFFFFFF; _markCol[col + 4] = baseCol & 0xFFFFFF; _markCol[col + 5] = MARK_TIP & 0xFFFFFF;
+    const q = n * 6; let ni = n * 21;
+    _markIdx[ni++] = q; _markIdx[ni++] = q + 1; _markIdx[ni++] = q + 2;
+    for (let a = 0; a < 3; a++) { // the band along the side from corner a to corner b
+      const b = (a + 1) % 3;
+      _markIdx[ni++] = q + a; _markIdx[ni++] = q + b; _markIdx[ni++] = q + 3 + a;
+      _markIdx[ni++] = q + b; _markIdx[ni++] = q + 3 + b; _markIdx[ni++] = q + 3 + a;
+    }
+    n++;
+  }
+  flush();
+}
 // Tool/section footprint — section bars perpendicular to the (dead-reckoned) tool
 // heading, coloured by ColorCode. Same geometry as the 2D toolFootprint().
 // Tool footprint: each section a filled 2 m-deep rect (coloured by ColorCode) with a

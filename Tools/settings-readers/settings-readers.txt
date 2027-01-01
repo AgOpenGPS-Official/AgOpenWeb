@@ -550,6 +550,7 @@ conn.rtcmBroadcast
 
 conn.sendCorrectedPosition
   writes   ConnectionConfig.SendCorrectedPosition
+  app      GpsPipelineService.OnGpsDataUpdated
   app      GpsPipelineService.SendPgns
   page     SceneProjector.BuildStatus -> SendCorrectedPosition
   js       sendCorrectedPosition: not decoded by transport.js under this name
@@ -570,6 +571,13 @@ display.autoSteerSound
   page     SceneProjector.BuildDisplay -> AutoSteerSound
   page     SceneProjector.ConfigFingerprint
   js       autoSteerSound: used by no script; shown in index.html
+  save     ConfigurationService
+
+display.directionMarkersVisible
+  writes   DisplayConfig.DirectionMarkersVisible
+  page     SceneProjector.BuildDisplay -> DirectionMarkersVisible
+  page     SceneProjector.ConfigFingerprint
+  js       directionMarkersVisible: map-layers.js; shown in index.html
   save     ConfigurationService
 
 display.elevationLogEnabled
@@ -1146,6 +1154,7 @@ tool.isMultiColoredSections
   writes   ToolConfig.IsMultiColoredSections
   app      CoverageMapService.GetZoneColor
   app      CoverageMapService.GetZoneColorRgb565
+  app      CoverageMapService.ctor
   page     SceneProjector.BuildConfig -> IsMultiColoredSections
   page     SceneProjector.ConfigFingerprint
   report   DebugDumpService.BuildConfigSnapshot
@@ -1165,6 +1174,7 @@ tool.isSectionsNotZones
   app      ConfigurationViewModel.CalculatedSectionTotal
   app      CoverageMapService.GetZoneColor
   app      CoverageMapService.GetZoneColorRgb565
+  app      CoverageMapService.ctor
   app      ModuleCommunicationService.CheckRemoteSwitches
   page     SceneProjector.BuildConfig -> IsSectionsNotZones
   page     SceneProjector.ConfigFingerprint
@@ -1737,7 +1747,7 @@ tram.display
   page     SceneProjector.BuildConfig -> Display
   page     SceneProjector.BuildTick
   page     SceneProjector.ConfigFingerprint
-  js       display: app-menu.js, bars.js, card-pane.js, core.js, fields.js, hud-tools.js, map-draw.js, map-input.js, osk.js, overlays.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
+  js       display: app-menu.js, bars.js, card-pane.js, core.js, fields.js, hud-tools.js, map-draw.js, map-input.js, map-layers.js, osk.js, overlays.js, tracks.js, vt.js, web-cards.js, wizards.js; shown in config-panels.js, index.html, settings-panels.js
   save     ProfileJsonServiceV1, ToolProfileJsonService, ToolProfileService
 
 tram.line

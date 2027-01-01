@@ -389,8 +389,40 @@ function raiseCard(card) {
   // Every card each time: one added since (a VT card) starts at the stylesheet's 29 too.
   for (const c of document.querySelectorAll('.chart-card')) c.style.zIndex = c === card ? '29' : '28';
 }
+// Where a card may stand so its header can always be taken hold of (window pixels): never under the status bar, which
+// is drawn over the cards, never below the window, and the whole of it inside the window across, or its right end with
+// the ✕ when it is wider. Let go under the bar, a card could be neither moved nor closed (a tester's sprayer screen).
+function cardPlace(left, top, w, hdrH, barBottom, winW, winH) {
+  return {
+    left: w <= winW ? Math.max(0, Math.min(left, winW - w)) : winW - w,
+    top: Math.max(barBottom, Math.min(top, winH - hdrH)),
+  };
+}
+// left and top are window pixels, the style's are in the card's own (zoomed) pixels.
+function putCard(card, left, top) {
+  const at = cardPlace(left, top, zoomRect(card).width, zoomRect(card.querySelector('.chart-hdr')).height,
+    Math.max(0, hudBarBottom), innerWidth, innerHeight);
+  card.style.left = (at.left / uiZoom) + 'px'; card.style.top = (at.top / uiZoom) + 'px'; card.style.right = 'auto';
+}
+// A card opened, made bigger, out of the pane again, or put where it was in another window: back in reach.
+function keepCardInReach(card) {
+  if (card.classList.contains('in-pane')) return; // the pane places it
+  const r = zoomRect(card);
+  if (!r.width) return; // closed
+  const at = cardPlace(r.left, r.top, r.width, zoomRect(card.querySelector('.chart-hdr')).height,
+    Math.max(0, hudBarBottom), innerWidth, innerHeight);
+  if (Math.abs(at.left - r.left) > 0.5 || Math.abs(at.top - r.top) > 0.5) putCard(card, r.left, r.top);
+}
+function keepCardsInReach() { for (const c of document.querySelectorAll('.chart-card')) keepCardInReach(c); }
+addEventListener('resize', keepCardsInReach);
+addEventListener('uizoom', keepCardsInReach);
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(keepCardsInReach); // the bar grows with the diagnostics line
+  for (const id of ['statusbar', 'sb-diag']) ro.observe(document.getElementById(id));
+}
 function wireCardDrag(card) {
   const hdr = card.querySelector('.chart-hdr');
+  if (window.ResizeObserver) new ResizeObserver(() => keepCardInReach(card)).observe(card); // opened, or another size
   let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
   card.addEventListener('pointerdown', e => { e.stopPropagation(); raiseCard(card); }); // don't pan the map
   hdr.addEventListener('pointerdown', e => {
@@ -399,16 +431,13 @@ function wireCardDrag(card) {
     e.stopPropagation();
     if (card.classList.contains('in-pane')) return; // the pane places it
     const r = zoomRect(card);
-    // zoomRect and clientX are screen pixels; left/top are in the card's own (zoomed)
-    // pixels.
-    drag = true; sx = e.clientX; sy = e.clientY; ox = r.left / uiZoom; oy = r.top / uiZoom;
-    card.style.left = ox + 'px'; card.style.top = oy + 'px'; card.style.right = 'auto';
+    drag = true; sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
+    putCard(card, ox, oy);
     try { hdr.setPointerCapture(e.pointerId); } catch (_) {}
   });
   hdr.addEventListener('pointermove', e => {
     if (!drag) return;
-    card.style.left = (ox + (e.clientX - sx) / uiZoom) + 'px';
-    card.style.top = (oy + (e.clientY - sy) / uiZoom) + 'px';
+    putCard(card, ox + e.clientX - sx, oy + e.clientY - sy);
   });
   const end = e => { drag = false; try { hdr.releasePointerCapture(e.pointerId); } catch (_) {} };
   hdr.addEventListener('pointerup', end);

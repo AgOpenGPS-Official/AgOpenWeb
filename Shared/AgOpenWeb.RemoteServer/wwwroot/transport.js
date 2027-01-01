@@ -80,7 +80,7 @@ window.RemoteTransport = {
     window.addEventListener('offline', () => note('the device is offline'));
     window.addEventListener('online', () => note('the device is online'));
 
-    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, COVERAGE_RUNS: 30 };
+    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, COVERAGE_RUNS: 30, DIRECTION_MARKS: 31 };
     const td = new TextDecoder();
 
     function decode(buffer) {
@@ -244,7 +244,7 @@ window.RemoteTransport = {
             systemData.incompleteEpochs = i32();
           }
           // GPS data lost (append-only): the host's debounced flag.
-          const gpsLost = !!u8();
+          const gpsLost = u8(); // 1 nothing heard, 2 a receiver heard with no position
           // ISOBUS task controller (append-only, #312); null while none is heard.
           // reported = the implement's own section states, one boolean per section.
           let isobus = null;
@@ -440,6 +440,7 @@ window.RemoteTransport = {
             autoSteerSound: !!u8(), uTurnSound: !!u8(), hydraulicSound: !!u8(), sectionsSound: !!u8(),
             keyboardEnabled: !!u8(), startFullscreen: !!u8(), elevationLogEnabled: !!u8(),
             resolutionMultiplier: f64(), isDayMode: !!u8(), uiScale: i32(), imageryVisible: !!u8(),
+            directionMarkersVisible: !!u8(),
           };
           // AutoSteer config — full 9-tab surface (positional, matches WireCodec).
           const autosteer = {
@@ -527,6 +528,17 @@ window.RemoteTransport = {
           const pc = i32(); const polylines = new Array(pc);
           for (let k = 0; k < pc; k++) polylines[k] = pts();
           handlers.onCoverageEdge && handlers.onCoverageEdge(polylines);
+          break;
+        }
+        case TYPE.DIRECTION_MARKS: {
+          // The worked area's direction markers from index `from` on, five numbers each: e, n (field-local
+          // metres), heading (radians, clockwise from north), the strip's width (metres), its colour (0xRRGGBB).
+          const from = i32(), count = i32(), marks = new Float64Array(count * 5);
+          for (let k = 0; k < count * 5; k += 5) {
+            marks[k] = f32(); marks[k + 1] = f32(); marks[k + 2] = f32(); marks[k + 3] = f32();
+            marks[k + 4] = dv.getUint32(o, true); o += 4;
+          }
+          handlers.onDirectionMarks && handlers.onDirectionMarks(from, marks);
           break;
         }
         case TYPE.PONG: {

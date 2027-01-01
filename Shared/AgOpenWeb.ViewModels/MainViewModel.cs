@@ -1414,6 +1414,7 @@ public partial class MainViewModel : ObservableObject
         {
             _logger.LogError(ex, $"[Field] Error opening field: {fieldName}");
             ReportFailure($"Failed to open field: {ex.Message}");
+            if (ActiveField == null) ClearFieldState(); // not read: no field half open
         }
         finally
         {
@@ -2221,6 +2222,7 @@ public partial class MainViewModel : ObservableObject
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "[Flags] Failed to load flags");
+                    if (_sessionData.FlagsNotRead) ReportFailure("The field's flags could not be read. They are still in its file: close the field and open it again.");
                 }
             }
             _sessionData.Flags.Replace(loaded);
@@ -4188,9 +4190,7 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     private void LoadTracksFromField(Field? field)
     {
-        // Clear existing tracks (State.Field.Tracks mirrors SavedTracks via the subscription)
-        SavedTracks.Clear();
-
+        SavedTracks.Clear(); // State.Field.Tracks mirrors it
         if (field == null || string.IsNullOrEmpty(field.DirectoryPath))
         {
             _logger.LogDebug("[TrackFiles] No field directory to load from");

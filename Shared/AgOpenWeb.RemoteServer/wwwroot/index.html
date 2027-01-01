@@ -294,6 +294,7 @@
       <button class="sa-tgl" data-key="display.fieldTextureMoveable"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Texture Moves</button>
       <button class="sa-tgl" data-key="display.svennArrowVisible"><img class="sa-ic" src="/icons/ConD_SvennArrow.png" alt="">Svenn Arrow</button>
       <button class="sa-tgl" data-key="display.headlandDistanceVisible"><img class="sa-ic" src="/icons/ConD_HeadlandDistance.png" alt="">Next Boundary Dist</button>
+      <button class="sa-tgl" data-key="display.directionMarkersVisible"><img class="sa-ic" src="/icons/ConD_DirectionMarker.png" alt="">Direction Markers</button>
       <button class="sa-tgl" data-key="display.lineSmoothEnabled">Smoothing</button>
       <button class="sa-tgl" data-key="display.autoDayNight"><img class="sa-ic" src="/icons/ConD_AutoDayNight.png" alt="">Auto Day/Night</button>
       <button class="sa-tgl" data-key="display.hardwareMessagesEnabled">AiO Board Msgs</button>
@@ -1859,7 +1860,7 @@
   <!-- The link to the host is down: what the screen shows is out of date (the quiet-link
        watchdog in transport.js, or the socket closed). -->
   <div id="linklost"><div class="gl-title">No connection to AgOpenWeb</div><div class="gl-body">This screen is out of date. Reconnecting…<br>If it had control, AutoSteer and the sections were turned off.</div></div>
-  <div id="gpslost"><div class="gl-title">GPS data lost</div><div class="gl-body">Reconnect the GPS module, or start the simulator.<br>Autosteer and sections are off.</div></div>
+  <div id="gpslost"><div class="gl-title">GPS data lost</div><div class="gl-body"><span id="gpslost-why">Reconnect the GPS module, or start the simulator.</span><br>Autosteer and sections are off.</div></div>
   <div id="hwmsg"></div>
   <div id="osk" hidden></div>
   <div id="dialoghost">
