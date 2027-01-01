@@ -528,7 +528,10 @@ an accepted issue first, the whole feature in one PR, its own tests (a fix's tes
 raised, and the author fixes what review finds. After Release 1 a contributor's PR also carries a signed, clean
 harness round as its last commit (`Docs/HARNESS_ROUND.md`); a maintainer's does not (`harness-report.yml` lists
 the maintainers): the maintainers fix what the nightly harnesses find in their own work, and run a round on a
-risky change by choice. An agent working for a contributor tells its user
+risky change by choice. A PR that changes the navigation (`Services/YouTurn/`, `Services/Track/`,
+`Services/Pipeline/`, `Models/Guidance/`, `Models/Track/`) carries its author's walk report of the planner's corpus,
+develop against the PR with every difference explained, now and for everyone (rule 8; `Docs/HARNESS_ROUND.md`):
+the maintainers don't run walks for another's PR. An agent working for a contributor tells its user
 these rules before it opens a PR.
 
 ## Testing
