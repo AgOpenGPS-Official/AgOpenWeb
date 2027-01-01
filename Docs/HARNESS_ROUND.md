@@ -110,8 +110,11 @@ three times as long). Each writes to the folder its variable names, one per side
 |---|---|---|
 | The planner alone, 1 case in 13 | `PlannerWalkTests.The_corpus_one_case_in_thirteen` | `WALK_OUT` |
 | The planner through the app's pipeline, 1 in 119 | `PipelineWalkTests.The_planner_through_the_pipeline_on_a_sample_of_the_corpus` | `WALK_OUT` |
-| The method before the planner, 1 in 119 | `PipelineWalkTests.The_present_method_on_a_sample_of_the_corpus` | `WALK_OUT` |
 | Every turn, 1 setup in 13 | `EveryTurnOfTheCorpusTests.Every_turn_of_the_corpus` with `TURNS_EVERY=13` | `TURNS_OUT` |
+
+The method before the planner (`AGOPENWEB_FEATURES=oldturn`, `The_present_method_on_a_sample_of_the_corpus`) is
+not in the report: it is off by default, and one of its cases gives another result from run to run on the same
+build.
 
 For example:
 
