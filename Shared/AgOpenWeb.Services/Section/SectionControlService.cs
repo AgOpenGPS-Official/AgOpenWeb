@@ -405,6 +405,9 @@ public class SectionControlService : ISectionControlService
         // MIN_LOOKAHEAD_FORWARD_DISTANCE_METERS comment for the full reason.
         double lookAheadOnDist = Math.Max(speed * turnOnPhaseSec, MIN_LOOKAHEAD_FORWARD_DISTANCE_METERS);
         double lookAheadOffDist = Math.Max(speed * turnOffPhaseSec, MIN_LOOKAHEAD_FORWARD_DISTANCE_METERS);
+        // The least is a distance, not a time: there each section looks as far ahead as the tool's middle, in a bend too.
+        double acrossOn = speed * turnOnPhaseSec < MIN_LOOKAHEAD_FORWARD_DISTANCE_METERS ? 0 : across;
+        double acrossOff = speed * turnOffPhaseSec < MIN_LOOKAHEAD_FORWARD_DISTANCE_METERS ? 0 : across;
 
         // Calculate section half-width for segment-based checks
         double halfWidth = (section.PositionRight - section.PositionLeft) / 2.0;
@@ -415,10 +418,10 @@ public class SectionControlService : ISectionControlService
         double halfWidthWithMargin = halfWidth + coverageMargin;
 
         // Project forward for ON check - use curved projection to "look around the corner"
-        var (onCheckPoint, onCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOnDist, speed, across);
+        var (onCheckPoint, onCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOnDist, speed, acrossOn);
 
         // Project forward for OFF check - use curved projection
-        var (offCheckPoint, offCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOffDist, speed, across);
+        var (offCheckPoint, offCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOffDist, speed, acrossOff);
 
         // Check boundary conditions using segment-based detection
         _sectionSw.Restart();
@@ -439,7 +442,7 @@ public class SectionControlService : ISectionControlService
             // scenarios EDGE-NOT-SPRAYED, a 1 m strip round the field).
             isInBoundary = SectionIsIn(sectionCenter, toolHeading, halfWidth);
             lookOnInBoundary = SectionIsIn(onCheckPoint, onCheckHeading, halfWidth);
-            lookOffInBoundary = isInBoundary && BandIsIn(sectionCenter, toolHeading, lookAheadOffDist, speed, across, halfWidth);
+            lookOffInBoundary = isInBoundary && BandIsIn(sectionCenter, toolHeading, lookAheadOffDist, speed, acrossOff, halfWidth);
         }
         else
         {
