@@ -153,6 +153,7 @@ public class CurvePassPastBendTests
                 {
                     without++;
                     Assert.That(made.Points, Is.Empty, $"{offset} m: no pass, as AgOpenGPS");
+                    Assert.That(made.PercentRemoved, Is.EqualTo(100), $"{offset} m: and it says that none of it is left");
                     continue;
                 }
                 with++;

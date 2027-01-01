@@ -599,7 +599,7 @@ namespace AgOpenWeb.Models.Guidance
             // Fewer than two points left: no pass here (AgOpenGPS draws and steers nothing). A chord
             // between the offset ends, extended 200 m each way, ran across the field and out (#694).
             if (offsetPoints.Count < 2)
-                return (new List<Vec3>(), skippedCount * 100.0 / refCount, false, false, startIsEnd, endIsEnd);
+                return (new List<Vec3>(), 100, false, false, startIsEnd, endIsEnd); // none of it left, a few points of the curve's own or not
 
             // Collision removal at a tight inward bend (e.g. a boundary curve wrapping a field
             // end) deletes the colliding inner-corner points, leaving a straight chord across
