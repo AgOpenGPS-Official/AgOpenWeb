@@ -368,7 +368,7 @@ public class CurveTurnAlignmentTests
         bool positiveOffset = turn.IsTurnLeft ^ guidance.IsHeadingSameWay;
         int offsetChange = positiveOffset ? 1 : -1;
         double nextDistAway = Models.Track.PassGeometry.Offset(track, guidance.HowManyPathsAway + offsetChange, width);
-        var cyan = CurveProcessing.ExtendCurveEnds(CurveProcessing.CreateOffsetCurve(track.Points, nextDistAway));
+        var cyan = CurveProcessing.ExtendPass(CurveProcessing.CurvePass(track.Points, nextDistAway));
 
         double heading = sameWay ? near.Heading : near.Heading + Math.PI;
         var result = _creation.CreateTurnPath(
