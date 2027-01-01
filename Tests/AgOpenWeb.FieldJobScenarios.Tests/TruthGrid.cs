@@ -188,6 +188,10 @@ public sealed class JobAreas
     public double MissedAtSeams;        // of those: on the seam of two neighbouring passes where both ran at full width (the grid's rounding of a hairline gap)
     public double MissedAtEnds;         // of which: within 3 m of the headland line (the pass ends)
     public double MissedAtObstacles;    // of which: within 2 m of an obstacle (the sections closing and opening over it)
+    public double MissedAtTurns;        // of which: on a pass where a U-turn carried the implement past it (TurnGround): an end left early, a start landed late, either side of an obstacle gone round
+    public int MissedAtTurnsWorstTurn;  // the turn with the most of it, and how much
+    public double MissedAtTurnsWorst;
+    public int MissedAtTurnsCount;      // how many turns left any
     public double MissedAlongBoundary;  // of which, with no headland: within 1.5 m of the outer boundary
     public double MissedLeftInMiddle;   // of which: the middle no lap reached, left by the operator
     public double MissedAtCorners;      // of which: at a lap's corners, or beside a kink in a lap's or a curve's pass line
@@ -217,4 +221,5 @@ public sealed class JobAreas
     public string LargestBendWhere = "";
     public double MissedBetweenE, MissedBetweenN;   // area-weighted sums, for the centre of the missed strips
     public double LargestOverlapM;      // widest overlap between neighbouring passes, m
+    public string LargestOverlapWhere = ""; // which passes, where along the line, and whether a pass starts or bends there
 }

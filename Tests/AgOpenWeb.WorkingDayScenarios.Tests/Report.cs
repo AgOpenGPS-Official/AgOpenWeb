@@ -54,20 +54,24 @@ public static class Report
         // Memory in the same state (no field open, browsers connected) hours apart.
         if (ref0 != null && end != null)
         {
-            // A leak keeps rising: every later baseline is above the reference, so the growth is
-            // the lowest of them (the last field's own buffers, kept until the next field opens
-            // for reuse, are a measure).
-            var later = d.Baselines.Where(b => b.Clock > refHeap!.Clock && (b.Code == "B-END" || b.Code.StartsWith("B-J", StringComparison.Ordinal))).ToList();
-            var low = later.Count > 0 ? later.MinBy(b => b.P.HeapMB)! : end;
-            double hh = Math.Max(0.5, (end.Clock - refHeap!.Clock).TotalHours);
-            double dh = low.P.HeapMB - refHeap.P.HeapMB;
-            if (dh > 8 && dh > 0.15 * refHeap.P.HeapMB)
-                list.Add(new Finding("HEAP-GROWS-OVER-THE-DAY", Severity.Major,
-                    F($"The managed heap grew at least {dh:0.0} MB in {hh:0.0} h with nothing open ({dh / hh:0.0} MB an hour)"),
-                    F($"After a full collection, with no field open and the browsers connected: {refHeap.P.HeapMB:0.0} MB at {refHeap.Clock:HH:mm} ({refHeap.What}), then ")
-                    + string.Join(", ", later.Select(b => F($"{b.P.HeapMB:0.0} MB at `{b.Code}`"))) + ". "
-                    + (refHeap == ref0 && d.PhoneStalledAt != null && d.PhoneStalledAt > ref0.Clock ? "The phone in the pocket (`MAP-FROZEN-BY-A-PHONE`) is inside this span. " : "")
-                    + CensusLine(d)));
+            // Readings after the same field only: a reading is as big as the field closed last (HeapOverDay).
+            var readings = d.Baselines.Where(b => b.Field.Length > 0).Select(b => new HeapOverDay.Reading(b.Code, b.Field, b.Clock, b.P.HeapMB)).ToList();
+            if (HeapOverDay.Most(readings, refHeap!.Clock) is { } grew)
+            {
+                double hh = Math.Max(0.5, (grew.LowestLater.Clock - grew.First.Clock).TotalHours);
+                var same = readings.Where(x => x.Field == grew.First.Field && x.Clock >= grew.First.Clock).OrderBy(x => x.Clock).ToList();
+                if (grew.MB > 8 && grew.MB > 0.15 * grew.First.HeapMB)
+                    list.Add(new Finding("HEAP-GROWS-OVER-THE-DAY", Severity.Major,
+                        F($"The managed heap grew at least {grew.MB:0.0} MB in {hh:0.0} h with nothing open, after the same field ({grew.MB / hh:0.0} MB an hour)"),
+                        F($"After a full collection, with no field open and the browsers connected, each time after `{grew.First.Field}` was closed (the coverage map keeps the arrays of the field closed last, so only readings after the same field compare): ")
+                        + string.Join(", ", same.Select(x => F($"{x.HeapMB:0.0} MB at `{x.Code}` ({x.Clock:HH:mm})"))) + ". "
+                        + (refHeap == ref0 && d.PhoneStalledAt != null && d.PhoneStalledAt > ref0.Clock ? "The phone in the pocket (`MAP-FROZEN-BY-A-PHONE`) is inside this span. " : "")
+                        + CensusLine(d)));
+                else
+                    d.Measures.Add(F($"The heap with no field open, after the same field (`{grew.First.Field}`): ") + string.Join(", ", same.Select(x => F($"{x.HeapMB:0.0} MB at `{x.Code}`"))));
+            }
+            else
+                d.Measures.Add("The heap's growth over the day was not judged: no field was closed twice in the time counted");
             double hours = Math.Max(0.5, (end.Clock - ref0.Clock).TotalHours);
             double dn = end.P.NativeMB - ref0.P.NativeMB;
             if (dn > 40)
