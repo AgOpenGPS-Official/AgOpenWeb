@@ -1102,10 +1102,12 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // Re-engaging autosteer rebuilds the turn from scratch via the auto
         // tick or a manual trigger.
         // (A turn the planner's drive only shows by hand, not triggered, is the drive's to keep and to drop: #702.)
+        // The planner's turn being driven is kept by its drive, shown and not triggered, and taken up again when
+        // AutoSteer is engaged on it (PlannedDrive.TurnStopped, #1077).
         if (!autoSteerEngaged
             && _uTurnStep.HasTurnToStop)
         {
-            _uTurnStep.Clear();
+            _uTurnStep.StopTurn();
             isYouTurnTriggered = false;
             isInYouTurn = false;
             youTurnPath = null;

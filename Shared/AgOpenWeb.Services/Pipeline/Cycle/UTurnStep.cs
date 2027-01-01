@@ -105,6 +105,14 @@ internal sealed class UTurnStep
         _drive?.TurnDropped(_youTurn);
     }
 
+    /// <summary>AutoSteer went off: the turn stops. The planner's drive keeps the one being driven, to take it up
+    /// again when AutoSteer is engaged on it (<see cref="PlannedDrive.TurnStopped"/>).</summary>
+    public void StopTurn()
+    {
+        YouTurnStateMachine.ClearState(_youTurn);
+        _drive?.TurnStopped(_youTurn);
+    }
+
     /// <summary>Drop a planned turn so the next tick plans again.</summary>
     public void DiscardPlanned()
     {

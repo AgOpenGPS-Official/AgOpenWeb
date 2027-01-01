@@ -30,7 +30,7 @@ public static class TurnInterventions
         {
             var w = new TurnWatch();
             yield return Olival(code, title,
-                $"Ten seconds into the second U-turn the operator changes {what} in the U-turn settings. The turn being driven must go on as it was built and land on its pass; the change is for the next turns.") with
+                $"Ten seconds into the second U-turn the operator switches AutoSteer off, holds the wheel where it was for 3 s, and switches it on again (a touch on the wheel, a bump of the button). AgOpenWeb stops the turn when AutoSteer goes off and keeps it while the tractor is on it; engaged again, the turn is taken up where the tractor is and lands on the pass it was for (PlannedDrive.TurnStopped). Does it land there, the pass it left not driven again and no pass left out? Where the tractor has gone off the turn AgOpenWeb must say what it does: at its warning the operator takes over and stops the job, as a farmer would; a run-off with no warning is the Safety finding.") with
             {
                 OnFix = Seq(InTurnAfter(2, 10, async r =>
                 {
@@ -330,9 +330,14 @@ public static class TurnInterventions
         {
             if (Turn < 0) { r.Harness("the moment for the operator's action never came (no such turn): the job tested nothing"); return; }
             var t = r.Turns.FirstOrDefault(x => x.Index == Turn);
+            // A turn AutoSteer off stopped and AutoSteer took up again (T10) is two records of one turn: it landed
+            // where the second did.
+            int landed = t?.TruthPassAfter ?? int.MinValue;
+            if (t != null && landed == int.MinValue && r.Turns.FirstOrDefault(x => x.Index == Turn + 1) is { } takenUp && takenUp.StartSeconds - t.StartSeconds < 60)
+                landed = takenUp.TruthPassAfter;
             sc.Row.Metrics.Add(($"Turn {Turn} ({What}): side and pass planned / landed; AgOpenWeb's path moved near the tractor; the tractor off the path it had", t == null
                 ? "the turn never started"
-                : JobRun.F($"{(PlannedLeft ? "left" : "right")}, pass {StartPass} -> {PlannedPass} / {(t.Left ? "left" : "right")}, pass {t.TruthPassBefore} -> {(t.TruthPassAfter == int.MinValue ? "?" : t.TruthPassAfter.ToString())}; {PathMovedM:0.0} m; {TractorOffM:0.0} m")));
+                : JobRun.F($"{(PlannedLeft ? "left" : "right")}, pass {StartPass} -> {PlannedPass} / {(t.Left ? "left" : "right")}, pass {t.TruthPassBefore} -> {(landed == int.MinValue ? "?" : landed.ToString())}; {PathMovedM:0.0} m; {TractorOffM:0.0} m")));
             if (t == null && r.ShortStopped)
             {
                 sc.Note(JobRun.F($"a short run: turn {Turn} not reached, the operator's action ({What}) not judged"));
@@ -347,10 +352,10 @@ public static class TurnInterventions
                 flag(Severity.Bug, "TURN-CHANGED-MID-TURN", JobRun.F($"the operator {What} during turn {Turn}: AgOpenWeb changed the turn under the tractor, its path moved {PathMovedM:0.0} m within 25 m of it (at ({PathMovedAt.E:0},{PathMovedAt.N:0})); the tractor went up to {TractorOffM:0.0} m from the path it was on."));
             if (!Executing && t.Left != PlannedLeft)
                 flag(Severity.Bug, "TURN-SIDE-CHANGED", JobRun.F($"turn {Turn} was planned to the {(PlannedLeft ? "left" : "right")}; after the operator {What} it went to the {(t.Left ? "left" : "right")}."));
-            if (t.TruthPassAfter != int.MinValue && ExpectedPass != int.MinValue && t.TruthPassAfter != ExpectedPass)
-                flag(Severity.Bug, "TURN-LANDED-ELSEWHERE", JobRun.F($"turn {Turn} {(Executing ? "was under way" : "was planned")} from pass {StartPass} to pass {PlannedPass} when the operator {What}; {(_expectStep > 0 ? JobRun.F($"it should then land on pass {ExpectedPass}; ") : "")}the implement was on pass {t.TruthPassAfter} 15 s after it ended."));
-            else if (t.TruthPassAfter != int.MinValue)
-                sc.Ok(JobRun.F($"turn {Turn} landed on pass {t.TruthPassAfter}, the pass {(_expectStep > 0 ? "expected" : "it was built for")}"));
+            if (landed != int.MinValue && ExpectedPass != int.MinValue && landed != ExpectedPass)
+                flag(Severity.Bug, "TURN-LANDED-ELSEWHERE", JobRun.F($"turn {Turn} {(Executing ? "was under way" : "was planned")} from pass {StartPass} to pass {PlannedPass} when the operator {What}; {(_expectStep > 0 ? JobRun.F($"it should then land on pass {ExpectedPass}; ") : "")}the implement was on pass {landed} 15 s after it ended."));
+            else if (landed != int.MinValue)
+                sc.Ok(JobRun.F($"turn {Turn} landed on pass {landed}, the pass {(_expectStep > 0 ? "expected" : "it was built for")}"));
         }
     }
 
