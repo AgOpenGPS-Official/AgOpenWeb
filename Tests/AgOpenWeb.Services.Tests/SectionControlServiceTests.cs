@@ -464,8 +464,8 @@ public class SectionControlServiceTests
             Arg.Any<Vec2>(),
             Arg.Any<double>(),
             Arg.Any<double>(),
-            Arg.Is<double>(d => d >= 0.3),
-            Arg.Is<double>(d => d >= 0.3));
+            Arg.Is<(Vec2 Center, double Heading)>(p => p.Center.Northing - 100 > 0.299),
+            Arg.Is<(Vec2 Center, double Heading)>(p => p.Center.Northing - 100 > 0.299));
     }
 
     [Test]
@@ -496,8 +496,8 @@ public class SectionControlServiceTests
             Arg.Any<Vec2>(),
             Arg.Any<double>(),
             Arg.Any<double>(),
-            Arg.Is<double>(d => Math.Abs(d - 2.0) < 0.001),
-            Arg.Is<double>(d => Math.Abs(d - 1.6) < 0.001));
+            Arg.Is<(Vec2 Center, double Heading)>(p => Math.Abs(p.Center.Northing - 102.0) < 0.001),
+            Arg.Is<(Vec2 Center, double Heading)>(p => Math.Abs(p.Center.Northing - 101.6) < 0.001));
     }
 
     #endregion
