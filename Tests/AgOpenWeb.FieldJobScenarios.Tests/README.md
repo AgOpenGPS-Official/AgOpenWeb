@@ -299,7 +299,7 @@ thing while a U-turn is planned or under way (`TurnInterventions.cs`), the repor
 | T7 | Nudges the line 50 cm during a turn (#93) |
 | T8 | Reverses 7 m in the middle of a turn (#588), then drives on |
 | T9 | Reverses out of a turn just finished (#588) |
-| T10 | Switches AutoSteer off half way round a turn and on again (AgOpenWeb drops the turn; re-engaging should build it again) |
+| T10 | Switches AutoSteer off half way round a turn and on again (AgOpenWeb keeps the turn while the tractor is on it; re-engaging takes it up and lands on its pass) |
 | T11 | U-turns off: every turn made with the manual buttons (#272, #163), on a 26 m headland the turn fits in from the headland line; a manual turn that would leave the field is refused (as an automatic one, #698), so one that leaves it is `MANUAL-TURN-LEFT-FIELD` (Safety) |
 | T12 | A manual U-turn in the middle of a pass, then automatic turns (the rest of that pass is left on purpose) |
 

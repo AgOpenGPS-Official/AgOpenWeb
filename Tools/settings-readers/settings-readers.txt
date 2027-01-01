@@ -1855,6 +1855,7 @@ uturn.radius
   app      MainViewModel.LoadDefaultVehicleProfile
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
+  app      PlannedDrive.TakeUpStopped
   app      PlannedDrive.Trigger
   app      PlannerInputsFromApp.Build
   app      UTurnPlannerLink.KeyOf
