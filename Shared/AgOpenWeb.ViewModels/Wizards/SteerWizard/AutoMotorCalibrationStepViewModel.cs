@@ -90,6 +90,11 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
     /// <summary>The ramp read a minimum PWM and kept it: it is not put back.</summary>
     private bool _rampMinPwmSaved;
 
+    // The operator's Invert Motor, and whether the ramp has seen the wheels turn the right way with the one in the
+    // settings now: turned round for the second try and not confirmed, it goes back (RestoreOperatorSettings).
+    private bool _operatorInvertMotor;
+    private bool _rampDirectionConfirmed;
+
     private readonly IConfigurationService _configService;
     private readonly IAutoSteerService? _autoSteerService;
     private HardwareInstalledStepViewModel? _hardwareStep;
@@ -295,6 +300,8 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
         _operatorKp = autoSteerConfig.ProportionalGain;
         int originalMinPwm = _operatorMinPwm = autoSteerConfig.MinPwm;
         _rampMinPwmSaved = false;
+        _operatorInvertMotor = autoSteerConfig.InvertMotor;
+        _rampDirectionConfirmed = false;
         _rampHoldsSettings = true;
         // Until the wheels have moved toward the target the motor direction is unknown:
         // nothing may hold or centre them at a real gain (a backwards motor runs away).
@@ -396,6 +403,7 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                     // currently driving — that's the observed MinPWM.
                     if (delta > 0)
                     {
+                        _rampDirectionConfirmed = true; // seen now: a test stopped while the wheels come to rest keeps it
                         module = await AtRestAsync(module, token);
                         DetectedMinPwm = module.PwmDisplay;
                         // Apply it now, as the CPD and Ackermann steps apply theirs, so Next
@@ -499,8 +507,10 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
     }
 
     /// <summary>
-    /// Put the operator's gain and minimum PWM back in the settings (the minimum unless the
-    /// ramp read one and kept it). The ramp's finally does it, and leaving the step does it at
+    /// Put the operator's gain, minimum PWM and Invert Motor back in the settings (the minimum unless the
+    /// ramp read one and kept it, Invert Motor unless the wheels were seen turning the right way with it:
+    /// a test stopped after a first movement the wrong way, a hand on the wheel or a tyre that let go,
+    /// left it turned round, and the profile was saved so). The ramp's finally does it, and leaving the step does it at
     /// once: a wizard closed mid-ramp (Cancel, the screen in control gone) leaves the step and
     /// saves the profile straight away (MainViewModel.EndRemoteSteerWizard), while the ramp's
     /// finally only runs on the host loop's next turn, so the ramp's own values were saved.
@@ -514,6 +524,8 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
         autoSteerConfig.ProportionalGain = _operatorKp;
         if (!_rampMinPwmSaved)
             autoSteerConfig.MinPwm = _operatorMinPwm;
+        if (!_rampDirectionConfirmed)
+            DetectedInvertMotor = autoSteerConfig.InvertMotor = _operatorInvertMotor;
     }
 
     // =========================================================================
