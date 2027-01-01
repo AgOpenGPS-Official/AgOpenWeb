@@ -40,6 +40,12 @@ public class CurvePassPastBendTests
 
     private static double Arc(double radius, double degrees) => radius * GeometryMath.ToRadians(degrees);
 
+    // Up a wave, 15 m either side of a straight line and 220 m long, a point every 2 m for 300 m; `from` is where
+    // on the wave it starts, in degrees.
+    private static List<Vec3> Wave(double from) =>
+        CurveProcessing.CalculateHeadings([.. Enumerable.Range(0, 151).Select(i =>
+            new Vec3(15 * Math.Sin(2 * Math.PI * i * 2 / 220 + GeometryMath.ToRadians(from)), i * 2, 0))]);
+
     // Down the west side of a field, both corners rounded: `turn` degrees turned to the east by A and by B,
     // on a 15 m radius; 20 m straight past A and B, as the drawn curve is stored.
     private static List<Vec3> WestSide(double side, double turn, double turnAtB) =>
@@ -50,7 +56,7 @@ public class CurvePassPastBendTests
 
     // AgOpenGPS: the curve lengthened 200 m at each end first, then offset (CABCurve).
     private static List<Vec3> AsAgOpenGps(List<Vec3> curve, double offset) =>
-        CurveProcessing.CurvePass(CurveProcessing.ExtendCurveEnds(curve), offset).Points;
+        CurveProcessing.CreateOffsetCurve(CurveProcessing.ExtendCurveEnds(curve), offset);
 
     private static double Length(IReadOnlyList<Vec3> line) =>
         line.Zip(line.Skip(1), GeometryMath.Distance).Sum();
@@ -114,6 +120,67 @@ public class CurvePassPastBendTests
                 Assert.That(WayAt(pass, false), Is.EqualTo(WayAt(curve, false)).Within(0.5), "past B");
                 Assert.That(theirs.Max(p => FarFrom(pass, p)), Is.LessThan(0.5), "all of AgOpenGPS's pass is on it");
             }
+        });
+    }
+
+    // Each pass of a curve lies where AgOpenGPS's does, and there is none where it has none. Inside two
+    // corners whose ways past A and B come together the passes end: the curve's own offset still left a few points
+    // beside a corner, a piece of a pass across the middle of the field (#1307). Down a wave the offset takes away
+    // points near B that are not at the bend beside it, and the pass ran on past B along what was left of that bend.
+    [TestCase("two corners", -12, 20)]
+    [TestCase("two wide corners", -12, 20)]
+    [TestCase("one corner", -12, 13)]
+    [TestCase("a wave", -10, 20)]
+    [TestCase("a wave", 10, 20)]
+    public void Every_pass_lies_where_AgOpenGPSs_does(string shape, double apart, int passes)
+    {
+        var curve = shape switch
+        {
+            "two corners" => WestSide(150, 95, 100),
+            "two wide corners" => WestSide(150, 45, 45),
+            "one corner" => WestSide(150, 0, 110),
+            _ => Wave(15),
+        };
+        int with = 0, without = 0;
+        Assert.Multiple(() =>
+        {
+            for (int pass = 1; pass <= passes; pass++)
+            {
+                double offset = pass * apart;
+                var made = CurveProcessing.CurvePass(curve, offset);
+                var theirs = AsAgOpenGps(curve, offset);
+                if (theirs.Count < 2)
+                {
+                    without++;
+                    Assert.That(made.Points, Is.Empty, $"{offset} m: no pass, as AgOpenGPS");
+                    continue;
+                }
+                with++;
+                Assert.That(made.Points, Is.Not.Empty, $"{offset} m: a pass, as AgOpenGPS");
+                if (made.Points.Count < 2) continue;
+                Assert.That(Between(made.Points).Max(p => FarFrom(theirs, p)), Is.LessThan(0.5), $"{offset} m: all of it is on AgOpenGPS's");
+                var ours = CurveProcessing.ExtendPass(made);
+                // But for the far ends of the 200 m: ours are measured from the pass, AgOpenGPS's from A and B.
+                Assert.That(Between(theirs).Where(p => Math.Min(GeometryMath.Distance(p, theirs[0]), GeometryMath.Distance(p, theirs[^1])) > 5).Max(p => FarFrom(ours, p)),
+                    Is.LessThan(0.5), $"{offset} m: all of AgOpenGPS's is on it");
+            }
+        });
+        TestContext.Out.WriteLine($"{shape}: {with} passes, {without} places with none");
+    }
+
+    [Test]
+    public void Inside_a_corner_past_the_end_of_Bs_run_on_the_pass_is_As_run_on_alone()
+    {
+        // 180 m inside a 110 degree corner the ways past A and B meet 257 m from it, past the end of B's 200 m:
+        // the pass is the way past A, up to there, as AgOpenGPS's.
+        var curve = WestSide(150, 0, 110);
+        var made = CurveProcessing.CurvePass(curve, -180);
+        var theirs = AsAgOpenGps(curve, -180);
+        Assert.Multiple(() =>
+        {
+            Assert.That(theirs.Min(p => p.Northing), Is.GreaterThan(curve[0].Northing + 30), "all of it is before A");
+            Assert.That((made.StartKept, made.EndKept), Is.EqualTo((true, false)));
+            Assert.That(theirs.Max(p => FarFrom(CurveProcessing.ExtendPass(made), p)), Is.LessThan(0.5));
         });
     }
 
