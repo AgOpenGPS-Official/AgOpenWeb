@@ -241,7 +241,9 @@ public static class JobJsonService
         public Job ToJob(string fieldName, string taskName) => new()
         {
             Id = Id == Guid.Empty ? Guid.NewGuid() : Id,
-            FieldName = !string.IsNullOrEmpty(FieldName) ? FieldName : fieldName,
+            // The field folder it is in, not the name in the file: a field copied with its work has the first
+            // field's name in its jobs, and their totals were saved there (#1354).
+            FieldName = fieldName,
             TaskName = !string.IsNullOrEmpty(TaskName) ? TaskName : taskName,
             WorkType = WorkType ?? string.Empty,
             Notes = Notes ?? string.Empty,

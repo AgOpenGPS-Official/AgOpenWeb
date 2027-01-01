@@ -598,4 +598,30 @@ public class JobServiceTests
         Assert.That(saved.DistanceTraveledMeters, Is.EqualTo(75));
         Assert.That(saved.UTurnCount, Is.EqualTo(1));
     }
+
+    // A field copied with its work has the first field's name in its jobs: they were listed and opened as that
+    // field's, and the copy's close wrote its totals into the first field's job (#1354).
+    [Test]
+    public void A_copied_fields_job_is_the_copys_and_never_written_to_the_first_field()
+    {
+        var from = SeedField("north40");
+        var task = _svc.CreateJob("north40", "Spraying", "").TaskName;
+        _svc.SuspendCurrentJob(10_000);
+        var to = SeedField("north40 copy");
+        Directory.CreateDirectory(Path.Combine(to, "jobs", task));
+        File.Copy(JobJsonService.JobFilePath(from, task), JobJsonService.JobFilePath(to, task));
+        var first = File.ReadAllText(JobJsonService.JobFilePath(from, task));
+
+        Assert.That(_svc.ListJobs("north40 copy").Single().FieldName, Is.EqualTo("north40 copy"));
+        Assert.That(_svc.ListAllJobs().Select(j => j.FieldName), Is.EquivalentTo(new[] { "north40", "north40 copy" }));
+
+        _svc.ResumeJob("north40 copy", task);
+        Assert.That(_svc.ActiveJob!.FieldName, Is.EqualTo("north40 copy"));
+        _svc.SuspendCurrentJob(70_000);
+
+        Assert.That(File.ReadAllText(JobJsonService.JobFilePath(from, task)), Is.EqualTo(first), "the first field's job as it was");
+        Assert.That(_svc.GetJob("north40 copy", task)!.AreaWorkedHectares, Is.EqualTo(7));
+        Assert.That(_svc.GetJob("north40", task)!.AreaWorkedHectares, Is.EqualTo(1));
+        Assert.That(File.ReadAllText(JobJsonService.JobFilePath(to, task)), Does.Contain("\"north40 copy\""), "its own name from the first save on");
+    }
 }
