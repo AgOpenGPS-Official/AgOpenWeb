@@ -802,7 +802,9 @@ public sealed class YouTurnPathingService
             const double CurveSampleSpacing = 5.0;
             const double SpacingSq = CurveSampleSpacing * CurveSampleSpacing;
             // The last points at each end are all kept, and every one of the last 15 m: a pass runs on past its end the
-            // way they point, or past a bend there, and this one must run on as the one steered does.
+            // way they point, or past a bend there, and this one must run on as the one steered does. A bend away from
+            // the ends may take no point of the curve taken to 5 m: this pass then stops at the curve's ends, and the
+            // 10 m of run-on the pass steered has past each are a few samples that are not looked at.
             const int EndPoints = 6;
             const double EndMeters = 15;
             var way = new double[track.Points.Count];
