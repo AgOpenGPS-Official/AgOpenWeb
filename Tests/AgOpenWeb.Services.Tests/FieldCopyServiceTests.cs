@@ -85,6 +85,25 @@ public class FieldCopyServiceTests
     }
 
     [Test]
+    public void The_headland_line_goes_with_the_headland_only()
+    {
+        // Copied with Headland unticked, the line alone put the source's headland in force in the new field (#1326).
+        GeoJsonFieldService.SaveHeadlandLine(_src, new AgOpenWeb.Models.Guidance.HeadlandLine
+        {
+            Tracks = { new AgOpenWeb.Models.Guidance.HeadlandPath { TrackPoints = { new Vec3(10, 10, 0), new Vec3(90, 10, 0), new Vec3(90, 70, 0), new Vec3(10, 70, 0) } } },
+        });
+        FieldCopyService.CreateFromExisting(_fields, _src, NewDir, "Copy", false, false, false, true);
+        string other = Path.Combine(_root, "With it");
+        FieldCopyService.CreateFromExisting(_fields, _src, other, "With it", false, false, true, true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_fields.PeekHeadlandLine(NewDir).Tracks, Is.Empty, "Headland unticked");
+            Assert.That(_fields.PeekHeadlandLine(other).Tracks, Has.Count.EqualTo(1), "Headland ticked");
+        });
+    }
+
+    [Test]
     public void Options_On_CopyTheRealFiles()
     {
         FieldCopyService.CreateFromExisting(_fields, _src, NewDir, "Copy", true, true, true, true);
