@@ -38,7 +38,8 @@ namespace AgOpenWeb.Services
 
             // Tracks, flags and headland lines live in field.geojson; read from the source in
             // either format (it isn't imported), written to the copy's field.geojson.
-            GeoJsonFieldService.SaveHeadlandLine(newDirectory, fieldService.PeekHeadlandLine(sourceDirectory));
+            if (copyHeadland)
+                GeoJsonFieldService.SaveHeadlandLine(newDirectory, fieldService.PeekHeadlandLine(sourceDirectory));
             if (copyFlags)
                 GeoJsonFieldService.SaveFlags(newDirectory, fieldService.PeekFlags(sourceDirectory));
             if (copyLines)
