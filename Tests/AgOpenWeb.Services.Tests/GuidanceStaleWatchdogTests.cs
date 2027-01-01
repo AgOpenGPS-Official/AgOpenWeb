@@ -107,4 +107,55 @@ public class GuidanceStaleWatchdogTests
             "Free Drive has no guidance to go stale");
         Assert.That(_lostEvents, Is.EqualTo(0));
     }
+
+    /// <summary>The steer angle in the last PGN 254 sent to the modules, degrees.</summary>
+    private double LastSteerAngle()
+    {
+        var sent = _udp.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IUdpCommunicationService.SendToModules))
+            .Select(c => (byte[])c.GetArguments()[0]!)
+            .Last(b => b.Length > 9 && b[3] == PgnBuilder.PGN_AUTOSTEER);
+        return (short)(sent[8] | sent[9] << 8) / 100.0;
+    }
+
+    [Test]
+    public void Engaged_again_the_wheels_are_straight_until_guidance_comes()
+    {
+        // In contour and on a recorded path nothing writes an angle while AutoSteer is off: the last engagement's 25 degrees
+        // went out with "steer" until the next fix, and for a second with no contour line near (#1324).
+        ConfigurationStore.Instance.AutoSteer.DeadzoneHeading = 0;
+        _svc.Engage();
+        _svc.UpdateGuidanceResults(25, 0.1);
+        _svc.SendPgnsForControlTick();
+        Assert.That(LastSteerAngle(), Is.EqualTo(25).Within(0.01));
+        _svc.Engage(); // pressed again while on: nothing changes
+        _svc.SendPgnsForControlTick();
+        Assert.That(LastSteerAngle(), Is.EqualTo(25).Within(0.01));
+        _svc.Disengage();
+
+        _svc.Engage();
+        _svc.SendPgnsForControlTick();
+        Assert.That((LastSteerStatus(), LastSteerAngle()), Is.EqualTo((1, 0.0)), "until this engagement's own guidance");
+
+        _svc.UpdateGuidanceResults(-8, 0.1);
+        _svc.SendPgnsForControlTick();
+        Assert.That(LastSteerAngle(), Is.EqualTo(-8).Within(0.01));
+    }
+
+    [Test]
+    public void The_deadzone_of_the_last_engagement_does_not_hold_the_wheels_straight()
+    {
+        var steer = ConfigurationStore.Instance.AutoSteer;
+        (steer.DeadzoneHeading, steer.DeadzoneDelay) = (5, 0);
+        _svc.Engage();
+        for (int i = 0; i < 5; i++) { _svc.UpdateGuidanceResults(3, 0.1); Thread.Sleep(5); }
+        Assert.That(_svc.IsInDeadZone, Is.True);
+        _svc.Disengage();
+        _svc.Engage();
+
+        _svc.UpdateGuidanceResults(4, 0.1);
+        _svc.SendPgnsForControlTick();
+
+        Assert.That(LastSteerAngle(), Is.EqualTo(4).Within(0.01), "its first angle is taken");
+    }
 }
