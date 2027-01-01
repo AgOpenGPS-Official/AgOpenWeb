@@ -83,6 +83,11 @@ public interface IGpsService
     bool IsGpsDataOk();
 
     /// <summary>
+    /// No position for over a second (the limit AutoSteer stays on without one), or none yet: nothing to steer by.
+    /// </summary>
+    bool IsPositionStale { get; }
+
+    /// <summary>
     /// Check if IMU data is flowing (10Hz expected)
     /// </summary>
     bool IsImuDataOk();
