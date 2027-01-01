@@ -62,13 +62,25 @@ public class PlannerCorpusTests
     }
 
     [Test]
+    public void The_fields_from_issues_come_after_the_others_as_their_dumps_had_them()
+    {
+        // Last: a field added there leaves every other case, and so the samples of the corpus, where they were.
+        Assert.That(PlannerCorpus.Fields.TakeLast(PlannerCorpus.FromIssues.Count), Is.EqualTo(PlannerCorpus.FromIssues));
+        Assert.That(PlannerCorpus.FromIssues.Select(f => f.Name), Has.All.StartWith("#"));
+        // #1307: the dump's field, 3.02 ha, with the curve drawn from one rounded corner to the other.
+        var rounded = PlannerCorpus.Field("#1307 rounded");
+        Assert.That(Area(rounded.Fence) / 10000, Is.EqualTo(3.022).Within(0.001));
+        Assert.That(rounded.Tracks.Single().Points, Has.Count.EqualTo(376));
+    }
+
+    [Test]
     public void Every_field_is_made_the_same_each_time()
     {
         string Print(CorpusField f) => f.Name + ":" + string.Join(" ", f.Fence.Concat(f.Obstacles.SelectMany(o => o)).Select(p => $"{p.Easting:R},{p.Northing:R}"))
             + "|" + string.Join("|", f.Tracks.Select(t => t.Name + string.Join(" ", t.Points.Select(p => $"{p.Easting:R},{p.Northing:R}"))));
         var first = PlannerCorpus.Fields.Select(Print).ToList();
         Assert.That(first, Is.Unique);
-        Assert.That(first, Has.Count.EqualTo(5 + 36 + 18));
+        Assert.That(first, Has.Count.EqualTo(5 + 36 + 18 + PlannerCorpus.FromIssues.Count));
         // Made a second time from nothing, not read from what was kept.
         var again = (IReadOnlyList<CorpusField>)typeof(PlannerCorpus)
             .GetMethod("Generate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
