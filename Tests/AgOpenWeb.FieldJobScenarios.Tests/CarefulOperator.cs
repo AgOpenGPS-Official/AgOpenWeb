@@ -19,7 +19,7 @@ public static class CarefulOperator
             "The smallest field (3.75 ha), the Case Puma with the 8 m sprayer in 8 sections, AB line at 159°, headland 16 m.",
             "Olival", "AB 159 deg", Machines.Puma, Machines.Sprayer8, Puma);
         yield return new JobSpec("J2", "Olival with its 13 obstacles, 8 m sprayer",
-            "The same field with its inner boundaries: AgOpenWeb drives straight on (obstacle turns are not in the official version), the sections must close over them.",
+            "The same field with its inner boundaries: a pass ends where the tractor comes within the U-turn distance of an obstacle and the planner's turn goes round it, back onto the pass after it; nothing is sprayed on an obstacle, and the wedges either side of each are the turns' ground.",
             "Olival", "AB 159 deg", Machines.Puma, Machines.Sprayer8, Puma) { Obstacles = true };
         yield return new JobSpec("J3", "Baetas, trailed seed drill of 19 sections",
             "6.3 ha, a trailed drill 7.98 m wide in 19 sections of 42 cm (PGN 229 above 16), AB line at 8°.",

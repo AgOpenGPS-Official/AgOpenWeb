@@ -86,7 +86,7 @@ lock's: a lock the report names is the suspected one.
 | `DEADMAN-DID-NOT-STOP-AUTOSTEER` (Safety) | the tablet went silent with AutoSteer on, the phone reading, and AutoSteer was still engaged 3 s later |
 | `DEADMAN-BLOCKED-BY-A-PHONE` (Safety) | the same with the phone in the pocket, when the phone's stall had stopped the map (the broadcast loop stuck) and the tablet held control |
 | `MAP-FROZEN-BY-A-PHONE` | while the phone was in the pocket the tablet waited more than 3 s for a map update |
-| `HEAP-GROWS-OVER-THE-DAY` | every later baseline is more than 8 MB and 15 % above `B-J1` (above the first baseline after the phone read again, when that leaves an hour: what the phone left is judged under `MAP-FROZEN-BY-A-PHONE`) |
+| `HEAP-GROWS-OVER-THE-DAY` | after the same field was closed (the coverage map keeps the arrays of the field closed last, so a baseline is as big as that field; `HeapOverDay`), every later baseline is more than 8 MB and 15 % above the first (counted from the first baseline after the phone read again, when that leaves an hour: what the phone left is judged under `MAP-FROZEN-BY-A-PHONE`) |
 | `CLOSED-FIELD-COVERAGE-KEPT` | with no field open at the end of the day, `CoverageMapService` still holds more than 8 MB (heap census, by field) |
 | `HEAP-GROWS-WHILE-PARKED` | the heap grew more than 3 MB during lunch (nothing worked) |
 | `FILE-GROWS-WHILE-PARKED` | a file in the data folder grew more than 20 KB during lunch |

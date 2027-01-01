@@ -34,7 +34,7 @@ public sealed record Sample(
 
 /// <summary>The process in one state at different hours: no field open, the tractor parked,
 /// the browsers connected. A leak shows as a baseline that keeps rising.</summary>
-public sealed record Baseline(string Code, DateTime Clock, string What, ProcessState P, double DataMB);
+public sealed record Baseline(string Code, DateTime Clock, string What, ProcessState P, double DataMB, string Field = "");
 
 /// <summary>What one field's job measured.</summary>
 public sealed class JobResult
@@ -206,7 +206,7 @@ public sealed partial class Day : IAsyncDisposable
             first = false;
             var r = await JobAsync(job);
             if (r == null) break;
-            await BaselineAsync("B-" + job.Code, "after " + job.Code + " (" + job.Field + ") was closed");
+            await BaselineAsync("B-" + job.Code, "after " + job.Code + " (" + job.Field + ") was closed", job.Field);
             if (_dumps.Count == 0 && HeapCensus.Enabled) await CensusAsync("after-" + job.Code);
             if (HarnessProblems.Count > 0) break;
         }
@@ -276,7 +276,7 @@ public sealed partial class Day : IAsyncDisposable
     {
         Event("END", F($"end of the day at {Now:HH:mm}"));
         await PhoneOffAsync("the helper goes home: the phone's page is closed");
-        await BaselineAsync("B-END", "end of the day: no field open, the tablet connected");
+        await BaselineAsync("B-END", "end of the day: no field open, the tablet connected", Jobs.LastOrDefault()?.Job.Field ?? "");
         OpenFilesAtEnd = ProcessState.OpenFiles();
         if (HeapCensus.Enabled && _dumps.Count > 0) await CensusAsync("end");
         Disk["evening"] = DiskUse.Take(Rig.DataRoot);
@@ -339,7 +339,8 @@ public sealed partial class Day : IAsyncDisposable
 
     // ------------------------------------------------------------------ baselines and censuses
 
-    private async Task BaselineAsync(string code, string what)
+    /// <param name="field">The field closed before it: the coverage map keeps that field's arrays (HeapOverDay).</param>
+    private async Task BaselineAsync(string code, string what, string field = "")
     {
         await Rig.DrainAsync();
         double pausedFrom = Tablet.WallMs;
@@ -347,7 +348,7 @@ public sealed partial class Day : IAsyncDisposable
         Tablet.Paused(pausedFrom);
         Phone?.Paused(pausedFrom);
         var disk = DiskUse.Take(Rig.DataRoot);
-        Baselines.Add(new Baseline(code, Now, what, ps, disk.Values.Sum(v => v.Bytes) / 1048576.0));
+        Baselines.Add(new Baseline(code, Now, what, ps, disk.Values.Sum(v => v.Bytes) / 1048576.0, field));
         Disk[code] = disk;
         Event(code, F($"baseline: heap {ps.HeapMB:0.0} MB, resident {ps.RssMB:0} MB, {ps.Threads} threads, {ps.Timers} timers, {ps.Sockets} sockets, {ps.Files} files open"));
         ResetPace();

@@ -131,9 +131,16 @@ public sealed class TurnRecord
     public double MinSpeedKmh = 99;
     public double MaxHitchDeg;          // trailed / TBT: the largest angle between the tractor and the drawbar
     public double HeadingAtStart, UAtStart, TangentAtStart;
-    /// <summary>Seconds into the turn when the tractor was back on a pass line, facing the other
-    /// way, inside the cultivated area (the turn done on the ground); -1 if never seen.</summary>
+    /// <summary>Seconds into the turn since when the tractor was on the pass the turn landed on, facing
+    /// the other way, inside the cultivated area, until AgOpenWeb ended the turn (the turn done on the
+    /// ground); -1 when it was on none as the turn ended.</summary>
     public double BackOnPassSeconds = -1;
+    internal readonly LandedOnPassWatch Landed = new();
+    /// <summary>The ground the turn carried the implement past; null for a turn not followed to its end.</summary>
+    internal TurnGround.Span? Ground;
+    /// <summary>AgOpenWeb ended the turn with the tractor inside the cultivated area: the turn landed past
+    /// the headland line (a slanted or stepped end, or a headland narrower than the turn is deep).</summary>
+    public bool EndedInWork;
     /// <summary>The pass the real implement was on when the turn began, and 15 s after it ended
     /// (AB lines; int.MinValue = not known).</summary>
     public int TruthPassBefore = int.MinValue, TruthPassAfter = int.MinValue;
@@ -815,6 +822,10 @@ public sealed class JobRun : IAsyncDisposable
                     turn = new TurnRecord { Index = ++TurnsStarted, PassBefore = lastPassSeen, StartSeconds = Seconds, Left = yt!.IsTurnLeft, HeadingAtStart = Truth.Heading, UAtStart = U((Truth.E, Truth.N)), TangentAtStart = Frame.TangentHeading((Truth.E, Truth.N)), TruthPassBefore = TruthPass() };
                     saidAtTurnStart = Math.Max(0, Said.Count - 6);
                     Turns.Add(turn);
+                    {
+                        var tcs = Truth.ToolCentre;
+                        TurnGround.Start(turn.Index, CellPass((tcs.E, tcs.N)), Vv((tcs.E, tcs.N)), Math.Cos(Truth.Heading - turn.TangentAtStart) >= 0);
+                    }
                     Ev?.Add("turns", new
                     {
                         turn = turn.Index, passBefore = turn.PassBefore, seconds = Math.Round(Seconds, 1), left = turn.Left,
@@ -832,13 +843,14 @@ public sealed class JobRun : IAsyncDisposable
                     turn.MaxPivotOutsideM = Math.Max(turn.MaxPivotOutsideM, pivotOut);
                     turn.MinSpeedKmh = Math.Min(turn.MinSpeedKmh, Truth.SpeedKmh);
                     turn.MaxHitchDeg = Math.Max(turn.MaxHitchDeg, Math.Abs(Truth.HitchAngleDeg));
-                    if (turn.BackOnPassSeconds < 0)
+                    { var tcg = Truth.ToolCentre; TurnGround.Fix(Vv((tcg.E, tcg.N))); }
                     {
+                        // The pass the turn lands on, not the first pass line crossed straight (LandedOnPassWatch).
                         double dh = Math.Abs(Math.IEEERemainder((Truth.Heading - Frame.TangentHeading((Truth.E, Truth.N))) - (turn.HeadingAtStart - turn.TangentAtStart) - Math.PI, 2 * Math.PI));
-                        double du = Math.Abs(U((Truth.E, Truth.N)) - turn.UAtStart);
-                        double onPass = Math.Abs(du / Spacing - Math.Round(du / Spacing)) * Spacing;
-                        if (dh < 5 * Math.PI / 180 && du > Spacing / 2 && onPass < 0.3 && Work != null && Ring.Inside((Truth.E, Truth.N), Work))
-                            turn.BackOnPassSeconds = Seconds - turn.StartSeconds;
+                        double du = U((Truth.E, Truth.N)) - turn.UAtStart;
+                        int over = (int)Math.Round(du / Spacing);
+                        turn.Landed.Fix(Seconds - turn.StartSeconds, over, Math.Abs(du - over * Spacing), dh * 180 / Math.PI,
+                            Work != null && Ring.Inside((Truth.E, Truth.N), Work));
                     }
                 }
                 // Before the first turn the operator looks at the U-turn arrow: a turn toward the
@@ -877,6 +889,9 @@ public sealed class JobRun : IAsyncDisposable
                     if (!turn.Fallback && Said.Skip(saidAtTurnStart).Any(l => l.Contains("using simple fallback", StringComparison.Ordinal))) turn.Fallback = true;
                     turn.Seconds = Seconds - turn.StartSeconds;
                     turn.EndSeconds = Seconds;
+                    turn.BackOnPassSeconds = turn.Landed.Since;
+                    { var tcg = Truth.ToolCentre; turn.Ground = TurnGround.End(CellPass((tcg.E, tcg.N))); }
+                    turn.EndedInWork = Work != null && Ring.Inside((Truth.E, Truth.N), Work);
                     {
                         var tce = Truth.ToolCentre;
                         double dh = Math.Abs(Math.IEEERemainder(Truth.Heading - Frame.TangentHeading((tce.E, tce.N)), Math.PI));
@@ -903,7 +918,11 @@ public sealed class JobRun : IAsyncDisposable
                     Journal.Trace(F($"[fj] {Seconds,7:0.0} s   after turn {TurnsStarted}: AgOpenWeb zone {yt.CurrentZone}, headland {(yt.DistanceToHeadland > 1e6 ? "none" : F($"{yt.DistanceToHeadland:0.0} m"))} ahead, executing {yt.IsExecuting}, path {(yt.TurnPath == null ? "none" : "ready")}; really {where}, u {U((tcc.E, tcc.N)):0.0}, steer {c.IsAutoSteerEngaged}"));
                 }
                 if (!executing && turn is { TruthPassAfter: int.MinValue } && !double.IsNaN(turn.EndSeconds) && Seconds - turn.EndSeconds >= 15)
+                {
                     turn.TruthPassAfter = TruthPass();
+                    // The pass the implement settled on, 15 s after the turn handed back beside it.
+                    if (turn.Ground is { } ground) { var tcg = Truth.ToolCentre; ground.PassLanded = CellPass((tcg.E, tcg.N)); }
+                }
                 wasExecuting = executing;
                 if (!executing && !PassFromOperator && c.Guidance is { HasGuidance: true } gg)
                 {
@@ -1658,6 +1677,7 @@ public sealed class JobRun : IAsyncDisposable
         // What each missed cell was counted as, for the strips' edge pass after the loop.
         const byte LeftMiddle = 1, LeftCorner = 2, LeftLapChange = 3, StripCell = 4;
         var left = new byte[g.Count.Length];
+        var atTurn = new Dictionary<int, double>();
         int reach = (int)Math.Ceiling(1.5 * Spacing / TruthGrid.Cell);
         double headlandAllowance = Spec.T.HeadlandAllowance;
         // The seams between neighbouring passes where both ran at full width, by 1 m bin along
@@ -1716,6 +1736,9 @@ public sealed class JobRun : IAsyncDisposable
                     // No headland (the lap jobs): the edge of the field along the boundary.
                     else if (Work == null && Ring.DistToRing(c, Outer) < 1.5) a.MissedAlongBoundary += cell;
                     else if (LeftOnPurpose?.Invoke(c) == true) { a.MissedLeftInMiddle += cell; left[i] = LeftMiddle; }
+                    // Where a U-turn carried the implement past its pass: the turn's ground, not a strip.
+                    else if (TurnGround.Spans.Count > 0 && TurnGround.TurnPast(CellPass(c), Vv(c), SettlingM) is > 0 and var byTurn)
+                    { a.MissedAtTurns += cell; atTurn[byTurn] = atTurn.GetValueOrDefault(byTurn) + cell; }
                     // Between passes only where the pass is one that was driven: with skip rows a pass
                     // left for the way back (or never reached) lies between sprayed passes too, and is
                     // a pass not worked, not a strip or a wedge (W1: 22 % "between passes" in a short run).
@@ -1798,6 +1821,9 @@ public sealed class JobRun : IAsyncDisposable
                     }
             }
         }
+        a.MissedAtTurnsCount = atTurn.Count;
+        foreach (var (t, m2) in atTurn)
+            if (m2 > a.MissedAtTurnsWorst) { a.MissedAtTurnsWorst = m2; a.MissedAtTurnsWorstTurn = t; }
         a.AppTotalWorked = Coverage.TotalWorkedArea;
         a.AppActualCovered = Coverage.ActualAreaCovered;
 
@@ -1808,7 +1834,6 @@ public sealed class JobRun : IAsyncDisposable
         void Gap(double gap, int p1, int p2, int bin, int bin2, (double E, double N) at)
         {
             string where = F($"between passes {p1} and {p2}, {bin} m along the line from A, at ({at.E:0},{at.N:0})");
-            a.LargestOverlapM = Math.Max(a.LargestOverlapM, -gap);
             string kind;
             if (Settling(p1, bin) || Settling(p2, bin2))
             {
@@ -1825,6 +1850,13 @@ public sealed class JobRun : IAsyncDisposable
                 kind = "along";
                 if (gap > a.LargestMissedStripM) a.LargestStripWhere = where;
                 a.LargestMissedStripM = Math.Max(a.LargestMissedStripM, gap);
+            }
+            // The widest overlap, with where it is and what it is: it could not be traced (#1077: J8 1.98 m, J17 2.36 m).
+            if (-gap > a.LargestOverlapM)
+            {
+                a.LargestOverlapM = -gap;
+                a.LargestOverlapWhere = where + (kind == "settling" ? ", where a pass starts and the implement is still coming onto its line after the U-turn"
+                    : kind == "bend" ? ", where a pass bends sharply" : ", along the passes");
             }
             MeasuredGaps.Add((p1, p2, bin, bin2, gap, at.E, at.N, kind));
         }
@@ -1972,8 +2004,14 @@ public sealed class JobRun : IAsyncDisposable
     private bool PassDriven((double E, double N) c)
     {
         if (Spacing <= 0 || _passEdges.Count == 0) return false;
-        return _passEdges.ContainsKey((int)Math.Round(U(c) / Spacing - 0.5));
+        return _passEdges.ContainsKey(CellPass(c));
     }
+
+    /// <summary>The pass a point lies on, AgOpenWeb's numbering.</summary>
+    private int CellPass((double E, double N) c) => Spacing <= 0 ? 0 : (int)Math.Round(U(c) / Spacing - 0.5);
+
+    /// <summary>The ground each U-turn carried the implement past (MISSED-STRIPS).</summary>
+    public readonly TurnGround TurnGround = new();
 
     /// <summary>The share of the cultivated area (inside the headland line, outside obstacles)
     /// no valve has sprayed yet: what the operator sees left on the map.</summary>

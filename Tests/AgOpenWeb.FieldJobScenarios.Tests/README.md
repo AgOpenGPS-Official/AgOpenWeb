@@ -43,19 +43,20 @@ its neighbours':
 
 | Check | Finding |
 |---|---|
-| Ground never sprayed between neighbouring passes, widest strip (wedges at the pass ends after AgOpenWeb said "Headland too narrow for this U-turn" are a note: the turn leaves its pass inside the headland line) | `MISSED-STRIPS` |
-| The field reported done with ground left (inside the worked passes, or on a side of the field / in passes skipped), or never reported done | `FIELD-LEFT-UNDONE`, `FIELD-NOT-FINISHED` |
+| Ground never sprayed between neighbouring passes, widest strip (wedges at the pass ends after AgOpenWeb said "Headland too narrow for this U-turn" are a note: the turn leaves its pass inside the headland line; so is the ground a U-turn carried the implement past, `TurnGround`: the end of a pass the turn left early, the start of one it landed on late, the wedges either side of an obstacle it went round, which the planner's turns leave by design) | `MISSED-STRIPS` |
+| One U-turn carried the implement past more than 40 m of a pass never sprayed (a way round that came back to its pass late) | `TURN-LEFT-GROUND` |
+| The field reported done with ground left (inside the worked passes, or on a side of the field / in passes skipped), or never reported done (with under 1 % left and the last end's turn refused, the field is done by the ground) | `FIELD-LEFT-UNDONE`, `FIELD-NOT-FINISHED` |
 | No U-turn in the whole job: the operator took over before any (a turn blocked or missed at the first end) and, carrying on by hand, never saw one; whatever the coverage checks say about nothing sprayed | `JOB-NEVER-TURNED` |
 | "End of field reached" said, then a U-turn onto another pass after all (the operator drives on) | `END-OF-FIELD-TOO-EARLY` |
 | Sprayed outside the boundary, inside an obstacle, inside the headland further past its line than a section's width (a section is in the headland only with both ends in it, as AgOpenGPS, so where a pass meets the line at an angle up to a section's width lands past it; a reversible plough's spray is measured where AgOpenWeb shows the plough, 0.9 m from where it works) | `SPRAYED-OUTSIDE-BOUNDARY`, `SPRAYED-IN-OBSTACLE`, `SPRAYED-IN-HEADLAND` |
 | AgOpenWeb's map painted where no valve was open, or blank where one was | `MAP-SHOWS-UNSPRAYED`, `SPRAYED-NOT-ON-MAP` |
 | AgOpenWeb's area covered once against the truth | `APP-AREA-OFF` |
-| Sprayed twice beyond the overlap asked for | `DOUBLE-SPRAYED` |
+| Sprayed twice beyond the overlap asked for (the widest overlap with its passes, where along the line, and whether a pass starts or bends there) | `DOUBLE-SPRAYED` |
 | A U-turn that took the tractor past the boundary (an implement end past it is a note: *Distance from boundary* keeps the tractor inside, not the implement, as in AgOpenGPS, kept on purpose) | `TURN-OUTSIDE-BOUNDARY` |
 | U-turns missed with room to plan them (the warning came after 5 m or more of the pass with AutoSteer on since the last turn or since AutoSteer came on; one sooner is a pass too short at this end to plan a turn on, and the warning is noted, as it is the right thing to say) or cancelled, AutoSteer dropping out | `TURN-MISSED`, `AUTOSTEER-DROPPED` |
 | The first U-turn arrow pointing at the edge the operator started from | `FIRST-TURN-TOWARD-EDGE` |
 | The screen's sections and the nozzles disagreeing for more than a second (a stretch in which the module missed PGN 239 frames while online is the runner's, not AgOpenWeb's: a note with the frames missed, `ValveFollowTally`) | `VALVES-NOT-FOLLOWING`, `SECTION-WITHOUT-RELAY` |
-| AgOpenWeb found no U-turn that fits and asked the operator to take over with ground left to work: more than 1 % of the cultivated area outside the strips between passes, the pass ends, the boundary and the corners (the operator moves by hand and carries on, below; a refusal with the field done, one that says by how much no turn of this radius fits inside the turn line at this end, or a turn blocked by a hard boundary or an obstacle, is a note) | `TURN-REFUSED` |
+| AgOpenWeb found no U-turn (the search ran out of time, or gave no reason) and asked the operator to take over with ground left to work: more than 1 % of the cultivated area outside the strips between passes, the pass ends, the boundary and the corners (the operator moves by hand and carries on, below; a refusal with the field done, one that says by how much no turn of this radius fits inside the turn line at this end, or a turn blocked by a hard boundary or an obstacle, is a note; so is a refusal by a limit the planner states, `PlannerRefusal`: no landing room on the next pass, longer than Max Turn Length, no turn fits between here and the next pass, past the end of the pass: how many, why, the moves by hand and the ground left at the end) | `TURN-REFUSED` |
 | The tractor more than 25 m out of the field with no such warning | `RAN-OFF` |
 
 Two operators:
@@ -269,7 +270,7 @@ from the wrong side lands beside the pass and AutoSteer pulls the implement acro
 
 | Check | Finding |
 |---|---|
-| A U-turn's exit leg more than a quarter of a pass (1 m at least) beside the pass the implement then works | `TURN-EXIT-OFF-PASS` |
+| A U-turn that ended in the headland with its exit leg more than a quarter of a pass (1 m at least) beside the pass the implement then works (a turn AgOpenWeb ended inside the cultivated area, at a slanted or stepped end, is the planner's stated limit: how many and the worst are a note) | `TURN-EXIT-OFF-PASS` |
 | The curve AgOpenWeb keeps away from where the implement was driven | `RECORDED-CURVE-SHIFTED` |
 | W1-W3: a U-turn that takes the implement back over ground already worked (more than 10 m of a pass sprayed before), with skip worked passes on; a pass worked in pieces is not worked twice | `TURN-ONTO-WORKED-PASS` |
 | W3: the first U-turn not going rows + 1 passes over (the rows chosen not skipped) | `SNAKE-ROWS-IGNORED` |
