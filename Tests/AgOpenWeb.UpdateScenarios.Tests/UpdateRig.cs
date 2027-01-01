@@ -384,6 +384,7 @@ public sealed class UpdateRig : IAsyncDisposable
                 await ReadAsync(() => { Vm.SaveOpenFieldForExit(TimeSpan.FromSeconds(10)); return 0; });
                 await ReadAsync(() => { Config.SaveAppSettings(); return 0; });
                 await ReadAsync(() => { Services.GetRequiredService<IPersistentStateService>().Save(); return 0; });
+                Services.GetRequiredService<ISettingsService>().FlushWrites(TimeSpan.FromSeconds(10)); // as the heads do (#1245)
             }
             catch { /* the run is over; a save fault was already logged */ }
         }

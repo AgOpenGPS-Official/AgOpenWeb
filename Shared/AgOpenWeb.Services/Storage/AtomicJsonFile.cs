@@ -37,6 +37,10 @@ public sealed class LoadResult<T>
     /// <summary>Last-write time of the backup that was recovered from (only set for <see cref="LoadOutcome.RecoveredFromBackup"/>).</summary>
     public DateTime? BackupTimestamp { get; init; }
 
+    /// <summary>The primary is there but could not be opened (another program holds it, no permission): it is not
+    /// damaged, so it is not set aside, and a caller must not write its older backup over it.</summary>
+    public bool Held { get; init; }
+
     public bool Loaded => Outcome is LoadOutcome.Ok or LoadOutcome.RecoveredFromBackup;
     public bool Recovered => Outcome is LoadOutcome.RecoveredFromBackup;
 }
@@ -64,7 +68,12 @@ public static class AtomicJsonFile
     /// promote a string that can't be read back), then write it atomically,
     /// rolling the previous good copy into <c>{path}.bak</c>.
     /// </summary>
-    public static void WriteJson<T>(string path, T value, JsonSerializerOptions options)
+    public static void WriteJson<T>(string path, T value, JsonSerializerOptions options) =>
+        WriteAtomic(path, SerializeChecked(path, value, options));
+
+    /// <summary>The JSON <see cref="WriteJson"/> writes, checked to read back: for a caller that
+    /// serializes now and writes later, off its own thread (#1245).</summary>
+    public static string SerializeChecked<T>(string path, T value, JsonSerializerOptions options)
     {
         var json = JsonSerializer.Serialize(value, options);
 
@@ -74,8 +83,7 @@ public static class AtomicJsonFile
         _ = JsonSerializer.Deserialize<T>(json, options)
             ?? throw new InvalidDataException(
                 $"Serialized JSON for '{Path.GetFileName(path)}' round-tripped to null; refusing to write.");
-
-        WriteAtomic(path, json);
+        return json;
     }
 
     /// <summary>
@@ -114,7 +122,7 @@ public static class AtomicJsonFile
         if (!File.Exists(path))
         {
             // First-ever write: nothing to back up, just move into place.
-            File.Move(tmp, path);
+            MoveIntoPlace(tmp, path);
             return;
         }
 
@@ -150,7 +158,68 @@ public static class AtomicJsonFile
     private static void RotateAndMove(string tmp, string path, string bak)
     {
         try { CopyBytes(path, bak); } catch { /* best-effort backup */ }
-        File.Move(tmp, path, overwrite: true);
+        MoveIntoPlace(tmp, path);
+    }
+
+    /// <summary>The waits between the tries of <see cref="MoveIntoPlace"/> and <see cref="ReadAllText"/>, half a
+    /// second in all.</summary>
+    private static readonly int[] HeldFileWaitsMs = { 10, 20, 40, 80, 150, 200 };
+
+    /// <summary>
+    /// Move a file written aside over <paramref name="path"/>. On Windows another program (an antivirus, the search
+    /// indexer, a cloud drive) opens a file just written for a moment, and a move over it is refused until it lets
+    /// go: tried again for half a second. Refused still, the exception names the file (Windows' own does not) and
+    /// the file that was there is as it was.
+    /// </summary>
+    public static void MoveIntoPlace(string written, string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(written, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException
+                                       or (IOException and not FileNotFoundException and not DirectoryNotFoundException))
+            {
+                if (attempt < HeldFileWaitsMs.Length)
+                {
+                    Thread.Sleep(HeldFileWaitsMs[attempt]);
+                    continue;
+                }
+                // The system's text can hold the whole path, and this one is shown on the screens.
+                var why = ex.Message.Replace(Path.GetDirectoryName(path) + Path.DirectorySeparatorChar, "");
+                var message = $"{Path.GetFileName(path)} can't be replaced: {why}";
+                throw ex is UnauthorizedAccessException
+                    ? new UnauthorizedAccessException(message, ex)
+                    : new IOException(message, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Read a file that is written with <see cref="MoveIntoPlace"/>. On Windows a read is refused in the moment the
+    /// file is replaced (a field's saves are written on a thread of their own while the field is read) or while
+    /// another program holds it: tried again for half a second. The file is replaced whole, so what is read is one
+    /// save's or the next one's, never half of each. The read lets the file be replaced meanwhile.
+    /// </summary>
+    public static string ReadAllText(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var text = new StreamReader(file);
+                return text.ReadToEnd();
+            }
+            catch (Exception ex) when (attempt < HeldFileWaitsMs.Length && (ex is UnauthorizedAccessException
+                                       or (IOException and not FileNotFoundException and not DirectoryNotFoundException)))
+            {
+                Thread.Sleep(HeldFileWaitsMs[attempt]);
+            }
+        }
     }
 
     /// <summary>Plain stream copy — deliberately NOT File.Copy, whose reflink/FICLONE ioctl is
@@ -189,19 +258,21 @@ public static class AtomicJsonFile
             return new LoadResult<T> { Outcome = LoadOutcome.Missing };
 
         // Primary first.
-        if (primaryExists && TryDeserialize(path, options, validate, out var primary))
+        bool held = false;
+        if (primaryExists && TryDeserialize(path, options, validate, out var primary, out held))
             return new LoadResult<T> { Outcome = LoadOutcome.Ok, Value = primary };
 
         // Primary missing/damaged — try the last-known-good backup.
-        if (backupExists && TryDeserialize(bak, options, validate, out var backup))
+        if (backupExists && TryDeserialize(bak, options, validate, out var backup, out _))
         {
             // Move the damaged primary aside (forensics) so the next save can
             // promote a fresh file and re-establish a clean backup.
-            if (primaryExists && quarantineOnFailure)
+            if (primaryExists && quarantineOnFailure && !held)
                 Quarantine(path);
 
             return new LoadResult<T>
             {
+                Held = held,
                 Outcome = LoadOutcome.RecoveredFromBackup,
                 Value = backup,
                 BackupTimestamp = SafeLastWriteTime(bak),
@@ -209,22 +280,25 @@ public static class AtomicJsonFile
         }
 
         // Nothing usable. Quarantine whatever damaged primary exists.
-        if (primaryExists && quarantineOnFailure)
+        if (primaryExists && quarantineOnFailure && !held)
             Quarantine(path);
 
-        return new LoadResult<T> { Outcome = LoadOutcome.CorruptNoBackup };
+        return new LoadResult<T> { Outcome = LoadOutcome.CorruptNoBackup, Held = held };
     }
 
     private static bool TryDeserialize<T>(
         string path,
         JsonSerializerOptions options,
         Func<T, bool>? validate,
-        out T? value)
+        out T? value,
+        out bool held)
     {
         value = default;
+        held = false;
         try
         {
-            var json = File.ReadAllText(path);
+            // Held for a moment by another program, it is not a damaged one: tried again before its backup is used.
+            var json = ReadAllText(path);
 
             // Truncated / zero-length files are the most common power-loss
             // outcome; treat them as corrupt rather than letting the
@@ -244,6 +318,7 @@ public static class AtomicJsonFile
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
+            held = ex is not JsonException;
             return false;
         }
     }

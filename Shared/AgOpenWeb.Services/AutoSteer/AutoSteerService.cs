@@ -11,6 +11,7 @@ using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Services.Interfaces;
+using Microsoft.Extensions.Logging;
 
 // Aliases to disambiguate from colliding namespaces.
 using TrackModel = AgOpenWeb.Models.Track.Track;
@@ -155,12 +156,14 @@ public class AutoSteerService : IAutoSteerService
         ITrackGuidanceService guidanceService,
         IUdpCommunicationService udpService,
         IGpsService gpsService,
-        ConfigurationStore configStore)
+        ConfigurationStore configStore,
+        ILogger<AutoSteerService>? logger = null)
     {
         _guidanceService = guidanceService;
         _udpService = udpService;
         _gpsService = gpsService;
         _configStore = configStore;
+        _logger = logger;
         GpsSentences = new AgOpenWeb.Services.Gps.GpsSentenceMonitor(() => _configStore.Connections.GpsUpdateRate);
 
         // Initialize state
@@ -516,13 +519,42 @@ public class AutoSteerService : IAutoSteerService
         // or WAS the wrong way round) takes AutoSteer off at once and says why. Judged only
         // while the module steers for AutoSteer: engaged, not paused, and its motor driving
         // (PWM above 0; the firmware drives 0 whenever it is not steering).
-        if (_isEngaged && !_state.IsSteerPaused && steerData.PwmDisplay > 0)
+        // What the detector learnt of the steering holds only for the directions and the vehicle
+        // it was learnt with. Each listening port hands its datagrams over on its own receive
+        // callback, so the detector is taken under a lock; a runaway found takes AutoSteer off
+        // there, under the lock, so a reading handled at the same time finds it off and one
+        // runaway is one kickout. Telling it (the log, the event) runs after, outside the lock.
+        RunawayFound? found = null;
+        lock (_runawayLock)
         {
-            if (_runaway.Add(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency,
-                    steerData.ActualSteerAngle, _state.SteerAngle))
-                RunawayKickout();
+            var steerSetup = _configStore.AutoSteer;
+            string vehicle = _configStore.ActiveVehicleProfileName;
+            if (steerSetup.InvertMotor != _runawayInvertMotor || steerSetup.InvertWas != _runawayInvertWas
+                || !string.Equals(vehicle, _runawayVehicle, StringComparison.Ordinal))
+            {
+                _runaway.ForgetSteering();
+                _runawayInvertMotor = steerSetup.InvertMotor;
+                _runawayInvertWas = steerSetup.InvertWas;
+                _runawayVehicle = vehicle;
+            }
+            bool steering = _isEngaged && !_state.IsSteerPaused;
+            if (steering && steerData.PwmDisplay > 0)
+            {
+                if (_runaway.Add(RunawayClockS(),
+                        steerData.ActualSteerAngle, _state.SteerAngle, steerData.PwmDisplay))
+                {
+                    found = new RunawayFound(_runaway.LastActualDeg, _runaway.LastSetPointDeg,
+                        _runaway.LastTrace, _runaway.HadSteeredWell,
+                        _runaway.HadSteeredWellSeconds, _runaway.HadGapsClosed);
+                    Disengage();
+                }
+            }
+            // The motor at rest with AutoSteer on: nothing to judge, but the wheels may have just
+            // reached the set point (a gap closed). Off or paused: not the steering's doing.
+            else if (steering) _runaway.AddAtRest(RunawayClockS(), steerData.ActualSteerAngle, _state.SteerAngle);
+            else _runaway.NotSteering();
         }
-        else _runaway.Reset();
+        if (found is { } runaway) TellRunaway(runaway);
 
         if (switchChanged)
         {
@@ -581,17 +613,44 @@ public class AutoSteerService : IAutoSteerService
                 $"{sensor} sensor {_sensorPercent:F0}% reached the trip point ({tripPoint}%)"));
     }
 
+    // The runaway detector, and the directions and the vehicle profile it last saw, taken by the
+    // PGN 253 receive callbacks one at a time under _runawayLock.
+    private readonly object _runawayLock = new();
     private readonly SteerRunawayDetector _runaway = new();
+    private bool _runawayInvertMotor, _runawayInvertWas;
+    private string? _runawayVehicle;
 
-    /// <summary>The wheels ran away from the set point: off, and the reason through the same
-    /// event as a sensor kickout (the app takes AutoSteer off and shows it).</summary>
-    private void RunawayKickout()
+    /// <summary>A runaway found, taken from the detector under its lock.</summary>
+    private readonly record struct RunawayFound(double ActualDeg, double SetPointDeg, string Trace,
+        bool HadSteeredWell, double SteeredWellS, int GapsClosed);
+
+    /// <summary>Test seam: the steady clock, in seconds, the runaway detector judges by.</summary>
+    internal Func<double> RunawayClockS { get; set; } =
+        () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    private readonly ILogger<AutoSteerService>? _logger;
+
+    /// <summary>The wheels ran away from the set point and AutoSteer was taken off for it (in
+    /// <see cref="ProcessSteerData"/>, as it was found): the reason through the same event as a
+    /// sensor kickout (the app shows it). Once the steering has shown it turns the wheels the
+    /// right way (<see cref="SteerRunawayDetector.HasSteeredWell"/>) the motor and the WAS are
+    /// the right way round, so the message does not send the operator to Invert Motor or Invert
+    /// WAS, which would make a real runaway of it. The readings of the last 0.6 s go to the log.</summary>
+    private void TellRunaway(RunawayFound runaway)
     {
-        bool wasEngaged = _isEngaged;
-        Disengage();
-        if (wasEngaged)
-            SensorKickout?.Invoke(this, FormattableString.Invariant(
-                $"steering runaway: the wheels turned away from the steer angle (at {_runaway.LastActualDeg:F1}°, asked for {_runaway.LastSetPointDeg:F1}°). Check the motor direction and the WAS direction in the steer wizard (Invert Motor, Invert WAS)"));
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        _logger?.LogInformation(
+            "[AutoSteer] Runaway: the last {Seconds} s, seconds before, wheels/asked in degrees, PWM: {Trace}. "
+            + "Before it the wheels were near the set point {WellS} s in all and closed {Gaps} gaps to it "
+            + "(steered well: {Well})",
+            SteerRunawayDetector.LookBackS.ToString("0.0", ci), runaway.Trace,
+            runaway.SteeredWellS.ToString("0.0", ci), runaway.GapsClosed.ToString(ci),
+            runaway.HadSteeredWell ? "yes" : "no");
+        string at = FormattableString.Invariant(
+            $"at {runaway.ActualDeg:F1}°, asked for {runaway.SetPointDeg:F1}°");
+        SensorKickout?.Invoke(this, runaway.HadSteeredWell
+            ? $"steering runaway: the wheels moved away from the steer angle ({at}). AutoSteer had been steering well, so leave Invert Motor and Invert WAS as they are: look for a bump, a hand on the wheel or a loose wheel angle sensor"
+            : $"steering runaway: the wheels turned away from the steer angle ({at}). Check the motor direction and the WAS direction in the steer wizard (Invert Motor, Invert WAS)");
     }
 
     public void Engage()
@@ -601,6 +660,10 @@ public class AutoSteerService : IAutoSteerService
             // Start the freshness clock now so the first cycle after engaging has the
             // full limit to deliver guidance.
             Volatile.Write(ref _lastGuidanceTicks, Stopwatch.GetTimestamp());
+            // The wheels straight until this engagement's own guidance comes, as on a track, which leaves 0 while AutoSteer
+            // is off. Contour and a recorded path write no angle then: the last one of the engagement before, a tight turn
+            // maybe, was steered to until the next fix, or for a second with no contour line near (#1324).
+            if (!_isEngaged) { _state.SteerAngle = 0; _engagedAnew = true; }
             _isEngaged = true;
             _state.IsAutoSteerEngaged = true;
         }
@@ -787,8 +850,10 @@ public class AutoSteerService : IAutoSteerService
         // stop updating the steer angle sent in PGN 254, so the motor holds instead of
         // hunting. Off when not engaged, paused or reversing (#110).
         var a = _configStore.AutoSteer;
+        bool first = _engagedAnew; // this engagement's first angle is always taken (the one sent until now is straight ahead)
+        if (first) { _engagedAnew = steerAngle == 0; _deadZoneSince = null; } // 0 is what is sent already, and what a cycle begun before the engage gives
         bool steering = _state.IsAutoSteerEngaged && !_state.IsSteerPaused && !_isReverse;
-        if (steering && a.DeadzoneHeading > 0
+        if (steering && !first && a.DeadzoneHeading > 0
             && Math.Abs(steerAngle - _state.ActualSteerAngle) < a.DeadzoneHeading)
         {
             _deadZoneSince ??= Stopwatch.GetTimestamp();
@@ -803,6 +868,7 @@ public class AutoSteerService : IAutoSteerService
     }
 
     private long? _deadZoneSince;
+    private volatile bool _engagedAnew; // no angle of this engagement's guidance yet
     private bool _isReverse;
 
     /// <summary>True while the deadzone is holding the sent steer angle (#110).</summary>
@@ -880,6 +946,8 @@ public class AutoSteerService : IAutoSteerService
                     // Publish the parsed fix to GpsService. This is the sole event the
                     // cycle worker listens to; everything else runs there.
                     PublishGpsData();
+                    // No position, no cycle (GpsData.HasPosition): the state's readers get the roll from here.
+                    if (_state.FixQuality <= 0) NotifyStateUpdated();
                 }
             }
         }
@@ -1068,18 +1136,80 @@ public class AutoSteerService : IAutoSteerService
         var pgn = PgnBuilder.BuildAutoSteerPgn(ref _state);
         SendSteerPgn(pgn);
 
-        // Send PGN 239 (Machine Data) - section control, speed, tramline state
-        // Sent every GPS cycle so machine module has current section/speed info
-        _udpService.SendToModules(BuildMachinePgn());
+        // PGN 239 (Machine Data: sections, speed, lift, tram) on the tick it changes, and every
+        // KeepaliveTicks while it does not (#802, see SendWhenDue).
+        var machine = BuildMachinePgn();
+        if (_machineSent.Due(machine)) _udpService.SendToModules(machine);
 
-        // PGN 229 (64-section on/off) goes with every 239, whatever the section count, as
-        // AgOpenGPS sends it on every fix. The ISOBUS task controller (AOG-TaskController)
-        // reads the sections from 229 only, so with 16 sections or fewer it got none and an
-        // ISOBUS implement never followed AgOpenWeb (#696's harness). The AiO machine
-        // firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254.
-        var sections64Pgn = PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths);
-        _udpService.SendToModules(sections64Pgn);
+        // PGN 229 (64-section on/off) goes with every 239 while a field is open, whatever the
+        // section count, as AgOpenGPS sends it on every fix with a job started. The ISOBUS task
+        // controller (AOG-TaskController) reads the sections from 229 only, so with 16 sections or
+        // fewer it got none and an ISOBUS implement never followed AgOpenWeb (#696's harness); it
+        // also takes the first 229 for a field opened and switches section control on, so none
+        // goes with no field (#1164), and one with every section off when the field closes. The
+        // AiO machine firmware doesn't listen for 229; the HAT prefers a fresh 229 over 254 and
+        // goes back to 254 a second after the last one.
+        // Sent as 239 is: on the tick it changes and every KeepaliveTicks (#802).
+        if (_fieldOpen)
+        {
+            var sections = PgnBuilder.BuildSection64Pgn(ref _state, _toolTipSpeedTenths);
+            if (_sections64Sent.Due(sections)) _udpService.SendToModules(sections);
+        }
+        else
+        {
+            // No 229 with no field: the first of the next field goes at once.
+            _sections64Sent.Forget();
+            if (_sectionsOffPending)
+            {
+                _sectionsOffPending = false;
+                _udpService.SendToModules(PgnBuilder.BuildSection64Pgn(0, _toolTipSpeedTenths));
+            }
+        }
     }
+
+    /// <summary>
+    /// Control ticks between two sends of a PGN 239 or 229 that has not changed: 10 ticks, 100 ms at
+    /// the 100 Hz loop, the rate AgOpenGPS sends them at (once a fix).
+    /// </summary>
+    internal const int KeepaliveTicks = 10;
+
+    // The control tick's (SendPgns): what was last sent of PGN 239 and 229.
+    private SentPgn _machineSent = new(PgnBuilder.MACHINE_PGN_SIZE);
+    private SentPgn _sections64Sent = new(PgnBuilder.SECTIONS_64_PGN_SIZE);
+
+    /// <summary>
+    /// When a PGN to the modules goes out (#802): on the tick its bytes change, so a section edge
+    /// decided between two fixes reaches the valves within one tick (#311), and every
+    /// <see cref="KeepaliveTicks"/> while they do not, so a module's watchdog and one just switched on
+    /// hear it at AgOpenGPS's rate. Sent on every tick, 239 and 229 were 200 broadcast packets a second
+    /// that changed about 10 times: every board on the network reads each one (an ENC28J60 filters
+    /// broadcasts by Ethernet address, not port), and AgOpenGPS's Nano modules overflowed their
+    /// receive buffer beside AgOpenWeb and not beside AgOpenGPS.
+    /// </summary>
+    private struct SentPgn(int size)
+    {
+        private readonly byte[] _last = new byte[size];
+        private int _ticksSince;
+        private bool _any;
+
+        /// <summary>True when <paramref name="pgn"/> is to go out on this tick; it is then kept as the last sent.</summary>
+        public bool Due(byte[] pgn)
+        {
+            if (_any && ++_ticksSince < KeepaliveTicks && pgn.AsSpan().SequenceEqual(_last)) return false;
+            pgn.AsSpan().CopyTo(_last);
+            _ticksSince = 0;
+            _any = true;
+            return true;
+        }
+
+        /// <summary>Nothing counts as sent: the next one goes at once.</summary>
+        public void Forget() => _any = false;
+    }
+
+    // Written by the host loop (SetFieldOpen, through the GPS pipeline), read by the control tick.
+    // The pending flag is set before the open flag clears, so the tick that sees the field closed sees it.
+    private volatile bool _fieldOpen;
+    private volatile bool _sectionsOffPending;
 
     /// <summary>
     /// Control ticks (10 ms each) during which a PGN 254 with the same status as the last one sent
@@ -1124,6 +1254,14 @@ public class AutoSteerService : IAutoSteerService
             geoStop: _state.GeoStopState);
 
     /// <inheritdoc />
+    public void SetFieldOpen(bool open)
+    {
+        if (open == _fieldOpen) return;
+        _sectionsOffPending = !open;
+        _fieldOpen = open;
+    }
+
+    /// <inheritdoc />
     public void SendLoopbackPgns(bool hasActiveField)
     {
         if (!_isEnabled) return;
@@ -1139,10 +1277,11 @@ public class AutoSteerService : IAutoSteerService
     }
 
     /// <summary>
-    /// Build and send PGN 254 + PGN 239 from the current vehicle state.
-    /// Called by the host control loop (#313) on every tick (100 Hz) so the
-    /// firmware autosteer task — which also runs at 100 Hz — sees a fresh
-    /// PGN every cycle. Reads <c>_state</c> without locking; concurrent
+    /// Build PGN 254, 239 and 229 from the current vehicle state and send what is due.
+    /// Called by the host control loop (#313) on every tick (100 Hz). PGN 254 goes on every
+    /// tick, so the firmware autosteer task, which also runs at 100 Hz, sees a fresh one every
+    /// cycle; PGN 239 and 229 go on the tick they change and every
+    /// <see cref="KeepaliveTicks"/> unchanged (#802). Reads <c>_state</c> without locking; concurrent
     /// updates from the GPS pipeline thread may produce a torn read on
     /// individual fields, which the firmware tolerates by acting on
     /// whatever bits it has at its next loop iteration.

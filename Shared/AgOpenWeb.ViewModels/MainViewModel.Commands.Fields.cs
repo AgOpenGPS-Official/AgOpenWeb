@@ -45,12 +45,7 @@ public partial class MainViewModel
         // Field Selection Dialog
         ShowFieldSelectionDialogCommand = new RelayCommand(() =>
         {
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
+            var fieldsDir = RemoteFieldsDir();
             PopulateAvailableFields(fieldsDir);
             State.UI.ShowDialog(DialogType.FieldSelection);
         });
@@ -64,12 +59,7 @@ public partial class MainViewModel
             }
             NewFieldName = checkedName;
 
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
+            var fieldsDir = RemoteFieldsDir();
 
             var fieldPath = Path.Combine(fieldsDir, NewFieldName);
             if (FieldNames.ExistingTwin(fieldsDir, NewFieldName) is { } twin)
@@ -107,29 +97,47 @@ public partial class MainViewModel
                 return;
             }
 
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
+            var fieldsDir = RemoteFieldsDir();
 
             var sourcePath = Path.Combine(fieldsDir, FromExistingSelectedField.Name);
             var newFieldPath = Path.Combine(fieldsDir, newFieldName);
 
-            if (Directory.Exists(newFieldPath))
+            // One at a time (a second tap): the save below lets another command in.
+            if (Directory.Exists(newFieldPath) || State.UI.IsBusy)
             {
-                ReportFailure($"Field '{newFieldName}' already exists");
+                ReportFailure(State.UI.IsBusy ? "Wait until the field is saved or opened before copying it" : $"Field '{newFieldName}' already exists");
                 return;
             }
+            var (flags, mapping, headland, lines) = (CopyFlags, CopyMapping, CopyHeadland, CopyLines); // as asked now
 
             try
             {
+                // The open field is the source: saved first, or its copy lacks what changed since its last save (#1330).
+                if (ActiveField is { } open && string.Equals(Path.GetFullPath(open.DirectoryPath), Path.GetFullPath(sourcePath), StringComparison.OrdinalIgnoreCase))
+                {
+                    SaveFieldFiles(open);
+                    if (mapping && CoverageTask is { } task)
+                    {
+                        StopCoverageAutosave(); // one starting meanwhile writes the job's files while they are copied
+                        State.UI.BusyMessage = "Saving field...";
+                        State.UI.IsBusy = true;
+                        var session = _sessionData;
+                        bool Closed() => session.IsClosing || session != _sessionData; // (opened again is another session)
+                        try { await Task.Run(() => _coverageMapService.SaveToFile(open.DirectoryPath, task)); }
+                        finally { if (!Closed()) State.UI.IsBusy = false; } // else the close's own
+                        if (Closed())
+                        {
+                            ReportFailure("The field was not copied: it was closed meanwhile");
+                            return;
+                        }
+                    }
+                }
+
                 // Build the new field from the source's real files (#107: this used to copy
                 // *.json names nothing writes, giving an essentially empty field), then open it
                 // through the normal path — which closes (and saves) the current field first.
                 FieldCopyService.CreateFromExisting(_fieldService, sourcePath, newFieldPath, newFieldName,
-                    CopyFlags, CopyMapping, CopyHeadland, CopyLines);
+                    flags, mapping, headland, lines);
                 await OpenCreatedFieldAsync(newFieldPath, newFieldName);
                 StatusMessage = $"Created field from existing: {newFieldName}";
             }
@@ -137,6 +145,7 @@ public partial class MainViewModel
             {
                 ReportFailure($"Error creating field: {ex.Message}");
             }
+            finally { if (IsFieldOpen && !_sessionData.IsClosing) StartCoverageAutosave(); } // not copied: the open field's goes on
         });
 
         ConfirmKmlImportDialogCommand = new AsyncRelayCommand(async () =>
@@ -167,12 +176,7 @@ public partial class MainViewModel
                 return;
             }
 
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
+            var fieldsDir = RemoteFieldsDir();
 
             var newFieldPath = Path.Combine(fieldsDir, newFieldName);
             if (FieldNames.ExistingTwin(fieldsDir, newFieldName) is { } twin)
@@ -239,12 +243,7 @@ public partial class MainViewModel
                 return;
             }
 
-            var fieldsDir = _settingsService.Settings.FieldsDirectory;
-            if (string.IsNullOrWhiteSpace(fieldsDir))
-            {
-                fieldsDir = Path.Combine(
-                    AppDataRoot.Documents, "Fields");
-            }
+            var fieldsDir = RemoteFieldsDir();
 
             var newFieldPath = Path.Combine(fieldsDir, newFieldName);
             if (FieldNames.ExistingTwin(fieldsDir, newFieldName) is { } twin)

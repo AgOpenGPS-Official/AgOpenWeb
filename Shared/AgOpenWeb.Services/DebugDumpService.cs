@@ -8,7 +8,6 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using AgOpenWeb.Models;
@@ -368,21 +367,16 @@ public class DebugDumpService
     {
         var sb = new StringBuilder();
 
-        // App version + git hash from AssemblyInformationalVersion
-        var assembly = typeof(DebugDumpService).Assembly;
-        var infoVersion = assembly
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion ?? "unknown";
-        var fileVersion = assembly
-            .GetCustomAttribute<System.Reflection.AssemblyFileVersionAttribute>()
-            ?.Version ?? "unknown";
+        // The app's version and its build ("26.8.1", "26.8.1+<commit>") from the head, as About shows them: this
+        // library's own assembly is 1.0.0 in every build, and every report said "App Version: 1.0.0.0".
+        var (appVersion, build) = AppBuild.ForReport();
 
         // Diagnostic dump is consumed by us / shared in bug reports —
         // pin every interpolation to InvariantCulture so timestamps and
         // numbers are unambiguous across reporters' locales.
         var inv = CultureInfo.InvariantCulture;
-        sb.AppendLine(inv, $"App Version: {fileVersion}");
-        sb.AppendLine(inv, $"Build Info: {infoVersion}");
+        sb.AppendLine(inv, $"App Version: {appVersion}");
+        sb.AppendLine(inv, $"Build Info: {build}");
         sb.AppendLine(inv, $"Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine(inv, $"OS: {Environment.OSVersion}");
         sb.AppendLine(inv, $"Runtime: {Environment.Version}");

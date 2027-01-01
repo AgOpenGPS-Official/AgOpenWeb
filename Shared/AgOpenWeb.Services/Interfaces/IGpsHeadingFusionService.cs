@@ -92,4 +92,12 @@ public interface IGpsHeadingFusionService
     /// heading comes from the dual antenna. Takes effect on the next fix.
     /// </summary>
     void ResetDirection();
+
+    /// <summary>
+    /// The next fix comes from another position source than the last one (the simulator switched
+    /// on or off): with Dual GPS on, a fix with no dual-antenna heading does not go on from the
+    /// heading the other source gave (the simulator always gives one), it starts from nothing.
+    /// On the GPS cycle's thread, before <see cref="FuseHeading"/>.
+    /// </summary>
+    void AnotherSource() { }
 }

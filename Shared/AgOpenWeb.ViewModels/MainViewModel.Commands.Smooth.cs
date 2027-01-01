@@ -79,17 +79,21 @@ public partial class MainViewModel
             ReportFailure("Too few points to smooth (need at least 5)");
             return;
         }
-        if (_refNudgeSaved.ContainsKey(track))
-        {
-            // Both keep "the curve as saved": one unsaved change to a line at a time.
-            ReportFailure("Save or undo the reference line move first");
-            return;
-        }
+        if (HasUnsavedChange(track)) return;
 
         _smoothTrack = track;
         _smoothSaved = track.Points;
         State.Operation.SmoothOpen = true;
         State.Operation.SmoothCount = 0;
+    }
+
+    /// <summary>The line has a reference move or a smoothing not saved yet, said if so: another change of its points waits for
+    /// it (A and B swapped meanwhile was saved half made: the pass and nudge mirrored on a line that was not).</summary>
+    private bool HasUnsavedChange(Track track)
+    {
+        if (!_refNudgeSaved.ContainsKey(track) && !ReferenceEquals(track, _smoothTrack)) return false;
+        ReportFailure(ReferenceEquals(track, _smoothTrack) ? "Save or cancel the smoothing first" : "Save or undo the reference line move first");
+        return true;
     }
 
     /// <summary>Show the curve smoothed over <paramref name="count"/> points either side (0 = as saved).</summary>

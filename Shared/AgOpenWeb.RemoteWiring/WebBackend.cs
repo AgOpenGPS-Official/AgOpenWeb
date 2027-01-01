@@ -152,6 +152,9 @@ public sealed class WebBackend
         sp.GetRequiredService<IGpsPipelineService>().Stop();
         sp.GetRequiredService<IAutoSteerService>().Stop();
         sp.GetRequiredService<IBatteryService>().Stop();
+        // The settings and field saves still queued, written before the process goes (#1245).
+        sp.GetService<ISettingsService>()?.FlushWrites(TimeSpan.FromSeconds(5));
+        sp.GetService<IFieldService>()?.FlushWrites(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>Wire cross-referencing services after the container is built: the
@@ -170,6 +173,10 @@ public sealed class WebBackend
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetTramLineService(sp.GetRequiredService<ITramLineService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetToolPositionService(sp.GetRequiredService<IToolPositionService>());
         (sp.GetRequiredService<IAutoSteerService>() as Services.AutoSteer.AutoSteerService)?.SetSmartWasService(sp.GetRequiredService<ISmartWasCalibrationService>());
+        // Section control paints from the sections an ISOBUS implement reports (#1102).
+        if (sp.GetService<ISectionControlService>() is Services.Section.SectionControlService sections
+            && sp.GetService<IIsobusTaskControllerService>() is { } taskController)
+            sections.SetTaskController(taskController);
         if (sp.GetService<ISteerMachineLoopService>() is { } controlLoop)
         {
             // The control tick's work (ControlTick), joined before the loop starts, as the view

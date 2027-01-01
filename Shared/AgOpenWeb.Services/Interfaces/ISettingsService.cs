@@ -55,6 +55,11 @@ namespace AgOpenWeb.Services.Interfaces
         /// <returns>True if settings were saved successfully</returns>
         bool Save();
 
+        /// <summary>Wait until the saves made so far are on disk (#1245: <see cref="Save"/> writes off the
+        /// caller's thread). For the app stopping or going to the background. False when
+        /// <paramref name="timeout"/> ran out first.</summary>
+        bool FlushWrites(TimeSpan timeout) => true;
+
         /// <summary>
         /// Reset settings to defaults
         /// </summary>

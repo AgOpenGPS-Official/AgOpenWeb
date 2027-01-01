@@ -40,7 +40,18 @@ public class MainViewModelBuilder
     public IGpsPipelineService GpsPipelineService { get; } = Substitute.For<IGpsPipelineService>();
     public IModuleCommunicationService ModuleCommunicationService { get; set; } = Substitute.For<IModuleCommunicationService>();
     public IConfigurationService ConfigurationService { get; set; } = Substitute.For<IConfigurationService>();
-    public IFieldService FieldService { get; set; } = Substitute.For<IFieldService>();
+    public IFieldService FieldService { get; set; } = InlineWrites(Substitute.For<IFieldService>());
+
+    /// <summary>A substitute field service that runs the writes it is given at once, as if its
+    /// writer thread were instant (#1245), so a test reads the file right after.</summary>
+    internal static IFieldService InlineWrites(IFieldService fields)
+    {
+        fields.When(f => f.WriteInBackground(Arg.Any<string?>(), Arg.Any<Action>())).Do(c => c.ArgAt<Action>(1)());
+        fields.When(f => f.WriteInBackground(Arg.Any<AgOpenWeb.Services.GeoJson.GeoJsonFieldService.FieldWrite>(), Arg.Any<Action<Exception>>()))
+            .Do(c => { try { c.ArgAt<AgOpenWeb.Services.GeoJson.GeoJsonFieldService.FieldWrite>(0).Write(); } catch (Exception ex) { c.ArgAt<Action<Exception>>(1)(ex); } });
+        fields.FlushWrites(Arg.Any<TimeSpan>()).Returns(true);
+        return fields;
+    }
     public IJobService JobService { get; set; } = Substitute.For<IJobService>();
     public ILogger<MainViewModel> Logger { get; set; } = NullLogger<MainViewModel>.Instance;
     public AgOpenWeb.Services.Interfaces.ITramLineService TramLineService { get; set; } = Substitute.For<AgOpenWeb.Services.Interfaces.ITramLineService>();
@@ -49,6 +60,8 @@ public class MainViewModelBuilder
     /// <summary>Wires the map's 30 Hz render pull (none without one, as before).</summary>
     public IAudioService AudioService { get; } = Substitute.For<IAudioService>();
     public IPositionEstimator? PositionEstimator { get; set; }
+    /// <summary>The view model's thread; inline (the caller's) when not set.</summary>
+    public IUiDispatcher? Dispatcher { get; set; }
     /// <summary>Every timer the view model makes; none fires until a test calls <c>Fire</c>.</summary>
     public List<AgOpenWeb.Services.Threading.ManualUiTimer> Timers { get; } = new();
 
@@ -57,6 +70,7 @@ public class MainViewModelBuilder
         // Sensible defaults so the VM constructor doesn't NullRef
         var settings = new AppSettings { FieldsDirectory = Path.GetTempPath() };
         SettingsService.Settings.Returns(settings);
+        GpsService.WhyNoFix(Arg.Any<string>()).Returns(c => c.Arg<string>());
         SettingsService.GetSettingsFilePath().Returns(Path.Combine(Path.GetTempPath(), "appsettings.json"));
 
         VehicleProfileService.VehiclesDirectory.Returns(Path.GetTempPath());
@@ -68,7 +82,7 @@ public class MainViewModelBuilder
     public MainViewModel Build()
     {
         var battery = new NullBatteryService();
-        var dispatcher = new AgOpenWeb.Services.Threading.InlineUiDispatcher();
+        var dispatcher = Dispatcher ?? new AgOpenWeb.Services.Threading.InlineUiDispatcher();
         var timers = new RecordingTimerFactory(Timers);
         var appState = new ApplicationState();
         // Made before the view model, so its timer is the first 30 Hz timer in Timers, as the

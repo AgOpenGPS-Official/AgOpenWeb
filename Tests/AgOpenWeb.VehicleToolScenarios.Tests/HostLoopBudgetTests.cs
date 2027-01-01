@@ -39,13 +39,14 @@ namespace AgOpenWeb.VehicleToolScenarios.Tests;
 public class HostLoopBudgetTests
 {
     // One broadcast (10 Hz), steady state with the field open: nothing changed but the
-    // tractor and the coverage. Measured 2026-11-08: 484 KB standing, 501 KB driving (p99
-    // 588 KB, one tick 1.4 MB), no polygon edges, up to 2,700 coverage lookups (the delta).
-    // 443 KB of that is the Scene fingerprint projecting every tram line to DTOs only to count
-    // them, 39 KB the headland segments' edit lines; one tick in five the Status adds 3 KB
-    // (52 KB on a host with network interfaces to list).
-    // The budget holds that; lower it when the fingerprint stops projecting.
-    private const long TickBytes = 768 * 1024;
+    // tractor and the coverage. Measured 2026-12-23: 42 KB standing, 59 KB driving (p99
+    // 97 KB, one tick 622 KB), no polygon edges, up to 2,600 coverage lookups (the delta).
+    // 39 KB of that is the headland segments' edit lines; one tick in five the Status adds
+    // 4 KB (52 KB on a host with network interfaces to list). Until then the Scene fingerprint
+    // projected every tram line to DTOs only to count them (443 KB a tick here; on a CM4 with a
+    // large field the garbage held the 100 Hz control tick to 78 Hz): the projection is now
+    // kept until the lines change (TramLinesProjection).
+    private const long TickBytes = 160 * 1024;
     private const long TickEdges = 2_000;
     private const long TickCoverageLookups = 20_000;
     // Read calls a tick may make. The Status lists the host's IP addresses (read from /proc and

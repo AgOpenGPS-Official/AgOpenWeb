@@ -134,7 +134,7 @@ public sealed class TurnJudge
             // The app offsets a curve by its points' headings; the planner's track carries none, so they are worked out here.
             var headed = CurveProcessing.CalculateHeadings(pts.ToList());
             bool closed = _in.Track.IsClosed;
-            var curve = Math.Abs(off) < 0.01 ? CurveProcessing.ReferencePass(headed, closed) : CurveProcessing.CurvePass(headed, off, closed, _in.Settings.Radius);
+            var curve = Math.Abs(off) < 0.01 ? CurveProcessing.ReferencePass(headed, closed) : CurveProcessing.CurvePass(headed, off, closed);
             made = closed || curve.Points.Count < 2 ? curve.Points : CurveProcessing.ExtendPass(curve);
         }
         return _lines[(pass, way)] = new PassLine(made.Select(p => new Vec2(p.Easting, p.Northing)).ToList());

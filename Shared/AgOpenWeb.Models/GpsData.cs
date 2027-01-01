@@ -70,6 +70,13 @@ public class GpsData
     public GpsSentenceType SentenceType { get; set; }
 
     /// <summary>
+    /// Whether it says where the tractor is. A receiver that sees no satellites (indoors, under a roof, the antenna's
+    /// cable) goes on sending its sentence at 10 Hz with no position in it and quality 0; the IMU's roll in it is good.
+    /// The simulator's and a replay's place is on the plane already, whatever the quality.
+    /// </summary>
+    public bool HasPosition => FixQuality > 0 || IsValid || CurrentPosition.Easting != 0 || CurrentPosition.Northing != 0;
+
+    /// <summary>
     /// Timestamp when data was received
     /// </summary>
     public DateTime Timestamp { get; set; } = DateTime.Now;

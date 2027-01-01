@@ -148,6 +148,12 @@ public static class PgnNumbers
     public const byte ISOBUS_SECTION_CONTROL = 241;
 
     /// <summary>
+    /// The open field's name TO the ISOBUS task controller (0xF3 = 243): its UTF-8 bytes, none
+    /// when no field is open, so it keeps its totals per field (#1164, AgOpenGPS CISOBUS.SendFieldName).
+    /// </summary>
+    public const byte ISOBUS_FIELD_NAME = 243;
+
+    /// <summary>
     /// Hello/ping from AutoSteer module (0x7E = 126)
     /// </summary>
     public const byte HELLO_FROM_AUTOSTEER = 126;

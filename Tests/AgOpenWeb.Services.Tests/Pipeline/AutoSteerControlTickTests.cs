@@ -34,6 +34,7 @@ public class AutoSteerControlTickTests
         gps.Start();
         _autoSteer = new AutoSteerService(new TrackGuidanceService(), _udp, gps, ConfigurationStore.Instance);
         _autoSteer.Start();
+        _autoSteer.SetFieldOpen(true); // PGN 229 goes only with a field open (#1164)
 
         // AutoSteerService now emits a baseline PGN 251 + PGN 252 pair on
         // Start() so the module sees current settings without waiting for
@@ -78,8 +79,8 @@ public class AutoSteerControlTickTests
         for (int i = 0; i < 5; i++)
             loop.Tick(i);
 
-        // 5 ticks × 3 PGNs each = 15 sends.
-        _udp.Received(15).SendToModules(Arg.Any<byte[]>());
+        // PGN 254 on each of the 5 ticks; 239 and 229, unchanged, once (#802).
+        _udp.Received(7).SendToModules(Arg.Any<byte[]>());
     }
 
     // #311: the control loop hands over the section bits itself, so they go out with

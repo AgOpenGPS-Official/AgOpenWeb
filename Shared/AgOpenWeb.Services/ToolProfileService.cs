@@ -104,27 +104,42 @@ public class ToolProfileService : IToolProfileService
 
     public void CreateDefaultProfile(string profileName, ConfigurationStore store)
     {
-        // Tool defaults (mirrors VehicleProfileService.CreateDefaultProfile but
-        // only for tool/section state).
-        store.Tool.Width = 6.0;
-        store.Tool.Overlap = 0.0;
-        store.Tool.Offset = 0.0;
-        store.Tool.WorkingPointFromHitch = 0.0;
-        store.Tool.TrailingHitchLength = 2.5;
-        store.Tool.TankTrailingHitchLength = 3.0;
-        store.Tool.TrailingToolToPivotLength = 0.0;
-        store.Tool.IsToolTrailing = false;
-        store.Tool.IsToolTBT = false;
-        store.Tool.IsToolRearFixed = true;
-        store.Tool.IsToolFrontFixed = false;
-        store.Tool.LookAheadOnSetting = Models.Configuration.ToolConfig.DefaultLookAheadOn;
-        store.Tool.LookAheadOffSetting = Models.Configuration.ToolConfig.DefaultLookAheadOff;
-        store.Tool.TurnOffDelay = 0.0;
-        store.Tool.MinCoverage = 100;
-        store.Tool.IsMultiColoredSections = false;
-        store.Tool.IsSectionOffWhenOut = true;
-        store.Tool.IsHeadlandSectionControl = true;
-
+        // Tool tabs: every setting from a new ToolConfig, or the default tool keeps the last tool's (#1210).
+        var dt = new ToolConfig();
+        store.Tool.Width = dt.Width;
+        store.Tool.Overlap = dt.Overlap;
+        store.Tool.Offset = dt.Offset;
+        store.Tool.WorkingPointFromHitch = dt.WorkingPointFromHitch;
+        store.Tool.Length = dt.Length;
+        store.Tool.TrailingHitchLength = dt.TrailingHitchLength;
+        store.Tool.TankTrailingHitchLength = dt.TankTrailingHitchLength;
+        store.Tool.TrailingToolToPivotLength = dt.TrailingToolToPivotLength;
+        store.Tool.HitchType = dt.HitchType;
+        store.Tool.IsToolTrailing = dt.IsToolTrailing;
+        store.Tool.IsToolTBT = dt.IsToolTBT;
+        store.Tool.IsToolRearFixed = dt.IsToolRearFixed;
+        store.Tool.IsToolFrontFixed = dt.IsToolFrontFixed;
+        store.Tool.LookAheadOnSetting = dt.LookAheadOnSetting;
+        store.Tool.LookAheadOffSetting = dt.LookAheadOffSetting;
+        store.Tool.TurnOffDelay = dt.TurnOffDelay;
+        store.Tool.MinCoverage = dt.MinCoverage;
+        store.Tool.IsMultiColoredSections = dt.IsMultiColoredSections;
+        store.Tool.SectionColors = dt.SectionColors;
+        store.Tool.SingleCoverageColor = dt.SingleCoverageColor;
+        store.Tool.IsSectionOffWhenOut = dt.IsSectionOffWhenOut;
+        store.Tool.IsHeadlandSectionControl = dt.IsHeadlandSectionControl;
+        store.Tool.SlowSpeedCutoff = dt.SlowSpeedCutoff;
+        store.Tool.CoverageMargin = dt.CoverageMargin;
+        store.Tool.IsSectionsNotZones = dt.IsSectionsNotZones;
+        store.Tool.DefaultSectionWidth = dt.DefaultSectionWidth;
+        store.Tool.SectionWidths = dt.SectionWidths;
+        store.Tool.Zones = dt.Zones;
+        store.Tool.ZoneRanges = dt.ZoneRanges;
+        store.Tool.IsWorkSwitchEnabled = dt.IsWorkSwitchEnabled;
+        store.Tool.IsWorkSwitchActiveLow = dt.IsWorkSwitchActiveLow;
+        store.Tool.IsWorkSwitchManualSections = dt.IsWorkSwitchManualSections;
+        store.Tool.IsSteerSwitchEnabled = dt.IsSteerSwitchEnabled;
+        store.Tool.IsSteerSwitchManualSections = dt.IsSteerSwitchManualSections;
         store.NumSections = 1;
         var sectionPositions = new double[17];
         sectionPositions[0] = -3.0;

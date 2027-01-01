@@ -43,7 +43,10 @@ public sealed record AgOpenGpsDrive(string Field, string Track, string Rig, stri
 /// <item>fields nobody drew: slanted ends, an acute tip, a bay in an end, a neck, a bay in a side,
 /// a blob, each turned to a random heading with an AB line and two curves through it. The same
 /// numbers as the spike's (36 from seed 7), so its report's G fields are these;</item>
-/// <item>the same kinds with one or two obstacles inside (18 from seed 11: the report's I fields).</item>
+/// <item>the same kinds with one or two obstacles inside (18 from seed 11: the report's I fields);</item>
+/// <item>fields from issues (<c>TestData/PlannerCorpus/issue-fields.json</c>, named <c>#&lt;issue&gt; ...</c>): the field of
+/// a bug's report dump, kept so that every walk goes on driving it after the fix. Last in the list, so a field added
+/// there leaves the other cases where they are and the samples of the corpus as they were.</item>
 /// </list>
 /// Everything is made the same on every run and every machine.
 /// </summary>
@@ -91,11 +94,13 @@ public static class PlannerCorpus
     private static readonly Lazy<IReadOnlyList<CorpusField>> _farm = new(LoadFarm);
     private static readonly Lazy<IReadOnlyList<CorpusField>> _generated = new(() => Generate(36, 7, obstacles: false));
     private static readonly Lazy<IReadOnlyList<CorpusField>> _withObstacles = new(() => Generate(18, 11, obstacles: true));
+    private static readonly Lazy<IReadOnlyList<CorpusField>> _fromIssues = new(LoadFromIssues);
 
     public static IReadOnlyList<CorpusField> Farm => _farm.Value;
     public static IReadOnlyList<CorpusField> Generated => _generated.Value;
     public static IReadOnlyList<CorpusField> GeneratedWithObstacles => _withObstacles.Value;
-    public static IEnumerable<CorpusField> Fields => Farm.Concat(Generated).Concat(GeneratedWithObstacles);
+    public static IReadOnlyList<CorpusField> FromIssues => _fromIssues.Value;
+    public static IEnumerable<CorpusField> Fields => Farm.Concat(Generated).Concat(GeneratedWithObstacles).Concat(FromIssues);
 
     public static CorpusField Field(string name) => Fields.First(f => f.Name == name);
 
@@ -130,11 +135,16 @@ public static class PlannerCorpus
 
     // ── The farm fields ─────────────────────────────────────────────────────────────────────────
 
-    private static IReadOnlyList<CorpusField> LoadFarm()
+    private static string RepoFile(params string[] path)
     {
         string dir = TestContext.CurrentContext.TestDirectory;
         while (!File.Exists(Path.Combine(dir, "AgOpenWeb.sln"))) dir = Path.GetDirectoryName(dir) ?? throw new InvalidOperationException("AgOpenWeb.sln not found above the tests");
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "Tests", "AgOpenWeb.FieldJobScenarios.Tests", "TestData", "fields.json")));
+        return Path.Combine(new[] { dir }.Concat(path).ToArray());
+    }
+
+    private static IReadOnlyList<CorpusField> LoadFarm()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(RepoFile("Tests", "AgOpenWeb.FieldJobScenarios.Tests", "TestData", "fields.json")));
         var list = new List<CorpusField>();
         foreach (var f in doc.RootElement.GetProperty("fields").EnumerateArray())
         {
@@ -151,6 +161,22 @@ public static class PlannerCorpus
                     (IReadOnlyList<Vec3>)t.GetProperty("points").EnumerateArray().Select(At).Select(g => new Vec3(g.Easting, g.Northing, 0)).ToList())).ToList()));
         }
         return list;
+    }
+
+    // ── Fields from issues ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>Already in field metres (easting, northing), as the bug report's field file had them.</summary>
+    private static IReadOnlyList<CorpusField> LoadFromIssues()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(RepoFile("Tests", "AgOpenWeb.Services.Tests", "TestData", "PlannerCorpus", "issue-fields.json")));
+        static Vec2 At(JsonElement p) => new(p[0].GetDouble(), p[1].GetDouble());
+        return doc.RootElement.GetProperty("fields").EnumerateArray().Select(f => new CorpusField(
+            f.GetProperty("name").GetString() ?? "",
+            f.GetProperty("fence").EnumerateArray().Select(At).ToList(),
+            f.GetProperty("obstacles").EnumerateArray().Select(o => (IReadOnlyList<Vec2>)o.EnumerateArray().Select(At).ToList()).ToList(),
+            f.GetProperty("tracks").EnumerateArray().Select(t => (t.GetProperty("name").GetString() ?? "",
+                (IReadOnlyList<Vec3>)t.GetProperty("points").EnumerateArray().Select(p => new Vec3(p[0].GetDouble(), p[1].GetDouble(), 0)).ToList())).ToList()))
+            .ToList();
     }
 
     // ── Fields nobody drew ──────────────────────────────────────────────────────────────────────

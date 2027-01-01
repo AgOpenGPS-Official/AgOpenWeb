@@ -14,6 +14,7 @@
 // E/N stay f64 (live position precision). Coverage cells — the bandwidth hog —
 // go out as raw i32 triples (~12 B/cell vs ~30 B as JSON).
 
+using System.Buffers;
 using System.Text;
 
 namespace AgOpenWeb.RemoteServer;
@@ -24,7 +25,24 @@ public static class WireCodec
         ControlState = 6, Hello = 7, Config = 8, Profiles = 9, Wizard = 10, NtripProfiles = 11,
         FieldOps = 12, AgShare = 13, AppInfo = 14, FieldTools = 15, RecordedPath = 16, Boundary = 17,
         Sound = 18, Pong = 19, CoverageEdge = 20, ViewPrefs = 21, Prompt = 22, Toast = 23, DrivePick = 24, HardwareMessage = 25,
-        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29, CoverageRuns = 30;
+        Vt = 26, VtImage = 27, NtripMountpoints = 28, WebCards = 29, CoverageRuns = 30, DirectionMarks = 31;
+
+    // The buffer the biggest frames are written in (the Scene at every U-turn laid out, App Info at every line logged),
+    // kept from one frame to the next: a new one each time, doubled as it grew, left behind up to three times the frame.
+    // One for the process; a frame written on another thread at the same moment gets one of its own.
+    private const int MostKeptBytes = 1 << 20;
+    private static MemoryStream? _keptBuffer;
+
+    private static MemoryStream TakeBuffer() => Interlocked.Exchange(ref _keptBuffer, null) ?? new MemoryStream(16 * 1024);
+
+    // The frame written in a buffer from TakeBuffer, which is given back (one grown out of size is let go).
+    private static byte[] FrameIn(MemoryStream ms)
+    {
+        byte[] frame = ms.ToArray();
+        ms.SetLength(0);
+        if (ms.Capacity <= MostKeptBytes) Volatile.Write(ref _keptBuffer, ms);
+        return frame;
+    }
 
     /// <summary>One-shot alert: tells the client to play sound effect
     /// <paramref name="effectId"/> (the <c>SoundEffect</c> enum value). Pushed
@@ -182,8 +200,8 @@ public static class WireCodec
 
     public static byte[] EncodeAppInfo(AppInfoDto a)
     {
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
+        var ms = TakeBuffer();
+        var w = new BinaryWriter(ms);
         w.Write(AppInfo);
         WriteStr(w, a.Version);
         WriteStr(w, a.GitHash);
@@ -198,7 +216,7 @@ public static class WireCodec
         foreach (var lg in a.Logs) { WriteStr(w, lg.Time); w.Write(lg.Level); WriteStr(w, lg.Message); }
         WriteStr(w, a.BugReportStatus);
         WriteStr(w, a.BugReportSendStatus);
-        return ms.ToArray();
+        return FrameIn(ms);
     }
 
     public static byte[] EncodeAgShare(AgShareDto a)
@@ -451,6 +469,7 @@ public static class WireCodec
         DB(d.IsDayMode); // day/night theme — web switches its full palette + map colours
         w.Write(d.UiScale); // i32 — UI size, percent
         DB(d.ImageryVisible); // the field's aerial imagery on the map (#500)
+        DB(d.DirectionMarkersVisible); // the worked area's direction markers (#1304)
 
         // AutoSteer config tab (full 9-tab surface). Append-only; field order mirrors
         // AutoSteerConfigDto exactly so transport.js decodes it positionally.
@@ -519,8 +538,8 @@ public static class WireCodec
 
     public static byte[] EncodeScene(SceneDto s)
     {
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
+        var ms = TakeBuffer();
+        var w = new BinaryWriter(ms);
         w.Write(Scene);
         w.Write(s.Version);          // i64
         w.Write(s.OriginLat);        // f64
@@ -618,8 +637,9 @@ public static class WireCodec
         foreach (var line in s.GuideLines) WritePts(w, line);
         WriteOptPts(w, s.ToolPass);
         w.Write((byte)(s.HeadlandCanUndo ? 1 : 0));               // #978
+        WriteOptPts(w, s.AbPoints);                               // #1292
 
-        return ms.ToArray();
+        return FrameIn(ms);
     }
 
     public static byte[] EncodeTick(TickDto t)
@@ -822,7 +842,7 @@ public static class WireCodec
             w.Write((int)Math.Min(sd.IncompleteEpochs, int.MaxValue));
         }
         // GPS data lost (append-only): the host's debounced flag, so client and host agree.
-        w.Write((byte)(s.GpsLost ? 1 : 0));
+        w.Write((byte)(!s.GpsLost ? 0 : s.GpsHasNoPosition ? 2 : 1));
         // ISOBUS task controller (append-only, #312): [u8 present] then u8 section control,
         // u8 sections, u8 clients, u32 reported low, u32 reported high.
         var iso = s.Isobus;
@@ -908,6 +928,23 @@ public static class WireCodec
         {
             w.Write(pl.Count);
             foreach (var p in pl) { w.Write((float)p.Easting); w.Write((float)p.Northing); }
+        }
+        return ms.ToArray();
+    }
+
+    // The worked area's direction markers (#1304) from index `from` on: the page keeps its marks below
+    // that index and puts these after them, so the same frame twice changes nothing and from 0 replaces
+    // them all. [i32 from][i32 count][ per mark: f32 e, f32 n, f32 heading, f32 width, u32 rgb ].
+    public static byte[] EncodeDirectionMarks(int from, IReadOnlyList<AgOpenWeb.Models.Coverage.DirectionMark> marks)
+    {
+        using var ms = new MemoryStream(9 + marks.Count * 20);
+        using var w = new BinaryWriter(ms);
+        w.Write(DirectionMarks);
+        w.Write(from);
+        w.Write(marks.Count);
+        foreach (var m in marks)
+        {
+            w.Write(m.Easting); w.Write(m.Northing); w.Write(m.Heading); w.Write(m.Width); w.Write(m.Rgb);
         }
         return ms.ToArray();
     }
@@ -1020,10 +1057,17 @@ public static class WireCodec
         WritePts(w, pts);
     }
 
+    // Encoded into a buffer that is not left behind: the App Info frame carries the last 200 log lines and is sent
+    // again at every line logged, and an array for each string was a third of what one line cost.
     private static void WriteStr(BinaryWriter w, string? s)
     {
-        var b = Encoding.UTF8.GetBytes(s ?? "");
-        w.Write(b.Length);           // i32 byte length
-        w.Write(b);
+        s ??= "";
+        int most = Encoding.UTF8.GetMaxByteCount(s.Length);
+        byte[]? rented = most > 512 ? ArrayPool<byte>.Shared.Rent(most) : null;
+        Span<byte> buffer = rented ?? stackalloc byte[512];
+        int length = Encoding.UTF8.GetBytes(s, buffer);
+        w.Write(length);             // i32 byte length
+        w.Write(buffer[..length]);
+        if (rented != null) ArrayPool<byte>.Shared.Return(rented);
     }
 }

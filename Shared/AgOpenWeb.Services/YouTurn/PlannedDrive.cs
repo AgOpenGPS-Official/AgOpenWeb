@@ -57,7 +57,7 @@ internal enum PlannedDriveState
     Off,
     /// <summary>The planner is being made, or could not be.</summary>
     NoPlanner,
-    /// <summary>AutoSteer is off: the operator drives.</summary>
+    /// <summary>AutoSteer is off: the operator drives. With U-turns on the turn at the end ahead is shown, not taken (#702).</summary>
     ByHand,
     /// <summary>Before a stretch, the pass in the field to it: before a pass's first, or in a gap it stays in the field through.</summary>
     DrivingIn,
@@ -109,6 +109,10 @@ internal enum EndOutcome
 /// it keeps: the end ahead (<see cref="EndAhead"/>), the turn planned or driven (<see cref="PlannedTurn"/>), the
 /// stretch the last turn landed on while the tractor is still coming onto it (<see cref="Landed"/>), a manual
 /// turn asked, the side the work goes, and what was last told of the place.</para>
+/// <para><b>By hand</b> (AutoSteer off, U-turns on) the same look ahead runs, so the turn at the end ahead is on
+/// the map with its alarm, as AgOpenGPS plans its turns whether AutoSteer is on or not (#702). Nothing is triggered
+/// and nothing told: AutoSteer off is how a turn is stopped, and an end with no turn is told from the fix AutoSteer
+/// is engaged.</para>
 /// <para><b>Told once.</b> An end is told when its outcome is set: once for the end kept, and the end is
 /// dropped (so told again) when AutoSteer goes off. A place (past an end, driving in where the pass leaves the
 /// field, on a pass with no stretch) is told when it is another than the place before, and forgotten on a
@@ -141,6 +145,10 @@ internal sealed class PlannedDrive
         public PlannerQuestion?[]? Questions;
         /// <summary>The first candidate not yet refused.</summary>
         public int Index;
+        /// <summary>The candidates before <see cref="Index"/> refused for want of poses and asked again with the deep
+        /// round's (<see cref="AskDeeper"/>), in order: the ones after are looked at meanwhile, and a turn found by one
+        /// of these takes the place of theirs while there is time (<see cref="TakeDeeper"/>).</summary>
+        public readonly List<(int Index, PlannerQuestion Question)> Deeper = new();
         public PlannerQuestion<FirstSide>? Side;
         public TurnRefusal? FirstRefusal;
         /// <summary>The shortest of the turns refused only for Max Turn Length, if any was.</summary>
@@ -173,6 +181,8 @@ internal sealed class PlannedDrive
     /// shows of it.</summary>
     private sealed class PlannedTurn(List<Vec3> path, NextStretch onto, double leavesAt, double landsAt)
     {
+        /// <summary>The planner that made it, and so the field, the implement and the settings it was made for.</summary>
+        public ITurnPlanner? MadeBy { get; init; }
         public List<Vec3> Path { get; } = path;
         public NextStretch Onto { get; } = onto;
         public double LeavesAt { get; } = leavesAt;
@@ -216,6 +226,16 @@ internal sealed class PlannedDrive
     private readonly PolygonIndexCache _headlandIndex = new(); // the zone test, every fix
 
     private EndAhead? _end;
+    // The last fix was by hand with the turn ahead shown (#702), and what that look ahead may do, kept between
+    // fixes so none is made per fix.
+    private bool _shownByHand;
+    // This call of Automatic is the look ahead by hand: nothing is triggered.
+    private bool _byHand;
+    // The side the work goes was measured for an end looked at by hand: it is that end's, and measured again for
+    // another (on AutoSteer the side is measured once, where the work starts; by hand the operator is still on the
+    // way there).
+    private bool _sideByHand;
+    private readonly YouTurnEffects _handEffects = new();
     private PlannedTurn? _turn;
     private ManualAsk? _manual;
     // The place last looked at and told of, if it was one to tell.
@@ -281,6 +301,7 @@ internal sealed class PlannedDrive
         _leftUntold = null;
         _place = default;
         _across = 0;
+        _sideByHand = false;
         _turnsMade = 0;
         Publish(turn);
     }
@@ -353,21 +374,53 @@ internal sealed class PlannedDrive
             PressManual(left, engaged, in ctx, guidance, turn, view, effects = new YouTurnEffects());
         // A manual turn asked and not answered is no longer wanted without AutoSteer or a track.
         if (!engaged || !tickable) CallOffManual();
-        if (!engaged)
+        // By hand with U-turns on, the turn at the end ahead is shown and its alarm sounds, as AgOpenGPS plans
+        // its turns whether AutoSteer is on or not (#702). It is not triggered: AutoSteer off is how a turn is stopped.
+        bool shown = tickable && automatic && !engaged && !Turning;
+        if ((!engaged && !shown) || (engaged && _shownByHand))
         {
             // The operator drives. An end told with no turn is asked again when AutoSteer is engaged again, and told
             // again if there is still none (the operator who drove round an obstacle and engaged it again heard
             // nothing on the way to that end).
+            // (Shown by hand, the end is kept while the operator drives, so it is not asked on every fix, and nothing
+            // was told of it: it is asked and told from the fix AutoSteer is engaged.)
             if (_end is { Outcome: EndOutcome.NoTurn or EndOutcome.FieldDone }) _end = null;
             _place = default;
         }
+        _shownByHand = shown;
         // The operator drives, or there is no track: where the tractor is is read again.
         if (!engaged || !tickable) _landed = null;
         // What was asked early was for a landing on AutoSteer with U-turns on.
         if (!engaged || !tickable || !automatic) { DropEarly(); DropPassedOver(); }
 
         if (!tickable) State = PlannedDriveState.Off;
-        else if (!engaged) State = PlannedDriveState.ByHand;
+        else if (!engaged)
+        {
+            if (shown)
+            {
+                // Only the look ahead: the way the pass is driven stays the guidance's, and of what the drive would
+                // say on AutoSteer the operator, who is driving, gets the turn on the map and its alarm.
+                bool sameWay = guidance.IsHeadingSameWay;
+                var hand = _handEffects;
+                hand.SyncTurnPathToMap = hand.SyncNextTrackToMap = hand.ApproachAlarmSound = false;
+                hand.IsInYouTurnMapFlag = null;
+                _byHand = true;
+                Automatic(in ctx, guidance, turn, view, hand);
+                _byHand = false;
+                guidance.IsHeadingSameWay = sameWay;
+                hand.StatusMessage = hand.OperatorNotice = null;
+                hand.TellOperator = hand.TurnCreationFailedSound = hand.TurnCompleted = false;
+                if (hand.SyncTurnPathToMap || hand.SyncNextTrackToMap || hand.ApproachAlarmSound || hand.IsInYouTurnMapFlag != null)
+                {
+                    effects ??= new YouTurnEffects();
+                    effects.SyncTurnPathToMap |= hand.SyncTurnPathToMap;
+                    effects.SyncNextTrackToMap |= hand.SyncNextTrackToMap;
+                    effects.ApproachAlarmSound |= hand.ApproachAlarmSound;
+                    effects.IsInYouTurnMapFlag ??= hand.IsInYouTurnMapFlag;
+                }
+            }
+            State = PlannedDriveState.ByHand;
+        }
         else if (automatic)
         {
             turn.YouTurnCounter++;
@@ -501,6 +554,18 @@ internal sealed class PlannedDrive
         // A manual turn asked for: nothing else is planned until it is answered.
         PollManual(in ctx, track, guidance, turn, effects, view);
 
+        // Made for another field, implement or setting than now (#1315): the planner is made again for each change, and the
+        // turn waiting to be driven, up to a pass long, was kept and driven as it was. While the planner is being made it
+        // waits (Trigger does not start it): inputs that came out the same keep the planner they had, and the turn with it.
+        _beingMade = view is { Planner: null, HasInputs: true, Failure: null };
+        if (_turn is { Driven: false } waiting && !_beingMade && !ReferenceEquals(waiting.MadeBy, view.Planner))
+        {
+            _logger.LogInformation("[YouTurn] The field, the implement or a U-turn setting changed since the turn was planned - planning it again");
+            DropPlanned(turn);
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
+
         // The operator's arrow with a turn planned and not yet driven: planned again to that side.
         if (turn.NextUTurnDirectionLeftOverride.HasValue && _turn is { Driven: false })
         {
@@ -510,6 +575,14 @@ internal sealed class PlannedDrive
         }
 
         var way = guidance.IsHeadingSameWay ? Along.WithTrack : Along.AgainstTrack;
+        // By hand the operator goes where they like: a turn shown for another pass, or for this one the other way,
+        // is not this end's any more.
+        if (_byHand && _turn is { Driven: false, From: { } shownFrom } && (shownFrom.Stretch.Pass != pass || (aligned && shownFrom.Way != way)))
+        {
+            DropPlanned(turn);
+            effects.SyncTurnPathToMap = true;
+            effects.SyncNextTrackToMap = true;
+        }
         var state = Turning ? PlannedDriveState.Turning
             : _manual != null ? PlannedDriveState.ManualAsked
             : view.Planner == null || (here == null && landed == null) ? PlannedDriveState.NoPlanner
@@ -555,6 +628,7 @@ internal sealed class PlannedDrive
             DropEarly();
         }
 
+        TakeDeeper(in ctx, track, abHeading, guidance, turn, effects, view, here);
         if (_turn is { Driven: false } planned)
         {
             Trigger(position, headingRadians, planned, here, turn, effects);
@@ -638,7 +712,10 @@ internal sealed class PlannedDrive
         {
             _end?.CallOff();
             _end = end = new EndAhead(planner, on, way);
+            if (_sideByHand) { _across = 0; _sideByHand = false; }
         }
+        // AutoSteer engaged on the end looked at by hand: the work starts here, and its side is the work's (#1276).
+        else if (!_byHand) _sideByHand = false;
         if (end.Outcome != EndOutcome.Asking) return;
 
         if (end.Candidates == null)
@@ -651,6 +728,7 @@ internal sealed class PlannedDrive
                 turn.HeldDirectionLeft = left;
                 // Left of the way driven is the lower passes driving with the track, the higher against it.
                 _across = left == (way == Along.WithTrack) ? -1 : 1;
+                _sideByHand = false;
                 end.Side?.CallOff();
                 end.Side = null;
             }
@@ -663,6 +741,7 @@ internal sealed class PlannedDrive
                 end.Side = null;
                 if (side.IsDropped) return; // asked again next fix, of the planner there is then
                 _across = side.Answer!.Across;
+                _sideByHand = _byHand;
                 if (_across == 0)
                 {
                     NoTurn(end, effects, OperatorText.Say("No U-turn: there is no ground to work on either side of this pass - take over manually."));
@@ -703,7 +782,15 @@ internal sealed class PlannedDrive
         while (end.Index < questions.Length)
         {
             var question = questions[end.Index]!;
-            if (!question.IsDone) return;
+            if (!question.IsDone)
+            {
+                // Searched deeper: it may take seconds, and the tractor does not wait on it while a candidate after it
+                // has a turn (a short stretch is driven past meanwhile, and its end lost).
+                if (!_deeper.Contains(question)) return;
+                if (!end.Deeper.Exists(d => d.Index == end.Index)) end.Deeper.Add((end.Index, question));
+                end.Index++;
+                continue;
+            }
             if (question.Answer is { Path: { Count: > 2 } path } answer)
             {
                 end.CallOffFrom(end.Index + 1);
@@ -716,6 +803,16 @@ internal sealed class PlannedDrive
                 questions[end.Index] = null; // asked again next fix, of the planner there is then
                 return;
             }
+            // Refused only because the search's poses ran out: asked again, once, with the deep round's. The time
+            // allowed is for an answer the tractor waits on, and a turn the order puts first was left for the next
+            // candidate though it fits (#1174's dump; a turn round an obstacle, the planner made again and its table
+            // empty, 2026-12-24): the deeper search takes seconds, and the tractor is still on the pass.
+            if (AskDeeper(question, view, new TurnRequest(on, way, end.Candidates![end.Index].Stretch, end.Candidates[end.Index].Way, notBefore)) is { } deeper)
+            {
+                end.FirstRefusal ??= question.Answer?.Refusal;
+                questions[end.Index] = deeper;
+                continue;
+            }
             end.FirstRefusal ??= question.Answer?.Refusal;
             if (question.Answer?.Refusal is { Reason: RefusalReason.LongerThanMaxTurnLength } tooLong
                 && (end.TooLong == null || tooLong.Needed < end.TooLong.Needed))
@@ -723,6 +820,18 @@ internal sealed class PlannedDrive
             _logger.LogDebug("[YouTurn] Planner: no turn from {From} onto {To}: {Why}", on, end.Candidates[end.Index].Stretch,
                 question.Answer?.Refusal?.Sentence());
             end.Index++;
+        }
+        // No candidate after them has a turn: the ones searched deeper are waited for, and the first with a turn taken.
+        foreach (var (index, deep) in end.Deeper)
+        {
+            if (!deep.IsDone) return;
+            if (deep.Answer is not { Path: { Count: > 2 } path } answer) continue;
+            end.Index = index;
+            end.Deeper.Clear();
+            end.CallOffFrom(index + 1);
+            PassedOver(end, view, notBefore);
+            Accept(track, abHeading, guidance, turn, effects, end, end.Candidates![index], answer, path);
+            return;
         }
         NoTurn(end, effects, NoTurnAtThisEnd(end.Why,
             end.Candidates is { Count: > 0 } asked ? view.HelpFor(end.From, end.Way, asked[0].Stretch, asked[0].Way) : null));
@@ -755,6 +864,7 @@ internal sealed class PlannedDrive
         }
         taken.NextAsked = true;
         DropEarly();
+        _deeper.Clear();
         if (view.Planner is not { } planner || _across == 0 || StretchIn(planner, taken.Onto.Stretch) == null) return;
         var on = taken.Onto.Stretch;
         var worked = new HashSet<StretchId>(view.Worked) { on };
@@ -786,12 +896,75 @@ internal sealed class PlannedDrive
             if (question.Answer is not { } answer || answer.Path != null) return;
             why ??= answer.Refusal;
         }
+        // One refused for want of poses is asked again with the deep round's first (as AskEnd does), and the operator
+        // told only if that has none either.
+        bool asked = false;
+        for (int i = 0; i < _early.Count; i++)
+            if (AskDeeper(_early[i].Question, view, _early[i].Request) is { } deeper)
+            {
+                _early[i] = (_early[i].Request, deeper);
+                asked = true;
+            }
+        if (asked) return;
         taken.NextTold = true;
         var first = _early[0].Request;
         Tell(effects, WouldHelp(OperatorText.Say("No U-turn at the end of the next pass:").Then(why?.Text() ?? OperatorText.Say("No turn was found.")),
                 view.HelpFor(first.From, first.Way, first.To, first.LandWay))
             .ThenSay("Take over manually at the end of the next pass."));
     }
+
+    /// <summary>
+    /// The turn planned and not yet begun is for a candidate after one refused for want of poses and searched again
+    /// deeper (<see cref="AskEnd"/>): when that one has a turn that still leaves ahead of the tractor, it is taken in
+    /// place of the one planned, as the order puts it first. One before it still searched is waited for; the turn
+    /// planned is driven if the tractor comes to it first.
+    /// </summary>
+    private void TakeDeeper(in YouTurnStateMachine.TickContext ctx, Models.Track.Track track, double abHeading,
+        GuidanceWorkingState guidance, YouTurnWorkingState turn, YouTurnEffects effects, IPlannerView view, Place? here)
+    {
+        if (_end is not { Outcome: EndOutcome.Turn, Deeper.Count: > 0 } end) return;
+        // The turn planned begun, or the tractor off that stretch: the deeper searches are no longer wanted. Not yet
+        // placed (the fix it landed on), it waits.
+        if (_turn is not { Driven: false } || here is { } off && off.Stretch != end.From)
+        {
+            foreach (var (_, deep) in end.Deeper) deep.CallOff();
+            end.Deeper.Clear();
+            return;
+        }
+        if (here == null) return;
+        double notBefore = here.S + (int)end.Way * Ahead(in ctx);
+        foreach (var (index, deep) in end.Deeper)
+        {
+            if (index >= end.Index) break;
+            if (!deep.IsDone) return;
+            if (deep.Answer is not { Path: { Count: > 2 } path } answer || (answer.LeavesAt - notBefore) * (int)end.Way < 0) continue;
+            _logger.LogDebug("[YouTurn] Planner: the turn onto {To}, searched deeper, takes the place of the one onto {Was}",
+                end.Candidates![index].Stretch, end.Candidates[end.Index].Stretch);
+            _turn = null;
+            YouTurnStateMachine.DiscardPlannedTurn(turn);
+            DropPassedOver();
+            end.Index = index;
+            end.Deeper.Clear();
+            PassedOver(end, view, notBefore);
+            Accept(track, abHeading, guidance, turn, effects, end, end.Candidates[index], answer, path);
+            return;
+        }
+        end.Deeper.Clear();
+    }
+
+    /// <summary>A turn refused because the search's poses ran out, asked again with the deep round's poses
+    /// (<see cref="TurnTable.DeepPoses"/>); null when it was refused for another reason, or was that deeper search.</summary>
+    private PlannerQuestion? AskDeeper(PlannerQuestion question, IPlannerView view, TurnRequest request)
+    {
+        if (question.Answer?.Refusal?.Reason != RefusalReason.BudgetSpent || _deeper.Contains(question)) return null;
+        var deeper = view.Ask(request with { MaxPoses = TurnTable.DeepPoses });
+        _deeper.Add(deeper);
+        return deeper;
+    }
+
+    // The questions asked again with the deep round's poses (AskDeeper): their answer is the turn's. Cleared as the
+    // next end is asked ahead, from a turn being driven: none of those before is wanted after that.
+    private readonly HashSet<PlannerQuestion> _deeper = new();
 
     /// <summary>The question asked early for this request, if one was and it was not dropped since.</summary>
     private PlannerQuestion? TakeEarly(TurnRequest request)
@@ -950,7 +1123,7 @@ internal sealed class PlannedDrive
         YouTurnEffects effects, EndAhead end, NextStretch onto, TurnAnswer answer, IReadOnlyList<Vec3> path)
     {
         end.Outcome = EndOutcome.Turn;
-        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way) };
+        _turn = new PlannedTurn(WithLeadOut(end.Planner, path, onto), onto, answer.LeavesAt, answer.LandsAt) { From = (end.From, end.Way), MadeBy = end.Planner };
         Aim(_turn, track, abHeading, guidance, effects, "Planner");
         turn.YouTurnCounter = 0;
         effects.SyncTurnPathToMap = true;
@@ -1031,7 +1204,14 @@ internal sealed class PlannedDrive
         }
         if (YouTurnStateMachine.IsOnPath(path, position, headingRadians))
         {
+            // By hand the turn stays shown while the operator drives along it; it is not taken (#702).
+            // Nor while the planner is being made: it may be for another field, implement or setting than the turn's.
+            if (_byHand || _beingMade) return;
             planned.Driven = true;
+            // The turn shown by hand is taken on AutoSteer: its side is the work's from here (#1276: left as that
+            // end's only, the side was measured again at the next end, and the second turn went back onto the
+            // pass just worked).
+            _sideByHand = false;
             turn.HeldDirectionLeft = null;
             turn.NextUTurnDirectionLeftOverride = null;
             Status(effects, "YouTurn triggered!");
@@ -1052,6 +1232,9 @@ internal sealed class PlannedDrive
     // A tractor this far from the planned path's start, past it and not on the path, has missed the turn.
     private const double OnPathLateralMeters = 1.5;
 
+    // The planner for the field and the settings as they are now is not made yet.
+    private bool _beingMade;
+
     /// <summary>The turn planned and not driven is dropped, with its end: planned again. The operator's side from
     /// the U-turn arrow goes into the next plan too (#577).</summary>
     private void DropPlanned(YouTurnWorkingState turn)
@@ -1071,6 +1254,34 @@ internal sealed class PlannedDrive
 
     /// <summary>Less than this left of a turn's path, metres, and it is complete: the pure-pursuit look-ahead.</summary>
     private const double CompletionArc = 4.0;
+
+    /// <summary>How far the path driven runs on along the pass landed on, metres: a little under
+    /// <see cref="CompletionArc"/>, so the turn still completes where it lands (and the end ahead is asked
+    /// there), and the follower steers the tractor onto the pass up to that point. The planner's path ends where
+    /// it joins the pass, often still in its last bend: completed 4 m before that, the tractor was handed to the
+    /// pass in the bend, some 1 m off it and 30 degrees across, and the guidance line stepped across to it (the
+    /// maintainer's drive of 2026-12-25, after a way round an obstacle). The pass ahead of a landing is the
+    /// planner's landing room, inside the turn line.</summary>
+    private const double LeadOut = CompletionArc - LeadOutSpacing;
+    private const double LeadOutSpacing = 0.5;
+
+    /// <summary>The planner's path with <see cref="LeadOut"/> of the pass landed on after it, to no further than the
+    /// stretch's end.</summary>
+    private static List<Vec3> WithLeadOut(ITurnPlanner planner, IReadOnlyList<Vec3> path, NextStretch onto)
+    {
+        var list = new List<Vec3>(path.Count + (int)(LeadOut / LeadOutSpacing) + 1);
+        list.AddRange(path);
+        if (path.Count == 0) return list;
+        int pass = onto.Stretch.Pass, dir = (int)onto.Way;
+        var stretches = planner.Stretches(pass);
+        if (onto.Stretch.Index < 0 || onto.Stretch.Index >= stretches.Count) return list;
+        var end = path[^1];
+        double s0 = planner.Locate(new Vec2(end.Easting, end.Northing), pass, onto.Way).S;
+        double room = Math.Min(LeadOut, (stretches[onto.Stretch.Index].Exit(onto.Way) - s0) * dir);
+        for (double d = LeadOutSpacing; d <= room + 1e-9; d += LeadOutSpacing)
+            list.Add(planner.PointOn(pass, s0 + dir * d, onto.Way));
+        return list;
+    }
 
     /// <summary>
     /// The turn being driven completes where it lands: when less than <see cref="CompletionArc"/> is left of its
@@ -1297,7 +1508,7 @@ internal sealed class PlannedDrive
     private void StartManual(ManualAsk manual, Models.Track.Track track, GuidanceWorkingState guidance, YouTurnWorkingState turn,
         YouTurnEffects effects, IPlannerView view, TurnAnswer answer, IReadOnlyList<Vec3> path, NextStretch onto)
     {
-        _turn = new PlannedTurn(path.ToList(), onto, answer.LeavesAt, answer.LandsAt)
+        _turn = new PlannedTurn(view.Planner is { } planner ? WithLeadOut(planner, path, onto) : path.ToList(), onto, answer.LeavesAt, answer.LandsAt)
         {
             Driven = true,
         };

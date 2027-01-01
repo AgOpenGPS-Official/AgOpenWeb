@@ -124,6 +124,7 @@ public class DrivenAbAndCurveMatchAgOpenGpsTests
             Assert.That(DistanceToLine(theirA, ourA, ourB), Is.LessThan(1e-6), "AgOpenGPS's nudged A lies on our line");
             Assert.That(DistanceToLine(theirB, ourA, ourB), Is.LessThan(1e-6), "AgOpenGPS's nudged B lies on our line");
             Assert.That(DistanceToLine(desPtA, ourA, ourB), Is.EqualTo(Math.Abs(dist)).Within(1e-6), "the drive is a half tool (less overlap, plus the offset) off the line");
+            Assert.That(_b.FieldService.FlushWrites(TimeSpan.FromSeconds(5)), Is.True); // the save is the field writer's (#1245)
             Assert.That(GeoJsonFieldService.LoadTracks(_dir), Has.Count.EqualTo(1), "saved with the field");
             Assert.That(_vm.CurrentABCreationMode, Is.EqualTo(ABCreationMode.None), "the flow is over");
         });

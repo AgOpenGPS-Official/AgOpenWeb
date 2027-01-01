@@ -27,6 +27,9 @@ namespace AgOpenWeb.Services
             string newDirectory, string newName,
             bool copyFlags, bool copyMapping, bool copyHeadland, bool copyLines)
         {
+            // The source as it was saved last: its saves are queued (#1245).
+            if (!fieldService.FlushWrites(TimeSpan.FromSeconds(10)))
+                throw new IOException("the field's last changes are still being saved. Try again in a moment.");
             var field = fieldService.PeekField(sourceDirectory);
             Directory.CreateDirectory(newDirectory);
             field.Name = newName;
@@ -38,7 +41,8 @@ namespace AgOpenWeb.Services
 
             // Tracks, flags and headland lines live in field.geojson; read from the source in
             // either format (it isn't imported), written to the copy's field.geojson.
-            GeoJsonFieldService.SaveHeadlandLine(newDirectory, fieldService.PeekHeadlandLine(sourceDirectory));
+            if (copyHeadland)
+                GeoJsonFieldService.SaveHeadlandLine(newDirectory, fieldService.PeekHeadlandLine(sourceDirectory));
             if (copyFlags)
                 GeoJsonFieldService.SaveFlags(newDirectory, fieldService.PeekFlags(sourceDirectory));
             if (copyLines)

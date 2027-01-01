@@ -104,12 +104,9 @@ public partial class MainViewModel
         {
             var fieldInfo = loadedField = _fieldService.LoadField(fieldPath);
 
-            // Recovery: if the field has no origin or a zero origin, fall
-            // back to field.origin — a separate file written at field-
-            // create time and never touched by close-save. Fields
-            // corrupted by the pre-#270 save-with-zero bug can be healed
-            // this way; next close writes the real origin back to
-            // field.geojson.
+            // Recovery: if the field has no origin or a zero origin, fall back to field.origin, a
+            // separate file written at field-create time and never touched by close-save (the pre-#270
+            // save-with-zero bug); next close writes the real origin back to field.geojson.
             if (fieldInfo.Origin == null
                 || (fieldInfo.Origin.Latitude == 0 && fieldInfo.Origin.Longitude == 0))
             {
@@ -152,6 +149,9 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[Field] Could not load field {FieldName}", fieldName);
+            // Its file is still there, held by another program: opened without it, the close wrote it anew at another origin.
+            if (loadedField == null && Services.GeoJson.GeoJsonFieldService.Exists(fieldPath))
+                throw new IOException("its file is in use by another program. Nothing in it was changed: try again in a moment.", ex);
         }
         o.LoadedField = loadedField;
         return Task.CompletedTask;
@@ -336,12 +336,13 @@ public partial class MainViewModel
 
     // ── Contours ──────────────────────────────────────────────────────────────────────────────────
 
-    private Task OpenContours(FieldOpening o)
+    private async Task OpenContours(FieldOpening o)
     {
-        var fieldPath = o.FieldPath;
-        // Contour strips (#110)
-        LoadContoursFromField(fieldPath);
-        return Task.CompletedTask;
+        // Contour strips (#110), read off the host loop: a 5.9 MB file held it for over a second on a
+        // CM4 (#1159). Strips read for a field closed or replaced meanwhile are dropped.
+        int session = _fieldSession;
+        var strips = await Task.Run(() => ReadContours(o.FieldPath));
+        if (session == _fieldSession) _gpsPipelineService.LoadContours(strips);
     }
 
     private void CloseContours()
@@ -350,7 +351,7 @@ public partial class MainViewModel
         // (AgOpenGPS FileSaveContour, ResetContour, isContourBtnOn = false).
         SaveContoursToField();
         ExportFieldIsoXml(); // AgOpenGPS ExportFieldAs_ISOXMLv4 on close (#110)
-        LoadContoursFromField(null);
+        _gpsPipelineService.LoadContours(new List<List<Vec3>>());
         IsContourModeOn = false;
     }
 
@@ -375,10 +376,10 @@ public partial class MainViewModel
         _pendingResumeJob = null;
         _pendingFieldOnly = false;
 
+        if (_jobService.KeepUnsavedCoverage(fieldName) is { Length: > 0 } kept) // left by a power cut or crash (#1244)
+            ReportFailure($"Work done with no job wasn't saved when AgOpenWeb last stopped. It is kept as the job '{kept}'.");
         if (fieldOnly)
-        {
             _logger.LogDebug("[Job] Field-only open; no job will be activated");
-        }
         else if (newIntent != null)
         {
             activeJob = _jobService.CreateJob(
@@ -438,9 +439,7 @@ public partial class MainViewModel
 
     private Task OpenCoverageAutosave(FieldOpening o)
     {
-        // Start periodic coverage autosave. The timer no-ops on each
-        // tick when ActiveJob is null (field-only open), so it's safe
-        // to start unconditionally here.
+        // Periodic coverage autosave: the job's, or with none jobs/_unsaved (#1244).
         StartCoverageAutosave();
         return Task.CompletedTask;
     }
@@ -550,7 +549,7 @@ public partial class MainViewModel
     {
         // The sections too, switched on by hand included: with no field the section bar is
         // gone, so the operator could not switch them off, and the module went on getting
-        // the on bits every tick (PGN 239, 229). Opening another field closes this one here
+        // the on bits (PGN 239, 229). Opening another field closes this one here
         // first, so that is covered too (web client flows F6, F7).
         SwitchAllSectionsOff();
     }

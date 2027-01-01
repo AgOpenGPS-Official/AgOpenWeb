@@ -994,12 +994,11 @@ public class AutoSteerUTurnNUnitTests
     }
 
     /// <summary>
-    /// Switching the YouTurn toggle off mid-turn still drops the turn (AgOpenGPS
-    /// ResetYouTurn on btnAutoYouTurn off) — but only on that edge: a manual turn
-    /// requested afterwards, with the toggle still off, runs.
+    /// Switching the YouTurn toggle off mid-turn leaves the turn being driven alone: it
+    /// completes (#1147). A manual turn requested afterwards, with the toggle still off, runs.
     /// </summary>
     [Test]
-    public void YouTurnToggleOff_ClearsTurnOnce_ThenManualTurnsStillRun()
+    public void YouTurnToggleOff_MidTurn_TurnCompletes_ThenManualTurnsStillRun()
     {
         for (int i = 0; i < 3; i++)
             ConfigurationStore.Instance.Tool.SetSectionWidth(i, 400.0);
@@ -1028,12 +1027,12 @@ public class AutoSteerUTurnNUnitTests
         DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 20, "turn1", all);
         Assume.That(all[^1].r.YouTurn?.IsExecuting ?? false, Is.True, "turn should be executing before the toggle");
         _pipeline.SetYouTurnEnabled(false);
-        DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 12, "off", all);
-        var afterOff = all[^1].r;
-        Assert.That(afterOff.YouTurn?.IsExecuting ?? true, Is.False, "Toggling off mid-turn must drop the turn");
-        Assert.That(afterOff.YouTurn?.TurnPath, Is.Null, "…and clear its path from the map");
+        DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 1, "off", all);
+        Assert.That(all[^1].r.YouTurn?.IsExecuting, Is.True, "Toggling off mid-turn leaves the turn being driven");
+        DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 400, "off", all, r => r?.YouTurn is { JustCompleted: true });
+        Assert.That(all[^1].r.YouTurn?.JustCompleted, Is.True, "…and it completes");
 
-        // Settle back on a line, then request another manual turn with the toggle still off.
+        // Settle on the new pass, then request another manual turn with the toggle still off.
         DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 150, "settle", all);
         _intents.RequestManualYouTurn(turnLeft: true);
         DriveWithFeedback(ref lat, ref lon, ref hdg, 8.0, 400, "turn2", all);

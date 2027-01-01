@@ -61,6 +61,17 @@ public class ProfilePickerTests
 
     private string? Send(string cmd, string arg) => ProfilePicker.Apply(_store, _cfg, cmd, arg);
 
+    [TestCase(true, "The AutoSteer settings of the vehicle 'Vineyard' were damaged on the disk. The last good copy is in use")]
+    [TestCase(false, "The AutoSteer settings of the vehicle 'Vineyard' were damaged on the disk, with no good copy. The defaults are in use: set them again before you steer")]
+    public void A_vehicles_damaged_AutoSteer_settings_are_told_as_it_is_loaded(bool copy, string told)
+    {
+        var file = Path.Combine(_vehicles, "Vineyard.AutoSteer.json");
+        if (copy) File.Copy(file, file + ".bak", overwrite: true); else File.Delete(file + ".bak");
+        File.WriteAllText(file, "{\"ProportionalGain\":");
+
+        Assert.That(Send("profile.load", "Vineyard\tSprayer"), Is.EqualTo(told));
+    }
+
     private double SavedWheelbase(string vehicle)
     {
         var probe = new ConfigurationStore();
@@ -194,6 +205,44 @@ public class ProfilePickerTests
     {
         Assert.That(ProfileNames.WhyNot(name) == null, Is.EqualTo(ok));
     }
+
+    /// <summary>Every setting of a tool: a new one is in the test as soon as <see cref="ToolConfig"/> has it.</summary>
+    private static readonly System.Reflection.PropertyInfo[] ToolSettings =
+        typeof(ToolConfig).GetProperties().Where(p => p.SetMethod is { IsPublic: true }).ToArray();
+
+    [Test]
+    public void Reset_gives_every_tool_setting_the_value_of_a_new_ToolConfig()
+    {
+        var first = new ToolConfig();
+        foreach (var setting in ToolSettings)
+        {
+            setting.SetValue(_store.Tool, Another(setting.GetValue(first)!));
+            Assume.That(setting.GetValue(_store.Tool), Is.Not.EqualTo(setting.GetValue(first)), setting.Name);
+        }
+        _store.NumSections = 5;
+
+        Assert.That(Send("profile.reset", "tool"), Is.Null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_store.NumSections, Is.EqualTo(new ConfigurationStore().NumSections));
+            foreach (var setting in ToolSettings)
+                Assert.That(setting.GetValue(_store.Tool), Is.EqualTo(setting.GetValue(first)), setting.Name);
+        });
+    }
+
+    /// <summary>Another value the setting takes.</summary>
+    private static object Another(object value) => value switch
+    {
+        bool b => !b,
+        int i => i > 0 ? i / 2 : i + 1,
+        uint u => u > 0 ? u / 2 : u + 1,
+        double d => d > 0 ? d / 2 : d + 0.5,
+        int[] list => list.Select(v => (int)Another(v)).ToArray(),
+        uint[] list => list.Select(v => (uint)Another(v)).ToArray(),
+        double[] list => list.Select(v => (double)Another(v)).ToArray(),
+        _ => throw new NotSupportedException($"No other value for a {value.GetType().Name}: add one"),
+    };
 
     private sealed class TestVehicleProfileService : VehicleProfileService
     {

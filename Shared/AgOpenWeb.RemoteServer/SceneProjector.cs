@@ -60,6 +60,9 @@ public sealed class SceneProjector : System.IDisposable
     public System.Func<SystemDataDto?>? SystemDataProvider { get; set; }
     // How each stream from the modules arrives (System Data card, the status bar's rate).
     public System.Func<IReadOnlyList<DataStreamDto>?>? DataQualityProvider { get; set; }
+
+    /// <summary>A receiver is heard with no position in its sentences (IGpsService): why the GPS is lost.</summary>
+    public System.Func<bool>? GpsHasNoPositionProvider { get; set; }
     // The control loop's delivered rate, the rate it asks for and its worst gap in the last
     // second (Hz, Hz, ms) — the dev overlay's TICK readout and the bug report dump. 0 = not
     // measured. Host-supplied; null when there is no timed loop (tests, a manual one).
@@ -272,7 +275,10 @@ public sealed class SceneProjector : System.IDisposable
             _state.Operation.IsContourOn && _state.Operation.IsContourLocked,
             guideLines,
             _state.Guidance.ToolPass?.Select(p => new Vec2Dto(p.Easting, p.Northing)).ToList(),
-            HeadlandCanUndoProvider?.Invoke() ?? false);
+            HeadlandCanUndoProvider?.Invoke() ?? false,
+            f.Tracks.ToArray().FirstOrDefault(t => t.IsActive && t.Points.Count >= 2) is { } active
+                && Models.Track.PlacedEnds.OnLine(active) is { } put
+                ? [new Vec2Dto(put.A.Easting, put.A.Northing), new Vec2Dto(put.B.Easting, put.B.Northing)] : null);
     }
 
     /// <summary>The way to the recorded path while it is driven, else null (the VM's list:
@@ -518,7 +524,8 @@ public sealed class SceneProjector : System.IDisposable
             BuildNtripSession(cfg.NtripProfilePerField, c),
             DataQualityProvider?.Invoke(),
             // The control loop's delivered rate (dev overlay TICK, the dump).
-            loopHz, loopTargetHz, loopWorstMs, loopStalled);
+            loopHz, loopTargetHz, loopWorstMs, loopStalled,
+            GpsHasNoPositionProvider?.Invoke() ?? false);
     }
 
     // The NTRIP session for the Network IO card, read live for every status frame.
@@ -736,7 +743,13 @@ public sealed class SceneProjector : System.IDisposable
 
     // File / Application Menu read-frame. Version+git (assembly), languages, app directories,
     // hotkey bindings, recent in-memory logs, bug-report status.
-    private static readonly string[] _langCodes = FindLanguages();
+    // The languages with their own names, made once: this frame is made again at every line logged.
+    private static readonly List<AppLangDto> _languages = FindLanguages().Select(code =>
+    {
+        string name = code;
+        try { name = new System.Globalization.CultureInfo(code).NativeName + " (" + code + ")"; } catch { }
+        return new AppLangDto(code, name);
+    }).ToList();
 
     // English plus every wwwroot/i18n/<code>.json in the assembly (#143): a language
     // appears in the picker once its translation file exists.
@@ -758,12 +771,6 @@ public sealed class SceneProjector : System.IDisposable
         // head on Android too, which has no entry assembly.
         var (version, git) = AppBuild.Read();
 
-        var langs = _langCodes.Select(code =>
-        {
-            string name = code;
-            try { name = new System.Globalization.CultureInfo(code).NativeName + " (" + code + ")"; } catch { }
-            return new AppLangDto(code, name);
-        }).ToList();
         var current = string.IsNullOrEmpty(_settings.Settings.Language) ? "en" : _settings.Settings.Language;
 
         var dirs = new System.Collections.Generic.List<AppDirDto>
@@ -786,7 +793,7 @@ public sealed class SceneProjector : System.IDisposable
                 (int)e.Level, e.Message))
             .ToList();
 
-        return new AppInfoDto(version, git, current, langs, dirs, hotkeys, logs, _state.BugReportStatus ?? "", _state.BugReportSendStatus ?? "");
+        return new AppInfoDto(version, git, current, _languages, dirs, hotkeys, logs, _state.BugReportStatus ?? "", _state.BugReportSendStatus ?? "");
     }
 
     private static AppDirDto DirInfo(string name, string path) =>
@@ -915,7 +922,7 @@ public sealed class SceneProjector : System.IDisposable
             d.UTurnButtonVisible, d.LateralButtonVisible,
             d.AutoSteerSound, d.UTurnSound, d.HydraulicSound, d.SectionsSound,
             d.KeyboardEnabled, d.StartFullscreen, d.ElevationLogEnabled, rm,
-            _persist.State.IsDayMode, d.UiScale, d.ImageryVisible);
+            _persist.State.IsDayMode, d.UiScale, d.ImageryVisible, d.DirectionMarkersVisible);
     }
 
     // Profiles read-frame (Phase 9) — the Vehicle & Tool picker hub: available
@@ -992,7 +999,7 @@ public sealed class SceneProjector : System.IDisposable
             | (dp.UTurnButtonVisible ? 512 : 0) | (dp.LateralButtonVisible ? 1024 : 0) | (dp.AutoSteerSound ? 2048 : 0)
             | (dp.UTurnSound ? 4096 : 0) | (dp.HydraulicSound ? 8192 : 0) | (dp.SectionsSound ? 16384 : 0)
             | (dp.KeyboardEnabled ? 32768 : 0) | (dp.StartFullscreen ? 65536 : 0) | (dp.ElevationLogEnabled ? 131072 : 0)
-            | (dp.ImageryVisible ? 262144 : 0);
+            | (dp.ImageryVisible ? 262144 : 0) | (dp.DirectionMarkersVisible ? 524288 : 0);
         h = h * 31 + db;
         h = h * 31 + dp.ExtraGuidelinesCount * 7 + dp.DisplayResolutionMultiplier.GetHashCode();
         h = h * 31 + dp.UiScale;
@@ -1047,6 +1054,7 @@ public sealed class SceneProjector : System.IDisposable
             h = h * 31 + t.Name.GetHashCode();
             h = h * 31 + (t.IsActive ? 1 : 0);
             h = h * 31 + (t.IsVisible ? 1 : 0);
+            h = h * 31 + (t.Placed?.GetHashCode() ?? 0); // where its letters A and B go
             // Fold point coords (rounded to 0.1 m) so on-map edits that keep the same point
             // count (e.g. dragging an AB endpoint) still re-broadcast the Scene.
             foreach (var p in t.Points)
@@ -1121,7 +1129,11 @@ public sealed class SceneProjector : System.IDisposable
         h = h * 31 + nSec;
         var states = _sections.SectionStates;
         for (int i = 0; i < nSec && i < states.Count; i++)
-            h = h * 31 + (long)System.Math.Round((states[i].PositionLeft + states[i].PositionRight) * 100);
+        {
+            // Each edge by itself: a section in the middle of the tool keeps their sum at any width.
+            h = h * 31 + (long)System.Math.Round(states[i].PositionLeft * 100);
+            h = h * 31 + (long)System.Math.Round(states[i].PositionRight * 100);
+        }
 
         // U-turn path: appears/changes per turn (replaced, not mutated).
         var tp = _state.YouTurn.TurnPath;

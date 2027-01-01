@@ -75,9 +75,14 @@ public partial class MainViewModel
         _ = TryAutosaveCoverageAsync();
     }
 
+    /// <summary>The job the coverage is saved under: the active one; with none (field-only open) jobs/_unsaved, so a
+    /// power cut loses none (#1244); null with none and nothing painted.</summary>
+    private string? CoverageTask => _jobService.ActiveJob?.TaskName
+        ?? (_coverageMapService.PatchCount > 0 ? Services.Fields.JobJsonService.UnsavedTaskName : null);
+
     /// <summary>
-    /// Persist the active job's coverage to disk if a field+job is open
-    /// and no save is currently in flight. Internal so UI tests can drive
+    /// Persist the coverage to disk (the active job's, or with none jobs/_unsaved) if a field is
+    /// open and no save is currently in flight. Internal so UI tests can drive
     /// the autosave path directly without poking the timer.
     /// </summary>
     internal async Task TryAutosaveCoverageAsync()
@@ -90,8 +95,7 @@ public partial class MainViewModel
         if (field == null || string.IsNullOrEmpty(field.DirectoryPath))
             return;
 
-        var activeJob = _jobService.ActiveJob;
-        if (activeJob == null)
+        if (CoverageTask is not { } taskName)
             return;
 
         // Re-entrancy guard. Interlocked CAS so two ticks racing on the
@@ -104,7 +108,6 @@ public partial class MainViewModel
         }
 
         var savePath = field.DirectoryPath;
-        var taskName = activeJob.TaskName;
         try
         {
             // Same call shape as the close-save path (MainViewModel.cs

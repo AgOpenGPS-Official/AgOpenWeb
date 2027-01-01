@@ -2,6 +2,7 @@
  "bg": [
   "Field Texture",
   "Right",
+  "Smart WAS",
   "Steer Wizard"
  ],
  "cs": [
@@ -9,13 +10,15 @@
   "Off"
  ],
  "de": [
-  "AgShare Download",
   "Delete Applied Area",
   "Drive In",
   "First pass",
   "Lat/Lon + Heading",
   "Latitude (−90 to 90)",
   "Longest Edge",
+  "Manual turns speed",
+  "Max steer speed",
+  "Min steer speed",
   "Next Boundary Dist",
   "Off",
   "Place on Map",
@@ -25,11 +28,19 @@
   "Resume Last Job",
   "Right",
   "Save to Job",
+  "Send+Save",
   "✎ Edit",
   "＋ Add"
  ],
+ "es": [
+  "Send+Save",
+  "Smart WAS"
+ ],
  "fi": [
   "Right"
+ ],
+ "fr": [
+  "Smart WAS"
  ],
  "hr": [
   "Off",
@@ -37,7 +48,13 @@
  ],
  "hu": [
   "Coupling type",
-  "Delete All"
+  "Defaults",
+  "Delete All",
+  "Send+Save",
+  "Smart WAS"
+ ],
+ "it": [
+  "Smart WAS"
  ],
  "ja": [
   "Field Texture",
@@ -48,12 +65,15 @@
  "lt": [
   "Coupling type",
   "Drive AB",
-  "First pass"
+  "First pass",
+  "Pure Pursuit",
+  "Send+Save"
  ],
  "lv": [
   "Coupling type",
   "First pass",
-  "Latitude (−90 to 90)"
+  "Latitude (−90 to 90)",
+  "Send+Save"
  ],
  "nl": [
   "Coupling type",
@@ -61,6 +81,7 @@
   "Place on Map",
   "Playback",
   "Right",
+  "Send+Save",
   "✎ Edit"
  ],
  "pl": [
@@ -75,7 +96,8 @@
  "pt": [
   "Coupling type",
   "First pass",
-  "Latitude (−90 to 90)"
+  "Latitude (−90 to 90)",
+  "Smart WAS"
  ],
  "ru": [
   "App Settings",
@@ -83,7 +105,9 @@
   "Offset Fix",
   "Reset All Settings",
   "Resume Job",
-  "Right"
+  "Right",
+  "Send+Save",
+  "Smart WAS"
  ],
  "sr": [
   "Off",
@@ -93,6 +117,7 @@
   "Right"
  ],
  "ta": [
-  "Off"
+  "Off",
+  "Smart WAS"
  ]
 }

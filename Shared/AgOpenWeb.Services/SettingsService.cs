@@ -29,6 +29,15 @@ namespace AgOpenWeb.Services
         public event EventHandler<AppSettings>? SettingsLoaded;
         public event EventHandler<AppSettings>? SettingsSaved;
 
+        // The settings file is written off the caller's thread (#1245): the page's setting commands save on
+        // the host loop, and on an SD card the write and its fsync can take a second, the loop doing nothing
+        // else meanwhile (no frames, no commands, AutoSteer off included). The content is serialized on the
+        // caller's thread, so the writer never reads Settings; a newer save replaces one still waiting.
+        private readonly Fields.FieldFileWriter _writer = new();
+
+        /// <inheritdoc/>
+        public bool FlushWrites(TimeSpan timeout) => _writer.Flush(timeout);
+
         public SettingsService() : this(ResolveDefaultDirectory()) { }
 
         /// <summary>
@@ -54,6 +63,7 @@ namespace AgOpenWeb.Services
 
         public bool Load()
         {
+            _writer.Flush(TimeSpan.FromSeconds(10)); // the file as last saved
             // Use same options as Save to match camelCase property names and handle NaN/Infinity.
             // PreferredObjectCreationHandling = Populate ensures that properties missing from
             // the JSON file keep their C# default initializer values (e.g. FieldTextureVisible = true)
@@ -153,23 +163,34 @@ namespace AgOpenWeb.Services
 
                 // Atomic write: scratch file flushed to disk, then promoted over
                 // the primary while rolling the prior good copy into .bak. A
-                // crash mid-write can never leave a truncated primary.
-                AtomicJsonFile.WriteJson(_settingsFilePath, Settings, options);
+                // crash mid-write can never leave a truncated primary. Serialized here, written by the writer.
+                var json = AtomicJsonFile.SerializeChecked(_settingsFilePath, Settings, options);
+                var path = _settingsFilePath;
+                _writer.Write(path, () =>
+                {
+                    try { AtomicJsonFile.WriteAtomic(path, json); }
+                    catch (Exception ex) { WriteSaveError(ex); }
+                });
 
                 SettingsSaved?.Invoke(this, Settings);
                 return true;
             }
             catch (Exception ex)
             {
-                // Write error to a debug file for diagnosis
-                try
-                {
-                    var errorPath = Path.Combine(_settingsDirectory, "save_error.txt");
-                    File.WriteAllText(errorPath, $"Path: {_settingsFilePath}\nError: {ex.Message}\n{ex.StackTrace}");
-                }
-                catch { }
+                WriteSaveError(ex);
                 return false;
             }
+        }
+
+        // Write error to a debug file for diagnosis
+        private void WriteSaveError(Exception ex)
+        {
+            try
+            {
+                var errorPath = Path.Combine(_settingsDirectory, "save_error.txt");
+                File.WriteAllText(errorPath, $"Path: {_settingsFilePath}\nError: {ex.Message}\n{ex.StackTrace}");
+            }
+            catch { }
         }
 
         public void ResetToDefaults()

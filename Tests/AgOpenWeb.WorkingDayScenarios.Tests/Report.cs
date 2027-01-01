@@ -190,28 +190,32 @@ public static class Report
                 + (before != null && after != null ? F($" (heap {before.P.HeapMB:0.0} MB at `{before.Code}` before, {after.P.HeapMB:0.0} MB at `{after.Code}` after, the same state)") : "")
                 + "; the deadman runs in the same loop (`DEADMAN-BLOCKED-BY-A-PHONE`)."));
         }
-        if (d.Deadman is { } dm && (double.IsNaN(dm.OffMs) || dm.OffMs > 3000))
+        if (d.Deadman is { } early && !double.IsNaN(early.OffMs) && early.OffMs < Day.GraceMs)
+            list.Add(new Finding("WORK-STOPPED-IN-GRACE", Severity.Major,
+                F($"When the operator's tablet went silent with AutoSteer on, AutoSteer went off after {early.OffMs / 1000:0.0} s, inside the grace"),
+                F($"At {early.At:HH:mm} the tablet's Wi-Fi dropped without a word, the phone reading. The deadman ends the tablet's control at 1.5 s, and AutoSteer should go on for the grace ({Day.GraceMs / 1000:0} s, `ControlLossGrace`, #1221) for a screen to take control again. Reason given: {early.Reason ?? "none"}.")));
+        if (d.Deadman is { } dm && (double.IsNaN(dm.OffMs) || dm.OffMs > Day.StopByMs))
             list.Add(new Finding("DEADMAN-DID-NOT-STOP-AUTOSTEER", Severity.Safety,
                 double.IsNaN(dm.OffMs)
                     ? "When the operator's tablet went silent with AutoSteer on, AutoSteer stayed engaged"
                     : F($"When the operator's tablet went silent with AutoSteer on, AutoSteer stayed engaged {dm.OffMs / 1000:0.0} s"),
-                F($"At {dm.At:HH:mm} the tablet's Wi-Fi dropped without a word (its connection open, no presence heartbeat), the phone reading: the deadman (1.5 s, `ControlAuthority.SweepStale`) should disengage AutoSteer and switch the sections off. ")
-                + (double.IsNaN(dm.OffMs) ? "AutoSteer was still engaged after 8 s of wall time." : "Reason given: " + (dm.Reason ?? "none") + ".")
+                F($"At {dm.At:HH:mm} the tablet's Wi-Fi dropped without a word (its connection open, no presence heartbeat), the phone reading: the deadman (1.5 s, `ControlAuthority.SweepStale`) should end its control, and with no screen taking it again the grace ({Day.GraceMs / 1000:0} s, `ControlLossGrace`) should disengage AutoSteer and switch the sections off, by {Day.StopByMs / 1000:0} s. ")
+                + (double.IsNaN(dm.OffMs) ? F($"AutoSteer was still engaged after {Day.SilentWaitS:0} s of wall time.") : "Reason given: " + (dm.Reason ?? "none") + ".")
                 + (d.DeadmanPhoneMaxGapMs > 1000
                     ? F($" Meanwhile the phone, reading, waited {d.DeadmanPhoneMaxGapMs / 1000:0.0} s for a map update: the broadcast loop, where the sweep runs, was stuck on the silent tablet's own send once its socket buffers were full (`WebSocketHub.BroadcastAsync` awaits every client).")
                     : "")));
         // Only a test of the stuck loop: the phone's stall had stopped the map, and the tablet held
         // control when it went silent (DeadmanPhoneAway is set only then).
         if (d.DeadmanPhoneAway is { } dp && d.DeadmanPhoneAwayLoopStuck && d.DeadmanPhoneAwayNotTested == null
-            && (double.IsNaN(dp.OffMs) || dp.OffMs > 3000))
+            && (double.IsNaN(dp.OffMs) || dp.OffMs > Day.StopByMs))
             list.Add(new Finding("DEADMAN-BLOCKED-BY-A-PHONE", Severity.Safety,
                 double.IsNaN(dp.OffMs)
                     ? "With a phone in a pocket, AutoSteer stayed engaged when the operator's tablet went silent"
                     : F($"With a phone in a pocket, AutoSteer stayed engaged {dp.OffMs / 1000:0.0} s when the operator's tablet went silent"),
                 F($"At {dp.At:HH:mm} the tablet's Wi-Fi dropped without a word with AutoSteer on, while the observer phone was in the pocket (`MAP-FROZEN-BY-A-PHONE`). ")
-                + (d.Deadman is { } d1 && !double.IsNaN(d1.OffMs) && d1.OffMs <= 3000 ? F($"With the phone reading, the same drop disengaged AutoSteer in {d1.OffMs / 1000:0.0} s. ") : "")
+                + (d.Deadman is { } d1 && !double.IsNaN(d1.OffMs) && d1.OffMs <= Day.StopByMs ? F($"With the phone reading, the same drop disengaged AutoSteer in {d1.OffMs / 1000:0.0} s. ") : "")
                 + "The deadman's sweep (`ControlAuthority.SweepStale`) runs at the top of `MapBroadcaster.RunAsync`'s loop, which was stuck in a broadcast waiting on the phone's send, so the stale holder was never revoked: "
-                + (double.IsNaN(dp.OffMs) ? "AutoSteer was still engaged after 8 s of wall time." : "reason given: " + (dp.Reason ?? "none") + ".")));
+                + (double.IsNaN(dp.OffMs) ? F($"AutoSteer was still engaged after {Day.SilentWaitS:0} s of wall time.") : "reason given: " + (dp.Reason ?? "none") + ".")));
 
         if (d.PhoneSlowSeed is { } slowSeed && d.PhoneLoadTabletMaxGapMs > 3000)
             list.Add(new Finding("MAP-PAUSED-WHILE-A-BROWSER-LOADS", Severity.Major,
@@ -356,7 +360,7 @@ public static class Report
             sb.AppendLine().AppendLine(F($"_The harness fell behind its pace by up to {d.MaxBehindMs / 1000:0.0} s of wall time (the machine could not keep up)._"));
         if (d.DeadmanPhoneAway is { } dpn && !d.DeadmanPhoneAwayLoopStuck)
             sb.AppendLine().AppendLine("_The tablet's second Wi-Fi drop came before the phone in the pocket had stopped the map (3 minutes of wall time without the stall felt): the deadman with the broadcast loop stuck was not tested this run"
-                + (double.IsNaN(dpn.OffMs) ? " (AutoSteer was still engaged 8 s after that drop)" : F($" (AutoSteer disengaged {dpn.OffMs / 1000:0.0} s after that drop)")) + "._");
+                + (double.IsNaN(dpn.OffMs) ? F($" (AutoSteer was still engaged {Day.SilentWaitS:0} s after that drop)") : F($" (AutoSteer disengaged {dpn.OffMs / 1000:0.0} s after that drop)")) + "._");
         if (d.DeadmanNotTested != null)
             sb.AppendLine().AppendLine("_The deadman with the phone reading was not tested this run: " + d.DeadmanNotTested + "._");
         if (d.DeadmanPhoneAwayNotTested != null)

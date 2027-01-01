@@ -35,6 +35,7 @@ left behind: vm.RecordedPathTracks[0].NoPassOffset
 left behind: vm.RecordedPathTracks[0].Nudge
 left behind: vm.RecordedPathTracks[0].NudgeDistance
 left behind: vm.RecordedPathTracks[0].PassWidth
+left behind: vm.RecordedPathTracks[0].Placed
 left behind: vm.RecordedPathTracks[0].PointA
 left behind: vm.RecordedPathTracks[0].PointB
 left behind: vm.RecordedPathTracks[0].Points
@@ -64,6 +65,7 @@ left behind: vm.State.Guidance.ActiveTrack.NoPassOffset
 left behind: vm.State.Guidance.ActiveTrack.Nudge
 left behind: vm.State.Guidance.ActiveTrack.NudgeDistance
 left behind: vm.State.Guidance.ActiveTrack.PassWidth
+left behind: vm.State.Guidance.ActiveTrack.Placed
 left behind: vm.State.Guidance.ActiveTrack.PointA
 left behind: vm.State.Guidance.ActiveTrack.PointB
 left behind: vm.State.Guidance.ActiveTrack.Points

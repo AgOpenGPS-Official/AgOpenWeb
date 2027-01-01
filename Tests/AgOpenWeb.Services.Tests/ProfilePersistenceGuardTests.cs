@@ -140,7 +140,7 @@ public class ProfilePersistenceGuardTests
     private static object Changed(object? value, Type type)
     {
         if (type == typeof(bool)) return !(bool)value!;
-        if (type == typeof(int)) return (int)value! + 1;
+        if (type == typeof(int)) return (int)value! == 100 ? 99 : (int)value! + 1; // a percentage already at its most
         if (type == typeof(double)) return (double)value! + 0.25;
         if (type == typeof(string)) return (string?)value + "x";
         var values = Enum.GetValues(type);

@@ -41,7 +41,7 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 | `js/alerts.js` | Host prompts and failure notices, alert sounds |
 | `js/operator-text.js` | A host message of sentences with values (`OperatorText`): each sentence translated, a length in the operator's units |
 | `js/skia-setup.js` | Map theme, UI scale, the placement of the corner pad, panels and HUD, the Skia paints |
-| `js/map-input.js` | Camera controls (pan, zoom, tilt), map-tap capture, simulator drive keys, configured hotkeys |
+| `js/map-input.js` | Camera controls (pan, zoom, tilt), map-tap capture, simulator drive keys, configured hotkeys (`HotkeyGate`: every key the page acts on, the hotkeys, the simulator's and the view's, acts only on its own, never in typed text; no screen over the map from a key while moving or steering, #1246) |
 | `js/sim-bar.js` | The simulator bar |
 | `js/dialogs.js` | The dialog host and its cards: simulator coordinates, the lat/lon line, the shared confirm |
 | `js/osk.js` | The on-screen keyboard; the numeric-field filter |
@@ -92,6 +92,11 @@ Two rules follow from loading several files in order:
    browser may run a callback (a WebSocket message, a timer, a promise), and that callback would
    find later files not loaded yet. In one big file this couldn't happen; at the end of the last
    file it still can't.
+
+The operator's input is such a callback too: a press or a key between two files reached a listener
+whose state a later file declares (`editDragIdx is not defined`). So `js/core.js` stops every press
+and key on the window, in the capture phase, until `js/frame.js` sets `pageLoaded`
+(`InputWaitsForPageTests`). A script before `core.js` must not handle input.
 
 A new file goes in `js/` with a lower-case name, the licence header and its one-line purpose,
 and a `<script src="/js/<name>.js">` in `index.html` at its place in the order. CI fails if a

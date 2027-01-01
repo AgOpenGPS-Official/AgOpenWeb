@@ -49,6 +49,15 @@ window.RemoteTransport = {
     // Kept until a link is open, so what ended one link reaches the host on the next. Each
     // says how long ago it happened: the page's clock need not agree with the host's.
     const pageId = Math.random().toString(36).slice(2, 8), loadedAt = Date.now();
+    // This tab, the same over its reloads (sessionStorage): sent first on every link. A screen that loses control by
+    // accident leaves the work on for a grace, and the host keeps the seat for it alone (#1221).
+    const screenId = (() => {
+      try {
+        let id = sessionStorage.getItem('aowScreen');
+        if (!id) { id = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('aowScreen', id); }
+        return id;
+      } catch (e) { return pageId; }
+    })();
     const notes = [];
     let links = 0, watchAt = Date.now(), frozenAt = 0;
     function note(what) {
@@ -71,7 +80,7 @@ window.RemoteTransport = {
     window.addEventListener('offline', () => note('the device is offline'));
     window.addEventListener('online', () => note('the device is online'));
 
-    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, COVERAGE_RUNS: 30 };
+    const TYPE = { SCENE: 1, TICK: 2, COVERAGE_INIT: 3, COVERAGE_CELLS: 4, STATUS: 5, CONTROL_STATE: 6, HELLO: 7, CONFIG: 8, PROFILES: 9, WIZARD: 10, NTRIP_PROFILES: 11, FIELD_OPS: 12, AGSHARE: 13, APP_INFO: 14, FIELD_TOOLS: 15, RECORDED_PATH: 16, BOUNDARY: 17, SOUND: 18, PONG: 19, COVERAGE_EDGE: 20, VIEW_PREFS: 21, PROMPT: 22, TOAST: 23, DRIVE_PICK: 24, HW_MSG: 25, VT: 26, VT_IMAGE: 27, NTRIP_MOUNTPOINTS: 28, WEB_CARDS: 29, COVERAGE_RUNS: 30, DIRECTION_MARKS: 31 };
     const td = new TextDecoder();
 
     function decode(buffer) {
@@ -127,11 +136,12 @@ window.RemoteTransport = {
           for (let k = 0; k < glc; k++) guideLines[k] = pts();
           const toolPass = optPts();
           const headlandCanUndo = !!u8(); // #978
+          const abPoints = optPts(); // #1292: where the active line's letters go; null: at its two ends
           handlers.onScene && handlers.onScene({
             version, originLat, originLon, fieldName, hasField, boundaries, boundaryInner, tracks,
             headland, guidanceLine, toolSections, uTurnPath, nextTrack, flags, imagery, trackList,
             headlandSegs, tramSystems, tramLines, recordedPaths, contourStrips, contourRef, contourLocked,
-            guideLines, toolPass, headlandCanUndo,
+            guideLines, toolPass, headlandCanUndo, abPoints,
           });
           break;
         }
@@ -234,7 +244,7 @@ window.RemoteTransport = {
             systemData.incompleteEpochs = i32();
           }
           // GPS data lost (append-only): the host's debounced flag.
-          const gpsLost = !!u8();
+          const gpsLost = u8(); // 1 nothing heard, 2 a receiver heard with no position
           // ISOBUS task controller (append-only, #312); null while none is heard.
           // reported = the implement's own section states, one boolean per section.
           let isobus = null;
@@ -430,6 +440,7 @@ window.RemoteTransport = {
             autoSteerSound: !!u8(), uTurnSound: !!u8(), hydraulicSound: !!u8(), sectionsSound: !!u8(),
             keyboardEnabled: !!u8(), startFullscreen: !!u8(), elevationLogEnabled: !!u8(),
             resolutionMultiplier: f64(), isDayMode: !!u8(), uiScale: i32(), imageryVisible: !!u8(),
+            directionMarkersVisible: !!u8(),
           };
           // AutoSteer config — full 9-tab surface (positional, matches WireCodec).
           const autosteer = {
@@ -519,6 +530,17 @@ window.RemoteTransport = {
           handlers.onCoverageEdge && handlers.onCoverageEdge(polylines);
           break;
         }
+        case TYPE.DIRECTION_MARKS: {
+          // The worked area's direction markers from index `from` on, five numbers each: e, n (field-local
+          // metres), heading (radians, clockwise from north), the strip's width (metres), its colour (0xRRGGBB).
+          const from = i32(), count = i32(), marks = new Float64Array(count * 5);
+          for (let k = 0; k < count * 5; k += 5) {
+            marks[k] = f32(); marks[k + 1] = f32(); marks[k + 2] = f32(); marks[k + 3] = f32();
+            marks[k + 4] = dv.getUint32(o, true); o += 4;
+          }
+          handlers.onDirectionMarks && handlers.onDirectionMarks(from, marks);
+          break;
+        }
         case TYPE.PONG: {
           // Link-latency probe reply: echoes the token (client perf.now()) we sent in
           // diag.ping. RTT = now − token, measured on the one client clock.
@@ -584,6 +606,7 @@ window.RemoteTransport = {
         if (ws !== sock) return;
         status('connected');
         links++;
+        sock.send('control.screen|' + screenId);
         sock.send(`diag.page|page ${pageId} loaded ${secs(Date.now() - loadedAt)} ago, link ${links}, ${document.hidden ? 'hidden' : 'shown'}`);
         flushNotes();
       };

@@ -10,8 +10,9 @@ namespace AgOpenWeb.FieldJobScenarios.Tests;
 /// order still to do; when that one has no room at this end or its turn does not build, onto the
 /// nearest pass still to do that has (#807). A failed end is not tried again on every cycle. No
 /// other job drives this mode, so its order, its re-planning and its fallback were held by unit
-/// tests only. Measured besides the whole-field checks: whether a turn ever landed on a pass
-/// already worked, and the order the passes were worked in.
+/// tests only. Measured besides the whole-field checks: whether a turn ever took the implement back
+/// over ground already worked (<see cref="WorkedGroundTally"/>: a pass worked in pieces is not
+/// worked twice), and the order the passes were worked in.
 /// </summary>
 public static class SkipWorkedJobs
 {
@@ -83,10 +84,17 @@ public static class SkipWorkedJobs
         private bool _arrowTapped, _rowsTapped;
         private int _passStartFix = -1, _passStartTurns = -1;
 
+        private readonly WorkedGroundTally _ground = new();
+
         public SnakeWatch(bool careless, int rows = 1) { _careless = careless; _rows = rows; }
 
         public async Task OnFixAsync(JobRun r)
         {
+            // The ground worked, by the real implement (the fix's sweep is in r.Track by now).
+            var tc = r.ToolCentre();
+            bool spraying = r.Track.Count > 0 && r.Track[^1].Spraying;
+            _ground.Fix(r.TruthPass(), r.Vv((tc.E, tc.N)), r.InTurn, spraying, r.TurnsStarted, r.Seconds);
+
             if (!_careless || r.InTurn) { _passStartFix = -1; return; }
             // The fix a pass began on (out of the last turn), to find the middle of it.
             if (_passStartFix < 0 || _passStartTurns != r.TurnsStarted) { _passStartFix = r.Fix; _passStartTurns = r.TurnsStarted; }
@@ -113,14 +121,14 @@ public static class SkipWorkedJobs
             var turns = r.Turns.Where(t => t.TruthPassBefore != int.MinValue).ToList();
             if (turns.Count == 0) { r.Harness("no U-turn with the implement's pass known: the snake order was not seen"); return; }
             var order = new List<int> { turns[0].TruthPassBefore };
-            var ontoWorked = new List<string>();
             foreach (var t in turns)
-            {
-                if (t.TruthPassAfter == int.MinValue) continue;
-                if (order.Contains(t.TruthPassAfter))
-                    ontoWorked.Add(JobRun.F($"turn {t.Index} at {t.StartSeconds:0} s from pass {t.TruthPassBefore} onto {t.TruthPassAfter}, worked before"));
-                order.Add(t.TruthPassAfter);
-            }
+                if (t.TruthPassAfter != int.MinValue) order.Add(t.TruthPassAfter);
+            // Worked ground, not a pass number seen before: the planner comes back to a pass for a
+            // stretch of it not yet worked (#1077).
+            _ground.End();
+            var redrives = _ground.Redrives.ToList();
+            var ontoWorked = redrives.Select(v => JobRun.F($"after turn {v.AfterTurn}, pass {v.Pass} at {v.StartSeconds:0} s: {v.RedrivenM} m driven over ground sprayed on it before")).ToList();
+            int pieces = _ground.Visits.Where(v => v.Driven.Count >= 5).GroupBy(v => v.Pass).Count(g => g.Count() > 1);
             sc.Row.Metrics.Add(("The passes in the order worked (the implement's pass after each U-turn)", string.Join(", ", order)));
             if (_careless)
                 sc.Row.Metrics.Add(("The operator's taps: the U-turn arrow mid-pass / the row button", JobRun.F($"{(_arrowTapped ? "tapped" : "not reached")} / {(_rowsTapped ? "tapped" : "not reached")}")));
@@ -138,9 +146,9 @@ public static class SkipWorkedJobs
             }
             if (ontoWorked.Count > 0)
                 flag(Severity.Bug, "TURN-ONTO-WORKED-PASS",
-                    JobRun.F($"with skip worked passes on, {ontoWorked.Count} U-turn(s) went onto a pass already worked: {string.Join("; ", ontoWorked.Take(3))}{(ontoWorked.Count > 3 ? "; …" : "")}"));
+                    JobRun.F($"with skip worked passes on, {ontoWorked.Count} U-turn(s) took the implement back over ground already worked (more than {WorkedGroundTally.AllowedM} m of it): {string.Join("; ", ontoWorked.Take(3))}{(ontoWorked.Count > 3 ? "; …" : "")}"));
             else
-                sc.Ok(JobRun.F($"no U-turn went onto a pass already worked ({order.Count} passes)"));
+                sc.Ok(JobRun.F($"no U-turn took the implement back over worked ground ({order.Count} passes; {pieces} of them worked in more than one piece, each piece once)"));
         }
     }
 }

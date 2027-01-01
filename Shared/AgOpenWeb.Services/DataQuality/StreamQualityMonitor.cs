@@ -48,6 +48,14 @@ public readonly record struct StreamQuality(
 /// this process (packets read late, together) moves neither.
 /// </para>
 /// <para>
+/// A stream that answers the app (a steer module sends one PGN 253 for each PGN 254, the AiO
+/// firmware and the HAT alike) has no timer of its own: its rhythm is the app's control loop,
+/// and a loop that runs three ticks short and one late moves the median away from the mean
+/// with nothing lost (a CM4 read 12 % missing, 2026-12-24). Such a stream is judged against
+/// what was asked (<see cref="Asked()"/>): the share missing is <c>1 - answers / asks</c>, the
+/// asks counted over the stretch the answers cover. Bursts are judged as for any stream.
+/// </para>
+/// <para>
 /// The app only reports this (the operator is told, the log and the bug report say so). It
 /// does not repair the stream: a stream that arrives like this is fixed at the link.
 /// </para>
@@ -80,6 +88,10 @@ public sealed class StreamQualityMonitor : IDataSensor
     private readonly object _lock = new();
     private readonly long[] _stamps = new long[Capacity];
     private readonly double[] _gaps = new double[Capacity];
+    // When the app asked, for a stream that answers it (null for one on the sender's timer).
+    private readonly long[]? _asks;
+    private int _askCount;
+    private int _askNext;
     private int _count;
     private int _next;
     private long _last;
@@ -92,10 +104,13 @@ public sealed class StreamQualityMonitor : IDataSensor
     /// <param name="name">The stream, as the operator is told of it ("GPS positions").</param>
     /// <param name="warns">False for a stream that is measured and reported but never called
     /// faulty: one whose sender is not known to send on a timer.</param>
-    public StreamQualityMonitor(string name, bool warns = true)
+    /// <param name="answers">True for a stream sent in answer to the app (PGN 253 to each PGN 254):
+    /// judged against <see cref="Asked()"/>, not by its timing.</param>
+    public StreamQualityMonitor(string name, bool warns = true, bool answers = false)
     {
         Name = name;
         Warns = warns;
+        if (answers) _asks = new long[Capacity];
     }
 
     public string Name { get; }
@@ -163,14 +178,45 @@ public sealed class StreamQualityMonitor : IDataSensor
         }
     }
 
+    /// <summary>The app asked for one answer, now (a PGN 254 sent). Ignored by a stream that does not answer.</summary>
+    public void Asked() => Asked(Stopwatch.GetTimestamp());
+
+    /// <summary>As <see cref="Asked()"/>, with the time given (tests).</summary>
+    public void Asked(long timestamp)
+    {
+        if (_asks is null) return;
+        lock (_lock)
+        {
+            _asks[_askNext] = timestamp;
+            _askNext = (_askNext + 1) % Capacity;
+            if (_askCount < Capacity) _askCount++;
+        }
+    }
+
     /// <summary>Forget the stream (the socket closed).</summary>
     public void Reset()
     {
         lock (_lock)
         {
             ClearArrivals();
+            _askCount = _askNext = 0;
             _faulty = false;
         }
+    }
+
+    // The asks the answers from oldest to newest stand for: from one usual wait before the oldest
+    // answer (its ask) up to the newest answer (an ask after it is not yet due an answer).
+    private int AsksAnswerable(long oldest, double usual)
+    {
+        long from = oldest - (long)(usual * Stopwatch.Frequency);
+        int asks = 0;
+        for (int i = 0; i < _askCount; i++)
+        {
+            long stamp = _asks![((_askNext - 1 - i) % Capacity + Capacity) % Capacity];
+            if (stamp < from) break;
+            if (stamp <= _last) asks++;
+        }
+        return asks;
     }
 
     public StreamQuality Evaluate() => Evaluate(Stopwatch.GetTimestamp());
@@ -217,7 +263,17 @@ public sealed class StreamQualityMonitor : IDataSensor
             Array.Sort(_gaps, 0, n);
             double usual = _gaps[n / 2];
             double mean = span / n;
-            double missed = Math.Clamp(1 - usual / mean, 0, 1);
+            double missed, nominalHz = 1 / usual;
+            if (_asks is null) missed = Math.Clamp(1 - usual / mean, 0, 1);
+            else
+            {
+                // Answers with nothing asked are another sender's (another app on the network): not judged.
+                int asks = AsksAnswerable(oldest, usual);
+                if (asks == 0)
+                    return new StreamQuality(Name, StreamVerdict.NoData, _faulty, n / span, 0, 0, longest * 1000, _worst * 100, _faults);
+                missed = Math.Clamp(1 - arrivals / (double)asks, 0, 1);
+                nominalHz = asks / (span + usual);
+            }
             bool bursts = usual < BurstRatio * mean;
             if (missed > _worst) _worst = missed;
 
@@ -250,7 +306,7 @@ public sealed class StreamQualityMonitor : IDataSensor
             }
 
             var verdict = bursts ? StreamVerdict.Bursts : missed >= ClearShare ? StreamVerdict.Gaps : StreamVerdict.Even;
-            return new StreamQuality(Name, verdict, _faulty, 1 / mean, bursts ? 0 : 1 / usual, missed * 100,
+            return new StreamQuality(Name, verdict, _faulty, 1 / mean, bursts ? 0 : nominalHz, missed * 100,
                 longest * 1000, _worst * 100, _faults);
         }
     }

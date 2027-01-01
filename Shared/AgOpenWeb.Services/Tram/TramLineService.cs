@@ -32,6 +32,13 @@ public class TramLineService(
     private volatile List<List<Vec2>> _parallelTramLines = new();
     private volatile List<List<Vec2>> _boundaryExtraLines = new();
     private List<Vec3>? _boundaryFence;
+    // The inner wheel track of the innermost boundary (headland) tram pass, once it is made: the
+    // field's tram lines end there, where the sprayer meets the headland tram line, not on at the
+    // fence across the headland lane (#1262). Null without a boundary tram system.
+    private List<Vec3>? _headlandTramEdge;
+
+    // What the field's tram lines are clipped to: the headland tram line's inner track, else the fence.
+    private List<Vec3>? TramLineClip => _headlandTramEdge ?? _boundaryFence;
 
     private bool _isLeftManualOn;
     private bool _isRightManualOn;
@@ -117,6 +124,8 @@ public class TramLineService(
             var innerPoints = offsetService.GenerateClipperOffsetPublic(fenceLineList, innerOffset);
             if (innerPoints.Count > 2)
                 innerPoints.Add(innerPoints[0]);
+            if (pass == passCount - 1 && innerPoints.Count > 3)
+                _headlandTramEdge = innerPoints.Select(p => new Vec3(p.Easting, p.Northing, 0)).ToList();
 
             if (pass == 0)
             {
@@ -157,7 +166,7 @@ public class TramLineService(
             ? system.PassCount
             : (int)(fieldWidth / tramWidth) + 2;
 
-        List<Vec3>? fenceLine = _boundaryFence;
+        List<Vec3>? fenceLine = TramLineClip; // generate the boundary tram first (#1262)
 
         for (int i = 0; i < numLines; i++)
         {
@@ -266,7 +275,7 @@ public class TramLineService(
         // First pair is near the reference line (at tramWidth/2 on each side)
         int numLines = (int)(fieldWidth / tramWidth) + 2;
         int startPass = config.Tram.StartPass;
-        List<Vec3>? fenceLine = _boundaryFence;
+        List<Vec3>? fenceLine = TramLineClip; // generate the boundary tram first (#1262)
 
         for (int i = startPass; i < numLines + startPass; i++)
         {
@@ -779,6 +788,7 @@ public class TramLineService(
         _innerBoundaryTrack = new List<Vec2>();
         _parallelTramLines = new List<List<Vec2>>();
         _boundaryExtraLines = new List<List<Vec2>>();
+        _headlandTramEdge = null;
         _isLeftManualOn = false;
         _isRightManualOn = false;
 

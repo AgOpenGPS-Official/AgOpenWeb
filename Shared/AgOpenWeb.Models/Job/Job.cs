@@ -62,19 +62,22 @@ public class Job
     public JobStatus Status { get; set; } = JobStatus.InProgress;
 
     /// <summary>
-    /// Distance the vehicle traveled while this job was active, in meters.
-    /// Computed from the per-job section log on close.
+    /// Distance the vehicle traveled while this job was active, in meters: the field data
+    /// card's trip distance counted while the job is open, written on every save of its
+    /// job.json; a resumed job goes on from it.
     /// </summary>
     public double DistanceTraveledMeters { get; set; }
 
     /// <summary>
-    /// Area painted by coverage during this job, in hectares.
-    /// Computed from the per-job coverage on close.
+    /// Area painted by coverage during this job, in hectares: the worked area of the job's
+    /// coverage (the status bar's Done, overlaps counted each time), taken when the field is
+    /// closed and when the app saves the open field at exit.
     /// </summary>
     public double AreaWorkedHectares { get; set; }
 
     /// <summary>
-    /// Number of U-turns executed during this job.
+    /// Number of U-turns completed during this job, written on every save of its job.json;
+    /// a resumed job goes on from it.
     /// </summary>
     public int UTurnCount { get; set; }
 

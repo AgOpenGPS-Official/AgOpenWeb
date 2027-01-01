@@ -235,8 +235,6 @@ public sealed class BugReportOutbox
         : OperatingSystem.IsMacOS() ? "macOS"
         : OperatingSystem.IsLinux() ? "Linux" : "Other";
 
-    private static string Version() =>
-        typeof(BugReportOutbox).Assembly
-            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+    // The app's build ("26.8.1+<commit>"), the head's, as the report's Build Info: this library's own is 1.0.0.
+    private static string Version() => AppBuild.ForReport().Build;
 }

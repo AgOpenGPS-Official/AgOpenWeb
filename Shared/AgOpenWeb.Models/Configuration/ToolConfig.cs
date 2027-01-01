@@ -169,7 +169,7 @@ public class ToolConfig : SettingsObject
     }
 
     // Section configuration
-    private int _minCoverage;
+    private int _minCoverage = 100; // as the profile readers and AgOpenGPS (setVehicle_minCoverage)
     public int MinCoverage
     {
         get => _minCoverage;

@@ -12,7 +12,13 @@ using AgOpenWeb.Services.Interfaces;
 
 namespace AgOpenWeb.Services;
 
-/// <inheritdoc />
+/// <summary>
+/// The jobs of the fields (<see cref="IJobService"/>), and the job in use with its totals, counted
+/// while it is open and written on every save of its <c>job.json</c> (#1195).
+/// <para><b>Thread.</b> The host loop owns the job in use: the view model and its dialogs call every
+/// member there (a field's open and close, the GPS cycle's result, the save at exit), and nothing
+/// reads <see cref="ActiveJob"/> from another thread.</para>
+/// </summary>
 public class JobService : IJobService
 {
     private readonly Func<string> _fieldsRootProvider;
@@ -197,6 +203,54 @@ public class JobService : IJobService
         return true;
     }
 
+    public string? KeepUnsavedCoverage(string fieldName)
+    {
+        try { return KeepUnsaved(fieldName); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // left where it is: the next open tries again, and the field still opens
+        }
+    }
+
+    private string? KeepUnsaved(string fieldName)
+    {
+        var fieldDir = ResolveFieldDir(fieldName);
+        if (fieldDir == null) return null;
+        var unsaved = JobJsonService.JobDirectory(fieldDir, JobJsonService.UnsavedTaskName);
+        if (!Directory.Exists(unsaved)) return null;
+        if (!Directory.Exists(Path.Combine(unsaved, "coverage")))
+        {
+            Directory.Delete(unsaved, recursive: true); // nothing was painted
+            return null;
+        }
+
+        var when = Directory.GetLastWriteTime(Path.Combine(unsaved, "coverage"));
+        var name = BuildUniqueDefaultTaskName(fieldDir, string.Empty, when);
+        Directory.Move(unsaved, JobJsonService.JobDirectory(fieldDir, name));
+        JobJsonService.Save(new Job
+        {
+            FieldName = fieldName,
+            TaskName = name,
+            Notes = "Worked with no job; kept after the session ended without saving.",
+            StartedAt = when,
+            LastOpenedAt = when,
+            Status = JobStatus.InProgress
+        }, fieldDir);
+        return name;
+    }
+
+    public void DiscardUnsavedCoverage(string fieldName)
+    {
+        var fieldDir = ResolveFieldDir(fieldName);
+        if (fieldDir == null) return;
+        var unsaved = JobJsonService.JobDirectory(fieldDir, JobJsonService.UnsavedTaskName);
+        try { if (Directory.Exists(unsaved)) Directory.Delete(unsaved, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left: the next open keeps it as a job, so nothing is lost and the close goes on.
+        }
+    }
+
     public void RecordRig(JobRig rig)
     {
         if (ActiveJob == null || rig.SameAs(ActiveJob.Rig)) return;
@@ -206,7 +260,7 @@ public class JobService : IJobService
         JobJsonService.Save(ActiveJob, fieldDir); // not to a newer build's job (Save leaves it)
     }
 
-    public void SuspendCurrentJob()
+    public void SuspendCurrentJob(double? workedAreaSquareMetres = null)
     {
         if (ActiveJob == null) return;
 
@@ -220,9 +274,37 @@ public class JobService : IJobService
         // Bump LastOpenedAt so the cross-field history reflects this most-recent
         // touch. Status and EndedAt deliberately untouched — see Decision #3.
         ActiveJob.LastOpenedAt = DateTime.Now;
+        TakeWorkedArea(ActiveJob, workedAreaSquareMetres);
         JobJsonService.Save(ActiveJob, fieldDir);
 
         SetActiveJob(null);
+    }
+
+    public void SaveActiveJob(double? workedAreaSquareMetres = null)
+    {
+        if (ActiveJob == null) return;
+        var fieldDir = ResolveFieldDir(ActiveJob.FieldName);
+        if (fieldDir == null) return;
+        TakeWorkedArea(ActiveJob, workedAreaSquareMetres);
+        JobJsonService.Save(ActiveJob, fieldDir); // not to a newer build's job (Save leaves it)
+    }
+
+    public void CountDriven(double meters)
+    {
+        if (ActiveJob != null && double.IsFinite(meters) && meters > 0)
+            ActiveJob.DistanceTraveledMeters += meters;
+    }
+
+    public void CountUTurn()
+    {
+        if (ActiveJob != null) ActiveJob.UTurnCount++;
+    }
+
+    /// <summary>The job's area from its coverage, when it is given (m², kept in hectares).</summary>
+    private static void TakeWorkedArea(Job job, double? workedAreaSquareMetres)
+    {
+        if (workedAreaSquareMetres is { } area && double.IsFinite(area) && area >= 0)
+            job.AreaWorkedHectares = area / 10_000;
     }
 
     private void SetActiveJob(Job? job)
@@ -288,17 +370,22 @@ public class JobService : IJobService
 
     private static string EnsureUnique(string fieldDir, string requestedName)
     {
-        if (!JobJsonService.Exists(fieldDir, requestedName))
+        if (!Taken(fieldDir, requestedName))
             return requestedName;
 
         for (int i = 2; i < int.MaxValue; i++)
         {
             var candidate = $"{requestedName}_{i}";
-            if (!JobJsonService.Exists(fieldDir, candidate))
+            if (!Taken(fieldDir, candidate))
                 return candidate;
         }
         throw new InvalidOperationException("Unable to find unique task name");
     }
+
+    // A job's folder name, or the folder unsaved coverage is kept in (it has no job.json).
+    private static bool Taken(string fieldDir, string name) =>
+        JobJsonService.Exists(fieldDir, name)
+        || string.Equals(name, JobJsonService.UnsavedTaskName, StringComparison.OrdinalIgnoreCase);
 
     private static string BuildUniqueDefaultTaskName(string fieldDir, string workType, DateTime when)
     {

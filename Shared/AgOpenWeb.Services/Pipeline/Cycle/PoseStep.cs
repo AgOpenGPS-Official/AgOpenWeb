@@ -19,7 +19,8 @@ namespace AgOpenWeb.Services.Pipeline;
 /// again after a long jump with no field open) and the far-from-field warning, the fused heading,
 /// reversing, the filtered roll, the antenna, and the pivot moved by the drift. Its state is its
 /// own: the plane it made until the host loop commits it, the latch of the far warning, the plane
-/// the heading's stored fixes are in, the heading fusion, reversing and the roll.
+/// the heading's stored fixes are in, whether the last fix was the simulator's, the heading fusion,
+/// reversing and the roll.
 ///
 /// <para><b>Thread.</b> The GPS cycle's worker only. The host loop's "a field was opened" reaches
 /// it through the cycle's start (<see cref="FieldOpened"/>).</para>
@@ -51,6 +52,7 @@ internal sealed class PoseStep
     private const double FieldOriginWarnDistanceM = 10_000.0;
 
     private LocalPlane? _headingPlane; // plane the heading's stored fixes are in
+    private bool _lastFixSimulator;    // the last fix was the simulator's, not a receiver's
     private bool _isReverse;           // this cycle's reverse detection (#125)
     private double _sentenceHeading;   // heading field of this cycle's sentence, before fusion
     private double _roll;              // filtered roll, degrees (#110)
@@ -173,6 +175,15 @@ internal sealed class PoseStep
         {
             _headingFusion.Reset();
             _headingPlane = headingPlane;
+        }
+
+        // Another position source than the last fix's (the simulator switched on or off): the
+        // heading the other source's antennas gave is not this one's to go on from.
+        bool fromSimulator = data.SentenceType == GpsSentenceType.Simulator;
+        if (fromSimulator != _lastFixSimulator)
+        {
+            _headingFusion.AnotherSource();
+            _lastFixSimulator = fromSimulator;
         }
 
         // Stage 3 (Phase B C2): Heading fusion. Replaces the raw NMEA heading

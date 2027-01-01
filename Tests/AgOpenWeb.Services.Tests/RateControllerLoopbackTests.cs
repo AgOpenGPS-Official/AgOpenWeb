@@ -230,6 +230,7 @@ public class LoopbackMachinePgnPipelineTests
     private AutoSteerService _autoSteer = null!;
     private ConfigurationStore _config = null!;
     private readonly List<byte[]> _toLoopback = new();
+    private readonly List<byte[]> _toModules = new();
 
     [SetUp]
     public void SetUp()
@@ -248,6 +249,9 @@ public class LoopbackMachinePgnPipelineTests
                 var d = c.Arg<byte[]>();
                 if (d[3] == 0xFE || d[3] == 0xEF || d[3] == 0xE5) _toLoopback.Add((byte[])d.Clone());
             });
+        _toModules.Clear();
+        udp.When(u => u.SendToModules(Arg.Any<byte[]>()))
+            .Do(c => _toModules.Add((byte[])c.Arg<byte[]>().Clone()));
 
         _gps = new GpsService();
         _gps.Start();
@@ -338,6 +342,25 @@ public class LoopbackMachinePgnPipelineTests
         Assert.That(_toLoopback.Last(d => d[3] == 0xFE)[11] & 1, Is.EqualTo(1), "254 SC1to8");
         Assert.That(_toLoopback.Last(d => d[3] == 0xEF)[11] & 1, Is.EqualTo(1), "239 SC1to8");
         Assert.That(_toLoopback.Last(d => d[3] == 0xE5)[5] & 1, Is.EqualTo(1), "229 sections 1-8");
+    }
+
+    // #1164: the field opened and closed reaches the modules' PGN 229 (the control tick's), not only the
+    // loopback copy: the task controller takes the first 229 for a field opened.
+    [Test]
+    public void FieldOpenAndClosed_ReachTheModules229()
+    {
+        _autoSteer.SendPgnsForControlTick();
+        Assert.That(_toModules.Count(d => d[3] == 0xE5), Is.Zero, "no field");
+
+        _pipeline.SetHasActiveField(true);
+        _autoSteer.SendPgnsForControlTick();
+        Assert.That(_toModules.Count(d => d[3] == 0xE5), Is.EqualTo(1), "field open");
+
+        _toModules.Clear();
+        _pipeline.SetHasActiveField(false);
+        _autoSteer.SendPgnsForControlTick();
+        _autoSteer.SendPgnsForControlTick();
+        Assert.That(_toModules.Count(d => d[3] == 0xE5), Is.EqualTo(1), "the last one, sections off");
     }
 
     [Test]

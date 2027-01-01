@@ -270,6 +270,14 @@ public sealed class RemoteServerHost
     }
     private Func<IReadOnlyList<DataStreamDto>?>? _dataQualityProvider;
 
+    /// <summary>A receiver is heard with no position in its sentences: why the GPS is lost.</summary>
+    public Func<bool>? GpsHasNoPositionProvider
+    {
+        get => _broadcaster?.Projector.GpsHasNoPositionProvider;
+        set { _gpsHasNoPositionProvider = value; if (_broadcaster is not null) _broadcaster.Projector.GpsHasNoPositionProvider = value; }
+    }
+    private Func<bool>? _gpsHasNoPositionProvider;
+
     /// <summary>The control loop's delivered rate, its target and its worst gap in the last
     /// second (Hz, Hz, ms): the dev overlay's TICK readout and the bug report dump.</summary>
     public Func<(double Hz, double TargetHz, double WorstMs, bool Stalled)>? ControlLoopProvider
@@ -333,6 +341,12 @@ public sealed class RemoteServerHost
     /// (held, holderName). The host drives the native "remote control active" banner.</summary>
     public Action<bool, string>? AuthorityChangedHandler { get; set; }
 
+    private ControlAuthority? _authority;
+
+    /// <summary>The work a screen lost by accident left on has ended (ControlLossGrace): its kept seat is free for
+    /// any screen (<see cref="ControlAuthority.FreeKeptSeat"/>).</summary>
+    public void FreeKeptSeat() => _authority?.FreeKeptSeat();
+
     /// <summary>Raised when authority is lost involuntarily (disconnect / deadman).
     /// The host reverts what the remote actuated (Phase 3). Arg = reason.</summary>
     public Action<string>? FailsafeHandler { get; set; }
@@ -353,7 +367,7 @@ public sealed class RemoteServerHost
         // Direct construction — no ASP.NET DI container. (The old Kestrel host
         // registered these as singletons and resolved them; the ctors are unchanged,
         // the mapping is 1:1.)
-        var authority = new ControlAuthority();
+        var authority = _authority = new ControlAuthority();
         var sceneProjector = new SceneProjector(state, sections, tool, config, coverage, jobs,
             configService, autoSteer, smartWas, udp, ntripProfiles, fields, settings,
             vehicleProfiles, persist, ntrip);
@@ -382,6 +396,7 @@ public sealed class RemoteServerHost
         _broadcaster.Projector.FieldDataProvider = _fieldDataProvider;
         _broadcaster.Projector.SystemDataProvider = _systemDataProvider;
         _broadcaster.Projector.DataQualityProvider = _dataQualityProvider;
+        _broadcaster.Projector.GpsHasNoPositionProvider = _gpsHasNoPositionProvider;
         _broadcaster.Projector.ControlLoopProvider = _controlLoopProvider;
         _broadcaster.Projector.TramLinesProvider = _tramLinesProvider;
 
@@ -393,6 +408,8 @@ public sealed class RemoteServerHost
             AuthorityChangedHandler?.Invoke(st.Held, st.HolderName);
         };
         authority.Revoked += reason => FailsafeHandler?.Invoke(reason);
+        // The seat kept for a lost screen is free: tell the screens, so one may take it (not a change of holder).
+        authority.SeatFreed += st => _ = _ws.BroadcastAsync(WireCodec.EncodeControlState(st));
 
         // A command from a screen without control is dropped (#397). Tell that screen, and
         // send the settings again so a box edited there shows the host's value, not the

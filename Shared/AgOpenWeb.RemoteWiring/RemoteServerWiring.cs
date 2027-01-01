@@ -872,21 +872,38 @@ public static partial class RemoteServerWiring
                     // release, disconnect, or deadman — the machine must not keep
                     // actuating with no interface: disengage autosteer, turn sections
                     // off and close the steer wizard, which stops its motor test
-                    // (MainViewModel.OnBrowserControlEnded). (Headless target → control
-                    // state lives in the browser.)
+                    // (MainViewModel.OnBrowserControlEnded). Lost by accident, the work
+                    // (AutoSteer, the sections) has a grace first: a short gap on the link
+                    // to the screen took AutoSteer off mid-pass (ControlLossGrace, #1221).
+                    // (Headless target → control state lives in the browser.)
                     // ControlAuthority raises Revoked just before Changed, on the same thread,
                     // so the failsafe's reason is here when the release below runs.
                     string? controlLostReason = null;
+                    var sectionControl = services.GetRequiredService<ISectionControlService>();
+                    var controlLog = services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("AgOpenWeb.RemoteServer.Control");
+                    var grace = ControlLossGrace.For(vm, sectionControl, line =>
+                    {
+                        if (controlLog != null) Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(controlLog, "[Control] {Line}", line);
+                    });
+                    var graceTimer = services.GetRequiredService<IUiTimerFactory>().Create();
+                    graceTimer.Interval = TimeSpan.FromMilliseconds(250);
+                    graceTimer.Tick += (_, _) =>
+                    {
+                        grace.Check(Environment.TickCount64);
+                        if (!grace.Pending) { graceTimer.Stop(); server.FreeKeptSeat(); }
+                    };
                     server.AuthorityChangedHandler = (held, name) =>
                     {
                         vt?.AbortKeys(); // a VT key held by the last holder ends here
                         if (held)
                         {
                             System.Diagnostics.Debug.WriteLine($"[remote] control taken by {name}");
-                            // What the last loss of control switched off, told to the screen
-                            // that has control now (the one that came back, or another).
+                            // What the last loss of control switched off, or kept on through its grace,
+                            // told to the screen that has control now (the one that came back, or another).
                             dispatcher.Post(() =>
                             {
+                                if (grace.Taken(Environment.TickCount64) is { } kept) vm.ReportFailure(kept);
+                                if (!grace.Pending) graceTimer.Stop();
                                 if (vm.TakeControlLostNotice() is { } notice) vm.ReportFailure(notice);
                             });
                             return;
@@ -896,7 +913,10 @@ public static partial class RemoteServerWiring
                         controlLostReason = null;
                         dispatcher.Post(() =>
                         {
-                            vm.OnBrowserControlEnded(offReason, involuntary);
+                            grace.Ended(offReason, involuntary, Environment.TickCount64);
+                            // The seat is kept for the lost screen while the work it left on goes on; nothing on,
+                            // any screen may take it at once.
+                            if (grace.Pending) graceTimer.Start(); else server.FreeKeptSeat();
                             wizardActive = false;
                         });
                     };
@@ -1095,6 +1115,7 @@ public static partial class RemoteServerWiring
                         }
                         return list;
                     };
+                    server.GpsHasNoPositionProvider = () => gpsSvc.HasNoPosition;
                     // The control loop's delivered rate against the rate it asks for, and its
                     // worst gap in the last second: the dev overlay's TICK readout, and the same
                     // numbers in the bug report dump. A host whose timer cannot keep the 10 ms
@@ -1141,53 +1162,15 @@ public static partial class RemoteServerWiring
                     };
 
                     server.HeadlandCanUndoProvider = () => vm.CanUndoHeadland; // #978
-                    server.HeadlandSegsProvider = () =>
-                    {
-                        var segs = vm.HeadlandSegments;
-                        var list = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.HeadlandSegInfoDto>(segs.Count);
-                        for (int i = 0; i < segs.Count; i++)
-                        {
-                            var s = segs[i];
-                            var edit = vm.GetHeadlandSegmentEditLine(s);
-                            var editPts = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.Vec2Dto>(edit.Count);
-                            foreach (var p in edit) editPts.Add(new AgOpenWeb.RemoteServer.Vec2Dto(p.Easting, p.Northing));
-                            var bp = s.BoundaryPoints;
-                            var endA = bp.Count > 0 ? new AgOpenWeb.RemoteServer.Vec2Dto(bp[0].Easting, bp[0].Northing) : new AgOpenWeb.RemoteServer.Vec2Dto(0, 0);
-                            var endB = bp.Count > 0 ? new AgOpenWeb.RemoteServer.Vec2Dto(bp[^1].Easting, bp[^1].Northing) : new AgOpenWeb.RemoteServer.Vec2Dto(0, 0);
-                            list.Add(new AgOpenWeb.RemoteServer.HeadlandSegInfoDto(
-                                i, s.Name, s.Type.ToString(), s.Offset, s.IsEffective, editPts, endA, endB));
-                        }
-                        return list;
-                    };
+                    server.HeadlandSegsProvider = new HeadlandSegsProjection(
+                        () => vm.HeadlandSegments, vm.GetHeadlandSegmentEditLine).Segments;
 
                     // Tram lines: the generated geometry lives in ITramLineService (pipeline
-                    // state, not injected into the projector), so project it here. Native draws
-                    // FOUR collections (SetTramLines): the outer + inner boundary tracks, the
-                    // parallel lines, and the boundary-extra passes — gather them all.
-                    var tramSvc = services.GetRequiredService<AgOpenWeb.Services.Interfaces.ITramLineService>();
-                    server.TramLinesProvider = () =>
-                    {
-                        var outLines = new System.Collections.Generic.List<System.Collections.Generic.IReadOnlyList<AgOpenWeb.RemoteServer.Vec2Dto>>();
-                        void Add(System.Collections.Generic.IReadOnlyList<AgOpenWeb.Models.Base.Vec2> line)
-                        {
-                            if (line == null || line.Count < 2) return;
-                            var pl = new System.Collections.Generic.List<AgOpenWeb.RemoteServer.Vec2Dto>(line.Count);
-                            foreach (var p in line) pl.Add(new AgOpenWeb.RemoteServer.Vec2Dto(p.Easting, p.Northing));
-                            outLines.Add(pl);
-                        }
-                        // Display mode (#111): All, Lines only (parallel) or Outer only
-                        // (boundary tracks) — AgOpenGPS tram.displayMode. Off is gated client-side.
-                        var mode = services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Tram.DisplayMode;
-                        bool bnd = mode != AgOpenWeb.Models.Configuration.TramDisplayMode.LinesOnly;
-                        bool par = mode != AgOpenWeb.Models.Configuration.TramDisplayMode.OuterOnly;
-                        if (bnd)
-                        {
-                            Add(tramSvc.OuterBoundaryTrack);
-                            Add(tramSvc.InnerBoundaryTrack);
-                            foreach (var line in tramSvc.BoundaryExtraLines) Add(line);
-                        }
-                        if (par) foreach (var line in tramSvc.ParallelTramLines) Add(line);
-                        return outLines;
-                    };
+                    // state, not injected into the projector), so project it here, once per change
+                    // of the lines (TramLinesProjection).
+                    var tramLines = new TramLinesProjection(
+                        services.GetRequiredService<AgOpenWeb.Services.Interfaces.ITramLineService>(),
+                        services.GetRequiredService<AgOpenWeb.Models.Configuration.ConfigurationStore>().Tram);
+                    server.TramLinesProvider = tramLines.Lines;
     }
 }

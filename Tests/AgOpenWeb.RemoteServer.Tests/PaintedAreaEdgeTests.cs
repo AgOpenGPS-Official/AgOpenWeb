@@ -199,6 +199,7 @@ public class PaintedAreaEdgeTests
             const shader = name => { alive++; return { name, delete() { alive--; } }; };
             function drawnByCpu() { return cpu; }
             function drawImageWorldSk() { log.bilinear++; }
+            function clipOutsideCoverageEdges() {}
             let lastPaint = null;
             const CK = {
               TileMode: { Decal: 'decal' }, FilterMode: { Linear: 'linear' }, MipmapMode: { None: 'none' },
@@ -220,7 +221,7 @@ public class PaintedAreaEdgeTests
             };
             const canvas = {
               saves: 1,
-              getSaveCount() { return this.saves; }, save() { this.saves++; }, restoreToCount(n) { this.saves = n; },
+              getSaveCount() { return this.saves; }, save() { return this.saves++; }, restoreToCount(n) { this.saves = n; },
               concat() {},
               drawRect(r, p) {
                 log.rect = r.join(',');

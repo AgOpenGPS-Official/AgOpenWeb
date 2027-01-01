@@ -68,7 +68,7 @@ public class ClosedPassSeamTests
     [Test]
     public void The_pass_steered_does_not_double_back_at_the_seam([Values(4.0, 12.0)] double d)
     {
-        var pass = CurveProcessing.CurvePass(Round(), d, closed: true, minTurnRadius: 8).Points;
+        var pass = CurveProcessing.CurvePass(Round(), d, closed: true).Points;
         Assert.That(SharpestTurnRound(pass), Is.LessThan(10));
     }
 
@@ -115,7 +115,7 @@ public class ClosedPassSeamTests
         foreach (var pass in new[]
         {
             CurveProcessing.CreateOffsetCurveWithInfo(loop, d, closed: true).Points,
-            CurveProcessing.CurvePass(loop, d, closed: true, minTurnRadius: 8).Points,
+            CurveProcessing.CurvePass(loop, d, closed: true).Points,
         })
         {
             Assert.That(SelfCrossings(pass), Is.Zero, "the lap does not cross itself");

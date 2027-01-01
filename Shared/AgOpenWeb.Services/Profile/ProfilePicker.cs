@@ -42,14 +42,29 @@ public static class ProfilePicker
             if ((Unknown("vehicle", vehicle) ?? Unknown("tool", tool)) is { } missing) return missing;
             cfg.SaveProfiles(store.ActiveVehicleProfileName, store.ActiveToolProfileName);
             if (!cfg.LoadProfiles(vehicle, tool)) return $"The vehicle profile '{vehicle}' could not be read";
+            string? note = AutoSteerNote(cfg.LastRecovery);
             // A combine takes only a front implement, its header (#111): the type picker keeps
             // to that, so a load does too.
             if (store.Vehicle.Type == VehicleType.Harvester && !store.Tool.IsToolFrontFixed)
             {
                 store.Tool.SetToolType("front");
-                return "Implement set to front: a combine takes only a front implement";
+                const string front = "Implement set to front: a combine takes only a front implement";
+                note = note is null ? front : note + ". " + front;
             }
-            return null;
+            return note;
+        }
+
+        // The AutoSteer settings damaged on the disk, or held by another program (#1314): what is in use instead.
+        static string? AutoSteerNote(ProfileLoadProbe? recovery)
+        {
+            if (recovery?.Damaged.FirstOrDefault(f => f.Kind == ProfileKind.AutoSteer) is not { } f) return null;
+            return (f.Held, f.Outcome == Storage.LoadOutcome.RecoveredFromBackup) switch
+            {
+                (true, true) => $"Another program holds the {f.Label}. An older copy is in use: load the vehicle again in a moment",
+                (true, false) => $"Another program holds the {f.Label}. The defaults are in use: load the vehicle again before you steer",
+                (false, true) => $"The {f.Label} were damaged on the disk. The last good copy is in use",
+                _ => $"The {f.Label} were damaged on the disk, with no good copy. The defaults are in use: set them again before you steer",
+            };
         }
 
         switch (cmd)

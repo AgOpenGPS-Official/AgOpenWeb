@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AgOpenWeb.Services.Tests" />
+    <!-- The U-turn planner on the job's clock (TurnPlannerService's inline mode, NextFix): PlannerClock. -->
+    <InternalsVisibleTo Include="AgOpenWeb.FieldJobScenarios.Tests" />
   </ItemGroup>
 
 </Project>

@@ -297,4 +297,104 @@ public class StreamQualityMonitorTests
         Assert.That(q.RateHz, Is.LessThan(8.5));
         Assert.That(q.WorstMissedPercent, Is.GreaterThan(15));
     }
+
+    /// <summary>The app asks <paramref name="askGapsMs"/> apart from <paramref name="start"/>; each ask
+    /// the <paramref name="lost"/> test passes is answered 1 ms later. Evaluated once a second.</summary>
+    private static (StreamQuality Last, double? FaultyAt) FeedAsked(StreamQualityMonitor m, double start,
+        System.Collections.Generic.IEnumerable<double> askGapsMs, Func<int, bool> lost)
+    {
+        double t = start, nextEval = start + 1;
+        double? faultyAt = null;
+        StreamQuality last = default;
+        int i = 0;
+        foreach (double gap in askGapsMs)
+        {
+            t += gap / 1000.0;
+            while (nextEval <= t)
+            {
+                last = m.Evaluate(At(nextEval));
+                if (last.Faulty) faultyAt ??= nextEval - start;
+                nextEval += 1;
+            }
+            m.Asked(At(t));
+            if (!lost(i++)) m.Record(At(t + 0.001));
+        }
+        last = m.Evaluate(At(t + 0.002));
+        return (last, faultyAt);
+    }
+
+    // The control loop of the CM4 of 2026-12-24 (the dump's "97.6 of 111.2 a second, 12.2% missing"):
+    // three ticks 9 ms apart and a late one, 97.5 a second. A steer module answers each PGN 254.
+    private static System.Collections.Generic.IEnumerable<double> UnevenLoop(double seconds)
+    {
+        for (double t = 0; t < seconds * 1000; t += 41)
+        {
+            yield return 9; yield return 9; yield return 9; yield return 14;
+        }
+    }
+
+    [Test]
+    public void Replies_to_every_ask_of_an_uneven_loop_are_not_missing()
+    {
+        var m = new StreamQualityMonitor("Steer module data (PGN 253)", answers: true);
+
+        var (q, faultyAt) = FeedAsked(m, 100, UnevenLoop(60), _ => false);
+
+        Assert.That(faultyAt, Is.Null);
+        Assert.That(q.Verdict, Is.EqualTo(StreamVerdict.Even));
+        Assert.That(q.MissedPercent, Is.LessThan(1));
+        Assert.That(q.NominalHz, Is.EqualTo(97.6).Within(1), "The rate asked, not the usual wait's");
+        Assert.That(q.RateHz, Is.EqualTo(97.6).Within(1));
+    }
+
+    [Test]
+    public void The_same_replies_judged_by_their_timing_read_as_missing()
+    {
+        // Why the steer data is judged against what was asked: by its timing alone this is 12 % missing.
+        var m = new StreamQualityMonitor("Steer module data (PGN 253)");
+
+        var (q, _, faultyAt) = Feed(m, 100, UnevenLoop(60));
+
+        Assert.That(faultyAt, Is.Not.Null);
+        Assert.That(q.MissedPercent, Is.EqualTo(12).Within(1));
+    }
+
+    [Test]
+    public void Replies_lost_on_the_link_are_missing()
+    {
+        // One reply in five lost, whatever the loop's rhythm.
+        var m = new StreamQualityMonitor("Steer module data (PGN 253)", answers: true);
+
+        var (q, faultyAt) = FeedAsked(m, 100, UnevenLoop(60), i => i % 5 == 4);
+
+        Assert.That(q.Faulty, Is.True);
+        Assert.That(q.Verdict, Is.EqualTo(StreamVerdict.Gaps));
+        Assert.That(q.MissedPercent, Is.EqualTo(20).Within(1));
+        Assert.That(faultyAt, Is.GreaterThanOrEqualTo(StreamQualityMonitor.HoldSeconds));
+    }
+
+    [Test]
+    public void Asks_while_the_module_was_silent_are_not_counted_against_its_return()
+    {
+        // The module unplugged for 20 s while the loop kept asking, then back: nothing it answered is missing.
+        var m = new StreamQualityMonitor("Steer module data (PGN 253)", answers: true);
+        var gaps = Repeat(10, 60);
+
+        var (q, faultyAt) = FeedAsked(m, 100, gaps, i => i >= 2000 && i < 4000);
+
+        Assert.That(faultyAt, Is.Null);
+        Assert.That(q.Verdict, Is.EqualTo(StreamVerdict.Even));
+        Assert.That(q.MissedPercent, Is.LessThan(1));
+    }
+
+    [Test]
+    public void Replies_with_no_ask_in_the_window_are_not_judged()
+    {
+        var m = new StreamQualityMonitor("Steer module data (PGN 253)", answers: true);
+
+        var (q, _, faultyAt) = Feed(m, 100, Repeat(10, 30));
+
+        Assert.That(faultyAt, Is.Null);
+        Assert.That(q.Verdict, Is.EqualTo(StreamVerdict.NoData));
+    }
 }

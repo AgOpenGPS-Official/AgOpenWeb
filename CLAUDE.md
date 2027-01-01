@@ -88,6 +88,12 @@ headless on Linux. `--launcher --console` shows the supervisor page (start/stop,
 instead of the UI, for a box that only serves other devices. The backend is identical in
 every mode (`BackendHost`).
 
+**The HAT build** (`-p:AgOpenWebTarget=Hat`, `deploy/linux/package.sh --hat`, #1288) is the same source
+for a Pi with the AOW HAT: headless only, the `Launcher/` folder and Photino left out of the build
+(`AGOPENWEB_HAT` in `Program.cs`, the only conditional code; none outside the Desktop shell). Its bundle
+carries the settings of a first install (`deploy/linux/hat/appsettings.seed.json`, installed only where
+the unit has no `appsettings.json`). PR CI compiles it beside the Desktop head.
+
 ## Build Commands
 
 ```bash
@@ -124,7 +130,8 @@ The map is drawn by the web client with CanvasKit (Skia compiled to WebAssembly,
 frames (`WireCodec` on the host, `transport.js` on the client): a 10 Hz `Tick` (pose, cross-track,
 sections), the `Scene` (tracks, boundary, imagery extent), `Config`, `Status`, coverage as an
 init, a seed of runs along each row (one entry a cell made a 40 ha job one 77 MB frame, #1105) and
-incremental cell deltas, and smaller frames for dialogs, prompts, sounds and toasts.
+incremental cell deltas, its direction markers (#1304: a mark every 60 m of a painted strip, a run of sections painting side by side, kept in the
+job's `coverage/directions.csv`, drawn with Direction Markers on), and smaller frames for dialogs, prompts, sounds and toasts.
 Position between ticks is extrapolated client-side (`RENDER_DELAY`); the pose estimator on the
 host does the same for the 100 Hz control loop.
 Long lines cost the most to draw: Skia strokes a bent, anti-aliased path through a CPU mask the
@@ -144,6 +151,12 @@ presence on a timer and on every frame from the host (`sendPresence` in `js/cont
 minimized window or a background tab gets its timers throttled but still hears the host (#766). When control
 ends, `MainViewModel.OnBrowserControlEnded` turns off AutoSteer, Free Drive, the sections (a
 section On by hand too) and the steer wizard, and the next screen to take control is told why.
+Released on purpose, all of it at once; lost by accident (the socket closed, the deadman), Free Drive and the
+wizard at once and the work (AutoSteer, the sections) after a 10 s grace (`ControlLossGrace`, #1221). The seat is
+kept for the screen that lost it (each tab sends its id first on every link, `control.screen`): back within the
+grace it finds the work still on and is told so; no other screen may take the seat until the work has ended. A
+U-turn being driven when the grace runs out lands first. The steer and work switches on the modules (and the wheel, with a pressure or current sensor) stop
+the work, screen or not; a short gap on the link to the screen took AutoSteer off in the middle of a pass.
 `WebSocketHub` gives each browser its own outgoing queue: a broadcast never waits on a socket,
 and a browser that stops reading for 15 s is cut off (it reconnects and gets a fresh seed).
 The page drops a link that has carried no frame for 2.5 s and reconnects (`transport.js`).
@@ -159,7 +172,9 @@ coverage map wait the look-ahead time, so the valve acts at the edge and the map
 the product lands (#707). With look-ahead off at 0 the turn-off delay is a plain overrun of both. Look-ahead
 installs at AgOpenGPS's 1.0 s on / 0.5 s off (`ToolConfig.DefaultLookAheadOn/Off`): the time it
 assumes a sprayer's valves take; saved profiles keep their own.
-The control loop sends the PGNs at 100 Hz, PGN 229 every tick whatever the section count (the
+The control loop decides at 100 Hz and sends PGN 254 on every tick; PGN 239 and 229 go on the tick
+they change and every 10 ticks while they do not, AgOpenGPS's rate (#802: sent every tick they
+overflowed the ENC28J60 boards on the network). PGN 229 goes whatever the section count (the
 ISOBUS task controller reads sections from 229 only).
 
 ### Data quality: one monitor, many sensors
@@ -180,7 +195,9 @@ The sensors:
   (PGN 237 is measured only). Over 10 s the usual wait is the median and the mean is the window over the
   count: equal when nothing is lost, the median staying at the sender's interval when packets are lost (the
   share missing is `1 - median / mean`), and falling to nothing when they come in bursts (Wi-Fi). 10 %
-  missing for 15 s is a fault, under 5 % for 15 s ends it (#922).
+  missing for 15 s is a fault, under 5 % for 15 s ends it (#922). PGN 253 has no timer of its own (a steer
+  module answers each PGN 254), so its rhythm is the control loop's: it is judged as answers against the
+  PGN 254s sent (`answers: true`, `Asked()`), or an uneven loop reads as packets lost.
 - `FixTimeSensor`: is every position newer than the one before? It reads the receiver's own time on each
   position sentence (PANDA, PAOGI, KSXT, GGA, GNS, HPR; each kind against its own last one). A position
   that comes a second time or late reads as a reverse and takes AutoSteer off; it is what a module heard on
@@ -479,7 +496,8 @@ it, with its settings (turn style, Smoothing), until that code is removed. The I
 controller's section control (#312) is not hidden.
 
 ## VT cards, web cards and the card pane
-Built but switched off (above). How they work, the gateways, SharpIsoTerm (`-p:SharpIsoTermDir`
+Built but switched off (above). An add-on keeps its own logic and UI in its card and uses only the public
+interfaces (`Docs/ADD_ON_CARDS.md`, "The boundary"): no add-on's code goes in AgOpenWeb. How they work, the gateways, SharpIsoTerm (`-p:SharpIsoTermDir`
 to build against a checkout) and the pane: `Docs/CARDS_INTERNALS.md`. What new map code must
 still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a full-width bar
 `--map-l` / `--map-r`, one centred with `left: 50%` adds `var(--map-dx)`, a window-wide panel
@@ -507,8 +525,13 @@ still respect: an overlay keeps clear of the pane through `--sal` / `--sar` (a f
 ## Before a PR
 Every PR follows the rules in `CONTRIBUTING.md` ("Before you open a pull request"), the maintainers' included:
 an accepted issue first, the whole feature in one PR, its own tests (a fix's test fails on develop), no budget
-raised, and the author fixes what review finds. After Release 1 a PR also carries a signed, clean harness round
-as its last commit (`Docs/HARNESS_ROUND.md`). An agent working for a contributor tells its user
+raised, and the author fixes what review finds. After Release 1 a contributor's PR also carries a signed, clean
+harness round as its last commit (`Docs/HARNESS_ROUND.md`); a maintainer's does not (`harness-report.yml` lists
+the maintainers): the maintainers fix what the nightly harnesses find in their own work, and run a round on a
+risky change by choice. A PR that changes the navigation (`Services/YouTurn/`, `Services/Track/`,
+`Services/Pipeline/`, `Models/Guidance/`, `Models/Track/`) carries its author's walk report of the planner's corpus,
+develop against the PR with every difference explained, now and for everyone (rule 8; `Docs/HARNESS_ROUND.md`):
+the maintainers don't run walks for another's PR. An agent working for a contributor tells its user
 these rules before it opens a PR.
 
 ## Testing
@@ -567,10 +590,11 @@ every rule is there with its reason. The ones most easily broken:
 - `UTurnRadius` is the operator's, never filled in from the tractor.
 
 ## CI/CD
-- `build-and-release.yml` ("CI"): the tests and a compile check of every head on each push and PR
-  to `main` and `develop`.
+- `build-and-release.yml` ("CI"): the tests and a compile check of the Desktop and Android heads on
+  each push and PR to `main` and `develop`.
 - `build-deploy-bundles.yml`: packaging. A `v*` tag publishes a Release (marked prerelease); a
-  daily run refreshes the rolling `beta` when `develop` has moved.
+  daily run refreshes the rolling `beta` when `develop` has moved. Its macOS `.dmg` and the iOS
+  compile check run there only, on a Blacksmith macOS runner (`Docs/CI.md`).
 - Eleven nightly harness workflows, started by the bug report Worker (`Tools/bugreport-worker`).
 - `pr-harness.yml`: a PR's harness round, run in the author's fork; `harness-report.yml` checks its signed report
   on every PR (`Docs/HARNESS_ROUND.md`).

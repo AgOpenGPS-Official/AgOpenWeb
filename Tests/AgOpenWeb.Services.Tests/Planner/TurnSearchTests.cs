@@ -194,7 +194,9 @@ public class TurnSearchTests
         // Thirteen passes are cut by this obstacle, and each way round was searched on its own: beside the obstacle
         // their lines lay metres apart, one cutting back to its pass sooner than the next (a bug report of 15 Dec
         // 2026: "cut back a little closer on 14L, went in between 15L and 14L on 13L"). A pass follows the line of
-        // the pass beside it whose gap is wider, with its own curves onto it and off it.
+        // the pass beside it whose gap is wider, with its own curves onto it and off it. Since #1309 the line is the
+        // obstacle's outline where that is worth it: each pass has its own curve onto it and off it, so the measure
+        // is the share of a way round within half a metre of the one beside it.
         var inputs = ObstacleByTheCorner();
         var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
         var search = new TurnSearch(table); var judge = new TurnJudge(inputs);
@@ -209,19 +211,178 @@ public class TurnSearchTests
             Assert.That(verdict.Clean, Is.True, F($"pass {pass}: {verdict}"));
             paths[pass] = answer.Path!;
         }
-        // How much of a way round lies on the line of a pass beside it, to the centimetre.
+        // How much of a way round lies on the line of a pass beside it, to half a metre.
         double Shared(int pass)
         {
             int on = 0;
             foreach (var p in paths[pass])
-                if (new[] { pass - 1, pass + 1 }.Any(n => paths.TryGetValue(n, out var other) && other.Any(q => GeometryMath.Distance(p, q) < 0.01))) on++;
+                if (new[] { pass - 1, pass + 1 }.Any(n => paths.TryGetValue(n, out var other) && other.Any(q => GeometryMath.Distance(p, q) < 0.5))) on++;
             return (double)on / paths[pass].Count;
         }
         var shares = paths.Keys.OrderBy(k => k).Select(k => (Pass: k, Share: Shared(k))).ToList();
         Console.WriteLine(string.Join("  ", shares.Select(x => F($"{x.Pass}: {x.Share * 100:F0} %"))));
         // The passes at the two edges of the obstacle only clip a corner of it, and where the ways round part to
         // the two sides of it a pass has its own line.
-        Assert.That(shares.Count(x => x.Share >= 0.4), Is.GreaterThanOrEqualTo(9), "of the thirteen ways round, on a line shared");
+        Assert.That(shares.Count(x => x.Share >= 0.75), Is.GreaterThanOrEqualTo(10), "of the thirteen ways round, on a line shared");
+    }
+
+    /// <summary>A field 700 by 1000 m with an AB line north along its west side and a long-tipped obstacle its passes
+    /// cut on the slant: a 16 m trailed tool, radius 8 m, 2 m from the boundary.</summary>
+    private static PlannerInputs LongTip() => new(
+        new PlannerField(Ring((0, 0), (700, 0), (700, 1000), (0, 1000)), false,
+            new[] { Ring((300, 700), (420, 560), (320, 470), (250, 250), (180, 520)) }),
+        new PlannerTrack(new List<Vec3> { new(20, 50, 0), new(20, 150, 0) }),
+        new PlannerRig(new ToolGeometry(ToolMount.Trailing, 16, 0, -1.8, 2.5, 0, 0, 0), PassSpacing: 16),
+        new TurnSettings(8, 2, 400, 20));
+
+    /// <summary>The same with the obstacle leant 60 m east.</summary>
+    private static PlannerInputs Leaning() => LongTip() with
+    {
+        Field = new PlannerField(Ring((0, 0), (700, 0), (700, 1000), (0, 1000)), false,
+            new[] { Ring((360, 700), (480, 560), (350, 470), (280, 250), (210, 520)) }),
+    };
+
+    private static double FromObstacle(IReadOnlyList<Vec2> ob, Vec3 p)
+    {
+        double best = double.MaxValue;
+        for (int i = 0; i < ob.Count; i++)
+        {
+            var a = ob[i]; var b = ob[(i + 1) % ob.Count];
+            double dx = b.Easting - a.Easting, dy = b.Northing - a.Northing;
+            double t = Math.Clamp(((p.Easting - a.Easting) * dx + (p.Northing - a.Northing) * dy) / (dx * dx + dy * dy), 0, 1);
+            best = Math.Min(best, Math.Sqrt(Math.Pow(p.Easting - a.Easting - t * dx, 2) + Math.Pow(p.Northing - a.Northing - t * dy, 2)));
+        }
+        return best;
+    }
+
+    [Test]
+    public void A_way_round_takes_the_line_the_other_way_of_driving_found()
+    {
+        // Each way of driving searches its own way round, and one may miss what the other found: round the long tip
+        // of an obstacle the pass driven against the track kept 10 m off it and the same pass driven back swung 70 m
+        // out, 354 m where the line back was 334 m (a bug report of 24 Dec 2026: "it made the first pass OK but then
+        // didn't keep using it"). The way round takes the other way's line driven backwards where that is the cheaper.
+        // Joining it, the cheapest way off the line did not fit the trailed tool, swung from the bend before, and the
+        // line was given up where a way off it further along fits.
+        var inputs = LongTip();
+        var obstacle = inputs.Field.Obstacles[0];
+        var with = Ask(inputs, new StretchId(13, 0), Along.WithTrack, new StretchId(13, 1), Along.WithTrack);
+        var against = Ask(inputs, new StretchId(13, 1), Along.AgainstTrack, new StretchId(13, 0), Along.AgainstTrack);
+        Assert.That(with.Answer.Refusal, Is.Null, with.Answer.Refusal?.Sentence());
+        Assert.That(against.Answer.Refusal, Is.Null, against.Answer.Refusal?.Sentence());
+        Assert.That(with.Verdict!.Clean, Is.True, with.Verdict.ToString());
+        double outWith = with.Answer.Path!.Max(p => FromObstacle(obstacle, p)), outAgainst = against.Answer.Path!.Max(p => FromObstacle(obstacle, p));
+        Console.WriteLine(F($"with the track {with.Answer.Length:F0} m, at most {outWith:F1} m out; against it {against.Answer.Length:F0} m, {outAgainst:F1} m out"));
+        Assert.That(outWith, Is.LessThan(outAgainst + 2), "the same line beside the obstacle");
+        Assert.That(with.Answer.Length, Is.LessThan(against.Answer.Length * 1.02));
+    }
+
+    [Test]
+    public void A_kept_line_is_joined_where_its_cheapest_way_on_and_off_does_not_fit()
+    {
+        // The same obstacle leant 60 m east: the pass driven against the track has a shorter way round on its
+        // neighbour's line than its own, but the cheapest way onto and off that line does not fit the trailed tool.
+        // The next cheapest that fits is taken, not the line given up (a bug report of 24 Dec 2026).
+        var lean = Leaning();
+        var obstacle = lean.Field.Obstacles[0];
+        var kept = Ask(lean, new StretchId(13, 1), Along.AgainstTrack, new StretchId(13, 0), Along.AgainstTrack);
+        var alone = Ask(lean with { Search = lean.Search with { KeptLines = false } },
+            new StretchId(13, 1), Along.AgainstTrack, new StretchId(13, 0), Along.AgainstTrack);
+        Assert.That(kept.Answer.Refusal, Is.Null, kept.Answer.Refusal?.Sentence());
+        Assert.That(kept.Verdict!.Clean, Is.True, kept.Verdict.ToString());
+        double outKept = kept.Answer.Path!.Max(p => FromObstacle(obstacle, p)), outAlone = alone.Answer.Path!.Max(p => FromObstacle(obstacle, p));
+        Console.WriteLine(F($"on the line {kept.Answer.Length:F0} m, at most {outKept:F1} m out; its own {alone.Answer.Length:F0} m, {outAlone:F1} m out"));
+        Assert.That(kept.Answer.Length, Is.LessThan(alone.Answer.Length - 2), "the line beside, not its own way round");
+    }
+
+    [Test]
+    public void A_way_round_takes_the_other_ways_line_moved_off_a_corner_it_clips()
+    {
+        // Pass 15 has the widest gap the turn limit allows. Driven against the track its way round keeps 12 m off the
+        // obstacle; driven back, that line takes the trailed tool a metre too near the corner it swings round, and the
+        // search's own ran a straight chord 35 m out, 393 m where a line 2 m wider is 387 m. The passes before it follow
+        // that chord, pass 13 219 m where its own is 209 m. The line driven backwards is tried moved off to each side.
+        var lean = Leaning();
+        var obstacle = lean.Field.Obstacles[0];
+        double Out(Asked a) => a.Answer.Path!.Max(p => FromObstacle(obstacle, p));
+        var with = Ask(lean, new StretchId(15, 0), Along.WithTrack, new StretchId(15, 1), Along.WithTrack);
+        var against = Ask(lean, new StretchId(15, 1), Along.AgainstTrack, new StretchId(15, 0), Along.AgainstTrack);
+        var thirteen = Ask(lean, new StretchId(13, 0), Along.WithTrack, new StretchId(13, 1), Along.WithTrack);
+        foreach (var a in new[] { with, against, thirteen })
+        {
+            Assert.That(a.Answer.Refusal, Is.Null, a.Answer.Refusal?.Sentence());
+            Assert.That(a.Verdict!.Clean, Is.True, a.Verdict.ToString());
+        }
+        Console.WriteLine(F($"pass 15 with the track {with.Answer.Length:F0} m, at most {Out(with):F1} m out; against it {against.Answer.Length:F0} m, {Out(against):F1} m out; pass 13 {thirteen.Answer.Length:F0} m, {Out(thirteen):F1} m out"));
+        Assert.That(Out(with), Is.LessThan(Out(against) + 5), "pass 15 on the line beside the obstacle");
+        Assert.That(Out(thirteen), Is.LessThan(Out(against) + 5), "pass 13 on it too");
+        Assert.That(with.Answer.Length, Is.LessThan(390));
+    }
+
+    /// <summary>The two obstacles of a bug report of 30 Dec 2026 (#1309) in a field of 1400 by 1030 m, the AB line
+    /// 23.4 degrees east of north with pass 5 where it was driven: a 16 m trailed tool, radius 8 m, 2 m from the
+    /// boundary. Pass 5 is the first the western obstacle cuts, passes 22 and 23 go round the eastern one's long tip.</summary>
+    private static PlannerInputs TwoObstacles()
+    {
+        const double heading = 0.4085112943383336;
+        // Pass 5 runs through (309.66, 380.03); pass 0 is half a pass to the right of the line.
+        double e = 309.66 - 88 * Math.Cos(heading), n = 380.03 + 88 * Math.Sin(heading);
+        return new(
+            new PlannerField(Ring((-300, -80), (1100, -80), (1100, 950), (-300, 950)), false, new[]
+            {
+                Ring((301.61, 477.70), (282.32, 393.46), (366.77, 370.04), (450.30, 403.41), (450.11, 501.57)),
+                Ring((630.60, 353.69), (567.34, 444.80), (484.75, 310.80), (552.64, 133.43), (575.51, 283.31), (603.06, 318.50)),
+            }),
+            new PlannerTrack(new List<Vec3> { new(e, n, heading), new(e + 100 * Math.Sin(heading), n + 100 * Math.Cos(heading), heading) }),
+            new PlannerRig(new ToolGeometry(ToolMount.Trailing, 16, 0, -1.8, 2.5, 0, 0, 0), PassSpacing: 16),
+            new TurnSettings(8, 2, 400, 20));
+    }
+
+    [Test]
+    public void A_way_round_comes_back_onto_the_pass_where_the_work_starts_whichever_way_it_is_driven()
+    {
+        // Pass 5 driven with the track came back onto the pass 8 m after the obstacle. Driven against it the search
+        // found nothing in its poses, the way round was the other way's line backwards, and that came back 60 m late:
+        // a strip 60 m by 16 m left unworked beside the obstacle (#1309). Along the obstacle's outline either way
+        // comes back within the landing room.
+        var inputs = TwoObstacles();
+        var with = Ask(inputs, new StretchId(5, 0), Along.WithTrack, new StretchId(5, 1), Along.WithTrack);
+        var against = Ask(inputs, new StretchId(5, 1), Along.AgainstTrack, new StretchId(5, 0), Along.AgainstTrack);
+        Assert.That(with.Answer.Refusal, Is.Null, with.Answer.Refusal?.Sentence());
+        Assert.That(against.Answer.Refusal, Is.Null, against.Answer.Refusal?.Sentence());
+        Assert.That(with.Verdict!.Clean, Is.True, with.Verdict.ToString());
+        Assert.That(against.Verdict!.Clean, Is.True, against.Verdict.ToString());
+        var table = PassTable.Build(inputs, AllowedArea.Build(inputs.Field));
+        var st = table.Stretches(5);
+        double lateWith = with.Answer.LandsAt - st[1].From, lateAgainst = st[0].To - against.Answer.LandsAt;
+        Console.WriteLine(F($"with the track {with.Answer.Length:F0} m, back on the pass {lateWith:F1} m late; against it {against.Answer.Length:F0} m, {lateAgainst:F1} m late"));
+        Assert.That(lateWith, Is.LessThanOrEqualTo(inputs.Settings.LandingRoom));
+        Assert.That(lateAgainst, Is.LessThanOrEqualTo(inputs.Settings.LandingRoom));
+        Assert.That(against.Answer.Length, Is.LessThan(with.Answer.Length * 1.05), "the same way round, driven back");
+    }
+
+    [Test]
+    public void A_way_round_keeps_to_the_obstacle()
+    {
+        // Round the eastern obstacle's long tip the search's own way round ran up to 70 m off it, 391 m and 349 m,
+        // where with the passes 0.4 m over it had kept within 30 m at 383 m and 340 m: which of the two a search
+        // finds is its luck, and the passes beside follow it (#1309). The obstacle's outline is the line, for every
+        // pass and either way of driving.
+        var inputs = TwoObstacles();
+        var obstacle = inputs.Field.Obstacles[1];
+        foreach (int pass in new[] { 22, 23 })
+        {
+            var with = Ask(inputs, new StretchId(pass, 0), Along.WithTrack, new StretchId(pass, 1), Along.WithTrack);
+            var against = Ask(inputs, new StretchId(pass, 1), Along.AgainstTrack, new StretchId(pass, 0), Along.AgainstTrack);
+            foreach (var (name, asked) in new[] { ("with the track", with), ("against it", against) })
+            {
+                Assert.That(asked.Answer.Refusal, Is.Null, F($"pass {pass} {name}: ") + asked.Answer.Refusal?.Sentence());
+                Assert.That(asked.Verdict!.Clean, Is.True, F($"pass {pass} {name}: ") + asked.Verdict);
+                double farthest = asked.Answer.Path!.Max(p => FromObstacle(obstacle, p));
+                Console.WriteLine(F($"pass {pass} {name}: {asked.Answer.Length:F0} m, at most {farthest:F1} m from the obstacle"));
+                Assert.That(farthest, Is.LessThan(30), F($"pass {pass} {name}"));
+            }
+        }
     }
 
     [Test]
@@ -234,7 +395,8 @@ public class TurnSearchTests
         var inputs = ObstacleByTheCorner();
         var alone = TurnPlanner.Make(inputs with { Search = inputs.Search with { KeptLines = false } });
         var planner = TurnPlanner.Make(inputs);
-        var request = new TurnRequest(new StretchId(-9, 0), Along.WithTrack, new StretchId(-9, 1), Along.WithTrack);
+        // Pass -14 is one the obstacle's outline is not worth taking for (#1309): it follows the pass beside it.
+        var request = new TurnRequest(new StretchId(-14, 0), Along.WithTrack, new StretchId(-14, 1), Along.WithTrack);
         var own = alone.Turn(request);
 
         var asked = planner.Turns.Search(request);
@@ -247,6 +409,23 @@ public class TurnSearchTests
         Assert.That(settled.Path, Is.Not.EqualTo(own.Path), "on the line of the pass beside it");
         Assert.That(planner.Turns.Search(request).Path, Is.EqualTo(settled.Path), "asked again: the line now known");
         Assert.That(planner.Turns.Lookup(request)?.Path, Is.EqualTo(settled.Path), "and kept as the end's turn");
+    }
+
+    [Test]
+    public void A_tractor_waiting_on_a_way_round_along_the_outline_has_it_at_once()
+    {
+        // The outline is the obstacle's and needs no other pass searched: asked by the drive with the table not yet
+        // filled, the way round is on it already and is the end's turn.
+        var inputs = ObstacleByTheCorner();
+        var planner = TurnPlanner.Make(inputs);
+        var request = new TurnRequest(new StretchId(-9, 0), Along.WithTrack, new StretchId(-9, 1), Along.WithTrack);
+        var asked = planner.Turns.Search(request);
+        Assert.That(asked.Refusal, Is.Null, asked.Refusal?.Sentence());
+        Assert.That(planner.Settled(request), Is.True);
+        Assert.That(planner.Turn(request).Path, Is.EqualTo(asked.Path));
+        var own = TurnPlanner.Make(inputs with { Search = inputs.Search with { KeptLines = false } }).Turn(request);
+        Assert.That(asked.Path, Is.Not.EqualTo(own.Path), "on the outline, not the search's own line");
+        Assert.That(asked.Report.Poses, Is.EqualTo(own.Report.Poses), "and no other pass searched");
     }
 
     [Test]
@@ -501,6 +680,25 @@ public class TurnSearchTests
         Assert.That(far.Answer.Refusal!.Reason, Is.EqualTo(RefusalReason.LongerThanMaxTurnLength));
         Assert.That(far.Answer.Report, Is.EqualTo(new SearchReport(0, 0, far.Answer.Report.Landings, SearchStop.NotSearched)));
         Assert.That(far.Answer.Refusal.Needed, Is.InRange(20, 30));
+    }
+
+    [Test]
+    public void A_turn_within_Max_Turn_Length_found_only_with_the_limit_lifted_is_made()
+    {
+        // #1174 (a tester's field): two parts of 46 x 100 m joined by a neck 10 m wide and 20 m long near the east
+        // side, the fence hard, a 6 m implement, Max Turn Length 70 m. From pass 2 onto pass -3 in the north part,
+        // the search with the limit stopped some of its looking and found nothing; the one with no limit, asked only
+        // to say how long the turn would be, found one of 68 m, and that was refused as longer than 70 m.
+        var inputs = new PlannerInputs(
+            new PlannerField(Ring((-23, -20), (23, -20), (23, 80), (22, 80), (22, 100), (23, 100), (23, 200), (-23, 200), (-23, 100), (12, 100), (12, 80), (-23, 80)),
+                true, Array.Empty<IReadOnlyList<Vec2>>()),
+            new PlannerTrack(new List<Vec3> { new(0, 0, 0), new(0, 100, 0) }),
+            new PlannerRig(new ToolGeometry(ToolMount.RearFixed, 6, 0, -1.8, 0, 0, 0), 6),
+            new TurnSettings(8, 2, 70, 20));
+        var asked = Ask(inputs, new StretchId(2, 0), Along.WithTrack, new StretchId(-3, 1), Along.WithTrack);
+        Assert.That(asked.Answer.Path, Is.Not.Null, asked.Answer.Refusal?.Sentence());
+        Assert.That(asked.Answer.Length, Is.LessThanOrEqualTo(70));
+        Assert.That(asked.Verdict!.Clean, Is.True, asked.Verdict.ToString());
     }
 
     [Test]

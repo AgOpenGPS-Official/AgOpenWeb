@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services
 {
@@ -81,7 +82,7 @@ namespace AgOpenWeb.Services
             var path = Path.Combine(fieldDirectory, FileName);
             var tmp = path + ".tmp";
             File.WriteAllLines(tmp, lines);
-            File.Move(tmp, path, overwrite: true);
+            AtomicJsonFile.MoveIntoPlace(tmp, path);
         }
     }
 }

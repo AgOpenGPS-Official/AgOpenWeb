@@ -139,7 +139,7 @@ public class PlannerWalkTests
         // A stretch with the landing room at neither end has no turn onto it by rule: the operator's, by hand.
         int pockets = all.Sum(w => w.Pockets), toPockets = all.Sum(w => w.ToPockets);
         Console.WriteLine(F($"  {toPockets} of the moves by hand are onto a stretch no turn may land on (under the landing room at both ends: {pockets} such stretches)"));
-        foreach (var g in all.GroupBy(w => w.Id[0] is 'G' or 'I' && char.IsDigit(w.Id[1]) ? (w.Id[0] == 'G' ? "generated" : "generated, obstacles") : "farm").OrderBy(g => g.Key))
+        foreach (var g in all.GroupBy(w => w.Id[0] == '#' ? "from issues" : w.Id[0] is 'G' or 'I' && char.IsDigit(w.Id[1]) ? (w.Id[0] == 'G' ? "generated" : "generated, obstacles") : "farm").OrderBy(g => g.Key))
             Console.WriteLine(F($"  {g.Key,-20} {g.Count(),3} fields: {g.Sum(w => w.Result.Turns.Count),5} turns, {g.Sum(w => w.Result.HandMoves.Count),4} by hand ({g.Sum(w => w.ToPockets)} onto such stretches), {g.Count(w => w.Result.HandMoves.Count == 0)} fields with none"));
         Console.WriteLine(F($"  pass driven: {100 * driven / ground:F1} % of what the tables hold; before the first move by hand {100 * before / ground:F1} %"));
         foreach (var g in all.GroupBy(w => w.Id.Split('|')[^1]).OrderBy(g => g.Key))

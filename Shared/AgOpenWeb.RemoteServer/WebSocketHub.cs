@@ -332,6 +332,9 @@ public sealed class WebSocketHub
                 if (_authority.Acquire(conn, arg) && !had) Log?.Invoke($"[Browser] {NameOf(conn)} took control");
                 return;
             }
+            case "control.screen": // the page's tab, first on every link: the seat kept for it is its own (#1221)
+                if (_authority.SetScreen(conn, arg)) Log?.Invoke($"[Browser] {NameOf(conn)} took control back: the seat was kept for its screen");
+                return;
             case "control.release": _authority.Release(conn); return;
             case "control.presence": _authority.Refresh(conn); return;
             // Link-latency probe: reply on this connection (queued here, on the

@@ -132,7 +132,8 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
     // link that loses or holds back datagrams shows here before anything goes silent. The
     // steer module, an IMU and the task controller send on a timer; the machine module's
     // PGN 237 is measured and reported only, its firmwares not being known to.
-    private readonly DataQuality.StreamQualityMonitor _steerStream = new("Steer module data (PGN 253)");
+    // A steer module sends one PGN 253 for each PGN 254 (AiO firmware, the HAT): judged against those sent.
+    private readonly DataQuality.StreamQualityMonitor _steerStream = new("Steer module data (PGN 253)", answers: true);
     private readonly DataQuality.StreamQualityMonitor _machineStream = new("Machine module data (PGN 237)", warns: false);
     private readonly DataQuality.StreamQualityMonitor _imuStream = new("IMU data (PGN 211)");
     private readonly DataQuality.StreamQualityMonitor _isobusStream = new("ISOBUS task controller data (PGN 240)");
@@ -316,6 +317,7 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
         var targets = ModuleTargets(hello);
         for (int i = 0; i < targets.Count; i++)
             SendPacket(data, targets[i]);
+        if (data.Length > 3 && data[3] == PgnNumbers.AUTOSTEER_DATA2) _steerStream.Asked();
 
         if (perf)
         {

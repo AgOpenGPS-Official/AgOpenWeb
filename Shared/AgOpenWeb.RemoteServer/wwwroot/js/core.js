@@ -7,6 +7,22 @@
 // The client takes plain Scene + Tick objects from the transport interface and knows
 // nothing of the wire format (see transport.js).
 
+// Input waits for the page. A handler registered while the scripts load reaches into files that may not
+// have loaded yet (map-input.js's gestures use tracks.js's edit state): a press or a key in that window
+// threw (`editDragIdx is not defined`, the web client harness under load). Until frame.js, the last script,
+// says the page is loaded, these listeners, first of all on the window and in the capture phase, stop
+// every press and key before any other handler sees it.
+let pageLoaded = false;
+const INPUT_EVENTS = ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'click',
+  'dblclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown', 'keyup'];
+for (const type of INPUT_EVENTS) {
+  addEventListener(type, e => {
+    if (pageLoaded) return;
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();
+  }, { capture: true, passive: false });
+}
+
 const ckcv = document.getElementById('ck'); // CanvasKit (Skia) — the sole renderer
 
 // Logical (CSS-pixel) canvas size. The backing store is scaled by the device
@@ -236,6 +252,9 @@ applyUnits();   // fill the static labels now (metric default) — the first Sta
 let cov = null;        // { cellSize, originE, originN, width, height, canvas, cctx }
 let covCells = 0;
 let coverageEdges = null;   // crisp worked-area perimeter polylines (server-fed, field-local m)
+// The worked area's direction markers (#1304), six numbers each: e, n (field-local m), the sine and cosine of
+// the heading, the strip's width (m) and the colour of the mark's base. Drawn by drawDirectionMarksSk.
+let dirMarks = [];
 let covEdgeRgb = 0x98fb98;  // last coverage colour seen → the perimeter stroke matches the fill
 const EDGE_OFF = new URLSearchParams(location.search).has('noedge'); // ?noedge → A/B the edge off
 
@@ -275,6 +294,7 @@ function skSprite(s) { return s.ready ? (s.sk || (s.sk = CK.MakeImageFromCanvasI
 const harvesterSpr = loadSprite('/icons/HarvesterAoG.png');
 const artFrontSpr = loadSprite('/icons/ArticulatedFrontAoG.png');
 const artRearSpr = loadSprite('/icons/ArticulatedRearAoG.png');
+const toolAxleSpr = loadSprite('/icons/ToolAxle.png'); // a TBT tank's axle (AgOpenGPS z_Tool.png)
 
 // ---- background imagery: extent from the Scene, PNG fetched over HTTP. ----
 let imageryRect = null;  // { minE, minN, maxE, maxN, version }
@@ -385,6 +405,9 @@ const transport = RemoteTransport.create({
       lastTick = {
         e: t.pose.e, n: t.pose.n, heading: t.pose.heading, speed: t.pose.speed,
         tool: t.tool, goal: t.goal, t: performance.now(), hostT: t.hostMs,
+        // AutoSteer, the sections and the U-turn as this Tick says: the hotkeys and the steer wizard read
+        // lastTick.op.autoSteer (#1246), which was never set, so they acted as if AutoSteer were off.
+        op: t.op,
       };
       // Keep the buffer strictly increasing in host time. The 30 Hz render-pull vs 10 Hz
       // broadcast can occasionally resend the same pose (equal hostT) — a duplicate/
@@ -458,6 +481,16 @@ const transport = RemoteTransport.create({
     cov.pending.push({ cells: msg.runs, stride: 4, t: performance.now() });
   },
   onCoverageEdge(polylines) { coverageEdges = polylines; }, // crisp worked-area perimeter (~2 Hz)
+  // The marks from index `from` on (five numbers each, as sent): the ones before it are kept, so the same
+  // frame twice changes nothing and from 0 replaces them all. The base is the opposite of the strip's colour,
+  // see-through, as AgOpenGPS.
+  onDirectionMarks(from, marks) {
+    if (from * 6 > dirMarks.length) return; // marks between were never sent here: the next whole set puts it right
+    dirMarks.length = from * 6;
+    for (let k = 0; k < marks.length; k += 5)
+      dirMarks.push(marks[k], marks[k + 1], Math.sin(marks[k + 2]), Math.cos(marks[k + 2]), marks[k + 3],
+        ((150 << 24) | (~marks[k + 4] & 0xFFFFFF)) >>> 0);
+  },
   onStatusBar(s) { statusBar = s; syncUnits(); if (typeof applySimBarVisible === 'function') applySimBarVisible(); syncUnsavedCov(); syncDualHeadingWarning(s); syncGpsLost(s); },
   onConfig(c) { config = c; configDirty = true; applyTheme(c && c.display && c.display.isDayMode); applyUiScale(c && c.display && c.display.uiScale); },
   onProfiles(p) { profiles = p; profilesDirty = true; },

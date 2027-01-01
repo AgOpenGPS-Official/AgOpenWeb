@@ -55,6 +55,18 @@ public interface IJobService
     Job GetOrCreateDefaultJob(string fieldName);
 
     /// <summary>
+    /// Coverage painted with no job is autosaved to <c>jobs/_unsaved/</c> (#1244). One found when
+    /// the field opens was left by a session that ended without saving (a power cut, a crash): it
+    /// becomes a job of its own, in progress, named by its date, and its name is returned (null when
+    /// there was none). The job is not made active. A folder with no coverage in it is removed.
+    /// </summary>
+    string? KeepUnsavedCoverage(string fieldName);
+
+    /// <summary>Remove <c>jobs/_unsaved/</c>: the session's coverage was saved to a job, or the
+    /// operator chose to discard it.</summary>
+    void DiscardUnsavedCoverage(string fieldName);
+
+    /// <summary>
     /// Suggestions for the New-Job WorkType autocomplete.
     /// <see cref="JobWorkTypeSuggestions.Seed"/> first, then distinct
     /// prior labels across all known jobs (case-insensitive, recency-ordered).
@@ -66,7 +78,7 @@ public interface IJobService
     /// <see cref="Job.Status"/> back to <see cref="JobStatus.InProgress"/>,
     /// clears <see cref="Job.EndedAt"/>, bumps <see cref="Job.LastOpenedAt"/>,
     /// and persists. Coverage and section-log files are appended to,
-    /// not replaced.
+    /// not replaced, and the job's totals are counted on from what it has.
     /// </summary>
     void ResumeJob(string fieldName, string taskName);
 
@@ -84,7 +96,32 @@ public interface IJobService
     /// field will resume the same in-progress job rather than creating a
     /// new default. No-op if no active job.
     /// </summary>
-    void SuspendCurrentJob();
+    /// <param name="workedAreaSquareMetres">The job's worked area, m²: its coverage's
+    /// (<c>ICoverageMapService.TotalWorkedArea</c>) when that coverage has just been saved under the
+    /// job. Null keeps the area the job has.</param>
+    void SuspendCurrentJob(double? workedAreaSquareMetres = null);
+
+    /// <summary>
+    /// Persist the active job with its totals and keep it active: the app stopping or going to the
+    /// background saves the open field without closing it, and the job's totals go with it. No-op if
+    /// no active job.
+    /// </summary>
+    /// <param name="workedAreaSquareMetres">As <see cref="SuspendCurrentJob"/>.</param>
+    void SaveActiveJob(double? workedAreaSquareMetres = null);
+
+    /// <summary>
+    /// Count a step of the way driven into the active job, metres (<see cref="Job.DistanceTraveledMeters"/>):
+    /// each step of the field data card's trip distance, so the same steps are left out (under 0.1 m, a
+    /// jump over 50 m). Written with the job's next save; a resumed job goes on from its total.
+    /// Nothing without an active job.
+    /// </summary>
+    void CountDriven(double meters);
+
+    /// <summary>
+    /// Count a U-turn completed with the active job (<see cref="Job.UTurnCount"/>): the GPS cycle's
+    /// turn-complete signal. Written with the job's next save. Nothing without an active job.
+    /// </summary>
+    void CountUTurn();
 
     /// <summary>
     /// Delete a job and all of its files (<c>job.json</c>, coverage,

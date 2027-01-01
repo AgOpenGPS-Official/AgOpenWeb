@@ -12,6 +12,7 @@ using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.GeoJson;
 using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Models.Track;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services.GeoJson;
 
@@ -51,7 +52,7 @@ public partial class GeoJsonFieldService
     {
         FieldPropertyKeys.Role, FieldPropertyKeys.Name, FieldPropertyKeys.TrackType, FieldPropertyKeys.IsClosed,
         FieldPropertyKeys.NoPassOffset, FieldPropertyKeys.NudgeDistance, FieldPropertyKeys.IsVisible,
-        FieldPropertyKeys.PassWidth, FieldPropertyKeys.Nudge,
+        FieldPropertyKeys.PassWidth, FieldPropertyKeys.Nudge, FieldPropertyKeys.PlacedA, FieldPropertyKeys.PlacedB,
     };
     private static readonly HashSet<string> FlagKeys = new()
     {
@@ -194,6 +195,53 @@ public partial class GeoJsonFieldService
     public static HeadlandLine LoadHeadlandLine(string fieldDirectory) =>
         new() { Tracks = ReadRole(fieldDirectory, FeatureRoles.HeadlandLine, ReadHeadlandPath) };
 
+    // ---------- saves made on the host loop, written off it (#1245) ----------
+
+    /// <summary>
+    /// A save of a field file, made now and written later by the field writer (#1245,
+    /// <see cref="Fields.FieldFileWriter"/>). Its content is taken when it is made (the features built from
+    /// the objects as they are, the points copied), so the writer never reads the caller's live state.
+    /// <see cref="Key"/> names the file and the part of it the save replaces: a newer save of the same part
+    /// replaces one still waiting. Null for one that keeps its place in the queue (a delete after appends).
+    /// </summary>
+    public sealed record FieldWrite(string? Key, Action Write);
+
+    public static FieldWrite PrepareSaveTracks(string fieldDirectory, IReadOnlyList<Models.Track.Track> tracks) =>
+        PrepareRole(fieldDirectory, FeatureRoles.Track, geo => TrackFeatures(geo, tracks));
+
+    public static FieldWrite PrepareSaveFlags(string fieldDirectory, IEnumerable<Flag> flags) =>
+        PrepareRole(fieldDirectory, FeatureRoles.Flag, geo => flags.Select(f => BuildFlagFeature(geo, f)));
+
+    public static FieldWrite PrepareSaveHeadlandLine(string fieldDirectory, HeadlandLine headlandLine) =>
+        PrepareRole(fieldDirectory, FeatureRoles.HeadlandLine, geo => headlandLine.Tracks
+            .Where(p => p.TrackPoints.Count > 0)
+            .Select(p => BuildHeadlandPathFeature(geo, p)));
+
+    public static FieldWrite PrepareRemoveHeadlandPolygon(string fieldDirectory) =>
+        PrepareRole(fieldDirectory, FeatureRoles.Headland, _ => Array.Empty<GeoJsonFeature>());
+
+    /// <summary>Save the recorded path in use, or (with null) remove it.</summary>
+    public static FieldWrite PrepareSaveCurrentRecordedPath(string fieldDirectory, IReadOnlyList<RecPathPoint>? points)
+    {
+        var copy = points?.ToArray();
+        return new(Path.Combine(fieldDirectory, RecordedPathsFileName) + "#current", copy == null
+            ? () => DeleteCurrentRecordedPath(fieldDirectory)
+            : () => SaveCurrentRecordedPath(fieldDirectory, copy));
+    }
+
+    /// <summary>Delete the contours, after the strips appended before it.</summary>
+    public static FieldWrite PrepareDeleteContours(string fieldDirectory) => new(null, () => DeleteContours(fieldDirectory));
+
+    // The features are built here, with the field's origin as its file has it; the write checks that the
+    // file still has that origin before it puts them in.
+    private static FieldWrite PrepareRole(string fieldDirectory, string role, Func<Projection, IEnumerable<GeoJsonFeature>> build)
+    {
+        var geo = CachedProjectionOfField(fieldDirectory);
+        var features = build(geo).ToList();
+        return new(Path.Combine(fieldDirectory, FileName) + "#" + role, () => ReplaceRole(fieldDirectory, role, now =>
+            now.SameOrigin(geo) ? features : throw new InvalidDataException("the field's origin changed after the save was made")));
+    }
+
     private static IEnumerable<GeoJsonFeature> TrackFeatures(Projection geo, IReadOnlyList<Models.Track.Track> tracks) =>
         tracks.Where(t => t.Points.Count >= 2).Select(t => BuildTrackFeature(geo, t)).ToList();
 
@@ -228,7 +276,7 @@ public partial class GeoJsonFieldService
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("field.geojson not found", path);
-        return JsonSerializer.Deserialize<GeoJsonFeatureCollection>(File.ReadAllText(path), SerializerOptions)
+        return JsonSerializer.Deserialize<GeoJsonFeatureCollection>(AtomicJsonFile.ReadAllText(path), SerializerOptions)
             ?? throw new InvalidDataException("Failed to deserialize GeoJSON");
     }
 
@@ -288,7 +336,7 @@ public partial class GeoJsonFieldService
     {
         var json = JsonSerializer.Serialize(fc, SerializerOptions);
         File.WriteAllText(path + ".tmp", json);
-        File.Move(path + ".tmp", path, overwrite: true);
+        AtomicJsonFile.MoveIntoPlace(path + ".tmp", path);
     }
 
     /// <summary>
@@ -384,9 +432,15 @@ public partial class GeoJsonFieldService
     private sealed class Projection
     {
         private readonly LocalPlane _plane;
+        private readonly double _originLat, _originLon;
 
-        public Projection(double originLat, double originLon) =>
+        public Projection(double originLat, double originLon)
+        {
+            (_originLat, _originLon) = (originLat, originLon);
             _plane = new LocalPlane(new Wgs84(originLat, originLon), new SharedFieldProperties());
+        }
+
+        public bool SameOrigin(Projection other) => _originLat == other._originLat && _originLon == other._originLon;
 
         public (double lat, double lon) ToWgs84(Vec2 local)
         {
@@ -480,6 +534,9 @@ public partial class GeoJsonFieldService
         // and the nudge in it (TrackPassPosition: one number cannot hold a nudge of half a pass or more)
         if (TrackPassPosition.IsKeptWidth(track.PassWidth) && track.Nudge is double nudge && TrackPassPosition.IsKeptNudge(nudge))
             props[FieldPropertyKeys.Nudge] = nudge;
+        // where the operator put A and B, when known: the line is run on past them (PlacedEnds)
+        if (track.Placed is { IsKept: true } placed && geo.ToGeoJsonCoordinates(new[] { placed.A, placed.B }) is [var a, var b])
+            (props[FieldPropertyKeys.PlacedA], props[FieldPropertyKeys.PlacedB]) = (a, b);
         return new GeoJsonFeature
         {
             Geometry = new GeoJsonGeometry
@@ -654,6 +711,8 @@ public partial class GeoJsonFieldService
             NudgeDistance = GetDoubleProp(feature, FieldPropertyKeys.NudgeDistance),
             PassWidth = passWidth,
             Nudge = nudge,
+            Placed = ReadPosition(geo, feature, FieldPropertyKeys.PlacedA) is { } a && ReadPosition(geo, feature, FieldPropertyKeys.PlacedB) is { } b
+                ? new PlacedEnds(a, b) : null, // one with no other, or that is no place, is none
             IsVisible = GetBoolPropDefault(feature, FieldPropertyKeys.IsVisible, true),
             UnknownProperties = Unknown(feature, TrackKeys),
         };
@@ -785,6 +844,15 @@ public partial class GeoJsonFieldService
     private static bool HasProp(GeoJsonFeature f, string key) =>
         f.Properties.TryGetValue(key, out var val) && val is not null &&
         !(val is JsonElement je && je.ValueKind == JsonValueKind.Null);
+
+    // A property that is a place, [longitude, latitude], on the field's plane; null when it is not one.
+    private static Vec2? ReadPosition(Projection geo, GeoJsonFeature f, string key)
+    {
+        if (!f.Properties.TryGetValue(key, out var val) || val is not JsonElement { ValueKind: JsonValueKind.Array } je || je.GetArrayLength() < 2) return null;
+        if (je[0].ValueKind != JsonValueKind.Number || je[1].ValueKind != JsonValueKind.Number) return null;
+        double lon = je[0].GetDouble(), lat = je[1].GetDouble();
+        return Math.Abs(lon) <= 180 && Math.Abs(lat) <= 90 ? geo.ToLocal(lat, lon) : null;
+    }
 
     private static double GetDoubleProp(GeoJsonFeature f, string key)
     {

@@ -1414,6 +1414,7 @@ public partial class MainViewModel : ObservableObject
         {
             _logger.LogError(ex, $"[Field] Error opening field: {fieldName}");
             ReportFailure($"Failed to open field: {ex.Message}");
+            if (ActiveField == null) ClearFieldState(); // not read: no field half open
         }
         finally
         {
@@ -1442,10 +1443,10 @@ public partial class MainViewModel : ObservableObject
     /// closing it: when the app stops or goes to the background. Settings take effect as they
     /// are typed and reach the profile only with Save Profile or a switch to another profile, so
     /// closing the app lost them; AgOpenGPS saves its vehicle and tool settings when it closes
-    /// (FormGPS_FormClosing). The active job's coverage goes to its job folder. Coverage painted with
-    /// no job goes to a new job: nobody is there to answer the unsaved-coverage question, and
-    /// dropping it loses the work. Callable from any thread: it runs on the host loop and waits
-    /// up to <paramref name="timeout"/>. Returns false if it didn't finish in time or failed.
+    /// (FormGPS_FormClosing). The active job's coverage and job.json go to its job folder. Coverage
+    /// painted with no job goes to a new job: nobody is there to answer the unsaved-coverage question,
+    /// and dropping it loses the work. Callable from any thread: it runs on the host loop and waits up
+    /// to <paramref name="timeout"/>. Returns false if it didn't finish in time or failed.
     /// </summary>
     public bool SaveOpenFieldForExit(TimeSpan timeout)
     {
@@ -1473,6 +1474,9 @@ public partial class MainViewModel : ObservableObject
         }
         if (_jobService.ActiveJob is { } active)
             _coverageMapService.SaveToFile(field.DirectoryPath, active.TaskName);
+        _jobService.DiscardUnsavedCoverage(field.Name); // the session's coverage is in a job now (#1244)
+        _jobService.SaveActiveJob(_coverageMapService.TotalWorkedArea); // the job's totals (#1195)
+        _fieldService.FlushWrites(TimeSpan.FromSeconds(5)); // the queued writes first (#1245)
         SaveFieldFiles(field);
         _logger.LogDebug("[Field] Saved '{FieldName}' at exit", field.Name);
     }
@@ -1514,7 +1518,7 @@ public partial class MainViewModel : ObservableObject
 
         _logger.LogDebug($"[Field] CloseFieldAsync: {ActiveField.Name}");
 
-        // Show busy overlay for saving
+        _sessionData.IsClosing = true;
         State.UI.BusyMessage = "Saving field...";
         State.UI.IsBusy = true;
         _logger.LogDebug("[Busy] CloseFieldAsync: Saving field '{FieldName}'", ActiveField.Name);
@@ -1525,30 +1529,27 @@ public partial class MainViewModel : ObservableObject
             await _dispatcher.InvokeAsync(() => { }, UiDispatcherPriority.Render);
             await Task.Delay(50);
 
-            // Save coverage on background thread (RLE compression can take seconds).
-            // Coverage is keyed by the active job's task name; if no job is
-            // active (field-only open) the save is skipped.
+            // Save coverage on background thread (RLE compression can take seconds), under the active
+            // job. With none, coverage not discarded stays in jobs/_unsaved, kept as a job at the
+            // next open (#1244); otherwise that folder goes.
             var savePath = ActiveField.DirectoryPath;
             var activeJob = _jobService.ActiveJob;
-            if (activeJob != null)
+            var taskName = CoverageTask;
+            if (taskName != null)
             {
-                var taskName = activeJob.TaskName;
                 await Task.Run(() => _coverageMapService.SaveToFile(savePath, taskName));
                 _logger.LogDebug($"[Coverage] Saved coverage to {savePath} job={taskName}");
             }
-            else
-            {
-                _logger.LogDebug("[Coverage] No active job; skipping coverage save (field-only open)");
-            }
+            if (activeJob != null || taskName == null)
+                _jobService.DiscardUnsavedCoverage(ActiveField.Name);
 
+            await Task.Run(() => _fieldService.FlushWrites(TimeSpan.FromSeconds(10))); // the queued ones first (#1245)
             SaveFieldFiles(ActiveField);
             _elevationLogService.Clear();
 
-            // Suspend rather than close. M2 has no explicit "Close Job"
-            // operator action — closing a field should leave the job
-            // in-progress so the next open of the same field resumes it.
-            // The dialog UI in M3+ will surface explicit close/done.
-            _jobService.SuspendCurrentJob();
+            // Suspend rather than close: no operator action closes a job, so the field's next open
+            // resumes it. Its totals are written, the area the coverage's just saved under it (#1195).
+            _jobService.SuspendCurrentJob(_coverageMapService.TotalWorkedArea);
         }
         catch (Exception ex)
         {
@@ -1812,6 +1813,7 @@ public partial class MainViewModel : ObservableObject
                 // Sync IsActive state with selection
                 if (oldValue != null)
                 {
+                    if (value != null) KeepWhereDriven(oldValue); // left for another line, it keeps its pass and nudge, as a line made does (AgOpenGPS: CTrk.nudgeDistance)
                     DiscardPendingRefNudge(oldValue); // an unsaved Ref Nudge move doesn't follow to the next line (#489)
                     DiscardPendingSmooth(oldValue);   // nor a curve's unsaved smoothing (#929)
                     oldValue.IsActive = false;
@@ -1923,7 +1925,7 @@ public partial class MainViewModel : ObservableObject
         _tramSystemLineRanges.Clear();
         if (config.Systems.Count > 0)
         {
-            foreach (var sys in config.Systems)
+            foreach (var sys in config.Systems.OrderBy(s => s.ReferenceBoundaryIndex >= 0 ? 0 : 1)) // the headland tram first: the others end at it (#1262)
             {
                 if (!sys.IsEnabled) continue;
 
@@ -1958,13 +1960,13 @@ public partial class MainViewModel : ObservableObject
         }
         else if (!_hasTramSystemsEverUsed && track is { IsABLine: true })
         {
-            // An AB line: tram lines parallel to it, clipped to the fence, plus the
-            // boundary tram track, as AgOpenGPS's CABLine.BuildTram. A straight line's
+            // An AB line: tram lines parallel to it plus the boundary tram track, as AgOpenGPS's
+            // CABLine.BuildTram; the lines end at that track (#1262). A straight line's
             // offsets can't fold, so this doesn't bring back the curved-field "web".
-            _tramLineService.GenerateParallelTramLines(track, fieldWidth);
-            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence)
+            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence) // first: the lines end at it (#1262)
                 _tramLineService.GenerateBoundaryTramTracks(
                     fence.Select(p => new Models.Base.Vec3(p.Easting, p.Northing, p.Heading)).ToList());
+            _tramLineService.GenerateParallelTramLines(track, fieldWidth);
         }
         else if (!_hasTramSystemsEverUsed)
         {
@@ -2047,12 +2049,12 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     private void SaveFlagsToField()
     {
-        if (_suppressFlagSave || !IsFieldOpen) return;
+        if (_suppressFlagSave || !IsFieldOpen || _sessionData.FlagsNotRead) return;
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (string.IsNullOrEmpty(dir)) return;
         try
         {
-            Services.GeoJson.GeoJsonFieldService.SaveFlags(dir, Flags.ToList());
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveFlags(dir, Flags), ex => _logger.LogWarning(ex, "[Flags] Failed to save flags"));
         }
         catch (Exception ex)
         {
@@ -2107,9 +2109,7 @@ public partial class MainViewModel : ObservableObject
         string dir = System.IO.Path.Combine(field.DirectoryPath, "zISOXML", "v4");
         string name = field.Name ?? System.IO.Path.GetFileName(field.DirectoryPath);
         int area = (int)(bnd?.OuterBoundary?.AreaSquareMeters ?? 0);
-        string version = typeof(MainViewModel).Assembly
-            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "AgOpenWeb";
+        string version = AppBuild.Short(); // the app's, not this library's 1.0.0 (#1217)
 
         _ = Task.Run(() =>
         {
@@ -2152,13 +2152,17 @@ public partial class MainViewModel : ObservableObject
         if (_restoringTrack || !IsFieldOpen) return;
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (string.IsNullOrEmpty(dir) || !System.IO.Directory.Exists(dir)) return;
-        try
+        var file = System.IO.Path.Combine(dir, LastTrackFileName);
+        var name = SelectedTrack?.Name; // written off the host loop: auto-track does this while driving (#1245)
+        _fieldService.WriteInBackground(file, () =>
         {
-            var file = System.IO.Path.Combine(dir, LastTrackFileName);
-            if (SelectedTrack != null) System.IO.File.WriteAllText(file, SelectedTrack.Name);
-            else if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
-        }
-        catch (Exception ex) { _logger.LogWarning(ex, "[TrackFiles] Failed to save the last used track"); }
+            try
+            {
+                if (name != null) System.IO.File.WriteAllText(file, name);
+                else if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "[TrackFiles] Failed to save the last used track"); }
+        });
     }
 
     /// <summary>
@@ -2179,16 +2183,11 @@ public partial class MainViewModel : ObservableObject
         StatusMessage = $"Active track: {track.Name}";
     }
 
-    /// <summary>Replace the contour strips with the field's (none when null) (#110).</summary>
-    private void LoadContoursFromField(string? fieldPath)
+    /// <summary>The field's contour strips (#110), none when the file does not read. Any thread.</summary>
+    private List<List<Vec3>> ReadContours(string fieldPath)
     {
-        var strips = new List<List<Vec3>>();
-        if (!string.IsNullOrEmpty(fieldPath))
-        {
-            try { strips = Services.GeoJson.GeoJsonFieldService.LoadContours(fieldPath); }
-            catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to load contours"); }
-        }
-        _gpsPipelineService.LoadContours(strips);
+        try { return Services.GeoJson.GeoJsonFieldService.LoadContours(fieldPath); }
+        catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to load contours"); return new(); }
     }
 
     /// <summary>Append contour strips finished since the last save to the field's contours (#110).</summary>
@@ -2197,8 +2196,11 @@ public partial class MainViewModel : ObservableObject
         var strips = _gpsPipelineService.TakeContoursToSave();
         var dir = _fieldService.ActiveField?.DirectoryPath;
         if (strips is not { Count: > 0 } || !IsFieldOpen || string.IsNullOrEmpty(dir)) return;
-        try { Services.GeoJson.GeoJsonFieldService.AppendContours(dir, strips); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to save contours"); }
+        _fieldService.WriteInBackground(null, () => // off the host loop, which applies the GPS cycle (#1245)
+        {
+            try { Services.GeoJson.GeoJsonFieldService.AppendContours(dir, strips); }
+            catch (Exception ex) { _logger.LogWarning(ex, "[Contour] Failed to save contours"); }
+        });
     }
 
     /// <summary>Replace the flags with the field's (empty when <paramref name="fieldPath"/> is null).</summary>
@@ -2208,15 +2210,18 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var loaded = new List<Flag>();
+            _sessionData.FlagsNotRead = !string.IsNullOrEmpty(fieldPath) && Services.GeoJson.GeoJsonFieldService.Exists(fieldPath);
             if (!string.IsNullOrEmpty(fieldPath))
             {
                 try
                 {
                     loaded = Services.GeoJson.GeoJsonFieldService.LoadFlags(fieldPath);
+                    _sessionData.FlagsNotRead = false;
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "[Flags] Failed to load flags");
+                    if (_sessionData.FlagsNotRead) ReportFailure("The field's flags could not be read. They are still in its file: close the field and open it again.");
                 }
             }
             _sessionData.Flags.Replace(loaded);
@@ -2269,7 +2274,7 @@ public partial class MainViewModel : ObservableObject
         SaveTracksToFile();
         // Also remove the recorded path in use, else it reloads on next open.
         if (_fieldService.ActiveField is { } f)
-            Services.GeoJson.GeoJsonFieldService.DeleteCurrentRecordedPath(f.DirectoryPath);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveCurrentRecordedPath(f.DirectoryPath, null), ex => _logger.LogDebug($"[RecPath] Delete failed: {ex.Message}"));
         var dropped = DropTramSystemsFollowing(names);
         StatusMessage = dropped.Count == 0
             ? "All tracks deleted"
@@ -4115,10 +4120,7 @@ public partial class MainViewModel : ObservableObject
     private void SaveHeadlandToFile(List<Models.Base.Vec3>? headlandPoints)
     {
         var activeField = _fieldService.ActiveField;
-        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath))
-        {
-            return; // No active field to save to
-        }
+        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath)) return; // no field to save to
 
         try
         {
@@ -4137,7 +4139,7 @@ public partial class MainViewModel : ObservableObject
                 headlandLine.Tracks.Add(headlandPath);
             }
 
-            Services.GeoJson.GeoJsonFieldService.SaveHeadlandLine(activeField.DirectoryPath, headlandLine);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveHeadlandLine(activeField.DirectoryPath, headlandLine), ex => _logger.LogDebug($"[Headland] Failed to save headland: {ex.Message}"));
             _logger.LogDebug($"[Headland] Saved headland to {activeField.DirectoryPath} ({headlandPoints?.Count ?? 0} points)");
         }
         catch (System.Exception ex)
@@ -4158,32 +4160,14 @@ public partial class MainViewModel : ObservableObject
     public void SaveTracksToFile(bool refreshNudgeFromGuidance)
     {
         var activeField = _fieldService.ActiveField;
-        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath))
-        {
-            return; // No active field to save to
-        }
+        if (activeField == null || string.IsNullOrEmpty(activeField.DirectoryPath) || _sessionData.TracksNotRead) return; // no field, or its tracks would be lost
 
-        // Update selected track's NudgeDistance from current pass number + nudge offset before
-        // saving — but only when State.Guidance is the cycle's mirror FOR this track. Right after
-        // selecting a new track (e.g. just created), the mirror still holds the previous track's
-        // pass/nudge until the next cycle, and writing it here stamped them onto the new track (#107).
-        if (refreshNudgeFromGuidance && SelectedTrack != null && ReferenceEquals(State.Guidance.ActiveTrack, SelectedTrack))
-        {
-            double widthMinusOverlap = ConfigStore.ActualToolWidth - Tool.Overlap;
-            // the pass, the width it was counted in and the nudge (TrackPassPosition)
-            (SelectedTrack.NudgeDistance, SelectedTrack.PassWidth, SelectedTrack.Nudge) = TrackPassPosition.Keep(State.Guidance.HowManyPathsAway, State.Guidance.NudgeOffset, widthMinusOverlap);
-            _logger.LogDebug($"[NUDGE] SaveTracksToFile: SelectedTrack '{SelectedTrack.Name}' NudgeDistance = {State.Guidance.HowManyPathsAway} * {widthMinusOverlap:F2} + {State.Guidance.NudgeOffset:F3} = {SelectedTrack.NudgeDistance:F2}m");
-        }
-
-        // Debug: Log all tracks' NudgeDistance before saving
-        foreach (var track in SavedTracks)
-        {
-            _logger.LogDebug($"[NUDGE] SaveTracksToFile: Saving '{track.Name}': NudgeDistance={track.NudgeDistance:F2}m");
-        }
+        // The selected track keeps the pass and nudge it is driven on, only while the cycle's mirror is its own (#107).
+        if (refreshNudgeFromGuidance) KeepWhereDriven(SelectedTrack);
 
         try
         {
-            Services.GeoJson.GeoJsonFieldService.SaveTracks(activeField.DirectoryPath, TracksForSave());
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareSaveTracks(activeField.DirectoryPath, TracksForSave()), ex => _logger.LogDebug("[NUDGE] SaveTracksToFile: FAILED - {ErrorMessage}", ex.Message));
             _logger.LogDebug("[NUDGE] SaveTracksToFile: Saved {TrackCount} tracks", SavedTracks.Count);
         }
         catch (System.Exception ex)
@@ -4192,15 +4176,20 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>The track keeps the pass and nudge it is driven on, from the cycle's mirror (TrackPassPosition.Driven).</summary>
+    private void KeepWhereDriven(Track? track)
+    {
+        if (TrackPassPosition.Driven(track, State.Guidance, ConfigStore.ActualToolWidth - Tool.Overlap) is not { } kept) return;
+        (track!.NudgeDistance, track.PassWidth, track.Nudge) = kept;
+        _logger.LogDebug($"[NUDGE] '{track.Name}' keeps pass {State.Guidance.HowManyPathsAway}, nudge {State.Guidance.NudgeOffset:F3}m: NudgeDistance={track.NudgeDistance:F2}m");
+    }
+
     /// <summary>
-    /// Load tracks from field directory.
-    /// Supports WinForms TrackLines.txt format (primary) and legacy ABLines.txt format (fallback).
+    /// The field's tracks, from its field.geojson. Not read, they are not saved over (TracksNotRead).
     /// </summary>
     private void LoadTracksFromField(Field? field)
     {
-        // Clear existing tracks (State.Field.Tracks mirrors SavedTracks via the subscription)
-        SavedTracks.Clear();
-
+        SavedTracks.Clear(); // State.Field.Tracks mirrors it
         if (field == null || string.IsNullOrEmpty(field.DirectoryPath))
         {
             _logger.LogDebug("[TrackFiles] No field directory to load from");
@@ -4209,18 +4198,16 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            int loadedCount = 0;
-
+            _sessionData.TracksNotRead = Services.GeoJson.GeoJsonFieldService.Exists(field.DirectoryPath); // until they are
             foreach (var track in Services.Track.TrackFile.Load(field.DirectoryPath, PassWidth))
             {
                 AddSavedTrack(track); // mirrors into State.Field.Tracks
 
                 // Debug: log track details
                 _logger.LogDebug("[TrackFiles] Track: '{TrackName}', Points: {PointCount}, Type: {TrackType}, IsCurve: {IsCurve}", track.Name, track.Points.Count, track.Type, track.IsCurve);
-                loadedCount++;
             }
-
-            _logger.LogDebug($"[TrackFiles] Loaded {loadedCount} tracks");
+            _sessionData.TracksNotRead = false;
+            _logger.LogDebug($"[TrackFiles] Loaded {SavedTracks.Count} tracks");
 
             // Rebuild recorded paths and contour strips from loaded tracks
             RebuildRecordedPathsAndContours();
@@ -4230,7 +4217,8 @@ public partial class MainViewModel : ObservableObject
         }
         catch (System.Exception ex)
         {
-            _logger.LogDebug($"[TrackFiles] Failed to load tracks: {ex.Message}");
+            _logger.LogWarning($"[TrackFiles] Failed to load tracks: {ex.Message}");
+            if (_sessionData.TracksNotRead) ReportFailure("The field's lines could not be read. They are still in its file: close the field and open it again.");
         }
     }
 

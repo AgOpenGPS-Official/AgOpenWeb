@@ -309,7 +309,7 @@ function drawAbDrawPreviewSk(canvas) {
 }
 // AgOpenGPS's shadow on the current line (CABLine.DrawABLines): the tool's width along the pass
 // shown, so you see where the tool will land. The host sends the pass's centre (the tool offset
-// already in it); on a curve it follows the pass, corners rounded as the tractor drives them. One
+// already in it); on a curve it follows the pass, into a field's corner as AgOpenGPS's. One
 // path of quads along it, skipping any behind the camera, so a tilted view draws no ghost. Each
 // edge point is projected once, and quads off the screen are left out.
 function drawToolBandSk(canvas) {
@@ -358,11 +358,13 @@ function toolBandEdges(c, w) {
   _bandSrc = c; _bandW = w;
   return _bandEdges = { L, R };
 }
-// The active line's A and B, as AgOpenGPS marks them: a red A and a cyan B at its ends (labels
-// in renderAbDotLabels), so you see which way A→B runs. Not while a line is being made.
+// The active line's A and B, as AgOpenGPS marks them: a red A and a cyan B (labels in
+// renderAbDotLabels), so you see which way A→B runs. Where the operator put them (scene.abPoints:
+// the line is run on past them), else at its ends. Not while a line is being made.
 const ACTIVE_A_COLOR = 'rgb(242,0,0)', ACTIVE_B_COLOR = 'rgb(0,230,242)'; // CABLine pointARed / pointBCyan
 function activeAbPoints() {
   if (drawPts.length || abFlow || !scene || !scene.tracks || !scene.tracks.length) return null;
+  if (scene.abPoints) return scene.abPoints;
   const p = scene.tracks[0].points;
   return p && p.length >= 2 ? [p[0], p[p.length - 1]] : null;
 }
@@ -500,12 +502,40 @@ function drawHitchSk(canvas) {
     SKP.hitch.setStrokeWidth(3);
     SKP.hitch.setAntiAlias(true);
     SKP.hitch.setStrokeCap(CK.StrokeCap.Round);
+    SKP.hitch.setStrokeJoin(CK.StrokeJoin.Round);
+    SKP.toolAxle = new CK.Paint();              // a TBT tank's axle, at AgOpenGPS's 0.75
+    SKP.toolAxle.setAlphaf(0.75);
   }
   const type = tl.type | 0; // 0 front, 1 rear, 2 TBT, 3 trailing (ToolConfigDto)
   if (type === 3 || type === 2) {
-    // Trailing / TBT: a single tongue line from the vehicle hitch pivot to the tool.
-    if (tick && tick.hitchE != null && (tick.hitchE || tick.hitchN))
-      strokePtsSk(canvas, [{ e: tick.hitchE, n: tick.hitchN }, { e: tool.e, n: tool.n }], false, SKP.hitch);
+    // Trailing / TBT, as AgOpenGPS draws them (CTool.DrawTool, #688): a V from each pin back to the
+    // axle it pulls, so the pins and the axles are seen where they are set. The tool's own pin is
+    // ahead of the tool by its hitch length and its Behind / Ahead (RigGeometry.ToolBehindPivot):
+    // the tractor's hitch pin for a trailed tool, the tank's axle for TBT.
+    const ts = Math.sin(tool.heading), tc = Math.cos(tool.heading);
+    const hitchLen = tl.trailingHitchLength || 0, behind = hitchLen + (tl.trailingToolToPivotLength || 0);
+    const pin = { e: tool.e + ts * behind, n: tool.n + tc * behind };
+    const axle = { e: pin.e - ts * hitchLen, n: pin.n - tc * hitchLen };
+    const off = tl.offset || 0;
+    const across = (c, x) => ({ e: c.e + tc * x, n: c.n - ts * x });   // x metres to the tool's right
+    strokePtsSk(canvas, [across(axle, off - 0.65), pin, across(axle, off + 0.65)], false, SKP.hitch);
+    if (type === 2 && tick && tick.hitchE != null && (tick.hitchE || tick.hitchN)) {
+      // TBT: the tractor's pin to the tank's axle, and the axle with its wheels.
+      const hitch = { e: tick.hitchE, n: tick.hitchN };
+      const d = Math.hypot(hitch.e - pin.e, hitch.n - pin.n);
+      if (d > 0.05) {
+        const ks = (hitch.e - pin.e) / d, kc = (hitch.n - pin.n) / d;   // the tank's heading
+        const tank = (x, y) => ({ e: pin.e + kc * x + ks * y, n: pin.n - ks * x + kc * y });
+        strokePtsSk(canvas, [tank(-0.57, 0), hitch, tank(0.57, 0)], false, SKP.hitch);
+        // AgOpenGPS's picture of the axle (z_Tool.png), 3 m by 2 m on the ground as it draws it.
+        const axleImg = skSprite(toolAxleSpr);
+        if (axleImg) {
+          beginVehicleFrame(canvas, { e: pin.e, n: pin.n, heading: Math.atan2(ks, kc) });
+          drawVehSprite(canvas, axleImg, 0, 0, 1.5, 1.0, 0, SKP.toolAxle);
+          canvas.restore();
+        }
+      }
+    }
     return;
   }
   // Mounted (front/rear 3-point): two arms from the tractor mount (rear axle, or
@@ -657,6 +687,22 @@ function svennArrowSk(canvas, p) {
   canvas.drawPath(path, SKP.svenn);
   canvas.restore();
   path.delete();
+}
+// The antenna, where the vehicle's settings put it (AgOpenGPS CVehicle: a bright dot on a black
+// one, only when zoomed in): ahead of the pivot by Antenna Pivot, right of the centre line by
+// Antenna Offset (#688). A fixed size on the screen.
+function antennaDotSk(canvas, p) {
+  const veh = config && config.vehicle;
+  if (!veh || vh / pxPerM > 75) return;       // ~ AgOpenGPS camSetDistance > -75
+  const s = Math.sin(p.heading), c = Math.cos(p.heading);
+  const fwd = veh.antennaPivot || 0, right = veh.antennaOffset || 0;
+  const xy = w2s(p.e + s * fwd + c * right, p.n + c * fwd - s * right);
+  if (!SKP.antenna) {
+    SKP.antennaUnder = new CK.Paint(); SKP.antennaUnder.setAntiAlias(true); SKP.antennaUnder.setColor(ckColor('#000000'));
+    SKP.antenna = new CK.Paint(); SKP.antenna.setAntiAlias(true); SKP.antenna.setColor(ckColor('rgb(51,250,250)'));
+  }
+  canvas.drawCircle(xy[0], xy[1], 8, SKP.antennaUnder);
+  canvas.drawCircle(xy[0], xy[1], 5, SKP.antenna);
 }
 function vehicleSk(canvas, p) {
   const veh = config && config.vehicle;

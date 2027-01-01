@@ -56,6 +56,13 @@
       <span id="sb-hdg">—</span>
       <span id="sb-hdglabel">HDG</span>
     </div>
+    <!-- The live steer angles, commanded over actual, while a steer module is heard: AgOpenGPS
+         wrote them on its AutoSteer Configuration button (#1104). -->
+    <div class="sb-steer-wrap" hidden>
+      <span id="sb-steerset">—</span>
+      <span id="sb-steeract">—</span>
+      <span id="sb-steerlabel">STEER</span>
+    </div>
     <span class="sb-spacer"></span>
     <!-- Right group: play/pause immediately left of the rotating info it controls, then
          the Fix/RTK + rotating info; the fullscreen toggle stays at the far right. -->
@@ -287,6 +294,7 @@
       <button class="sa-tgl" data-key="display.fieldTextureMoveable"><img class="sa-ic" src="/icons/ConD_FloorTexture.png" alt="">Texture Moves</button>
       <button class="sa-tgl" data-key="display.svennArrowVisible"><img class="sa-ic" src="/icons/ConD_SvennArrow.png" alt="">Svenn Arrow</button>
       <button class="sa-tgl" data-key="display.headlandDistanceVisible"><img class="sa-ic" src="/icons/ConD_HeadlandDistance.png" alt="">Next Boundary Dist</button>
+      <button class="sa-tgl" data-key="display.directionMarkersVisible"><img class="sa-ic" src="/icons/ConD_DirectionMarker.png" alt="">Direction Markers</button>
       <button class="sa-tgl" data-key="display.lineSmoothEnabled">Smoothing</button>
       <button class="sa-tgl" data-key="display.autoDayNight"><img class="sa-ic" src="/icons/ConD_AutoDayNight.png" alt="">Auto Day/Night</button>
       <button class="sa-tgl" data-key="display.hardwareMessagesEnabled">AiO Board Msgs</button>
@@ -465,7 +473,7 @@
       <div class="cfg-grid">
         <label>Roll zero (°)</label><input class="cfg-num" data-key="roll.rollZero" type="number" step="0.01" inputmode="decimal">
         <label></label><button id="vc-rollzero" class="cfg-act cfg-actwide" title="Take the current roll as zero (AgOpenGPS Zero Roll)">Zero Now</button>
-        <label></label><button class="cfg-act cfg-actwide" data-key="roll.setZero" data-val="1" title="Set the roll offset back to 0">Remove Offset</button>
+        <label></label><button id="vc-rollremove" class="cfg-act cfg-actwide" title="Set the roll offset back to 0">Remove Offset</button>
         <label>Roll filter</label><input class="cfg-num" data-key="roll.rollFilter" type="number" step="0.01" inputmode="decimal">
         <label>Invert roll</label><button class="cfg-tgl" data-key="roll.isRollInvert">Off</button>
       </div>
@@ -716,7 +724,7 @@
           <div class="as-caphdr">WAS Offset</div>
           <!-- Set by hand or zeroed, in counts, as AgOpenGPS FormSteer (hsbarWasOffset, #599) -->
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.wasOffset" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.wasOffset" data-fmt="f0" type="range" min="-4000" max="4000" step="1"></div>
-          <div class="as-valrow"><button class="cfg-act cfg-actwide rn-gated" data-cmd="autosteer.zeroWas">Zero WAS</button></div>
+          <div class="as-valrow"><button id="as-zerowas" class="cfg-act cfg-actwide rn-gated">Zero WAS</button></div>
           <div class="as-caphdr">Counts Per Degree</div>
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.countsPerDegree" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.countsPerDegree" data-fmt="f0" type="range" min="1" max="255" step="1"></div>
           <div class="as-caphdr">Ackermann</div>
@@ -1852,7 +1860,7 @@
   <!-- The link to the host is down: what the screen shows is out of date (the quiet-link
        watchdog in transport.js, or the socket closed). -->
   <div id="linklost"><div class="gl-title">No connection to AgOpenWeb</div><div class="gl-body">This screen is out of date. Reconnecting…<br>If it had control, AutoSteer and the sections were turned off.</div></div>
-  <div id="gpslost"><div class="gl-title">GPS data lost</div><div class="gl-body">Reconnect the GPS module, or start the simulator.<br>Autosteer and sections are off.</div></div>
+  <div id="gpslost"><div class="gl-title">GPS data lost</div><div class="gl-body"><span id="gpslost-why">Reconnect the GPS module, or start the simulator.</span><br>Autosteer and sections are off.</div></div>
   <div id="hwmsg"></div>
   <div id="osk" hidden></div>
   <div id="dialoghost">

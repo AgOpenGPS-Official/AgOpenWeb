@@ -132,6 +132,64 @@ public class JobJsonServiceTests
         Assert.That(loaded[0].TaskName, Is.EqualTo("good"));
     }
 
+    private string SaveSowing(params string[] notes)
+    {
+        var job = new Job { FieldName = "f", TaskName = "sowing", StartedAt = new DateTime(2026, 11, 2) };
+        foreach (var note in notes)
+        {
+            job.Notes = note;
+            JobJsonService.Save(job, _tempDir);
+        }
+        return JobJsonService.JobFilePath(_tempDir, "sowing");
+    }
+
+    private static void CutShort(string file)
+    {
+        var text = File.ReadAllText(file);
+        File.WriteAllText(file, text[..(text.Length / 2)]);
+    }
+
+    /// <summary>Written over in place, a job.json cut short by a power cut as the field or the app was closed took the
+    /// job, and its painted area, out of the list (#1314).</summary>
+    [Test]
+    public void JobJson_CutShort_IsReadFromTheSaveBefore_AndTheDamagedOneNeverTakesItsPlace()
+    {
+        var file = SaveSowing("first", "second");
+        CutShort(file);
+
+        var listed = JobJsonService.LoadAll(_tempDir).Single();
+        Assert.That((listed.Notes, listed.StartedAt), Is.EqualTo(("first", new DateTime(2026, 11, 2))));
+        Assert.That(JobJsonService.LoadAll(_tempDir).Single().Notes, Is.EqualTo("first"), "listed again from the copy alone");
+
+        listed.Notes = "third";
+        JobJsonService.Save(listed, _tempDir);
+        Assert.That(JobJsonService.Load(_tempDir, "sowing")!.Notes, Is.EqualTo("third"));
+        CutShort(file);
+        Assert.That(JobJsonService.Load(_tempDir, "sowing")!.Notes, Is.EqualTo("first"));
+    }
+
+    [Test]
+    public void JobJson_DamagedWithNoCopy_IsAJobAgain_WhenItsFolderHasAPaintedArea()
+    {
+        CutShort(SaveSowing("first"));
+        Directory.CreateDirectory(Path.Combine(JobJsonService.JobDirectory(_tempDir, "sowing"), "coverage"));
+
+        var listed = JobJsonService.LoadAll(_tempDir).Single();
+
+        Assert.That((listed.TaskName, listed.Status), Is.EqualTo(("sowing", JobStatus.InProgress)));
+        Assert.That(listed.Notes, Does.StartWith("This job's file was damaged"));
+    }
+
+    [Test]
+    public void JobJson_HeldByAnotherProgram_IsNotReadFromItsOlderCopy()
+    {
+        var file = SaveSowing("first", "second");
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.That(() => JobJsonService.Load(_tempDir, "sowing"), Throws.InstanceOf<IOException>());
+
+        Assert.That(JobJsonService.Load(_tempDir, "sowing")!.Notes, Is.EqualTo("second"));
+    }
+
     [Test]
     public void JobJson_FilePath_LayoutMatchesPlan()
     {

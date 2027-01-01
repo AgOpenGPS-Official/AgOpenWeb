@@ -49,7 +49,7 @@ public partial class MainViewModel
             foreach (var f in profileRecovery.Damaged)
             {
                 if (f.Outcome == LoadOutcome.RecoveredFromBackup)
-                    restored.Add($"• The {f.Label} profile ({DescribeBackup(f.BackupTimestamp)})");
+                    restored.Add($"• The {f.Label} profile ({DescribeBackup(f.BackupTimestamp)}{(f.Held ? "; another program held the file" : "")})");
                 else if (f.Outcome == LoadOutcome.CorruptNoBackup)
                     lost.Add($"• The {f.Label} profile");
             }
@@ -60,7 +60,6 @@ public partial class MainViewModel
 
         bool settingsAffected = _settingsService.LastLoadStatus is
             LoadOutcome.RecoveredFromBackup or LoadOutcome.CorruptNoBackup;
-        bool profilesAffected = profileRecovery?.NeedsPrompt == true;
 
         if (restored.Count > 0)
         {
@@ -81,7 +80,7 @@ public partial class MainViewModel
                 msg,
                 confirmLabel: "New From Defaults",
                 cancelLabel: "Use Restored",
-                onConfirm: () => ResetStartupItemsToDefaults(settingsAffected, profilesAffected));
+                onConfirm: () => ResetStartupItemsToDefaults(settingsAffected, profileRecovery));
         }
         else
         {
@@ -103,19 +102,10 @@ public partial class MainViewModel
     /// re-posted recovery check). Only resets what was actually damaged so a
     /// recovered settings file doesn't wipe healthy profiles, and vice versa.
     /// </summary>
-    private void ResetStartupItemsToDefaults(bool settingsAffected, bool profilesAffected)
+    private void ResetStartupItemsToDefaults(bool settingsAffected, Services.Profile.ProfileLoadProbe? profiles)
     {
-        if (profilesAffected)
-        {
-            var store = _configurationService.Store;
-            var vehicle = string.IsNullOrEmpty(store.ActiveVehicleProfileName)
-                ? "Default" : store.ActiveVehicleProfileName;
-            var tool = string.IsNullOrEmpty(store.ActiveToolProfileName)
-                ? vehicle : store.ActiveToolProfileName;
-
-            _configurationService.CreateProfile(vehicle);      // store → defaults
-            _configurationService.SaveProfiles(vehicle, tool); // overwrite healed files with defaults
-        }
+        if (profiles?.NeedsPrompt == true)
+            _configurationService.ResetDamagedToDefaults(profiles);
 
         if (settingsAffected)
         {

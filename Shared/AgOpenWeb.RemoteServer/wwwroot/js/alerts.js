@@ -80,6 +80,10 @@ function syncDualHeadingWarning(s) {
 // sections off); the panel clears as soon as data flows again, module or simulator.
 function syncGpsLost(s) {
   document.getElementById('gpslost').classList.toggle('show', !!s.gpsLost);
+  const why = s.gpsLost === 2 ? tr('The receiver sees no satellites. Look at its antenna and the sky above it.')
+    : tr('Reconnect the GPS module, or start the simulator.');
+  const el = document.getElementById('gpslost-why');
+  if (el.textContent !== why) el.textContent = why;
 }
 let toastMsg = '';
 function showToast(msg, ms = 4000) {

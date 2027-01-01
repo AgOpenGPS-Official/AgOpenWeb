@@ -291,7 +291,7 @@ public partial class MainViewModel
         if (string.IsNullOrEmpty(dir)) return;
         try
         {
-            Services.GeoJson.GeoJsonFieldService.RemoveHeadlandPolygon(dir);
+            _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareRemoveHeadlandPolygon(dir), ex => _logger.LogWarning(ex, "[Headland] Removing the headland polygon from the field's file failed"));
             _logger.LogInformation("[Headland] The headland polygon from the field's file was removed: the headland made in the Field Builder (or none) replaces it");
         }
         catch (System.Exception ex)

@@ -177,10 +177,11 @@ fit, fits, and nothing is checked afterwards. What it gives up: the search (1.5)
 of reaching the same pose as one, and they may have the tool at different angles; the one kept is
 the cheaper, so a turn may be missed, never a wrong one made.
 
-The pass table now asks the rig where the implement is on a pass (straight behind the tractor,
-going each way), so a tool behind the axle reaches an obstacle a metre sooner coming back than
-going. An edge of the implement costs two or three looks in open ground and one every half metre
-beside the fence; the table of the biggest farm field takes 20 to 30 ms.
+The pass table now asks the rig where the implement is on a pass (behind the tractor, driven
+each way; a trailed tool carried along the pass, so in a bend it is where the bend puts it,
+#1237), so a tool behind the axle reaches an obstacle a metre sooner coming back than going. An
+edge of the implement costs two or three looks in open ground and one every half metre beside the
+fence; the table of the biggest farm field takes 20 to 30 ms.
 
 Left for 1.5: the app takes a tractor's heading on a path from one point to the next, so with
 points half a metre apart on a 6 m bend it puts the end of a 21 m implement 0.4 m from where the
@@ -227,13 +228,41 @@ What changed from the spike, each for a reason:
   tenth (`KeptLineWorth`: the other side of the obstacle, where the next line begins) or leaves 2 m
   less of the pass unworked (`KeptLineGivesUp`). Which pass follows which is the field's, so the
   answer does not depend on what was asked before; each way of driving has its line (one driven
-  backwards did not fit). `SearchOptions.KeptLines` off gives each pass its own search, for a sweep.
+  backwards did not fit). The widest's line is the cheaper of its own and the other way's driven
+  backwards: one way's search can miss what the other found (a bug report of 24 Dec 2026: round a
+  long tip the pass driven back swung 70 m out, 354 m where the line driven there was 334 m). That
+  line is tried moved aside too (`BackLineAside`, the part used no tighter than the radius): the
+  tool swings round a bend from the other side, and a line that fits one way can clip a corner the
+  other (a chord 35 m out, 393 m, where the line 2 m aside is 387 m). Onto
+  and off a kept line the cheapest curves are tried first and the next ones where those do not fit
+  the rig (`PairsTried`), not the line given up. `SearchOptions.KeptLines` off gives each pass its own search, for a sweep.
   A pass's answer needs the way round of the pass it follows, and that one the next: asked all at
   once, one ask in a hundred of the corpus's 39,662 waited over 2 s and the longest 35 s (4 s
   before). So a turn the tractor waits on (`TurnTable.Search`, `TurnRequest.KnownLinesOnly`) follows
   a line only where it is known already, and is kept as a quick turn is; the filling of the table
   settles the lines with nothing waiting on it. The longest wait is then 4 s as before, and the
   turns settled are the same.
+- *A way round runs along the obstacle's outline* (`TurnSearch.AlongTheOutline`, `EdgeLine`, #1309): which
+  line a search finds beside an obstacle is one search's luck. A drive of 2026-12-30, the field of the
+  24 Dec report with the passes 0.4 m over and driven the other way: round the long tip the ways round
+  ran 70 m off the obstacle (391 m and 349 m, where they had kept within 30 m at 383 m and 340 m), and a
+  pass the search found nothing for in its poses took the other way's line backwards and came back onto
+  the pass 60 m late, a strip 60 m by 16 m left unworked. The line every pass can take is the obstacle's
+  own: its outline moved out by the implement's reach and the U-turn distance (and 1, 2 and 4 m more
+  where the implement's end swings out at a corner: the first it fits on), round its corners at that
+  distance and across where it draws back at the radius, as the wide turn's line is the fence's (#1273).
+  It is a line kept: either way round the obstacle is tried and the cheaper taken, with the pass's own
+  curves onto it and off it, while it is worth what a line kept is (`KeptLineWorth`, `KeptLineGivesUp`)
+  against the search's own; where the search found nothing, against what the lines of the other passes
+  give (taken unweighed there it left up to 31 m more of a pass unworked). Else the way round is as
+  above. It needs no other pass searched, so a tractor waiting on it has it at once.
+  `SearchOptions.RoundTheObstacle` off gives the ways round as they were. Every way round of the corpus
+  (39,664 asked, 2026-12-30): 24,494 found where 24,050 were (+444, 1.8 %), none lost. Of the 24,050
+  both find: 4,401 m less driven of 1,571,298 m (0.3 %), 92,989 degrees less turned of 4,715,616 (2.0 %),
+  and 1,423 m more of the passes unworked of 383,061 m (0.4 %): 2,581 leave more (2,314 of them under
+  2 m, 3 over 10 m) and 1,051 less (64 over 10 m). An ask takes 41 ms more on a c7a core (the lines
+  tried); what that is on a Compute Module 4 is not measured (the planner cost run asks no way round:
+  its 906 searches have the same answers and times before and after).
 - *A turn that leaves its pass early says what it left* (#1113, a tester's drive of 2026-12-19): an
   obstacle over the end of the next pass puts the landing past it, so the turn begins in the crop,
   well before the headland line. The tool works the pass into the turn's first metres; the ground
@@ -355,6 +384,18 @@ pattern to lose (the snake's order thrown away after a turn off it was the spike
   offered. Measured both ways on 47 fields: without the rule 687 moves by hand in place of 695,
   and the turns longer (99 % under 127 m in place of 117 m, the longest 398 m in place of 368 m).
   The rule stays; it decides little.
+- *A stretch in the headland is not ground left* (#1145): with a work area, a stretch with nothing of it
+  inside (sampled every 5 m along the tool's line and both edges of the pass's width, 1 m in) is not ground
+  to work. The passes along a side fence that runs with the track lie in the headland band, worked by the
+  passes round the field; offered at the last pass (J1, Olival), the turn across the field to them was
+  searched until the time ran out, and the operator was told "No turn was found in the time allowed" with the
+  field done. Now, once no stretch with ground is left, they are not offered and it is "End of field reached".
+  - While ground is left they are offered as before: driven, they are the way to pieces otherwise too far
+    off (J14, Baetas: passes 29 to 33, then back to the far ends of passes 0 to 14). Left out at once, the
+    order from pass 28 had only a pass across the field, and the field ended 4.5 points short.
+  - The edges count: a 21 m cultivator's edge pass has its line in the headland and its inner half on
+    cultivated ground no other pass covers (J11). 1 m in: a sliver along the edge beside the next pass (J1,
+    0.5 m deep) is covered by the implement on that pass.
 
 The plain walk now runs on the planner (`PlannerWalkTests`: 47 fields in the test run, one case
 in thirteen by hand). 426 fields, all four modes, with the order and the landing as 1.8 left

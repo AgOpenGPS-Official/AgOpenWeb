@@ -122,9 +122,18 @@ document.getElementById('rc-back').addEventListener('pointerdown', e => {
 document.getElementById('rc-invert').addEventListener('pointerdown', e => {
   e.stopPropagation(); cfgSend('roll.isRollInvert', cfgGet('roll.isRollInvert') ? '0' : '1');
 });
-document.getElementById('rc-zero').addEventListener('pointerdown', e => {
-  e.stopPropagation(); transport.send('roll.zeroCalibrate');
-});
+// Zero Roll, Vehicle › Roll's Zero Now and the steer wizard's: asked first, with both zeros, on a click. At a touch, a
+// finger that scrolled the panel or slipped took the roll of that moment as level, at any speed, and nothing said so.
+// `send` is the steer wizard's own command.
+function askRollZero(e, send) {
+  e.stopPropagation();
+  const was = Number(cfgGet('roll.rollZero')) || 0, now = tick && Number.isFinite(tick.roll) ? tick.roll : 0;
+  showConfirm(tr('Zero the tractor\'s roll?'),
+    tr('Only with the tractor standing still on level ground: the roll it reads now becomes level. The zero goes from {was}° to about {v}°.',
+      { was: was.toFixed(2), v: (was + now).toFixed(1) }),
+    send || (() => transport.send('roll.zeroCalibrate')));
+}
+document.getElementById('rc-zero').addEventListener('click', e => askRollZero(e));
 for (const b of document.querySelectorAll('.tl-chartbtn'))
   b.addEventListener('pointerdown', e => { e.stopPropagation(); toggleChart(b.dataset.chart); });
 for (const b of document.querySelectorAll('.chart-x'))

@@ -187,4 +187,47 @@ public class ClosedPassSeamPipelineTests
             Assert.That(worstOff, Is.LessThan(1.0));
         });
     }
+
+    // #1264: a lap inside a square field's corner keeps the corner, as AgOpenGPS's passes do
+    // (CABCurve: the offset, no radius limit). Rounded to the 8 m U-turn radius it cut the corner
+    // by 3.3 m, and an operator who backs into the corner (vegetables, a 3-point implement) was
+    // left that much short of it.
+    [Test]
+    public void A_lap_keeps_the_field_s_corner()
+    {
+        const double side = 120;
+        var fence = new List<Vec3> { new(0, 0, 0), new(0, side, 0), new(side, side, 0), new(side, 0, 0) };
+        _pipeline.SetBoundary(new Boundary
+        {
+            OuterBoundary = new BoundaryPolygon
+            {
+                Points = fence.Select(p => new BoundaryPoint(p.Easting, p.Northing, 0)).ToList(),
+            },
+        });
+        _pipeline.SetActiveTrack(new Models.Track.Track
+        {
+            Name = "Boundary Curve",
+            Points = CurveProcessing.DensifyLoop(fence),
+            Type = Models.Track.TrackType.Curve,
+            IsClosed = true,
+        }, passNumber: 2, nudgeOffset: 0);
+        _pipeline.SetAutoSteerEngaged(true);
+
+        // On pass 2 (20 m in: 4 m to the first lap, two 8 m widths on) along the south side.
+        var r = Cycle(60, 20, Math.PI / 2);
+        var shown = r.Guidance?.DisplayTrack?.Points;
+        Assert.That(shown, Is.Not.Null.And.Count.GreaterThan(3), "a lap is shown");
+        double corner = double.MaxValue;
+        for (int k = 1; k < shown!.Count; k++)
+        {
+            var a = shown[k - 1]; var b = shown[k];
+            double dx = b.Easting - a.Easting, dy = b.Northing - a.Northing, l2 = dx * dx + dy * dy;
+            double t = l2 > 0 ? Math.Clamp(((20 - a.Easting) * dx + (20 - a.Northing) * dy) / l2, 0, 1) : 0;
+            corner = Math.Min(corner, Math.Sqrt(Math.Pow(a.Easting + t * dx - 20, 2) + Math.Pow(a.Northing + t * dy - 20, 2)));
+        }
+        TestContext.Out.WriteLine($"the lap comes within {corner:F2} m of its corner (20, 20)");
+        // The offset leaves out the points round the inside of the corner and joins the rest with a
+        // chord, as AgOpenGPS's does: half a metre short of the corner.
+        Assert.That(corner, Is.LessThan(1.0), "the lap runs into the corner, not round it");
+    }
 }

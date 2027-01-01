@@ -15,6 +15,7 @@ using AgOpenWeb.Models.YouTurn;
 using AgOpenWeb.Services.Contour;
 using AgOpenWeb.Services.Geometry;
 using AgOpenWeb.Services.Interfaces;
+using AgOpenWeb.Services.Track;
 using AgOpenWeb.Services.YouTurn;
 using Microsoft.Extensions.Logging;
 
@@ -77,14 +78,13 @@ internal sealed class GuidanceStep
     // ReferenceEquals gate in MainViewModel.ApplyResults then fired on every
     // cycle, defeating the VBO-rebuild gate downstream and re-uploading
     // boundary/track buffers at GPS rate. PERF-05 #403 sub-finding #5.
-    // Cache key: (source track ref, its points list and count, distAway, turn radius). All must
+    // Cache key: (source track ref, its points list and count, distAway). All must
     // match to reuse: a track whose points were replaced (extend A/B, Ref Nudge) keeps its object.
     private Models.Track.Track? _cachedOffsetTrack;
     private Models.Track.Track? _cachedOffsetSourceTrack;
     private List<Vec3>? _cachedOffsetSourcePoints;
     private int _cachedOffsetSourceCount;
     private double _cachedOffsetDistAway;
-    private double _cachedOffsetTurnRadius;
     private readonly OffsetPassCache _offsetPasses = new();
 
     // ── Curve limit warning throttling ──────────────────────────────────
@@ -275,7 +275,7 @@ internal sealed class GuidanceStep
             else
             {
                 // A pass the offset removed altogether has no points: nothing is drawn (#694).
-                var pass = _offsetPasses.Get(track, distAway, _configStore.Guidance.UTurnRadius);
+                var pass = _offsetPasses.Get(track, distAway);
                 var offsetPoints = extendDisp ? CurveProcessing.ExtendPass(pass) : new List<Vec3>(pass.Points);
                 displayTrack = new Models.Track.Track
                 {
@@ -378,6 +378,18 @@ internal sealed class GuidanceStep
                         var completion = uTurn.CompleteFromGuidance(in tickCtx, _guidanceWorking);
                         if (youTurnTickEffects == null) youTurnTickEffects = completion;
                         else youTurnTickEffects.TurnCompleted |= completion.TurnCompleted;
+                    }
+                    if (ytResult.Value.turnLost && !isReverse
+                        && !IsPastTurnEnd(youTurnPath, driftedEasting, driftedNorthing, headingRad))
+                    {
+                        // Not the path's end: the tractor ran wide of the turn (too fast for the wheels). The turn
+                        // ends as above, but AutoSteer goes off with the reason. Left on, it steered to the next
+                        // pass from 20 to 35 m away, and across it. Reversing out of a turn is not this (#588).
+                        autoSteerEngaged = false;
+                        autoSteerDisengaged = true;
+                        disengageReason = GpsPipelineService.TurnLostReason;
+                        _trackGuidanceState = null; // as SetAutoSteerEngaged(false)
+                        _autoSteerService.UpdateGuidanceResults(0, NoLineDistance);
                     }
                     diagPathAnchorA = ytResult.Value.pointA;
                     diagPathAnchorB = ytResult.Value.pointB;
@@ -600,11 +612,6 @@ internal sealed class GuidanceStep
         double distAway = Models.Track.PassGeometry.Offset(track, passNumber, widthMinusOverlap, nudgeOffset,
             Models.Track.PassGeometry.ToolShift(config.Tool.Offset, isHeadingSameWay));
 
-        if (cycleCounter % 50 == 0)
-        {
-            Console.WriteLine($"[Guidance] pass={passNumber} distAway={distAway:F1} pivot=({driftedEasting:F1},{driftedNorthing:F1}) h={headingRad*180/Math.PI:F1}");
-        }
-
         Models.Track.Track currentTrack;
         string? statusMessage = null;
 
@@ -630,7 +637,7 @@ internal sealed class GuidanceStep
         }
         else
         {
-            var cached = _offsetPasses.Get(track, distAway, _configStore.Guidance.UTurnRadius);
+            var cached = _offsetPasses.Get(track, distAway);
             double percentRemoved = cached.PercentRemoved;
             var offsetPoints = extendCurve ? CurveProcessing.ExtendPass(cached) : new List<Vec3>(cached.Points);
 
@@ -664,13 +671,6 @@ internal sealed class GuidanceStep
             // AgOpenGPS, whose empty pass sends the module its no-line distance (32000).
             if (offsetPoints.Count < 2)
                 return (0, 0, 0, 0, statusMessage, false, false);
-        }
-
-        if (cycleCounter % 50 == 0 && currentTrack.Points.Count >= 2)
-        {
-            var p0 = currentTrack.Points[0];
-            var pN = currentTrack.Points[^1];
-            Console.WriteLine($"[Guidance] track: ({p0.Easting:F1},{p0.Northing:F1})->({pN.Easting:F1},{pN.Northing:F1})");
         }
 
 
@@ -773,20 +773,19 @@ internal sealed class GuidanceStep
     /// cross-track error to it (m, the engaged guidance's sign) for the light bar.
     /// </summary>
     // The track's points are part of the key: a reference nudge or a smoothing gives the same track a new list.
-    private (Models.Track.Track Track, List<Vec3> Points, int Pass, double Width, double Nudge, bool Extend, double Radius) _toolPassKey;
+    private (Models.Track.Track Track, List<Vec3> Points, int Pass, double Width, double Nudge, bool Extend) _toolPassKey;
     private IReadOnlyList<Vec3>? _toolPass;
 
     /// <summary>
     /// Where the tool runs on the pass shown: the pass's centre, without the tool shift the
     /// tractor's line has (PassGeometry). The map draws the tool's width along it, as AgOpenGPS's
     /// shadow on the current AB line shows where the tool will land; on a curve it follows the
-    /// pass, its corners rounded as the tractor will drive them. The same list until the pass
+    /// pass, into a field's corner as AgOpenGPS's (#1264). The same list until the pass
     /// changes.
     /// </summary>
     private IReadOnlyList<Vec3> ToolPass(Models.Track.Track track, int pass, double widthMinusOverlap, double nudge, bool extend)
     {
-        double radius = _configStore.Guidance.UTurnRadius;
-        var key = (track, track.Points, pass, widthMinusOverlap, nudge, extend, radius);
+        var key = (track, track.Points, pass, widthMinusOverlap, nudge, extend);
         if (_toolPass != null && _toolPassKey.Equals(key)) return _toolPass;
         double dist = Models.Track.PassGeometry.Offset(track, pass, widthMinusOverlap, nudge);
         IReadOnlyList<Vec3> line;
@@ -800,7 +799,7 @@ internal sealed class GuidanceStep
         }
         else
         {
-            var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist, radius);
+            var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist);
             line = extend ? CurveProcessing.ExtendPass(made) : made.Points;
         }
         _toolPassKey = key;
@@ -846,7 +845,7 @@ internal sealed class GuidanceStep
                     lines.Add(new List<Vec3> { new(a.Easting + de, a.Northing + dn, a.Heading), new(b.Easting + de, b.Northing + dn, b.Heading) });
                     continue;
                 }
-                var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist, _configStore.Guidance.UTurnRadius);
+                var made = Math.Abs(dist) < 0.01 ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, dist);
                 if (made.Points.Count < 2) continue; // no pass there (#694)
                 lines.Add(extend ? CurveProcessing.ExtendPass(made) : made.Points);
             }
@@ -882,9 +881,13 @@ internal sealed class GuidanceStep
         int nearestPass = Models.Track.PassGeometry.Nearest(track, sampleDist, widthMinusOverlap, nudgeOffset, toolShift);
         // The pass is picked again at most every 0.66 s, as AgOpenGPS (CABLine / CABCurve
         // BuildCurrentLine): between picks the line stays put, so it doesn't flick between two
-        // passes when the tractor is halfway. A new track is picked at once.
+        // passes when the tractor is halfway. A new track is picked at once. With Auto Track on it also stays
+        // put while the tractor is turned off the line (AutoTrackPicker.IsAlong). Only with AutoSteer off, as the
+        // whole of this pick: with it on the cycle doesn't come here and the pass is the one engaged on.
         long now = Clock.Current.GetTimestamp();
-        if (!ReferenceEquals(track, _passPickTrack) || Clock.Current.ElapsedSeconds(_lastPassPick, now) >= PassPickIntervalSeconds)
+        bool isNewTrack = !ReferenceEquals(track, _passPickTrack);
+        if (isNewTrack || (Clock.Current.ElapsedSeconds(_lastPassPick, now) >= PassPickIntervalSeconds
+            && (!config.Display.AutoTrack || AutoTrackPicker.IsAlong(track, pivotEasting, pivotNorthing, pos.Heading * Math.PI / 180.0))))
         {
             _passPickTrack = track;
             _lastPassPick = now;
@@ -896,7 +899,6 @@ internal sealed class GuidanceStep
         // the guidelines and the line shown while guiding, whether AutoSteer is engaged or not (#492).
         bool extend = track.Points.Count > 2 && !track.IsClosed;
         bool onReference = Math.Abs(distAway) < 0.01;
-        double turnRadius = _configStore.Guidance.UTurnRadius;
 
         Models.Track.Track resultTrack;
         if (onReference && !extend)
@@ -908,7 +910,6 @@ internal sealed class GuidanceStep
                  && ReferenceEquals(_cachedOffsetSourcePoints, track.Points)
                  && _cachedOffsetSourceCount == track.Points.Count
                  && _cachedOffsetDistAway == distAway
-                 && _cachedOffsetTurnRadius == turnRadius
                  && _cachedOffsetTrack != null)
         {
             // Inputs unchanged — reuse last offset track so the downstream
@@ -920,7 +921,7 @@ internal sealed class GuidanceStep
             // The extended reference is the line itself: the caller leaves baseTrack out so it
             // isn't drawn twice at the same position.
             // A pass the offset removed altogether has no points: nothing is drawn (#694).
-            var pass = onReference ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, distAway, turnRadius);
+            var pass = onReference ? CurveProcessing.ReferencePass(track.Points, track.IsClosed) : _offsetPasses.Get(track, distAway);
             var offsetPoints = extend ? CurveProcessing.ExtendPass(pass) : new List<Vec3>(pass.Points);
             resultTrack = new Models.Track.Track
             {
@@ -934,7 +935,6 @@ internal sealed class GuidanceStep
             _cachedOffsetSourcePoints = track.Points;
             _cachedOffsetSourceCount = track.Points.Count;
             _cachedOffsetDistAway = distAway;
-            _cachedOffsetTurnRadius = turnRadius;
             _cachedOffsetTrack = resultTrack;
         }
 
@@ -961,7 +961,7 @@ internal sealed class GuidanceStep
     /// pattern.
     /// </summary>
     private (double steerAngle, double xte, double goalE, double goalN, bool turnComplete,
-             int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired)?
+             int pointA, int pointB, int pathPointCount, bool antiTangentGuardFired, bool turnLost)?
         CalculateYouTurnGuidance(Position currentPosition, List<Vec3> turnPath, bool isReverse, bool plannerTurn)
     {
         if (turnPath.Count == 0) return null;
@@ -1008,11 +1008,28 @@ internal sealed class GuidanceStep
         _turnProgress = output.Progress;
 
         if (output.IsTurnComplete)
-            return (0, 0, 0, 0, true, 0, 0, 0, false);
+            return (0, 0, 0, 0, true, 0, 0, 0, false, output.IsTurnLost);
 
         return (output.SteerAngle, output.DistanceFromCurrentLine,
             output.GoalPoint.Easting, output.GoalPoint.Northing, false,
-            output.PointA, output.PointB, turnPath.Count, output.AntiTangentGuardFired);
+            output.PointA, output.PointB, turnPath.Count, output.AntiTangentGuardFired, false);
+    }
+
+    /// <summary>The tractor is past the end of the turn's path and on the pass it leads to: within 1.5 m of the way the
+    /// path ends in and within 45° of it. More than 4 m from the path's last point there, the turn is driven, not lost
+    /// (a fix that came late).</summary>
+    internal static bool IsPastTurnEnd(IReadOnlyList<Vec3> path, double easting, double northing, double headingRad)
+    {
+        if (path.Count < 2) return false;
+        var end = path[^1];
+        double de = easting - end.Easting, dn = northing - end.Northing;
+        double we = end.Easting - path[^2].Easting, wn = end.Northing - path[^2].Northing;
+        double length = Math.Sqrt(we * we + wn * wn);
+        if (!(length > 0)) return false;
+        we /= length; wn /= length;
+        return de * we + dn * wn > 0
+            && Math.Abs(de * wn - dn * we) <= 1.5
+            && Math.Sin(headingRad) * we + Math.Cos(headingRad) * wn >= Math.Cos(Math.PI / 4);
     }
 
     // ══════════════════════════════════════════════════════════════════════

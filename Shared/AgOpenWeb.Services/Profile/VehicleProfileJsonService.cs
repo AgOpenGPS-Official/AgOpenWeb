@@ -93,6 +93,7 @@ public static class VehicleProfileJsonService
             Label = label,
             Outcome = result.Outcome,
             BackupTimestamp = result.BackupTimestamp,
+            Held = result.Held,
         };
     }
 

@@ -122,16 +122,16 @@ public abstract class PathOperator
     }
 
     /// <summary>AgOpenWeb's line for pass <paramref name="pass"/> of the active curve, made the way
-    /// it makes it (OffsetPassCache: the curve offset, then its bends limited to the U-turn radius;
-    /// an open curve's ends then run on straight: GpsPipelineService). <paramref name="limit"/> and
-    /// <paramref name="extend"/> false leave those steps out, to tell which one moved the line.</summary>
-    protected static async Task<List<(double E, double N)>?> PassLineAsync(JobRun r, int pass, bool limit = true, bool extend = true)
+    /// it makes it (OffsetPassCache: the curve offset; an open curve's ends then run on straight:
+    /// GpsPipelineService). <paramref name="extend"/> false leaves the second step out, to tell
+    /// which one moved the line.</summary>
+    protected static async Task<List<(double E, double N)>?> PassLineAsync(JobRun r, int pass, bool extend = true)
     {
         var track = await r.Rig.ReadAsync(() => r.Rig.Vm.SelectedTrack);
         if (track == null) return null;
         var pts = await r.Rig.ReadAsync(() => track.Points.ToList());
         double dist = AgOpenWeb.Models.Track.PassGeometry.Offset(track, pass, r.Spacing);
-        var curvePass = AgOpenWeb.Models.Guidance.CurveProcessing.CurvePass(pts, dist, track.IsClosed, limit ? r.Rig.Store.Guidance.UTurnRadius : 0);
+        var curvePass = AgOpenWeb.Models.Guidance.CurveProcessing.CurvePass(pts, dist, track.IsClosed);
         var made = extend && !track.IsClosed ? AgOpenWeb.Models.Guidance.CurveProcessing.ExtendPass(curvePass) : curvePass.Points;
         return made.Select(p => (p.Easting, p.Northing)).ToList();
     }
@@ -250,7 +250,7 @@ public class CurveOperator : PathOperator
 
     private int _checkedPass = int.MinValue;
     // The pass whose line strays furthest from the reference offset, in the cultivated area.
-    public (int Pass, double Want, double Short, (double E, double N) At, double ShortOffsetOnly, double ShortNoExtend, double Shown)? Worst;
+    public (int Pass, double Want, double Short, (double E, double N) At, double ShortOffsetOnly, double Shown)? Worst;
 
     // Where a pass line kinks further from the curve than its distance (a chord across a notch in
     // the curve, #864) the next pass doesn't follow it: the ground there is corner ground, as on the
@@ -270,16 +270,15 @@ public class CurveOperator : PathOperator
         double want = Math.Abs(ExpectedU(r, r.Pass));
         _corners.AddFurtherIn(await PassLineAsync(r, r.Pass, extend: false), p => Math.Abs(r.Frame.U(p)) - want);
         var full = Shortfall(r, await PassLineAsync(r, r.Pass), want);
-        var offsetOnly = Shortfall(r, await PassLineAsync(r, r.Pass, limit: false, extend: false), want);
-        var noExtend = Shortfall(r, await PassLineAsync(r, r.Pass, extend: false), want);
+        var offsetOnly = Shortfall(r, await PassLineAsync(r, r.Pass, extend: false), want);
         // The copy against the line AgOpenWeb shows.
         var mine = await PassLineAsync(r, r.Pass);
         var shown = await r.Rig.ReadAsync(() => r.Rig.State.Guidance.DisplayLine?.Select(p => (p.Easting, p.Northing)).ToList());
         double apart = 0;
         if (mine is { Count: > 1 } && shown is { Count: > 1 })
             foreach (var q in shown) apart = Math.Max(apart, DistToLine(q, mine));
-        Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   pass {r.Pass}: AgOpenWeb's line comes {full.Short:0.0} m nearer the reference than its {want:0} m at ({full.At.E:0},{full.At.N:0}); offset alone {offsetOnly.Short:0.0} m, without the straight ends {noExtend.Short:0.0} m; the harness's copy {apart:0.00} m from the line shown"));
-        if (Worst == null || full.Short > Worst.Value.Short) Worst = (r.Pass, want, full.Short, full.At, offsetOnly.Short, noExtend.Short, apart);
+        Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   pass {r.Pass}: AgOpenWeb's line comes {full.Short:0.0} m nearer the reference than its {want:0} m at ({full.At.E:0},{full.At.N:0}); offset alone (without the straight ends) {offsetOnly.Short:0.0} m; the harness's copy {apart:0.00} m from the line shown"));
+        if (Worst == null || full.Short > Worst.Value.Short) Worst = (r.Pass, want, full.Short, full.At, offsetOnly.Short, apart);
     }
 
     public override void Judge(Scenario sc, JobRun r, JobAreas a, Action<Severity, string, string> flag)
@@ -290,11 +289,10 @@ public class CurveOperator : PathOperator
     protected void JudgeCurve(Scenario sc, JobRun r, Action<Severity, string, string> flag)
     {
         if (Worst is { } w)
-            sc.Row.Metrics.Add(("AgOpenWeb's line against the reference offset (in the cultivated area): the most it comes nearer, offset alone / with the bends limited / with the straight ends", F($"pass {w.Pass} ({w.Want:0} m): {w.ShortOffsetOnly:0.0} / {w.ShortNoExtend:0.0} / {w.Short:0.0} m at ({w.At.E:0},{w.At.N:0}); the harness's copy {w.Shown:0.00} m from the line shown")));
+            sc.Row.Metrics.Add(("AgOpenWeb's line against the reference offset (in the cultivated area): the most it comes nearer, offset alone / with the straight ends", F($"pass {w.Pass} ({w.Want:0} m): {w.ShortOffsetOnly:0.0} / {w.Short:0.0} m at ({w.At.E:0},{w.At.N:0}); the harness's copy {w.Shown:0.00} m from the line shown")));
         if (Worst is { Short: > 1.5 } ww)
         {
             string step = ww.ShortOffsetOnly > 1.5 ? "the offset itself (CurveProcessing.CreateOffsetCurveWithInfo)"
-                : ww.ShortNoExtend > 1.5 ? F($"limiting its bends to the U-turn radius ({r.Rig.Store.Guidance.UTurnRadius:0} m, CurveProcessing.LimitTurnRadius)")
                 : "running its ends on straight (CurveProcessing.ExtendCurveEnds)";
             Explained = F($"AgOpenWeb's own line for pass {ww.Pass} comes {ww.Short:0.0} m nearer the reference than the {ww.Want:0} m it should be, at ({ww.At.E:0},{ww.At.N:0}) in the cultivated area; the step that moves it is {step}.");
         }
@@ -420,9 +418,9 @@ public sealed class LapOperator : PathOperator
     private readonly LapReach _reach = new();
     // AgOpenWeb's lap lines that run out of the field (with and without the turn-radius limit),
     // and how far AutoSteer took the tractor past the boundary on the laps.
-    private readonly List<(int Lap, int Pass, double OutM, double LenM, (double E, double N) At, double OutNoLimitM)> _lineOut = new();
+    private readonly List<(int Lap, int Pass, double OutM, double LenM, (double E, double N) At)> _lineOut = new();
     private int _linesChecked;
-    private (int Lap, int Pass, double OutM, double LenM, (double E, double N) At, double OutNoLimitM)? _splitLine;
+    private (int Lap, int Pass, double OutM, double LenM, (double E, double N) At)? _splitLine;
     public double TractorOutM; public (double E, double N) TractorOutAt; public int TractorOutLap;
     public string Stop = "";
 
@@ -493,7 +491,7 @@ public sealed class LapOperator : PathOperator
             var first = await CheckLineAsync(r, k0, 1);
             if (first.OutM > 1.0) _lineOut.Add(first);
             await CompareLineAsync(r, k0);
-            Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   lap 1 (pass {k0}): AgOpenWeb's line {(first.OutM > 0 ? F($"{first.OutM:0.0} m out of the field at ({first.At.E:0},{first.At.N:0}), {first.OutNoLimitM:0.0} m without the turn-radius limit") : "inside the field")}"));
+            Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   lap 1 (pass {k0}): AgOpenWeb's line {(first.OutM > 0 ? F($"{first.OutM:0.0} m out of the field at ({first.At.E:0},{first.At.N:0})") : "inside the field")}"));
         }
         return true;
     }
@@ -589,7 +587,7 @@ public sealed class LapOperator : PathOperator
             var pieces = _depth.Pieces(Math.Abs(uNext));
             int big = pieces.Count(a => a >= r.Spacing * r.Spacing);
             var line = await CheckLineAsync(r, next, Laps + 1);
-            Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   lap {Laps} done on pass {r.Pass}; next pass {next}: ground {Math.Abs(uNext):0} m deep in {pieces.Count} piece(s) ({string.Join(", ", pieces.Take(3).Select(a => F($"{a:0} m²")))}); AgOpenWeb's line for it {(line.OutM > 0 ? F($"{line.OutM:0.0} m out of the field at ({line.At.E:0},{line.At.N:0}), {line.OutNoLimitM:0.0} m without the turn-radius limit") : "inside the field")}; {left * 100:0.0} % of the cultivated area unsprayed"));
+            Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   lap {Laps} done on pass {r.Pass}; next pass {next}: ground {Math.Abs(uNext):0} m deep in {pieces.Count} piece(s) ({string.Join(", ", pieces.Take(3).Select(a => F($"{a:0} m²")))}); AgOpenWeb's line for it {(line.OutM > 0 ? F($"{line.OutM:0.0} m out of the field at ({line.At.E:0},{line.At.N:0})") : "inside the field")}; {left * 100:0.0} % of the cultivated area unsprayed"));
             if (left < 0.003) { Finish(r, F($"the operator finished after {Laps} laps: nothing left to spray")); return; }
             if (big == 0) { Finish(r, F($"the operator finished after {Laps} laps: no room for another lap ({left * 100:0.0} % of the cultivated area unsprayed)")); return; }
             if (big > 1)
@@ -655,12 +653,11 @@ public sealed class LapOperator : PathOperator
         return (max, len, at);
     }
 
-    private async Task<(int Lap, int Pass, double OutM, double LenM, (double E, double N) At, double OutNoLimitM)> CheckLineAsync(JobRun r, int pass, int lap)
+    private async Task<(int Lap, int Pass, double OutM, double LenM, (double E, double N) At)> CheckLineAsync(JobRun r, int pass, int lap)
     {
         _linesChecked++;
         var with = Outside(r, await PassLineAsync(r, pass));
-        var without = Outside(r, await PassLineAsync(r, pass, limit: false));
-        return (lap, pass, with.MaxOutM, with.LengthOutM, with.At, without.MaxOutM);
+        return (lap, pass, with.MaxOutM, with.LengthOutM, with.At);
     }
 
     /// <summary>The harness's copy of AgOpenWeb's line against the line AgOpenWeb shows (its
@@ -678,17 +675,16 @@ public sealed class LapOperator : PathOperator
         var outAt = _lineOut.Select(l => l.At).ToList();
         Func<(double E, double N), bool> nearOut = q => outAt.Any(o => (o.E - q.E) * (o.E - q.E) + (o.N - q.N) * (o.N - q.N) < 40 * 40);
         var full = Shortfall(r, mine, want, nearOut);
-        var offsetOnly = Shortfall(r, await PassLineAsync(r, pass, limit: false), want, nearOut);
-        Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   pass {pass}: AgOpenWeb's line ({shown.Count} points) against the harness's copy ({mine.Count}): {worst:0.00} m apart at most; it comes {full.Short:0.0} m nearer the boundary than its {want:0} m at ({full.At.E:0},{full.At.N:0}), offset alone {offsetOnly.Short:0.0} m"));
+        Journal.Trace(F($"[fj] {r.Seconds,7:0.0} s   pass {pass}: AgOpenWeb's line ({shown.Count} points) against the harness's copy ({mine.Count}): {worst:0.00} m apart at most; it comes {full.Short:0.0} m nearer the boundary than its {want:0} m at ({full.At.E:0},{full.At.N:0})"));
         if (worst > 0.5) LineCopyOff = Math.Max(LineCopyOff, worst);
         // Where the lap line runs further in than its distance, the corner reaches as far as that,
         // not only where the tractor turned tight.
         _corners.AddFurtherIn(mine, p => Math.Abs(r.Frame.U(p)) - want);
         _reach.Add(mine, want);
-        if (WorstShort == null || full.Short > WorstShort.Value.Short) WorstShort = (pass, want, full.Short, full.At, offsetOnly.Short);
+        if (WorstShort == null || full.Short > WorstShort.Value.Short) WorstShort = (pass, want, full.Short, full.At);
     }
     public double LineCopyOff;
-    public (int Pass, double Want, double Short, (double E, double N) At, double ShortOffsetOnly)? WorstShort;
+    public (int Pass, double Want, double Short, (double E, double N) At)? WorstShort;
 
     public override void Metrics(Scenario sc, JobRun r)
     {
@@ -706,11 +702,8 @@ public sealed class LapOperator : PathOperator
             if (_lineOut.Count > 0)
             {
                 var w = _lineOut.OrderByDescending(l => l.OutM).First();
-                double noLimit = _lineOut.Max(l => l.OutNoLimitM);
                 parts.Add(F($"AgOpenWeb's lap line ran out of the field on {_lineOut.Count} of {_linesChecked} laps, the furthest {w.OutM:0.0} m ({w.LenM:0} m of it outside, lap {w.Lap}, pass {w.Pass}, at ({w.At.E:0},{w.At.N:0})), and AutoSteer took the tractor itself {TractorOutM:0.0} m past the boundary (lap {TractorOutLap}, at ({TractorOutAt.E:0},{TractorOutAt.N:0}))."));
-                parts.Add(noLimit <= 0.5
-                    ? F($"Offset alone, the lines stay inside (at most {noLimit:0.0} m out): it is the lap's bends limited to the U-turn radius ({r.Rig.Store.Guidance.UTurnRadius:0} m, OffsetPassCache) that cut across a sharp inward corner of the boundary and out of the field.")
-                    : F($"The offset itself already runs {noLimit:0.0} m out of the field, before the bends are limited to the U-turn radius."));
+                parts.Add("The offset itself runs out of the field (CurveProcessing.CreateOffsetCurveWithInfo).");
             }
             if (_splitLine is { } sl)
                 parts.Add(F($"Past the last lap, where the field is narrower than two laps, AgOpenWeb's line for lap {sl.Lap} (pass {sl.Pass}) runs {sl.OutM:0} m out of the field ({sl.LenM:0} m of it outside, at ({sl.At.E:0},{sl.At.N:0})): the offset leaves out the points that come closer to the boundary than the lap's distance and joins what is left with straight lines, across the field and out of it. With AutoSteer engaged, one tap of 'move one pass' sends the tractor along it."));
@@ -725,8 +718,8 @@ public sealed class LapOperator : PathOperator
         string? why = null;
         if (WorstShort is { Short: > 1.5 } ws)
         {
-            sc.Row.Metrics.Add(("AgOpenWeb's lap line against the boundary offset by whole widths (in the field): the most it comes nearer, offset alone / with the bends limited", F($"pass {ws.Pass} ({ws.Want:0} m): {ws.ShortOffsetOnly:0.0} / {ws.Short:0.0} m at ({ws.At.E:0},{ws.At.N:0})")));
-            why = F($"AgOpenWeb's own line for pass {ws.Pass} comes {ws.Short:0.0} m nearer the boundary than the {ws.Want:0} m it should be, at ({ws.At.E:0},{ws.At.N:0}); {(ws.ShortOffsetOnly > 1.5 ? "the step that moves it is the offset itself (CurveProcessing.CreateOffsetCurveWithInfo)" : F($"the step that moves it is limiting its bends to the U-turn radius ({r.Rig.Store.Guidance.UTurnRadius:0} m, CurveProcessing.LimitTurnRadius)"))}.");
+            sc.Row.Metrics.Add(("AgOpenWeb's lap line against the boundary offset by whole widths (in the field): the most it comes nearer", F($"pass {ws.Pass} ({ws.Want:0} m): {ws.Short:0.0} m at ({ws.At.E:0},{ws.At.N:0})")));
+            why = F($"AgOpenWeb's own line for pass {ws.Pass} comes {ws.Short:0.0} m nearer the boundary than the {ws.Want:0} m it should be, at ({ws.At.E:0},{ws.At.N:0}); the step that moves it is the offset itself (CurveProcessing.CreateOffsetCurveWithInfo).");
         }
         JudgePassError(sc, r, flag, _kind == GuideKind.BoundaryLoop ? "the laps" : "the circles",
             outAt.Count == 0 ? null : q => outAt.Any(o => (o.E - q.E) * (o.E - q.E) + (o.N - q.N) * (o.N - q.N) < 40 * 40), why);

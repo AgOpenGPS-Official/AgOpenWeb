@@ -25,8 +25,9 @@ public enum Along
 /// <param name="Obstacles">The inner boundaries that are not drive-through. The tractor always
 /// keeps the U-turn distance from one, and in a turn the whole implement does too.</param>
 /// <param name="WorkArea">The operator's headland line, where there is one: the ground that is
-/// worked. It decides the first turn's side and nothing else: a turn is laid out against the fence
-/// and <see cref="TurnSettings.DistanceFromBoundary"/>, never against the headland.</param>
+/// worked. It decides the first turn's side, and when the field is done: a stretch with nothing of it inside is
+/// not ground left (#1145); nothing else: a turn is laid out against the fence and
+/// <see cref="TurnSettings.DistanceFromBoundary"/>, never against the headland.</param>
 public sealed record PlannerField(
     IReadOnlyList<Vec2> Fence,
     bool FenceIsHard,
@@ -118,6 +119,11 @@ public sealed record TurnSettings(
 /// it beyond this is weighted. Poses nearer than this are ordered as at a weight of 1, so a turn onto a pass near by
 /// is the one it was (weighted, a loop onto the next pass of 34.7 m came out 39.2 m, with a second change of hand),
 /// and a far turn is found after the same poses: all its far poses lose the same from their price.</param>
+/// <param name="AlongTheEdge">A turn onto a pass more than twice the radius away runs along the edge of the field
+/// where it can (<see cref="TurnSearch"/>, "A wide turn"). Off for the search's own turn there, as it was.</param>
+/// <param name="RoundTheObstacle">A way round an obstacle runs along the obstacle's outline where that costs no
+/// more than the search's own (<see cref="TurnSearch"/>, "A way round: along the obstacle's outline"). Off for the
+/// ways round as they were.</param>
 public sealed record SearchOptions(
     int MaxPoses = SearchOptions.DefaultMaxPoses,
     int StopAfterNoGain = 1000,
@@ -129,7 +135,9 @@ public sealed record SearchOptions(
     bool Curls = false,
     double FarWayWeight = 1.25,
     double FarWayFrom = 40.0,
-    bool KeptLines = true)
+    bool KeptLines = true,
+    bool AlongTheEdge = true,
+    bool RoundTheObstacle = true)
 {
     /// <summary>
     /// The answer time allowed, seconds: how long an asker waits for a search on the slowest hardware supported
@@ -168,6 +176,33 @@ public sealed record PlannerInputs(
     SearchOptions? Search = null)
 {
     public SearchOptions Search { get; init; } = Search ?? new SearchOptions();
+
+    /// <summary>The same inputs as <paramref name="other"/> point for point, in lists of their own or not: a planner
+    /// made for one is the planner for the other. (The record's own equality compares the lists as objects.)</summary>
+    public bool SameAs(PlannerInputs? other)
+    {
+        if (other == null) return false;
+        if (ReferenceEquals(this, other)) return true;
+        static bool Ring(IReadOnlyList<Vec2>? a, IReadOnlyList<Vec2>? b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i].Easting != b[i].Easting || a[i].Northing != b[i].Northing) return false;
+            return true;
+        }
+        var (f, g) = (Field, other.Field);
+        if (f.FenceIsHard != g.FenceIsHard || !Ring(f.Fence, g.Fence) || !Ring(f.WorkArea, g.WorkArea)
+            || f.Obstacles.Count != g.Obstacles.Count) return false;
+        for (int i = 0; i < f.Obstacles.Count; i++)
+            if (!Ring(f.Obstacles[i], g.Obstacles[i])) return false;
+        var (t, u) = (Track, other.Track);
+        if (t.IsClosed != u.IsClosed || t.NoPassOffset != u.NoPassOffset || t.Nudge != u.Nudge || t.IsPivot != u.IsPivot
+            || t.Points.Count != u.Points.Count) return false;
+        for (int i = 0; i < t.Points.Count; i++)
+            if (t.Points[i].Easting != u.Points[i].Easting || t.Points[i].Northing != u.Points[i].Northing) return false;
+        return Rig == other.Rig && Settings == other.Settings && Search == other.Search;
+    }
 
     /// <summary>
     /// What is wrong with these inputs, in words, or null when nothing is: a point that is not a

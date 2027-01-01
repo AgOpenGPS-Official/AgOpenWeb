@@ -35,7 +35,7 @@ public partial class MainViewModel
     private void DeleteContourFile()
     {
         if (State.Field.ActiveField == null) return;
-        try { Services.GeoJson.GeoJsonFieldService.DeleteContours(State.Field.ActiveField.DirectoryPath); }
+        try { _fieldService.WriteInBackground(Services.GeoJson.GeoJsonFieldService.PrepareDeleteContours(State.Field.ActiveField.DirectoryPath), ex => _logger.LogDebug($"[Contour] Error deleting contours: {ex.Message}")); }
         catch (Exception ex) { _logger.LogDebug($"[Contour] Error deleting contours: {ex.Message}"); }
     }
 
@@ -174,7 +174,7 @@ public partial class MainViewModel
             IsVisible = true,
             IsClosed = false,
         };
-        AddSavedTrack(track);
+        AddSavedTrack(track.PlacedAt(headed[0], headed[^1]));
         SelectedTrack = track;
         SaveTracksToFile();
         StatusMessage = $"Created boundary curve ({curvePoints.Count} points)";
@@ -354,7 +354,7 @@ public partial class MainViewModel
                 isClosed: false);
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            AddSavedTrack(newTrack);
+            AddSavedTrack(newTrack.PlacedAt(refPoints[0], refPoints[^1]));
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -454,7 +454,7 @@ public partial class MainViewModel
             }
 
             // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-            AddSavedTrack(newTrack);
+            AddSavedTrack(newTrack.PlacedAt(_drawnCurvePoints[0], _drawnCurvePoints[^1]));
             SelectedTrack = newTrack;
             SaveTracksToFile();
 
@@ -494,11 +494,9 @@ public partial class MainViewModel
         {
             _logger.LogDebug($"[SetABPointCommand] Called with param={param?.GetType().Name ?? "null"}, Mode={CurrentABCreationMode}, Step={CurrentABPointStep}");
 
-            if (CurrentABCreationMode == ABCreationMode.None)
-            {
-                _logger.LogDebug("[SetABPointCommand] Mode is None, returning");
-                return;
-            }
+            // A point on the map is for a line drawn on the map only (#1278: with Drive AB a touch set Point A where the tractor was).
+            if (CurrentABCreationMode == ABCreationMode.None
+                || (param is Position && CurrentABCreationMode is not (ABCreationMode.DrawAB or ABCreationMode.DrawCurve))) return;
 
             // Handle curve mode - tap to finish recording
             if (CurrentABCreationMode == ABCreationMode.Curve)
@@ -609,7 +607,7 @@ public partial class MainViewModel
                         extendedB);
 
                     // Add track and select it as active (SelectedTrack setter handles IsActive and map update)
-                    AddSavedTrack(newTrack);
+                    AddSavedTrack(newTrack.PlacedAt(new Vec3(aE, aN, 0), new Vec3(bE, bN, 0)));
                     SelectedTrack = newTrack;
                     SaveTracksToFile();
                     StatusMessage = $"Created AB line: {newTrack.Name} ({heading:F1})";
@@ -1558,32 +1556,11 @@ public partial class MainViewModel
     /// </summary>
     private bool _recordingPivot;
 
-    /// <summary>
-    /// The drawn points with the fence between each two in a row that lie on it (within a
-    /// centimetre: the map snaps a tap near the fence onto it), or null when no two do.
-    /// </summary>
-    private System.Collections.Generic.List<Vec3>? FollowFence(System.Collections.Generic.IReadOnlyList<Vec3> taps)
-    {
-        var fence = State.Field.CurrentBoundary?.OuterBoundary?.Points;
-        if (fence == null || fence.Count < 3 || taps.Count < 2) return null;
-        var ring = fence.Select(p => new Models.Base.Vec2(p.Easting, p.Northing)).ToList();
-        bool OnFence(Vec3 p) => Models.Guidance.FencePath.Project(ring, new Models.Base.Vec2(p.Easting, p.Northing)).Distance < 0.01;
-
-        var path = new System.Collections.Generic.List<Vec3> { taps[0] };
-        bool any = false;
-        for (int i = 0; i + 1 < taps.Count; i++)
-        {
-            if (OnFence(taps[i]) && OnFence(taps[i + 1]))
-            {
-                var run = Models.Guidance.FencePath.ShorterRun(ring,
-                    new Models.Base.Vec2(taps[i].Easting, taps[i].Northing), new Models.Base.Vec2(taps[i + 1].Easting, taps[i + 1].Northing));
-                path.AddRange(run.Skip(1));
-                any = true;
-            }
-            else path.Add(taps[i + 1]);
-        }
-        return any ? path : null;
-    }
+    /// <summary>The drawn points along the fence where they lie on it (<see cref="Models.Guidance.FencePath.Follow"/>), or null.</summary>
+    private System.Collections.Generic.List<Vec3>? FollowFence(System.Collections.Generic.IReadOnlyList<Vec3> taps) =>
+        State.Field.CurrentBoundary?.OuterBoundary?.Points is { } fence
+            ? Models.Guidance.FencePath.Follow(fence.Select(p => new Models.Base.Vec2(p.Easting, p.Northing)).ToList(), taps)
+            : null;
 
     // Width of a pass (width − overlap), for a pivot's reference circle.
     private double PassWidth => Math.Max(ConfigStore.ActualToolWidth - ConfigStore.Tool.Overlap, 0.1);
@@ -1715,7 +1692,7 @@ public partial class MainViewModel
     /// number and nudge flip too so the guidance line stays where it physically is.</summary>
     private void SwapTrackAB(Track track)
     {
-        if (track.Points.Count < 2) return;
+        if (track.Points.Count < 2 || HasUnsavedChange(track)) return;
 
         // Reverse the direction: points in reverse order AND each heading turned 180°.
         // Guidance reads the travel direction from ptA.Heading but the cross-track sign
@@ -1727,7 +1704,7 @@ public partial class MainViewModel
             var p = track.Points[i];
             reversed.Add(new Vec3(p.Easting, p.Northing, (p.Heading + Math.PI) % (2 * Math.PI)));
         }
-        track.Points = reversed;
+        (track.Points, track.Placed) = (reversed, track.Placed?.Swapped());
 
         // "Right of the line" flips with the direction, so mirror the pass number and
         // nudge to keep the guidance line where it physically is (an engaged tractor on
@@ -1790,7 +1767,7 @@ public partial class MainViewModel
             ReportFailure("This track has no ends to adjust");
             return;
         }
-
+        if (HasUnsavedChange(track)) return;
         var moved = Models.Guidance.CurveProcessing.MoveTrackEnd(track.Points, atStart, meters);
         if (moved == null)
         {

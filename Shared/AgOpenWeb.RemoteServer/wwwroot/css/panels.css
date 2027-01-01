@@ -335,6 +335,8 @@ input.as-valbox { width: 80px; box-sizing: content-box; }
   padding: 0 10px; display: flex; align-items: center; gap: 8px; }
 .fo-btn:hover { background: rgba(var(--ov),0.14); }
 .fo-btn.disabled { opacity: 0.4; pointer-events: none; }
+/* Help lists its buttons one under the other, with no grid: the gap .fo-grid gives the other menus. */
+#help > .fo-btn ~ .fo-btn { margin-top: 6px; }
 .fo-ic { width: 22px; height: 22px; object-fit: contain; flex: none; }
 .fo-pill { margin-top: 12px; background: #1E8449; color: #fff; border-radius: 6px; padding: 7px 12px;
   font: 600 13px system-ui, sans-serif; }

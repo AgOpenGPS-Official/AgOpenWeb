@@ -181,6 +181,19 @@ public class TrackCopierServiceTests
     }
 
     [Test]
+    public void ConvertTracks_TakesWhereAAndBWerePut_ToTheOtherFieldsPlane()
+    {
+        var line = TrackModel.FromABLine("AB", new Vec3(0, -60, 0), new Vec3(0, 180, 0)).PlacedAt(new Vec3(0, 10, 0), new Vec3(0, 90, 0));
+
+        var copy = new TrackCopierService().ConvertTracks(new[] { line }, MakePlane(40.0, -100.0), MakePlane(40.001, -100.001))[0];
+
+        Assert.That(copy.Placed, Is.Not.Null);
+        Assert.That(GeometryMath.Distance(copy.Placed!.A, new Vec2(copy.Points[0].Easting, copy.Points[0].Northing)), Is.EqualTo(70).Within(0.01), "A 70 m along the copy");
+        Assert.That(GeometryMath.Distance(copy.Placed.B, new Vec2(copy.Points[1].Easting, copy.Points[1].Northing)), Is.EqualTo(90).Within(0.01), "B 90 m from its end");
+        Assert.That(line.Placed!.A, Is.EqualTo(new Vec2(0, 10)), "the one copied left as it was");
+    }
+
+    [Test]
     public void ConvertTracks_KeepsThePassWidthAndTheNudgeKept()
     {
         // pass 1 and +4 m with an 8 m boom: 12 m, which alone reads as pass 2 and -4 m (TrackPassPosition)

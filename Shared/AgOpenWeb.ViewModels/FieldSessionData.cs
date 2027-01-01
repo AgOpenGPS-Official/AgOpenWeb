@@ -39,4 +39,15 @@ internal sealed class FieldSessionData(IUiDispatcher host)
     /// <summary>The field's tracks (AB lines and curves), mirrored into <c>State.Field.Tracks</c>
     /// for the page and the guidance by the view model.</summary>
     public ObservableCollection<Track> Tracks { get; } = new();
+
+    /// <summary>The field's file has tracks, or may have, that could not be read: <see cref="Tracks"/> is
+    /// not what the file holds, so it is not saved over it. The next open reads them again.</summary>
+    public bool TracksNotRead { get; set; }
+
+    /// <summary>The same for the field's flags.</summary>
+    public bool FlagsNotRead { get; set; }
+
+    /// <summary>The field is being closed: its saves run with the field still the active one. Work begun for the
+    /// session that waited meanwhile (a copy of the field) is not gone on with.</summary>
+    public bool IsClosing { get; set; }
 }

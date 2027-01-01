@@ -373,6 +373,7 @@ public class FileIOTests
         Assert.That(saveResult, Is.True);
 
         // Create a new service instance pointing at the same directory and load.
+        Assert.That(service.FlushWrites(TimeSpan.FromSeconds(5)), Is.True); // Save writes off its caller's thread (#1245)
         var service2 = new SettingsService(dir);
         var loadResult = service2.Load();
         Assert.That(loadResult, Is.True);
@@ -479,6 +480,63 @@ True
         Assert.That(loaded[0].Points, Has.Count.EqualTo(5));
         Assert.That(loaded[0].Points[2].Easting, Is.EqualTo(50.0).Within(0.01));
         Assert.That(loaded[0].Points[2].Northing, Is.EqualTo(15.0).Within(0.01));
+    }
+
+    [Test]
+    public void TrackFiles_LoadLegacy_ACurvesAAndB_AreWhereTheyWerePut()
+    {
+        // AgOpenGPS saves the A and the B picked beside the curve, whose points run on past them; a water pivot's A is its
+        // centre, an AB line's points are its A and B, and a curve saved with neither has 0,0 for both.
+        var content = @"$TrackLines
+My Curve
+0
+2.000,40.000
+4.000,90.000
+0.0
+4
+True
+3
+0.000,-60.000,0.00000
+5.000,65.000,0.00000
+0.000,180.000,0.00000
+Pivot
+0
+50.000,50.000
+0.000,0.000
+0.0
+64
+True
+3
+50.000,80.000,0.00000
+80.000,50.000,0.00000
+50.000,20.000,0.00000
+No points
+0
+0.000,0.000
+0.000,0.000
+0.0
+4
+True
+2
+10.000,0.000,0.00000
+10.000,100.000,0.00000
+AB
+0
+20.000,0.000
+20.000,100.000
+0.0
+2
+True
+0";
+        File.WriteAllText(Path.Combine(_tempDir, "TrackLines.txt"), content);
+
+        var loaded = TrackFilesService.Load(_tempDir);
+
+        Assert.That(loaded.Select(t => t.Name), Is.EqualTo(new[] { "My Curve", "Pivot", "No points", "AB" }));
+        Assert.That(loaded[0].Placed, Is.EqualTo(new AgOpenWeb.Models.Track.PlacedEnds(new Vec2(2, 40), new Vec2(4, 90))));
+        Assert.That(loaded[1].Placed, Is.Null, "a water pivot");
+        Assert.That(loaded[2].Placed, Is.Null, "no points: the letters at the curve's ends");
+        Assert.That(loaded[3].Placed, Is.Null, "an AB line: its ends are its A and B");
     }
 
     [Test]

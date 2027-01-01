@@ -76,7 +76,8 @@
 /* On-screen keyboard (App Settings › On-screen Kbd, AgOpenGPS FormKeyboard/FormNumeric) (#110). */
 #osk { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; padding: 8px 8px calc(8px + var(--sab, 0px));
   background: rgba(14,18,28,0.97); border-top: 1px solid var(--border, #334); box-shadow: 0 -4px 16px rgba(0,0,0,0.5);
-  display: flex; flex-direction: column; gap: 6px; align-items: center; touch-action: manipulation; user-select: none; }
+  display: flex; flex-direction: column; gap: 6px; align-items: center; touch-action: none; user-select: none; }
+/* touch-action none: no pan, zoom or stylus writing on the keys (a pen on Windows, the FZ-G1). */
 #osk[hidden] { display: none; }
 #osk .osk-row { display: flex; gap: 6px; justify-content: center; width: 100%; max-width: 900px; }
 #osk button { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 8px; border: 1px solid #3a4560;
@@ -101,6 +102,10 @@
 #osk .osk-pv .sel { background: #1f6fb2; color: #fff; border-radius: 3px; padding: 0 2px; } /* selected: the first key replaces it (#516) */
 /* AB creation selectors (Quick AB / Draw AB) — mode-button grid. */
 .dlg-wide { max-width: 460px; min-width: 420px; }
+/* Quick AB is the tallest dialog. It sits nearer the top, so it fits a 10" tablet (1280 x 800); on a screen it
+   is still taller than (that tablet at UI Size 115%) its methods scroll and Cancel stays in sight (#1279). */
+#dlg-quickab { margin-top: 12px; padding-bottom: 0; max-height: calc(100 * var(--vh) - 44px); overflow-y: auto; }
+#dlg-quickab .dlg-buttons { position: sticky; bottom: 0; margin-top: 0; padding: 16px 0 18px; background: var(--panel); }
 .dlg-sub { color: var(--text-muted); font: 700 13px system-ui, sans-serif; text-align: center; margin: 12px 0 6px; }
 .dlg-modes { display: flex; gap: 10px; justify-content: center; }
 .qab-heading { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px;

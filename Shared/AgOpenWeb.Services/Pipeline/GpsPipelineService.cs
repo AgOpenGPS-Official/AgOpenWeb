@@ -84,7 +84,6 @@ public sealed class GpsPipelineService : IGpsPipelineService
     private readonly object _stateLock = new();
 
     private bool _autoSteerEngaged;
-    private Models.Track.Track? _activeTrack;
 
     // Phase D D3: passNumber / nudgeOffset live on _guidanceWorking as the single
     // source of truth. The separate _passNumber / _nudgeOffset fields used to be
@@ -211,16 +210,19 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         lock (_stateLock)
         {
-            _activeTrack = track;
             // The pass, the nudge and the guidance's memory are the cycle's: it takes them at its
             // next start (TakeHostChanges), so a cycle under way finishes on the track it began.
-            _pendingTrack = (passNumber, nudgeOffset);
+            _pendingTrack = (track, passNumber, nudgeOffset);
         }
     }
 
     // What the host loop changed in the cycle's own state, taken by the next cycle at its start.
     // Under _stateLock.
-    private (int PassNumber, double NudgeOffset)? _pendingTrack;
+    private (Models.Track.Track? Track, int PassNumber, double NudgeOffset)? _pendingTrack;
+    // The track whose pass and nudge the cycle took last (TakeHostChanges): the cycle reads this one, not the
+    // track last pushed. Read after the pair was taken, a track pushed between the two was steered, and named in
+    // the result, with the last track's pass and nudge. Cycle thread, under _stateLock.
+    private Models.Track.Track? _cycleTrack;
     private bool _steeringResetPending;
     private bool _fieldOpenedPending;
 
@@ -234,6 +236,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
     {
         if (_pendingTrack is { } t)
         {
+            _cycleTrack = t.Track;
             _guidance.TrackChosen(t.PassNumber, t.NudgeOffset);
             _pendingTrack = null;
         }
@@ -345,6 +348,8 @@ public sealed class GpsPipelineService : IGpsPipelineService
                 _fieldOpenedPending = true; // the latch is the cycle's: reset at its next start
             _hasActiveField = hasActiveField;
         }
+        // The control loop's PGN 229 goes only with a field open (#1164).
+        _autoSteerService.SetFieldOpen(hasActiveField);
     }
 
     /// <summary>
@@ -443,6 +448,16 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     private void OnGpsDataUpdated(object? sender, GpsData data)
     {
+        // A receiver that sees no satellites: its sentence has no position, and read as one the tractor stood at 0, 0,
+        // the field's origin, and AutoSteer steered from there with nothing to take it off. No cycle, as with a silent
+        // receiver: the 1 s guidance check and "GPS data lost" take AutoSteer and the sections off, saying why.
+        // PGN 214 still tells the programs that listen to it that there is no fix.
+        if (!data.HasPosition)
+        {
+            _autoSteerService.SendGpsData(data, toLoopback: _configStore.Connections.SendCorrectedPosition);
+            return;
+        }
+
         if (SynchronousMode)
         {
             // Test mode: process inline, no back-pressure, no threading
@@ -618,7 +633,7 @@ public sealed class GpsPipelineService : IGpsPipelineService
         lock (_stateLock)
         {
             autoSteerEngaged = _autoSteerEngaged;
-            track = _activeTrack;
+            track = _cycleTrack;
             // Stamp which track this cycle's pass number / nudge belong to, so the VM can
             // tell a mirror of the current track's values from a stale one right after a
             // track switch (SaveTracksToFile, #107).
@@ -1086,8 +1101,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
         // ApplyGpsCycleResult would then keep pushing it back to the map.
         // Re-engaging autosteer rebuilds the turn from scratch via the auto
         // tick or a manual trigger.
+        // (A turn the planner's drive only shows by hand, not triggered, is the drive's to keep and to drop: #702.)
         if (!autoSteerEngaged
-            && _uTurnStep.HasTurn)
+            && _uTurnStep.HasTurnToStop)
         {
             _uTurnStep.Clear();
             isYouTurnTriggered = false;
@@ -1171,6 +1187,9 @@ public sealed class GpsPipelineService : IGpsPipelineService
 
     /// <summary>Why AutoSteer went off at the end of an open curve (AgOpenGPS gsGuidanceStopped, gsPastEndOfCurve).</summary>
     public const string PastEndOfCurveReason = "AutoSteer disengaged - past end of curve";
+    /// <summary>Why AutoSteer went off in a U-turn the tractor ran wide of: more than 4 m off its path, the turn is
+    /// lost (<see cref="Models.YouTurn.YouTurnGuidanceOutput.IsTurnLost"/>).</summary>
+    public const string TurnLostReason = "AutoSteer off: the tractor is more than 4 m off the U-turn. Finish the turn by hand, and take the next one slower.";
     public const string RecordedPathEndReason = "AutoSteer disengaged - end of the recorded path";
 
     /// <summary>The lift byte for a tool at this pose (HeadlandStep), reversing as the cycle last saw it.</summary>

@@ -60,6 +60,22 @@ public class PanelFitTests
         }
     }
 
+    /// <summary>
+    /// The menus' buttons sit in a grid (.fo-grid) that spaces them. Help has them one under the other with no
+    /// grid, so they touched (a tester, 24 Dec 2026): it gives them the grid's gap.
+    /// </summary>
+    [Test]
+    public void Helps_buttons_keep_the_gap_of_the_other_menus()
+    {
+        var help = Regex.Match(Html(), @"<div id=""help"" class=""[^""]*"">(.*?)\r?\n  </div>", RegexOptions.Singleline);
+        Assert.That(help.Success, Is.True, "the Help panel");
+        Assert.That(Regex.Matches(help.Groups[1].Value, @"\r?\n    <button class=""fo-btn").Count, Is.GreaterThan(1),
+            "Help's buttons are the panel's own children, not in a grid");
+        var css = Css("panels.css");
+        Assert.That(Decls(css, ".fo-grid"), Does.Contain("gap: 6px"), "the other menus' gap");
+        Assert.That(Decls(css, "#help > .fo-btn ~ .fo-btn"), Does.Contain("margin-top: 6px"), "Help's gap is the same");
+    }
+
     /// <summary>Declarations of every rule whose selector list names <paramref name="selector"/> exactly.</summary>
     private static List<string> Decls(string css, string selector)
     {

@@ -313,6 +313,7 @@ public class CodePathContinuityTests
         // Field folder (Plans/Completed/FILE_FORMAT_MODERNIZATION_PLAN.md)
         "field.geojson", "background.png", "contours.geojson", "recorded-paths.geojson", "elevation.csv",
         "job.json", "screenshot.png", "manifest.json", "doc.kml",
+        "directions.csv", // a job's direction markers, beside its coverage tiles (#1304: not field data, the job's worked area)
         "coverage_disp.bin", "coverage_detect.bin",
         // App data
         "appsettings.json", "appstate.json", "configuration.json", "runtime_state.json",

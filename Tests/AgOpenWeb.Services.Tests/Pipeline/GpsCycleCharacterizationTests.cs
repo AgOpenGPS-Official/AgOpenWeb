@@ -115,6 +115,7 @@ public class GpsCycleCharacterizationTests
             config.Vehicle.AntennaHeight = 0;
             config.Tool.Width = ToolWidth;
             config.Tool.Overlap = 0;
+            config.Tool.MinCoverage = 0; // as the drives were recorded: section control takes it as 70 %
             config.NumSections = 8;
             for (int i = 0; i < 8; i++) config.Tool.SetSectionWidth(i, (int)(ToolWidth / 8 * 100));
             config.Guidance.UTurnRadius = 8;

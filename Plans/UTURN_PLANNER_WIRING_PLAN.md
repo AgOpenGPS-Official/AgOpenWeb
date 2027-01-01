@@ -113,7 +113,7 @@ the place on the pass, the way, AutoSteer, the ends kept) and the state before:
 |---|---|
 | Off | no track to turn on (contour, a recorded path), or the U-turn switched off or without a turn line, and no turn of the button's |
 | No planner | being made, or why none could be |
-| By hand | AutoSteer off |
+| By hand | AutoSteer off; with the U-turn switch on the turn at the end ahead is shown, not taken (#702) |
 | Driving in | before a pass's first stretch, the pass in the field to it |
 | On a stretch | its end: asking / a turn / no turn and why / the field is done |
 | Past the end | what ended the stretch: fence, obstacle, end of the line; or a gap the pass leaves the field in |

@@ -124,10 +124,9 @@ public partial class MainViewModel
         get => _nextUTurnDirectionLeftOverride;
         set
         {
-            if (SetProperty(ref _nextUTurnDirectionLeftOverride, value))
-            {
+            // Only a side asked for goes to the cycle, which takes it once: told null, it lost a press made while it ran (#1329).
+            if (SetProperty(ref _nextUTurnDirectionLeftOverride, value) && value.HasValue)
                 _gpsPipelineService.SetNextUTurnDirectionLeftOverride(value);
-            }
         }
     }
 
@@ -245,11 +244,12 @@ public partial class MainViewModel
         // Flip what the arrow shows. The web's U-turn arrow draws
         // State.YouTurn.IsTurnLeft, the planned turn's side (SceneProjector),
         // so a tap must start from that, or from a swap the cycle hasn't
-        // taken yet. Reading the override alone (null = right) made every
+        // taken yet, or has and no turn has used (its mirror, which the arrow
+        // draws too). Reading the override alone (null = right) made every
         // tap ask for a left turn: the cycle takes the override in the same
         // tick, the cache drops back to null, and a left turn never changed
         // (#411).
-        bool currentDisplayLeft = NextUTurnDirectionLeftOverride ?? State.YouTurn.IsTurnLeft;
+        bool currentDisplayLeft = NextUTurnDirectionLeftOverride ?? State.YouTurn.NextUTurnDirectionLeftOverride ?? State.YouTurn.IsTurnLeft;
 
         NextUTurnDirectionLeftOverride = !currentDisplayLeft;
         StatusMessage = NextUTurnDirectionLeftOverride == true

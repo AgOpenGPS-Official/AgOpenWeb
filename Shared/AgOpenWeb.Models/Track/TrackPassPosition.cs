@@ -84,6 +84,12 @@ public static class TrackPassPosition
         return new(pass * widthMinusOverlap + nudge, width ? widthMinusOverlap : 0, width && IsKeptNudge(nudge) ? nudge : null);
     }
 
+    /// <summary>What <paramref name="track"/> keeps of the pass and nudge it is driven on, from the GPS cycle's mirror
+    /// (<paramref name="mirror"/>, <c>State.Guidance</c>), in passes of <paramref name="widthMinusOverlap"/>; none while
+    /// the mirror is another track's: right after a track is chosen it holds the last one's until the next cycle (#107).</summary>
+    public static Kept? Driven(Track? track, State.GuidanceState mirror, double widthMinusOverlap) =>
+        track != null && ReferenceEquals(mirror.ActiveTrack, track) ? Keep(mirror.HowManyPathsAway, mirror.NudgeOffset, widthMinusOverlap) : null;
+
     /// <summary>The nudge reset: pass 0 and no nudge, the width the track was counted in kept.</summary>
     public static Kept Reset(Track track)
     {

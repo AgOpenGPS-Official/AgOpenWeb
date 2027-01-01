@@ -13,7 +13,15 @@ const wzContent = document.getElementById('wz-content');
 // stepKind|index of the currently-built content (rebuild on change — and on a unit
 // flip, which onUnitsChanged forces by clearing this).
 let _wzKey = '';
-function openSteerWizard() { _wzKey = ''; wizard = null; wzGoneReset(); transport.send('wizard.open'); wzOverlay.classList.add('open'); }
+// The wizard takes AutoSteer off when it opens: never without asking while it steers (#1246).
+function openSteerWizard() {
+  if (lastTick && lastTick.op && lastTick.op.autoSteer) {
+    showConfirm(tr('Steer Wizard'), tr('The steer wizard takes AutoSteer off. Open it?'), openSteerWizardNow);
+    return;
+  }
+  openSteerWizardNow();
+}
+function openSteerWizardNow() { _wzKey = ''; wizard = null; wzGoneReset(); transport.send('wizard.open'); wzOverlay.classList.add('open'); }
 // Close on the closed message tells the host too (it stops saying so), from the screen in control.
 function wzClose(send) { if (send && (!_wzGone || iHoldControl)) transport.send('wizard.cancel'); wzOverlay.classList.remove('open'); wizard = null; _wzKey = ''; wzGoneReset(); }
 // The host closes the wizard when the screen in control goes away (its link quiet for 1.5 s, its
@@ -53,6 +61,13 @@ document.getElementById('wz-next').addEventListener('pointerdown', e => {
   if (wizard && wizard.isLast) { transport.send('wizard.finish'); wzClose(false); }
   else transport.send('wizard.next');
 });
+// The zeros are asked first, on a click, as on their own cards: a finger that scrolls the step never takes one.
+const WZ_ASKED = { ZeroRoll: (e, send) => askRollZero(e, send), ZeroWas: (e, send) => askZeroWas(e, send) };
+wzContent.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'), ask = el && WZ_ASKED[el.dataset.act]; if (!ask || !iHoldControl) return;
+  const cmd = 'wizard.action|' + el.dataset.act;
+  ask(e, () => rnSend(cmd));
+});
 // Delegated content events: data-cfg="key:val" (config.set), data-hw="n" (hardware
 // level), data-act="Cmd" (gated wizard.action), data-tgl="key" (toggle), data-cfgnum
 // (number input) on change.
@@ -61,7 +76,7 @@ wzContent.addEventListener('pointerdown', e => {
   e.stopPropagation();
   if (el.dataset.cfg) { const i = el.dataset.cfg.indexOf(':'); cfgSend(el.dataset.cfg.slice(0, i), el.dataset.cfg.slice(i + 1)); }
   else if (el.dataset.hw != null) transport.send('wizard.hw|' + el.dataset.hw);
-  else if (el.dataset.act) rnSend('wizard.action|' + el.dataset.act);
+  else if (el.dataset.act) { if (!WZ_ASKED[el.dataset.act]) rnSend('wizard.action|' + el.dataset.act); }   // the zeros: on their click, above
   else if (el.dataset.tgl) cfgSend(el.dataset.tgl, cfgGet(el.dataset.tgl) ? '0' : '1');
 });
 wzContent.addEventListener('change', e => {
