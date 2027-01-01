@@ -92,6 +92,23 @@ public class YouTurnDirectionToggleTests
     }
 
     [Test]
+    public void ToggleUTurnDirection_PressedAgainBeforeATurnTookIt_GoesBackToTheOtherSide()
+    {
+        // The first press came while a cycle ran, whose result cleared this
+        // copy; the cycle after it has the side, no turn has used it yet and
+        // the arrow shows it. The next press starts from what the arrow
+        // shows, not from the planned turn's side (#1329).
+        var builder = new MainViewModelBuilder();
+        var vm = builder.Build();
+        vm.State.YouTurn.IsTurnLeft = true;
+        vm.State.YouTurn.NextUTurnDirectionLeftOverride = false; // asked: right
+
+        vm.ToggleUTurnDirection();
+
+        builder.GpsPipelineService.Received(1).SetNextUTurnDirectionLeftOverride(Arg.Is<bool?>(v => v == true));
+    }
+
+    [Test]
     public void ToggleUTurnDirection_WhileExecuting_IsNoOp()
     {
         // Mid-arc flips are unsafe — the controller is actively chasing
@@ -160,12 +177,12 @@ public class YouTurnDirectionToggleTests
             "Snapshot reported the working state's override as null "
             + "(consumed). UI cache must follow so the pipeline's "
             + "cycle-overwrite stops re-writing the stale value.");
-        // The clear path goes through the property setter, which calls
-        // the pipeline with null. That's the wire that ensures the
-        // pipeline cache also drops to null.
+        // Nothing goes back to the pipeline: it took the side as its cycle
+        // began, once. Told null here, it lost an arrow pressed while that
+        // cycle ran (#1329).
         builder.GpsPipelineService
-            .Received(1)
-            .SetNextUTurnDirectionLeftOverride(Arg.Is<bool?>(v => v == null));
+            .DidNotReceiveWithAnyArgs()
+            .SetNextUTurnDirectionLeftOverride(default);
     }
 
     [Test]
