@@ -371,6 +371,10 @@ public class SectionControlService : ISectionControlService
             (leftEdge.Northing + rightEdge.Northing) / 2
         );
 
+        // How far right of the tool's middle: in a bend the section goes round it on a circle of its own.
+        double across = (sectionCenter.Easting - toolPosition.Easting) * Math.Cos(toolHeading)
+            - (sectionCenter.Northing - toolPosition.Northing) * Math.Sin(toolHeading);
+
         // Check manual override states
         if (section.ButtonState == SectionButtonState.Off)
         {
@@ -411,10 +415,10 @@ public class SectionControlService : ISectionControlService
         double halfWidthWithMargin = halfWidth + coverageMargin;
 
         // Project forward for ON check - use curved projection to "look around the corner"
-        var (onCheckPoint, onCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOnDist, speed);
+        var (onCheckPoint, onCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOnDist, speed, across);
 
         // Project forward for OFF check - use curved projection
-        var (offCheckPoint, offCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOffDist, speed);
+        var (offCheckPoint, offCheckHeading) = ProjectForwardCurved(sectionCenter, toolHeading, lookAheadOffDist, speed, across);
 
         // Check boundary conditions using segment-based detection
         _sectionSw.Restart();
@@ -435,7 +439,7 @@ public class SectionControlService : ISectionControlService
             // scenarios EDGE-NOT-SPRAYED, a 1 m strip round the field).
             isInBoundary = SectionIsIn(sectionCenter, toolHeading, halfWidth);
             lookOnInBoundary = SectionIsIn(onCheckPoint, onCheckHeading, halfWidth);
-            lookOffInBoundary = isInBoundary && BandIsIn(sectionCenter, toolHeading, lookAheadOffDist, speed, halfWidth);
+            lookOffInBoundary = isInBoundary && BandIsIn(sectionCenter, toolHeading, lookAheadOffDist, speed, across, halfWidth);
         }
         else
         {
@@ -464,8 +468,8 @@ public class SectionControlService : ISectionControlService
         // laps work anyway.
         double headlandOnLookAhead = speed * turnOnPhaseSec;
         double headlandOffLookAhead = speed * turnOffPhaseSec;
-        var (headlandOnCheckPoint, headlandOnHeading) = ProjectForwardCurved(sectionCenter, toolHeading, headlandOnLookAhead, speed);
-        var (headlandOffCheckPoint, headlandOffHeading) = ProjectForwardCurved(sectionCenter, toolHeading, headlandOffLookAhead, speed);
+        var (headlandOnCheckPoint, headlandOnHeading) = ProjectForwardCurved(sectionCenter, toolHeading, headlandOnLookAhead, speed, across);
+        var (headlandOffCheckPoint, headlandOffHeading) = ProjectForwardCurved(sectionCenter, toolHeading, headlandOffLookAhead, speed, across);
 
         _sectionSw.Restart();
         bool isInHeadland = SectionInHeadland(sectionCenter, toolHeading, halfWidth);
@@ -815,8 +819,10 @@ public class SectionControlService : ISectionControlService
     /// <param name="heading">Current heading in radians</param>
     /// <param name="distance">Distance to project forward</param>
     /// <param name="speed">Current speed in m/s</param>
+    /// <param name="across">How far right of the tool's middle the point is, metres: the outer end of a boom goes further round
+    /// a bend than its middle, the inner end less</param>
     /// <returns>Projected point along the curved path, and the heading the tool has there</returns>
-    private (Vec2 Point, double Heading) ProjectForwardCurved(Vec2 point, double heading, double distance, double speed)
+    private (Vec2 Point, double Heading) ProjectForwardCurved(Vec2 point, double heading, double distance, double speed, double across)
     {
         // For very slow speeds or no turn (under 0.6°/s), use straight projection
         if (speed < 0.1 || Math.Abs(_yawRate) < 0.01)
@@ -826,6 +832,9 @@ public class SectionControlService : ISectionControlService
 
         // How much the heading changes over the look-ahead distance: the rate by the time it takes
         double headingChange = _yawRate * distance / speed;
+        // The middle goes round the bend; the point stays as far across from it, turned with the tool.
+        point = new Vec2(point.Easting + across * (Math.Cos(heading + headingChange) - Math.Cos(heading)),
+            point.Northing - across * (Math.Sin(heading + headingChange) - Math.Sin(heading)));
 
         // For small heading changes, project along the average heading
         // This is a good approximation for typical lookahead distances
@@ -885,7 +894,7 @@ public class SectionControlService : ISectionControlService
     /// distance), sampled every 0.5 m and at its end: all of it in (<see cref="SectionIsIn"/>)? An
     /// obstacle shorter than the look-ahead distance stays ahead until the section has crossed it.
     /// </summary>
-    private bool BandIsIn(Vec2 center, double heading, double distance, double speed, double halfWidth)
+    private bool BandIsIn(Vec2 center, double heading, double distance, double speed, double across, double halfWidth)
     {
         const double Step = 0.5;
         for (double d = Step; d < distance; d += Step)
@@ -895,7 +904,7 @@ public class SectionControlService : ISectionControlService
 
         bool IsInAt(double ahead)
         {
-            var (at, facing) = ProjectForwardCurved(center, heading, ahead, speed);
+            var (at, facing) = ProjectForwardCurved(center, heading, ahead, speed, across);
             return SectionIsIn(at, facing, halfWidth);
         }
     }

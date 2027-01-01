@@ -41,6 +41,12 @@ public class SectionLookAheadInBendTests
         [Values(10.0, 100.0)] double hz, [Values(-1, 1)] int side) =>
         Assert.That(TimeTold(what, hz, side), Is.EqualTo(Look).Within(0.25), "seconds before its last end crosses the line");
 
+    // The ends of a 9 m boom: one goes 13 m round where the middle goes 10, the other 7.
+    [Test]
+    public void Each_section_looks_ahead_by_its_own_way_round_the_bend([Values("headland", "worked ground")] string what,
+        [Values(0, 1, 2)] int section, [Values(-1, 1)] int side) =>
+        Assert.That(TimeTold(what, 100, side, section: section), Is.EqualTo(Look).Within(0.25));
+
     // Each section that starts to paint put the turn to 0 for all of them, and it takes a while to be found again.
     [Test]
     public void Other_sections_that_come_on_in_the_bend_do_not_straighten_the_look_ahead([Values(-1, 1)] int side)
@@ -88,9 +94,15 @@ public class SectionLookAheadInBendTests
         return (sections, coverage);
     }
 
-    /// <summary>How long before its last end is over the line the first section is asked off, seconds.</summary>
-    private double TimeTold(string what, double hz, int side, Action<SectionControlService, double>? also = null)
+    /// <summary>How long before its last end is over the line a section is asked off, seconds. With no section given the
+    /// tool is put so that its first one is on the circle, else the tool's middle is.</summary>
+    private double TimeTold(string what, double hz, int side, Action<SectionControlService, double>? also = null, int? section = null)
     {
+        if (section != null)
+        {
+            _config.NumSections = 3;
+            for (int i = 1; i < 3; i++) _config.Tool.SetSectionWidth(i, 300);
+        }
         if (also != null)
         {
             _config.NumSections = 9;
@@ -105,7 +117,9 @@ public class SectionLookAheadInBendTests
         }
         sections.SetAllAuto();
         sections.MasterState = SectionMasterState.Auto;
-        double middle = sections.GetSectionWorldPosition(0, default, 0) is var (l, r) ? (l.Easting + r.Easting) / 2 : 0;
+        int looked = section ?? 0;
+        var (l, r) = sections.GetSectionWorldPosition(looked, default, 0);
+        double middle = (l.Easting + r.Easting) / 2, tool = section == null ? -middle : 0;
 
         double told = double.NaN, wholeIn = double.NaN;
         for (double t = 0; t < 12 && double.IsNaN(wholeIn); t += 1 / hz)
@@ -113,10 +127,10 @@ public class SectionLookAheadInBendTests
             double h = Speed * t / R * side; // heading north at first, turning to the side
             double e = side * R * (1 - Math.Cos(Speed * t / R)), n = R * Math.Sin(Speed * t / R);
             also?.Invoke(sections, t);
-            // (The tool put so that its first section is on the circle.)
-            sections.Update(new Vec3(e - middle * Math.Cos(h), n + middle * Math.Sin(h), h), h, h, Speed);
-            if (double.IsNaN(told) && sections.SectionStates[0].SectionOffRequest) told = t;
-            if (side * e - 1.5 * Math.Abs(Math.Cos(h)) > 6) wholeIn = t; // its last end over the line
+            sections.Update(new Vec3(e + tool * Math.Cos(h), n - tool * Math.Sin(h), h), h, h, Speed);
+            if (double.IsNaN(told) && sections.SectionStates[looked].SectionOffRequest) told = t;
+            double at = e + (middle + tool) * Math.Cos(h);
+            if (side * at - 1.5 * Math.Abs(Math.Cos(h)) > 6) wholeIn = t; // its last end over the line
         }
         Assert.That(wholeIn, Is.Not.NaN);
         return wholeIn - told;
