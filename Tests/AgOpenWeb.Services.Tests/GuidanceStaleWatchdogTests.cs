@@ -26,6 +26,7 @@ public class GuidanceStaleWatchdogTests
     private IUdpCommunicationService _udp = null!;
     private GpsService _gps = null!;
     private int _lostEvents;
+    private readonly List<byte[]> _sent = new(); // copies: the builder writes every PGN 254 in one array
 
     [SetUp]
     public void SetUp()
@@ -33,6 +34,8 @@ public class GuidanceStaleWatchdogTests
         var config = new ConfigurationStore();
         ConfigurationStore.SetInstance(config);
         _udp = Substitute.For<IUdpCommunicationService>();
+        _sent.Clear();
+        _udp.When(u => u.SendToModules(Arg.Any<byte[]>())).Do(c => _sent.Add((byte[])c.Arg<byte[]>().Clone()));
         _gps = new GpsService();
         _svc = new AutoSteerService(new TrackGuidanceService(), _udp, _gps, config);
         _svc.Start();
@@ -49,11 +52,7 @@ public class GuidanceStaleWatchdogTests
     /// <summary>Status byte (index 7) of the last PGN 254 sent to the modules.</summary>
     private byte LastSteerStatus()
     {
-        var sent = _udp.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IUdpCommunicationService.SendToModules))
-            .Select(c => (byte[])c.GetArguments()[0]!)
-            .Last(b => b.Length > 7 && b[3] == PgnBuilder.PGN_AUTOSTEER);
-        return sent[7];
+        return _sent.Last(b => b.Length > 7 && b[3] == PgnBuilder.PGN_AUTOSTEER)[7];
     }
 
     [Test]
@@ -108,13 +107,11 @@ public class GuidanceStaleWatchdogTests
         Assert.That(_lostEvents, Is.EqualTo(0));
     }
 
-    /// <summary>The steer angle in the last PGN 254 sent to the modules, degrees.</summary>
-    private double LastSteerAngle()
+    /// <summary>The steer angle the modules are sent, degrees: after enough ticks for one that waits its turn (the same status is held a few).</summary>
+    private double SteerAngleSent()
     {
-        var sent = _udp.ReceivedCalls()
-            .Where(c => c.GetMethodInfo().Name == nameof(IUdpCommunicationService.SendToModules))
-            .Select(c => (byte[])c.GetArguments()[0]!)
-            .Last(b => b.Length > 9 && b[3] == PgnBuilder.PGN_AUTOSTEER);
+        for (int i = 0; i <= AutoSteerService.SteerStatusHoldTicks; i++) _svc.SendPgnsForControlTick();
+        var sent = _sent.Last(b => b.Length > 9 && b[3] == PgnBuilder.PGN_AUTOSTEER);
         return (short)(sent[8] | sent[9] << 8) / 100.0;
     }
 
@@ -126,20 +123,16 @@ public class GuidanceStaleWatchdogTests
         ConfigurationStore.Instance.AutoSteer.DeadzoneHeading = 0;
         _svc.Engage();
         _svc.UpdateGuidanceResults(25, 0.1);
-        _svc.SendPgnsForControlTick();
-        Assert.That(LastSteerAngle(), Is.EqualTo(25).Within(0.01));
+        Assert.That(SteerAngleSent(), Is.EqualTo(25).Within(0.01));
         _svc.Engage(); // pressed again while on: nothing changes
-        _svc.SendPgnsForControlTick();
-        Assert.That(LastSteerAngle(), Is.EqualTo(25).Within(0.01));
+        Assert.That(SteerAngleSent(), Is.EqualTo(25).Within(0.01));
         _svc.Disengage();
 
         _svc.Engage();
-        _svc.SendPgnsForControlTick();
-        Assert.That((LastSteerStatus(), LastSteerAngle()), Is.EqualTo((1, 0.0)), "until this engagement's own guidance");
+        Assert.That((SteerAngleSent(), LastSteerStatus()), Is.EqualTo((0.0, 1)), "until this engagement's own guidance");
 
         _svc.UpdateGuidanceResults(-8, 0.1);
-        _svc.SendPgnsForControlTick();
-        Assert.That(LastSteerAngle(), Is.EqualTo(-8).Within(0.01));
+        Assert.That(SteerAngleSent(), Is.EqualTo(-8).Within(0.01));
     }
 
     [Test]
@@ -154,8 +147,21 @@ public class GuidanceStaleWatchdogTests
         _svc.Engage();
 
         _svc.UpdateGuidanceResults(4, 0.1);
-        _svc.SendPgnsForControlTick();
 
-        Assert.That(LastSteerAngle(), Is.EqualTo(4).Within(0.01), "its first angle is taken");
+        Assert.That(SteerAngleSent(), Is.EqualTo(4).Within(0.01), "its first angle is taken");
+    }
+
+    [Test]
+    public void A_cycle_begun_before_the_engage_does_not_take_the_first_angle_s_place()
+    {
+        // It took AutoSteer for off, so it gives 0 once more after the engage: the deadzone then held the wheels at 0.
+        var steer = ConfigurationStore.Instance.AutoSteer;
+        (steer.DeadzoneHeading, steer.DeadzoneDelay) = (5, 0);
+        _svc.Engage();
+        _svc.UpdateGuidanceResults(0, 0.1);
+
+        for (int i = 0; i < 3; i++) { _svc.UpdateGuidanceResults(4, 0.1); Thread.Sleep(5); }
+
+        Assert.That(SteerAngleSent(), Is.EqualTo(4).Within(0.01));
     }
 }

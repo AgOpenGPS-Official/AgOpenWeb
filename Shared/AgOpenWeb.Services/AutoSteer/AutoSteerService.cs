@@ -851,7 +851,7 @@ public class AutoSteerService : IAutoSteerService
         // hunting. Off when not engaged, paused or reversing (#110).
         var a = _configStore.AutoSteer;
         bool first = _engagedAnew; // this engagement's first angle is always taken (the one sent until now is straight ahead)
-        if (first) { _engagedAnew = false; _deadZoneSince = null; }
+        if (first) { _engagedAnew = steerAngle == 0; _deadZoneSince = null; } // 0 is what is sent already, and what a cycle begun before the engage gives
         bool steering = _state.IsAutoSteerEngaged && !_state.IsSteerPaused && !_isReverse;
         if (steering && !first && a.DeadzoneHeading > 0
             && Math.Abs(steerAngle - _state.ActualSteerAngle) < a.DeadzoneHeading)
@@ -868,7 +868,7 @@ public class AutoSteerService : IAutoSteerService
     }
 
     private long? _deadZoneSince;
-    private volatile bool _engagedAnew; // no guidance of this engagement yet
+    private volatile bool _engagedAnew; // no angle of this engagement's guidance yet
     private bool _isReverse;
 
     /// <summary>True while the deadzone is holding the sent steer angle (#110).</summary>
