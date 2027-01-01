@@ -157,7 +157,7 @@ public class CurvePassPastBendTests
                     continue;
                 }
                 with++;
-                Assert.That(made.Points, Is.Not.Empty, $"{offset} m: a pass, as AgOpenGPS");
+                Assert.That(made.Points, Has.Count.GreaterThanOrEqualTo(2), $"{offset} m: a pass, as AgOpenGPS");
                 if (made.Points.Count < 2) continue;
                 Assert.That(Between(made.Points).Max(p => FarFrom(theirs, p)), Is.LessThan(0.5), $"{offset} m: all of it is on AgOpenGPS's");
                 var ours = CurveProcessing.ExtendPass(made);
