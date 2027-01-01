@@ -230,6 +230,30 @@ public class SmoothTrackTests
     }
 
     [Test]
+    public void A_curve_being_smoothed_is_not_swapped_half_way()
+    {
+        // The file had the curve as it was, with the pass and nudge of the swapped one (#1325).
+        var vm = WithSelected(Wobble());
+        var curve = vm.SelectedTrack!;
+        curve.NudgeDistance = 0.3;
+        vm.SaveTracksToFile(refreshNudgeFromGuidance: false);
+        vm.SmoothBeginCommand!.Execute(null);
+        More(vm, 2);
+        string? told = null;
+        vm.FailureReported += m => told = m;
+
+        vm.SwapTrackABAt(0);
+
+        var saved = GeoJsonFieldService.LoadTracks(_dir).Single(t => t.Name == "Wobble");
+        Assert.Multiple(() =>
+        {
+            Assert.That(told, Is.EqualTo("Save or cancel the smoothing first"));
+            Assert.That(saved.Points[0].Northing, Is.EqualTo(0).Within(0.01), "A is where it was");
+            Assert.That(saved.NudgeDistance, Is.EqualTo(0.3).Within(1e-6), "and the nudge on its side");
+        });
+    }
+
+    [Test]
     public void A_closed_curve_stays_closed_and_its_seam_corner_is_rounded_as_the_others()
     {
         var vm = WithSelected(BoundaryCurve());

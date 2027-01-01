@@ -91,11 +91,7 @@ public partial class MainViewModel
             ReportFailure("This track can't be moved");
             return;
         }
-        if (ReferenceEquals(track, _smoothTrack))
-        {
-            ReportFailure("Save or cancel the smoothing first");
-            return;
-        }
+        if (ReferenceEquals(track, _smoothTrack) && HasUnsavedChange(track)) return; // (its own move goes on step by step)
 
         // Positive in the track's own frame is right of A→B; against that, the driver's right is its left.
         double alongTrack = State.Guidance.IsHeadingSameWay ? meters : -meters;

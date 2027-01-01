@@ -94,6 +94,50 @@ When your PR changes a scenario project (`Tests/*Scenarios.Tests/`), the check p
 so the review looks at how they judge. A harness job your PR adds has no base side: all of its findings
 are your PR's.
 
+## A walk report for a change to the navigation
+
+A PR that changes the navigation (rule 8 in [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-open-a-pull-request): the
+U-turn planner, guidance, tracks, the GPS cycle) carries a walk report as well, in force now, for everyone. The
+harnesses drive a few fields; the planner's corpus has hundreds (farm fields, generated ones, the fields of past
+issues), and its walks show what a change does to every turn and pass of them. A change that looks right on its
+own field can lose turns, shorten passes or make the app and the planner disagree elsewhere. The report shows
+that before review, and the author explains it, not the maintainers.
+
+**Run** the walks on two builds, `develop` and your branch merged into it, both built `-c Release` (Debug takes
+three times as long). Each writes to the folder its variable names, one per side:
+
+| Walk | Test | Output |
+|---|---|---|
+| The planner alone, 1 case in 13 | `PlannerWalkTests.The_corpus_one_case_in_thirteen` | `WALK_OUT` |
+| The planner through the app's pipeline, 1 in 119 | `PipelineWalkTests.The_planner_through_the_pipeline_on_a_sample_of_the_corpus` | `WALK_OUT` |
+| The method before the planner, 1 in 119 | `PipelineWalkTests.The_present_method_on_a_sample_of_the_corpus` | `WALK_OUT` |
+| Every turn, 1 setup in 13 | `EveryTurnOfTheCorpusTests.Every_turn_of_the_corpus` with `TURNS_EVERY=13` | `TURNS_OUT` |
+
+For example:
+
+```bash
+WALK_OUT=/tmp/base/plain dotnet test Tests/AgOpenWeb.Services.Tests -c Release \
+  --filter "FullyQualifiedName~PlannerWalkTests.The_corpus_one_case_in_thirteen" --logger "console;verbosity=detailed"
+```
+
+On a 12-core machine one side takes about 40 minutes, most of it the pipeline walk (26 minutes); on a 4-core
+runner, about three times that. `Tools/turns-summary.py <base folder> <fix folder>` compares the every-turn
+folders. `WALK_IDS` (cases separated by `;`) walks only the cases named through the pipeline, for the field of
+your own issue.
+
+**The report**, in the PR's description or a comment on it, gives for each walk develop against the PR, as a
+number and a percent: turns made, moves by hand, metres driven, stretches never driven, turns that break a rule,
+turns onto worked ground, the cases where the app differs from the planner, and the turns lost and gained. Then
+every difference, one by one: each turn lost, each stretch that got shorter, each case where the app and the
+planner part, with why.
+
+**What passes:** a new rule break or a new fault stops the PR; fix it. Any other difference is fine when it is
+explained and is what the change is for. One that is not explained goes back to the author, like any review
+comment (rule 6).
+
+A fix for a field of an issue adds that field to the corpus (`Tests/AgOpenWeb.Services.Tests/TestData/PlannerCorpus/issue-fields.json`,
+last in the list so the samples keep their cases), so every later walk drives it too.
+
 ## For the maintainers
 
 - The round is `.github/workflows/pr-harness.yml`; the merge each harness job makes is
