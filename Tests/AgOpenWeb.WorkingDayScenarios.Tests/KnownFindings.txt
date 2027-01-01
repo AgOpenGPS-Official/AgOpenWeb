@@ -5,3 +5,4 @@
 # A code goes here when an issue or a merged PR exists for it, or the finding is accepted as
 # by design. A code that was only listed in a nightly report stays New: the report is where it
 # waits for an issue, not where it was dealt with.
+CLOSED-FIELD-COVERAGE-KEPT   by design: _againCounts and _marginOnlyBits are kept or replaced for the next field like the display and detection buffers, one of each, never more (Plans/UTURN_PLANNER_BUILD_PLAN.md, "The heap over the day was not growth")
