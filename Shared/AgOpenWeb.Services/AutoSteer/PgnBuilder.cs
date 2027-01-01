@@ -652,9 +652,8 @@ public static class PgnBuilder
     // instead: firmware that ignores the byte is unaffected, and firmware that does
     // verify it now passes rather than relying on luck.
     //
-    // This is send-side only. Do NOT gate the inbound path on ValidateChecksum:
-    // some modules transmit a placeholder CRC of their own, and rejecting those
-    // packets takes the whole link down.
+    // What the modules answer to these (their hello, the scan reply) is taken whatever its CRC:
+    // some transmit a placeholder there (AsksChecksum).
 
     /// <summary>
     /// Build PGN 202 — "scan request" broadcast that asks every module to reply
@@ -707,14 +706,8 @@ public static class PgnBuilder
     }
 
     /// <summary>
-    /// Validate a received PGN checksum using the same rule the send path uses:
-    /// the trailing byte is the sum of bytes [2 .. len-2]. (This previously XOR'd
-    /// bytes [0 .. len-2], which disagreed with every packet this class builds and
-    /// would have rejected all valid traffic.)
-    ///
-    /// Diagnostics only — deliberately NOT wired into the receive path. Real
-    /// modules ship packets carrying a placeholder CRC, so gating inbound handling
-    /// on this would drop legitimate traffic and break communications.
+    /// Validate a PGN checksum using the same rule the send path uses: the trailing byte is
+    /// the sum of bytes [2 .. len-2].
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ValidateChecksum(ReadOnlySpan<byte> data)
@@ -730,6 +723,25 @@ public static class PgnBuilder
         }
         return calculated == data[checksumPos];
     }
+
+    /// <summary>
+    /// The modules' messages the app reads and asks the checksum of. AgOpenGPS asks it of every
+    /// message (<c>ReceiveFromAgIO</c>), so a module that works with it gets these right. Not asked:
+    /// the hellos (126, 123, 121), whose last byte is a fixed 71 in most firmwares and which AgIO
+    /// takes as they come, and the scan reply (203), which the IMU module sends with a wrong length
+    /// and the Wiznet machine module with its checksum one byte too far. Both only say that a module
+    /// is there and where. Nor is a message nothing here reads, so an add-on's own is not told as
+    /// damaged. A PGN the app starts to read goes in this list.
+    /// </summary>
+    public static bool AsksChecksum(byte pgn) => pgn
+        is PgnNumbers.AUTOSTEER_DATA or PgnNumbers.SENSOR_DATA or PgnNumbers.IMU_DATA or PgnNumbers.IMU_DISCONNECT
+        or PgnNumbers.SWITCH_CONTROL or PgnNumbers.FROM_MACHINE or PgnNumbers.ISOBUS_HEARTBEAT or PgnNumbers.HARDWARE_MESSAGE
+        or PgnNumbers.STEER_CONFIG or PgnNumbers.STEER_SETTINGS or PgnNumbers.AUTOSTEER_DATA2;
+
+    /// <summary>Whether a message arrived whole: the bytes its length says, then their checksum.
+    /// What follows it is not looked at, as AgOpenGPS.</summary>
+    public static bool IsWhole(ReadOnlySpan<byte> data)
+        => data.Length > 5 && data.Length > data[4] + 5 && ValidateChecksum(data[..(data[4] + 6)]);
 
     /// <summary>The counts per degree PGN 252 carries for a setting: a whole number from 1 to 255. Rounded, not
     /// truncated: the CPD test can give 110.9, which must go out as 111 (#112). The module turns its counts into

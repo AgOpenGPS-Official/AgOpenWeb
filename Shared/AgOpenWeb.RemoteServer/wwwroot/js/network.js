@@ -349,6 +349,7 @@ function dataStreamName(name) {
     case 'Machine module data (PGN 237)': return tr('Machine module (PGN 237)');
     case 'IMU data (PGN 211)': return tr('IMU (PGN 211)');
     case 'ISOBUS task controller data (PGN 240)': return tr('Task controller (PGN 240)');
+    case 'Module messages': return tr('Module messages');
     default: return name;
   }
 }

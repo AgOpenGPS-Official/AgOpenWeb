@@ -25,9 +25,9 @@ public enum DataFinding : byte
     AtRate = 6,
     /// <summary>The sender sends less often than the app is set up for.</summary>
     Slow = 7,
-    /// <summary>Every sentence arrived whole.</summary>
+    /// <summary>Every sentence or message arrived whole.</summary>
     Whole = 8,
-    /// <summary>Sentences that arrived damaged (a failed checksum, fields that do not read).</summary>
+    /// <summary>Sentences or messages that arrived damaged (a failed checksum, fields that do not read).</summary>
     Damaged = 9,
 }
 
