@@ -39,10 +39,11 @@ function saveProfile() {
 // panel. cfg-typebtn active state compares the config value to data-active (falling
 // back to data-val) so name-valued buttons (tool type) can match an int field.
 // Slider readout formatter (data-fmt): f0/f1/f2 fixed decimals, p0 = value×100 %,
-// pct = value %, deg = value °. Used by generic .cfg-slider controls.
+// pct = value %, deg = value °, wasdeg = sensor counts shown as degrees. Used by generic .cfg-slider controls.
 function fmtRo(v, fmt) {
   const n = Number(v);
   switch (fmt) {
+    case 'wasdeg': return (n / wasCountsPerDegree()).toFixed(2) + '°';
     case 'f0': return n.toFixed(0);
     case 'f1': return n.toFixed(1);
     case 'f2': return n.toFixed(2);
@@ -88,8 +89,23 @@ function wireCfgControls(panel) {
 }
 // A slider is hard to set to one exact value with a finger, so each gets − / + buttons (one
 // step a tap, repeating while held; sent once on release) and its value box can be tapped to
-// type the value. Typed values are in the readout's terms (p0: percent) and are clamped and
+// type the value. Typed values are in the readout's terms (p0: percent; wasdeg: degrees) and are clamped and
 // snapped to the slider's range and step.
+// The WAS offset is kept, sent and slid in sensor counts, and shown and typed in degrees, as AgOpenGPS
+// (its FormSteer: the count over Counts Per Degree, two decimals). Shown as a bare count it was read as
+// degrees: "the zero only steps by 1°", where one count was 0.005° (#1349).
+function wasCountsPerDegree() { const c = Number(cfgGet('autosteer.countsPerDegree')); return c > 0 ? c : 1; }
+// What a slider's value box is typed in (p0: percent; wasdeg: degrees), to the slider's value and back.
+function sliderTyped(s) {
+  if (s.dataset.fmt === 'p0') return Math.round(Number(s.value) * 100);
+  if (s.dataset.fmt === 'wasdeg') return (Number(s.value) / wasCountsPerDegree()).toFixed(2);
+  return s.value;
+}
+function sliderFromTyped(s, v) {
+  if (s.dataset.fmt === 'p0') return v / 100;
+  if (s.dataset.fmt === 'wasdeg') return v * wasCountsPerDegree();
+  return v;
+}
 function sliderSnap(s, v) {
   const min = Number(s.min), max = Number(s.max), step = Number(s.step) || 1;
   const dec = (String(s.step).split('.')[1] || '').length;
@@ -126,10 +142,9 @@ function wireSliderNudge(s, ro) {
   ro.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation();
     if (ro.hidden) return;
-    const pct = s.dataset.fmt === 'p0';
     const input = document.createElement('input');
     input.className = 'as-valbox num-field';
-    input.value = pct ? Math.round(Number(s.value) * 100) : s.value;
+    input.value = sliderTyped(s);
     makeNumericField(input);
     ro.hidden = true; ro.after(input); input.focus(); input.select();
     input.addEventListener('click', () => input.select(), { once: true }); // the tap's release lands here and drops the selection
@@ -138,7 +153,7 @@ function wireSliderNudge(s, ro) {
       if (done) return;
       done = true;
       const v = parseFloat(input.value);
-      if (commit && Number.isFinite(v)) { set(pct ? v / 100 : v); cfgSend(s.dataset.key, s.value); }
+      if (commit && Number.isFinite(v)) { set(sliderFromTyped(s, v)); cfgSend(s.dataset.key, s.value); }
       input.remove(); ro.hidden = false;
     };
     input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') close(true); else if (ev.key === 'Escape') close(false); });

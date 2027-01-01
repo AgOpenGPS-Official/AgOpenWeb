@@ -722,8 +722,8 @@
         <!-- Tab 2: Steering Sensor -->
         <div id="as-sensor" class="cfg-body" data-strip="as-left" hidden>
           <div class="as-caphdr">WAS Offset</div>
-          <!-- Set by hand or zeroed, in counts, as AgOpenGPS FormSteer (hsbarWasOffset, #599) -->
-          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.wasOffset" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.wasOffset" data-fmt="f0" type="range" min="-4000" max="4000" step="1"></div>
+          <!-- Set by hand or zeroed, in counts, as AgOpenGPS FormSteer (hsbarWasOffset, #599); shown in degrees as there (#1349) -->
+          <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.wasOffset" data-fmt="wasdeg">—</span><input class="cfg-slider" data-key="autosteer.wasOffset" data-fmt="wasdeg" type="range" min="-4000" max="4000" step="1"></div>
           <div class="as-valrow"><button id="as-zerowas" class="cfg-act cfg-actwide rn-gated">Zero WAS</button></div>
           <div class="as-caphdr">Counts Per Degree</div>
           <div class="as-valrow"><span class="as-valbox cfg-ro" data-for="autosteer.countsPerDegree" data-fmt="f0">—</span><input class="cfg-slider" data-key="autosteer.countsPerDegree" data-fmt="f0" type="range" min="1" max="255" step="1"></div>
