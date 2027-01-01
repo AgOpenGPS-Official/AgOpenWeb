@@ -104,21 +104,20 @@ public interface ICoverageMapService
         double lookAheadDistance = 0);
 
     /// <summary>
-    /// Check coverage at multiple look-ahead distances with single transform pass.
-    /// More efficient than calling GetSegmentCoverage multiple times.
+    /// Check coverage where a section is and at the two places it looks ahead to, each with the heading it has there.
     /// </summary>
     /// <param name="sectionCenter">Center point of section in world coords.</param>
     /// <param name="heading">Section heading in radians.</param>
     /// <param name="halfWidth">Half the section width in meters.</param>
-    /// <param name="lookOnDistance">Look-ahead distance for section on check.</param>
-    /// <param name="lookOffDistance">Look-ahead distance for section off check.</param>
+    /// <param name="lookOn">The section's center and heading looked at for the on check.</param>
+    /// <param name="lookOff">The same for the off check.</param>
     /// <returns>Tuple of (Current, LookOn, LookOff) coverage results.</returns>
     (CoverageResult Current, CoverageResult LookOn, CoverageResult LookOff) GetSegmentCoverageMulti(
         Vec2 sectionCenter,
         double heading,
         double halfWidth,
-        double lookOnDistance,
-        double lookOffDistance);
+        (Vec2 Center, double Heading) lookOn,
+        (Vec2 Center, double Heading) lookOff);
 
     /// <summary>
     /// Get all coverage patches for rendering (detailed geometry for accurate display)

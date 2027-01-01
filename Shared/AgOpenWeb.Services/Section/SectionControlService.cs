@@ -108,6 +108,7 @@ public class SectionControlService : ISectionControlService
     private double _vehicleYawRate = 0; // vehicle (tractor) yaw rate
     private double _toolVehicleHeadingDiff = 0; // difference between tool and vehicle heading (for trailed implements)
     private const double YAW_RATE_SMOOTHING = 0.3; // Smoothing factor of a tenth of a second (0-1, lower = smoother)
+    private const double MAX_YAW_RATE = 1.5; // rad/s: a tractor at 10 km/h on a 4 m circle turns at 0.7
 
     // Performance timing (exposed for consolidated logging)
     private static readonly Stopwatch _sectionSw = new();
@@ -279,7 +280,9 @@ public class SectionControlService : ISectionControlService
 
             // In rad/s, whatever the loop's rate: taken for 10 updates a second when the loop runs at 100 Hz, the
             // look-ahead below bent a tenth of what the tool turns (#1331).
-            _instantYawRate = headingDelta * TickHz;
+            // Never more than a tool can turn: a heading put right in one tick (the implement swung back, the tractor
+            // turned round on the screen) had the look-ahead on a tight arc for a second or two.
+            _instantYawRate = Math.Clamp(headingDelta * TickHz, -MAX_YAW_RATE, MAX_YAW_RATE);
 
             // Exponential smoothing for curve-following: new = old * (1-α) + measured * α, as slow at any rate (at a
             // fix the heading is put right in one tick)
@@ -480,8 +483,8 @@ public class SectionControlService : ISectionControlService
             sectionCenter,
             toolHeading,
             halfWidth,
-            lookAheadOnDist,
-            lookAheadOffDist);
+            (onCheckPoint, onCheckHeading),
+            (offCheckPoint, offCheckHeading));
         _totalCoverageMs += _sectionSw.Elapsed.TotalMilliseconds;
 
         // The ON and OFF decisions use different thresholds — by design, not
@@ -704,10 +707,6 @@ public class SectionControlService : ISectionControlService
         {
             section.IsMappingOn = true;
             section.MappingOnTimer = 0;
-
-            // Reset yaw rates when starting a new patch to prevent turn influence
-            _yawRate = 0;
-            _instantYawRate = 0;
 
             // Each section paints its own strip, zones or not (see StopMapping).
             _coverageMapService.StartMapping(index, leftEdge, rightEdge);

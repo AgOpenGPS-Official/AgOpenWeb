@@ -772,22 +772,13 @@ public class CoverageMapService : ICoverageMapService
 
     public (CoverageResult Current, CoverageResult LookOn, CoverageResult LookOff) GetSegmentCoverageMulti(
         Vec2 sectionCenter, double heading, double halfWidth,
-        double lookOnDistance, double lookOffDistance)
+        (Vec2 Center, double Heading) lookOn, (Vec2 Center, double Heading) lookOff)
     {
-        // Calculate all three check centers
-        Vec2 currentCenter = sectionCenter;
-        Vec2 lookOnCenter = new Vec2(
-            sectionCenter.Easting + Math.Sin(heading) * lookOnDistance,
-            sectionCenter.Northing + Math.Cos(heading) * lookOnDistance);
-        Vec2 lookOffCenter = new Vec2(
-            sectionCenter.Easting + Math.Sin(heading) * lookOffDistance,
-            sectionCenter.Northing + Math.Cos(heading) * lookOffDistance);
-
         // Use bitmap-based coverage detection - O(width/cellSize) per position
         return (
-            GetSegmentCoverageBitmap(currentCenter, heading, halfWidth),
-            GetSegmentCoverageBitmap(lookOnCenter, heading, halfWidth),
-            GetSegmentCoverageBitmap(lookOffCenter, heading, halfWidth)
+            GetSegmentCoverageBitmap(sectionCenter, heading, halfWidth),
+            GetSegmentCoverageBitmap(lookOn.Center, lookOn.Heading, halfWidth),
+            GetSegmentCoverageBitmap(lookOff.Center, lookOff.Heading, halfWidth)
         );
     }
 
