@@ -449,6 +449,8 @@
   "Heading offset (°)": "Heading offset (°)",
   "Headland": "Headland",
   "Headland on/off": "Headland on/off",
+  "Headland too narrow for the U-turns: this one comes onto the next pass {length} after the headland line, where the work has begun. Widen the headland or reduce the U-turn radius.": "Headland too narrow for the U-turns: this one comes onto the next pass {length} after the headland line, where the work has begun. Widen the headland or reduce the U-turn radius.",
+  "Headland too narrow for the U-turns: this one leaves the pass {length} before the headland line, still working. Widen the headland or reduce the U-turn radius.": "Headland too narrow for the U-turns: this one leaves the pass {length} before the headland line, still working. Widen the headland or reduce the U-turn radius.",
   "Help": "Help",
   "Help & Info": "Help & Info",
   "Hidden track: tick it in Tracks to use it": "Hidden track: tick it in Tracks to use it",

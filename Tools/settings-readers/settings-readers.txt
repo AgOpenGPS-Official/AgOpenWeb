@@ -1813,6 +1813,7 @@ units
 
 uturn.distanceFromBoundary
   writes   GuidanceConfig.UTurnDistanceFromBoundary
+  app      PlannedDrive.TellNarrow
   app      PlannerInputsFromApp.Build
   app      UTurnPlannerLink.KeyOf
   app      UTurnStep.GetOrComputeSyntheticHeadland
@@ -1861,6 +1862,7 @@ uturn.radius
   app      MainViewModel.RecalculateDubinsPreview
   app      MainViewModel.StartDrivingRecordedPath
   app      PlannedDrive.TakeUpStopped
+  app      PlannedDrive.TellNarrow
   app      PlannedDrive.Trigger
   app      PlannerInputsFromApp.Build
   app      UTurnPlannerLink.KeyOf
