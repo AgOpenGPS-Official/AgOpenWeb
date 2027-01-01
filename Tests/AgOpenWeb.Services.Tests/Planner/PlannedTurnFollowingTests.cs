@@ -40,7 +40,7 @@ public class PlannedTurnFollowingTests
         Assert.That(rig.Turns, Has.Count.EqualTo(1), "driven to its end, AutoSteer on");
         Assert.That(rig.Turns[0].To, Is.EqualTo(target));
         Assert.That(executing * 0.25, Is.GreaterThan((length - 17) * 0.5), "the rest of the turn driven, not complete at once");
-        Assert.That(rig.Notices, Is.Empty);
+        Assert.That(rig.NoticesOfTheTurns, Is.Empty);
     }
 
     /// <summary>T8: the operator backs up 7 m in the middle of a turn, then drives on. (The turn went over its own
@@ -73,7 +73,7 @@ public class PlannedTurnFollowingTests
         Assert.That(rig.AutoSteerOn, Is.True);
         Assert.That(rig.Turns, Has.Count.EqualTo(made + 1), "driven to its end");
         Assert.That(rig.Turns[^1].To, Is.EqualTo(target));
-        Assert.That(rig.Notices, Is.Empty);
+        Assert.That(rig.NoticesOfTheTurns, Is.Empty);
     }
 
     private static double PathLength(IReadOnlyList<Vec3> path)

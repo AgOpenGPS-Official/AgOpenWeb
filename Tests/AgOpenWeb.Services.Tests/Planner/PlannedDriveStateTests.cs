@@ -46,7 +46,7 @@ public class PlannedDriveStateTests
         Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.OnStretch), "on the stretch the turn landed on");
         Assert.That(rig.DriveUntil(_ => Drive(rig).Landed == null, 100), Is.True, "on its new pass and aligned with it");
         Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.OnStretch));
-        Assert.That(rig.Notices, Is.Empty);
+        Assert.That(rig.NoticesOfTheTurns, Is.Empty);
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ public class PlannedDriveStateTests
         var at = rig.Position;
         double ahead = (landing.Easting - at.Easting) * Math.Sin(landing.Heading) + (landing.Northing - at.Northing) * Math.Cos(landing.Heading);
         Assert.That(ahead, Is.GreaterThan(-0.5), "asked no later than the landing");
-        Assert.That(rig.Notices, Is.Empty);
+        Assert.That(rig.NoticesOfTheTurns, Is.Empty);
     }
 
     /// <summary>
@@ -263,7 +263,7 @@ public class PlannedDriveStateTests
         rig.PutOn(-28, (before.To + ahead.From) / 2, Along.WithTrack);
         rig.Fix();
         Assert.That(Drive(rig).State, Is.EqualTo(PlannedDriveState.DrivingIn));
-        Assert.That(rig.Notices, Is.Empty);
+        Assert.That(rig.NoticesOfTheTurns, Is.Empty);
     }
 
     [Test]

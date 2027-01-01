@@ -2,6 +2,7 @@
 // Copyright (C) 2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Linq;
 using AgOpenWeb.Models;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
@@ -83,6 +84,9 @@ public sealed class PlannedTurnRig : IDisposable
     public List<(int Pass, string Text)> Notices { get; } = new();
     /// <summary>Every notice as the toast carries it to the page (<see cref="OperatorText.Wire"/>).</summary>
     public List<string> RawNotices { get; } = new();
+    /// <summary>The notices but the one of the rig's own set-up: its 16 m headland is narrower than most of these
+    /// turns are deep, and the operator is told so once (#1344). What a test means by "nothing was told".</summary>
+    public IEnumerable<(int Pass, string Text)> NoticesOfTheTurns => Notices.Where(n => !n.Text.StartsWith("Headland too narrow for the U-turns"));
 
     /// <summary>Every cycle that failed (the pipeline logs the exception and goes on).</summary>
     public IReadOnlyList<Exception> CycleErrors => _errors.Errors;
