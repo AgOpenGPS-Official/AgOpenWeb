@@ -121,9 +121,11 @@ public partial class MainViewModel
                         StopCoverageAutosave(); // one starting meanwhile writes the job's files while they are copied
                         State.UI.BusyMessage = "Saving field...";
                         State.UI.IsBusy = true;
+                        var session = _sessionData;
+                        bool Closed() => session.IsClosing || session != _sessionData; // (opened again is another session)
                         try { await Task.Run(() => _coverageMapService.SaveToFile(open.DirectoryPath, task)); }
-                        finally { State.UI.IsBusy = false; }
-                        if (ActiveField?.DirectoryPath != open.DirectoryPath)
+                        finally { if (!Closed()) State.UI.IsBusy = false; } // else the close's own
+                        if (Closed())
                         {
                             ReportFailure("The field was not copied: it was closed meanwhile");
                             return;
@@ -143,7 +145,7 @@ public partial class MainViewModel
             {
                 ReportFailure($"Error creating field: {ex.Message}");
             }
-            finally { if (IsFieldOpen) StartCoverageAutosave(); } // not copied: the open field's goes on
+            finally { if (IsFieldOpen && !_sessionData.IsClosing) StartCoverageAutosave(); } // not copied: the open field's goes on
         });
 
         ConfirmKmlImportDialogCommand = new AsyncRelayCommand(async () =>

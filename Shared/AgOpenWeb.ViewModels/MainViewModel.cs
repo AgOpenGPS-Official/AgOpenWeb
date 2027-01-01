@@ -1518,7 +1518,7 @@ public partial class MainViewModel : ObservableObject
 
         _logger.LogDebug($"[Field] CloseFieldAsync: {ActiveField.Name}");
 
-        // Show busy overlay for saving
+        _sessionData.IsClosing = true;
         State.UI.BusyMessage = "Saving field...";
         State.UI.IsBusy = true;
         _logger.LogDebug("[Busy] CloseFieldAsync: Saving field '{FieldName}'", ActiveField.Name);
