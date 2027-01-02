@@ -1,0 +1,87 @@
+diff --git a/dotnet/SharpIsoTerm/Models.cs b/dotnet/SharpIsoTerm/Models.cs
+index 9dc968f..d0db11f 100644
+--- a/dotnet/SharpIsoTerm/Models.cs
++++ b/dotnet/SharpIsoTerm/Models.cs
+@@ -37,6 +37,9 @@ public sealed class VirtualTerminalOptions
+     public ushort MaskHeight { get; init; }
+     /// <summary>A soft key in pixels (80 x 80); physical keys (12), keys a mask may hold (64), navigation keys (0).</summary>
+     public byte KeyWidth { get; init; }
++    // Optional transport/controller work on the single native network thread.
++    public Action? BeforeStep { get; init; }
++    public Action? BeforeStop { get; init; }
+     public byte KeyHeight { get; init; }
+     public byte PhysicalKeys { get; init; }
+     public byte VirtualKeys { get; init; }
+diff --git a/dotnet/SharpIsoTerm/VirtualTerminalStack.cs b/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
+index 3a1caad..5f3cae8 100644
+--- a/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
++++ b/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
+@@ -148,6 +148,7 @@ public sealed unsafe class VirtualTerminalStack : IDisposable
+         {
+             while (work.TryDequeue(out var call)) call();
+             RepeatHeld();
++            options.BeforeStep?.Invoke();
+             isoshim_step();
+             wake.WaitOne(interval);
+         }
+@@ -155,6 +156,7 @@ public sealed unsafe class VirtualTerminalStack : IDisposable
+         // (they find it running and finish).
+         lock (work) closed = true;
+         while (work.TryDequeue(out var call)) call();
++        options.BeforeStop?.Invoke();
+         isoshim_stop();
+         isoshim_set_log(null, 0);
+         foreach (var t in terminals) t.Address = -1;
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+index 4442ea3..ebeb246 100644
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -43,3 +43,35 @@ if(WIN32)
+     target_link_options(isoshim PRIVATE -static)  # the C++ runtime inside: no DLLs to ship beside it
+   endif()
+ endif()
++# Embedded TC uses the same network manager and hardware hooks as the VT.
++set(AOG_TC_DIR "" CACHE PATH "AOG-TaskController source checkout for the embedded TC")
++if(AOG_TC_DIR)
++  # Standalone TC pins DDOP v3. Select the format of the received DVC instead.
++  set(tc_source "${AOG_TC_DIR}/src/task_controller.cpp")
++  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${tc_source}")
++  file(READ "${tc_source}" tc_code)
++  string(REPLACE "deserialized = state.get_pool().deserialize_binary_object_pool(binaryPool.data(), static_cast<std::uint32_t>(binaryPool.size()), partnerCF->get_NAME());"
++    "" tc_code "${tc_code}")
++  if(tc_code MATCHES "deserialized = state.get_pool" OR NOT tc_code MATCHES "save_received_ddop.partnerCF")
++    message(FATAL_ERROR "Review DDOP compatibility with this AOG-TaskController revision")
++  endif()
++  string(REPLACE "save_received_ddop(partnerCF" "
++    if (receivedPool.size() >= 31 && receivedPool[0]=='D' && receivedPool[1]=='V' && receivedPool[2]=='C') {
++      const size_t sw = 6 + receivedPool[5];
++      if (sw < receivedPool.size()) {
++        const size_t serial = sw + 9 + receivedPool[sw];
++        if (serial < receivedPool.size()) {
++          const size_t end = serial + 15 + receivedPool[serial];
++          if (end < receivedPool.size()) {
++            state.get_pool().set_task_controller_compatibility_level(receivedPool[end] <= 32 ? 4 : 3);
++            deserialized = state.get_pool().deserialize_binary_object_pool(receivedPool.data(), static_cast<std::uint32_t>(receivedPool.size()), partnerCF->get_NAME());
++          }
++        }
++      }
++    }
++    save_received_ddop(partnerCF" tc_code "${tc_code}")
++  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_server.cpp" CONTENT "${tc_code}" @ONLY)
++  target_sources(isoshim PRIVATE embedded_tc.cpp "${CMAKE_CURRENT_BINARY_DIR}/embedded_server.cpp" "${AOG_TC_DIR}/src/async_log.cpp")
++  target_include_directories(isoshim PRIVATE "${AOG_TC_DIR}/include")
++  target_compile_definitions(isoshim PRIVATE ISOSHIM_EMBEDDED_TC NOMINMAX)
++endif()
+diff --git a/native/isoshim.cpp b/native/isoshim.cpp
+index e879a6c..f66c887 100644
+--- a/native/isoshim.cpp
++++ b/native/isoshim.cpp
+@@ -152,7 +152,7 @@ public:
+ 	std::uint16_t get_data_mask_area_size_y_pixels() const override { return config_.mask_height; }
+ 	std::uint8_t get_supported_small_fonts_bitfield() const override { return config_.small_fonts; }
+ 	std::uint8_t get_supported_large_fonts_bitfield() const override { return config_.large_fonts; }
+-	void suspend_working_set(std::shared_ptr<WorkingSet>) override {}
++	void suspend_working_set(std::shared_ptr<WorkingSet>, std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t) override {}
+ 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t &ranges,
+ 	                                                     std::vector<std::uint8_t> &) override {
+ 		ranges = 0;

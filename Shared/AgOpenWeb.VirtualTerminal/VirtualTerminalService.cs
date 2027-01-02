@@ -46,9 +46,12 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
     public event Action<uint, int, int, byte[]>? Image;
     public event Action? InputRefused;
 
-    public VirtualTerminalService(ISettingsService settings, ILogger<VirtualTerminalService>? log = null)
+    private readonly UdpCommunicationService? _udp;
+
+    public VirtualTerminalService(ISettingsService settings, ILogger<VirtualTerminalService>? log = null, IUdpCommunicationService? udp = null)
     {
         _settings = settings;
+        _udp = udp as UdpCommunicationService;
         _log = log;
     }
 
@@ -95,7 +98,15 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
 
     private string[] ListPorts()
     {
-        try { return SerialPorts.List().ToArray(); }
+        try
+        {
+            var ports = SerialPorts.List().ToList();
+#if ENABLEPCANTC
+            if (OperatingSystem.IsWindows() && _udp != null)
+                ports.InsertRange(0, PcanController.AvailablePorts());
+#endif
+            return ports.ToArray();
+        }
         catch (Exception e)
         {
             _log?.LogDebug("VT serial ports: {Error}", e.Message);
@@ -233,13 +244,17 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
         Connect("", "", 1);
     }
 
-    private VirtualTerminalStack NewStack(FrameSender send, int count, byte packetsPerCts = 0)
+    private VirtualTerminalStack NewStack(FrameSender send, int count, byte packetsPerCts = 0, Action? step = null, Action? stop = null)
     {
         var stack = new VirtualTerminalStack(new VirtualTerminalOptions
         {
             Send = send,
             PacketsPerCts = packetsPerCts,
             Store = new FilePoolStore(Path.Combine(AppDataRoot.Documents, "VtPools")),
+#if ENABLEPCANTC
+            BeforeStep = step,
+            BeforeStop = stop,
+#endif
             Count = count,
             PhysicalKeys = 12, // two columns of six, as newer terminals have
             Log = (level, text) => _log?.Log(level >= 3 ? LogLevel.Error : level == 2 ? LogLevel.Warning : LogLevel.Debug,
@@ -257,10 +272,43 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
 
     // An slcan adapter on this device: no round trip or bus state to show; "connecting" while it
     // isn't there, with why (not plugged in, waiting for permission).
+    private async Task<bool> RetryPcan(int session, string adapter, int count, string reason)
+    {
+        _log?.LogWarning("PCAN {Adapter}: {Reason}. Retrying in 5 s", adapter, reason);
+        SetLink("connecting", reason, null);
+        await Task.Delay(5000).ConfigureAwait(false);
+        lock (_connecting)
+        {
+            if (_disposed || session != _session || adapter != _adapterPort) return false;
+            Connect(_gateway, adapter, count);
+            return true;
+        }
+    }
+
     private void ConnectAdapter(string adapter, int count)
     {
         try
         {
+#if ENABLEPCANTC
+            if (OperatingSystem.IsWindows() && adapter.StartsWith("PCAN-USB ", StringComparison.Ordinal))
+            {
+                if (_udp == null || !int.TryParse(adapter.AsSpan(9), out int index) || index is < 1 or > 8)
+                    throw new InvalidOperationException("Invalid PCAN channel");
+                int session = _session;
+                var controller = new PcanController(_udp, index, "en",
+                    error => Observe(RetryPcan(session, adapter, count, error)));
+                try
+                {
+                    var direct = NewStack(controller.Send, count, 16, controller.Step, controller.Stop);
+                    controller.Stack = direct;
+                    SetLink("connected", "", adapter + " · VT + TC");
+                    direct.Start();
+                    lock (_gate) { _stack = direct; _keys = new KeyRepeater(direct, Observe); }
+                }
+                catch { controller.Stack?.Stop(); controller.Dispose(); throw; }
+                return;
+            }
+#endif
             var link = new SlcanLink(adapter);
             // An implement's upload 16 frames at a time, not 255: a USB adapter's reads (Android's
             // most) fall behind a long burst on a full bus, and a frame lost aborts the upload.
@@ -278,7 +326,9 @@ public sealed class VirtualTerminalService : IVirtualTerminalService, IDisposabl
         {
             // No native library for this runtime, another stack in the process, ...
             _log?.LogError(e, "VT could not start");
-            SetLink("failed", e.GetBaseException().Message, null);
+            if (adapter.StartsWith("PCAN-USB ", StringComparison.Ordinal) && e is IOException)
+                Observe(RetryPcan(_session, adapter, count, e.Message));
+            else SetLink("failed", e.GetBaseException().Message, null);
         }
     }
 

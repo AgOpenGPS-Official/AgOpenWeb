@@ -10,6 +10,14 @@ using AgOpenWeb.Services.Interfaces;
 
 namespace AgOpenWeb.Services.Isobus;
 
+public interface IEmbeddedTaskController
+{
+    IsobusStatus Status { get; }
+    void SetSections(ulong sections);
+    void RequestControl(bool enabled);
+    void SetValue(ushort ddi, int value);
+}
+
 /// <summary>
 /// ISOBUS task controller link (#312), after AgOpenGPS <c>CISOBUS</c> and the protocol in
 /// AOG-TaskController <c>docs/PROTOCOL.md</c>.
@@ -78,6 +86,7 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
     {
         get
         {
+            if (_udp is UdpCommunicationService { EmbeddedController: { } embedded }) return embedded.Status;
             lock (_lock)
             {
                 return IsAliveAt(Clock.Current.Now)
@@ -89,6 +98,11 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
 
     public void RequestSectionControl(bool enabled)
     {
+        if (_udp is UdpCommunicationService { EmbeddedController: { } embedded })
+        {
+            embedded.RequestControl(enabled);
+            return;
+        }
         lock (_lock)
         {
             DateTime now = Clock.Current.Now;
@@ -100,6 +114,12 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
 
     public void ToggleSectionControl()
     {
+        if (_udp is UdpCommunicationService { EmbeddedController: { } embedded })
+        {
+            var status = embedded.Status;
+            if (status.IsAlive) embedded.RequestControl(!status.SectionControlEnabled);
+            return;
+        }
         lock (_lock)
         {
             if (!IsAliveAt(Clock.Current.Now)) return;
@@ -118,6 +138,7 @@ public sealed class IsobusTaskControllerService : IIsobusTaskControllerService
 
     private void OnUdpDataReceived(object? sender, UdpDataReceivedEventArgs e)
     {
+        if (_udp is UdpCommunicationService { EmbeddedController: not null }) return;
         if (e.PGN != PgnNumbers.ISOBUS_HEARTBEAT) return;
         if (!TryParseHeartbeat(e.Data, out bool enabled, out int clients, out int count, out ulong reported))
             return;

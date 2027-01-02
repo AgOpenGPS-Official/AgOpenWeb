@@ -51,6 +51,9 @@
     <ProjectReference Include="$(SharpIsoTermDir)/dotnet/SharpIsoTerm/SharpIsoTerm.csproj"
                       Condition="'$(TargetFramework)' != 'net10.0'" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(EnablePcanTc)' == 'true' And '$(SharpIsoTermDir)' != ''">
+    <DefineConstants>$(DefineConstants);ENABLEPCANTC</DefineConstants>
+  </PropertyGroup>
 
   <!-- The package, fetched once (restore collects the package references after this) and checked
        against its SHA-256; a file that does not match is deleted and the build stops. Each run

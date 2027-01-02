@@ -510,13 +510,15 @@ const Vt = (() => {
         gwRow.style.display = adapter ? 'none' : '';
         inp.style.display = adapter || !typed ? 'none' : '';
         portRow.style.display = adapter ? '' : 'none';
-        sub.textContent = adapter
+        sub.textContent = adapter && port.value.startsWith('PCAN-USB ') ? tr('Built-in VT and Task Controller · PCAN 250 kbit/s')
+          : adapter
           ? (ports.length ? tr('An slcan adapter (CANable) on the implement bus, 250 kbit/s.') : tr('No adapter found: plug it in, then Refresh.'))
           : !typed ? tr('A gateway on this network, on the implement bus.')
           : found.length ? tr('Address of the AOW link gateway on the implement bus (port 2323).')
           : tr('No gateway found on this network. Type its address (port 2323), or Refresh.');
       };
       kind.addEventListener('change', show);
+      port.addEventListener('change', show);
       pick.addEventListener('change', show);
       el.append(gwRow, inp, portRow, sub);
       show();
