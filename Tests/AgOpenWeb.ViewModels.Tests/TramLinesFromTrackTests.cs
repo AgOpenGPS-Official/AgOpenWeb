@@ -12,8 +12,8 @@ namespace AgOpenWeb.ViewModels.Tests;
 
 /// <summary>
 /// Tram lines without Field Builder tram systems: an active AB line gets lines parallel to it
-/// plus the boundary tram track (AgOpenGPS CABLine.BuildTram); a curve, or no track, gets the
-/// concentric lanes that follow the boundary.
+/// plus the boundary tram track (AgOpenGPS CABLine.BuildTram), and so does a curve
+/// (CABCurve.BuildTram, #1346); no track gets the concentric lanes that follow the boundary.
 /// </summary>
 [TestFixture]
 [NonParallelizable] // ConfigurationStore is a singleton
@@ -65,13 +65,27 @@ public class TramLinesFromTrackTests
     }
 
     [Test]
-    public void ACurve_GetsLanesFollowingTheBoundary()
+    public void ACurve_GetsLinesParallelToIt()
     {
         var curve = new Track { Name = "Curve", Type = TrackType.Curve,
             Points = new List<Vec3> { new(50, 0, 0), new(60, 100, 0), new(50, 200, 0) } };
 
         TurnTramLinesOn(curve);
 
+        _builder.TramLineService.Received().GenerateParallelTramLines(curve, Arg.Any<double>());
+        _builder.TramLineService.Received().GenerateBoundaryTramTracks(
+            Arg.Any<IReadOnlyList<Vec3>>(), Arg.Any<int>(), Arg.Any<AgOpenWeb.Models.Tram.TramSystemMode>(), Arg.Any<double>());
+        _builder.TramLineService.DidNotReceive().GenerateConcentricTramLanes(Arg.Any<double>());
+    }
+
+    [Test]
+    public void NoTrack_GetsTheBoundaryTramAndLanesFollowingTheBoundary()
+    {
+        _builder.TramLineService.ClearReceivedCalls();
+        _vm.ToggleTramDisplayCommand!.Execute(null);
+
+        _builder.TramLineService.Received().GenerateBoundaryTramTracks(
+            Arg.Any<IReadOnlyList<Vec3>>(), Arg.Any<int>(), Arg.Any<AgOpenWeb.Models.Tram.TramSystemMode>(), Arg.Any<double>());
         _builder.TramLineService.Received().GenerateConcentricTramLanes(Arg.Any<double>());
         _builder.TramLineService.DidNotReceive().GenerateParallelTramLines(Arg.Any<Track>(), Arg.Any<double>());
     }

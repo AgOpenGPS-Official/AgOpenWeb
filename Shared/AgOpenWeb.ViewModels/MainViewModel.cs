@@ -1958,23 +1958,18 @@ public partial class MainViewModel : ObservableObject
                 _tramSystemLineRanges[sys.Name] = (startIdx, lines.Count, false);
             }
         }
-        else if (!_hasTramSystemsEverUsed && track is { IsABLine: true })
-        {
-            // An AB line: tram lines parallel to it plus the boundary tram track, as AgOpenGPS's
-            // CABLine.BuildTram; the lines end at that track (#1262). A straight line's
-            // offsets can't fold, so this doesn't bring back the curved-field "web".
-            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence) // first: the lines end at it (#1262)
-                _tramLineService.GenerateBoundaryTramTracks(
-                    fence.Select(p => new Models.Base.Vec3(p.Easting, p.Northing, p.Heading)).ToList());
-            _tramLineService.GenerateParallelTramLines(track, fieldWidth);
-        }
         else if (!_hasTramSystemsEverUsed)
         {
-            // A curve, or no track: controlled-traffic lanes parallel to the field boundary,
-            // spaced at the tram (sprayer/CTF) width. Clean concentric Clipper offsets —
-            // replaces the legacy per-point lateral offset of the guidance curve, which
-            // folded into a self-intersecting "web" on irregular/curved fields.
-            _tramLineService.GenerateConcentricTramLanes();
+            // The boundary tram track, then the lines parallel to the track, as AgOpenGPS's BuildTram of an AB line and
+            // of a curve (#1346); the lines end at the boundary track, so it is made first (#1262). No track: lanes
+            // parallel to the boundary.
+            if (State.Field.CurrentBoundary?.OuterBoundary?.Points is { Count: >= 3 } fence)
+                _tramLineService.GenerateBoundaryTramTracks(
+                    fence.Select(p => new Models.Base.Vec3(p.Easting, p.Northing, p.Heading)).ToList());
+            if (track is { Points.Count: >= 2 })
+                _tramLineService.GenerateParallelTramLines(track, fieldWidth);
+            else
+                _tramLineService.GenerateConcentricTramLanes();
         }
 
         // Snapshot collections for thread-safe rendering
