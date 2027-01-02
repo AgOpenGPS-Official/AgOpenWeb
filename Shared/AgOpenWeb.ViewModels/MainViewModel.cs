@@ -1059,9 +1059,9 @@ public partial class MainViewModel : ObservableObject
     {
         void Toggle()
         {
-            // The module arming for a steer-wizard Free Drive test isn't a request to steer:
-            // ignore it quietly (ToggleAutoSteerCommand would refuse it anyway, #154).
-            if (IsSteerWizardOpen && !IsAutoSteerEngaged)
+            // The module arming for Free Drive (the steer wizard's or the AutoSteer page's) isn't a request to steer:
+            // ignored quietly, its last answer too, which is read after Free Drive ended (#154, #1375).
+            if ((IsSteerWizardOpen || _autoSteerService.IsAnsweringFreeDrive) && !IsAutoSteerEngaged)
                 return;
 
             // Toggle autosteer when requested by module communication service

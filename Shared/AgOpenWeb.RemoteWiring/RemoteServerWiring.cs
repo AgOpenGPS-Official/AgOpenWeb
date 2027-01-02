@@ -614,6 +614,7 @@ public static partial class RemoteServerWiring
                                         _ => null,
                                     };
                                     if (ac?.CanExecute(null) == true) ac.Execute(null);
+                                    else if (cmd == "autosteer.freedrive.toggle") vm.ReportFailure("Free Drive is off while AutoSteer is on");
                                     return;
                                 }
                                 // --- Smart-WAS calibration dialog actions. Routed through

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Diagnostics;
 using AgOpenWeb.Models.Configuration;
 using AgOpenWeb.Models.State;
 using AgOpenWeb.Services;
@@ -150,5 +151,35 @@ public class AutoSteerSteerSwitchChainTests
         Assert.That(callCount, Is.EqualTo(0),
             "Angle/PWM-only updates must not fire StateUpdated " +
             "(GPS-receive path handles per-cycle notifications)");
+    }
+
+    /// <summary>Free Drive put on and off between two GPS fixes: the module's "steering" to it is read after its end, and was
+    /// taken for the operator's press (#1375). It stays Free Drive's until the module has said that it stopped.</summary>
+    [Test]
+    public void The_modules_steering_is_Free_Drives_until_the_module_has_said_that_it_stopped()
+    {
+        long now = Stopwatch.Frequency;
+        _service.FreeDriveTicks = () => now;
+        void Module(bool steering, double seconds)
+        {
+            now += (long)(seconds * Stopwatch.Frequency);
+            RaiseSteerDataPgn(BuildPgn253(0, steerSwitch: !steering, workSwitchActive: false, pwm: 0));
+        }
+
+        Module(steering: false, 0);
+        _service.DisableFreeDrive(); // as the steer wizard's end does, on or not
+        Assert.That(_service.IsAnsweringFreeDrive, Is.False, "none was on");
+
+        _service.EnableFreeDrive();
+        Assert.That(_service.IsAnsweringFreeDrive, Is.True);
+        _service.DisableFreeDrive();
+        Module(steering: false, 0.01);
+        Assert.That(_service.IsAnsweringFreeDrive, Is.True, "sent before it answered to Free Drive");
+        Module(steering: true, 0.01);
+        Assert.That(_service.IsAnsweringFreeDrive, Is.True, "its answer");
+        Module(steering: true, 5);
+        Assert.That(_service.IsAnsweringFreeDrive, Is.True, "it has not let go yet");
+        Module(steering: false, 0.01);
+        Assert.That(_service.IsAnsweringFreeDrive, Is.False, "it has: the next one is the operator's");
     }
 }

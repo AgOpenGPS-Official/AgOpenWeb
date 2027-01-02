@@ -890,9 +890,9 @@ public partial class MainViewModel
 
             // The steer wizard drives the steering itself (#154). Every engage — screen button,
             // web command, hotkey, the module's steer switch / button — comes through here.
-            if (!IsAutoSteerEngaged && IsSteerWizardOpen)
+            if (!IsAutoSteerEngaged && (IsSteerWizardOpen || _autoSteerService.IsInFreeDriveMode))
             {
-                ReportFailure("AutoSteer is off while the steer wizard is open");
+                ReportFailure("AutoSteer is off while " + (IsSteerWizardOpen ? "the steer wizard is open" : "Free Drive is on"));
                 return;
             }
 

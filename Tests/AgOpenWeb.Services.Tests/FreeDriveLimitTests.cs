@@ -30,4 +30,25 @@ public class FreeDriveLimitTests
 
         Assert.That(vm.FreeDriveSteerAngle, Is.EqualTo(expected));
     }
+
+    /// <summary>On with AutoSteer, Free Drive went on turning the wheels when a runaway or a sensor took AutoSteer off.</summary>
+    [Test]
+    public void Free_Drive_is_not_put_on_with_AutoSteer_on_and_can_always_be_put_off()
+    {
+        var store = new ConfigurationStore();
+        ConfigurationStore.SetInstance(store);
+        var cfg = Substitute.For<IConfigurationService>();
+        cfg.Store.Returns(store);
+        var autoSteer = Substitute.For<IAutoSteerService>();
+        var vm = new AutoSteerConfigViewModel(cfg, null, autoSteer);
+
+        autoSteer.IsEngaged.Returns(true);
+        Assert.That(vm.ToggleFreeDriveCommand.CanExecute(null), Is.False);
+
+        autoSteer.IsEngaged.Returns(false);
+        Assert.That(vm.ToggleFreeDriveCommand.CanExecute(null), Is.True);
+        vm.ToggleFreeDriveCommand.Execute(null);
+        autoSteer.IsEngaged.Returns(true);
+        Assert.That(vm.ToggleFreeDriveCommand.CanExecute(null), Is.True, "off again");
+    }
 }
