@@ -169,6 +169,31 @@ public class CurvePassPastBendTests
         TestContext.Out.WriteLine($"{shape}: {with} passes, {without} places with none");
     }
 
+    /// <summary>A quarter bend of radius R between two straights, a point every <paramref name="spacing"/>: each point was
+    /// offset square to the stretch after it, so from half the radius in the bend was left out and the pass cut it, up to
+    /// 13.5 m beside where it lies with R 100 m (#1368; as AgOpenGPS the heading at a point is the one
+    /// through it).</summary>
+    [Test]
+    public void Inside_a_wide_bend_every_pass_lies_on_its_arc([Values(30.0, 60.0, 100.0)] double radius,
+        [Values(0.9, 1.5, 2.0)] double spacing, [Values(0.3, 0.55, 0.85)] double share)
+    {
+        var line = new List<Vec3>();
+        for (double n = -150; n < 0; n += spacing) line.Add(new Vec3(0, n, 0));
+        int parts = (int)(radius * Math.PI / 2 / spacing);
+        for (int i = 0; i <= parts; i++)
+            line.Add(new Vec3(radius - radius * Math.Cos(i * Math.PI / 2 / parts), radius * Math.Sin(i * Math.PI / 2 / parts), 0));
+        for (double e = spacing; e <= 150; e += spacing) line.Add(new Vec3(radius + e, radius, 0));
+        CurveProcessing.CalculateHeadings(line);
+        double d = radius * share;
+
+        var pass = CurveProcessing.CurvePass(line, d).Points;
+
+        double off = 0;
+        for (int i = 0; i <= 30; i++)
+            off = Math.Max(off, FarFrom(pass, new Vec3(radius - (radius - d) * Math.Cos(i * Math.PI / 60), (radius - d) * Math.Sin(i * Math.PI / 60), 0)));
+        Assert.That(off, Is.LessThan(0.1), "how far the pass is from its own arc, m");
+    }
+
     [Test]
     public void Inside_a_corner_past_the_end_of_Bs_run_on_the_pass_is_As_run_on_alone()
     {
