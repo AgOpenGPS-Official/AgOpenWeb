@@ -9,6 +9,7 @@ using System.Linq;
 using Microsoft.Extensions.Logging;
 using AgOpenWeb.Models.Base;
 using AgOpenWeb.Models.Configuration;
+using AgOpenWeb.Models.Guidance;
 using AgOpenWeb.Services.Interfaces;
 
 namespace AgOpenWeb.Services.Tram;
@@ -167,6 +168,7 @@ public class TramLineService(
             : (int)(fieldWidth / tramWidth) + 2;
 
         List<Vec3>? fenceLine = TramLineClip; // generate the boundary tram first (#1262)
+        var curve = referenceTrack.Points.Count > 2 && !referenceTrack.IsPivot ? new CurveOffsets(referenceTrack, fenceLine) : null;
 
         for (int i = 0; i < numLines; i++)
         {
@@ -183,13 +185,13 @@ public class TramLineService(
                 or Models.Tram.TramDirection.Left;
 
             if (doPositive)
-                AddPassLines(result, referenceTrack, baseOffset, halfWheelTrack, fenceLine);
+                AddPassLines(result, referenceTrack, baseOffset, halfWheelTrack, fenceLine, curve);
             // Skip negative i=0 only for Symmetric Track mode (would duplicate at 0/-0)
             bool skipNegZero = i == 0
                 && system.Mode == Models.Tram.TramSystemMode.TrackLine
                 && system.Direction == Models.Tram.TramDirection.Symmetric;
             if (doNegative && !skipNegZero)
-                AddPassLines(result, referenceTrack, -baseOffset, halfWheelTrack, fenceLine);
+                AddPassLines(result, referenceTrack, -baseOffset, halfWheelTrack, fenceLine, curve);
         }
 
         return result;
@@ -200,12 +202,13 @@ public class TramLineService(
         Models.Track.Track track,
         double centerOffset,
         double halfWheelTrack,
-        List<Vec3>? fence)
+        List<Vec3>? fence,
+        CurveOffsets? curve)
     {
         // Both Track and Edge modes generate two wheel tracks per pass
-        foreach (var seg in OffsetTrackLaterallySegmented(track, centerOffset - halfWheelTrack, fence))
+        foreach (var seg in OffsetTrackLaterallySegmented(track, centerOffset - halfWheelTrack, fence, curve))
             if (seg.Count > 1) result.Add(seg);
-        foreach (var seg in OffsetTrackLaterallySegmented(track, centerOffset + halfWheelTrack, fence))
+        foreach (var seg in OffsetTrackLaterallySegmented(track, centerOffset + halfWheelTrack, fence, curve))
             if (seg.Count > 1) result.Add(seg);
     }
 
@@ -235,7 +238,9 @@ public class TramLineService(
         const int maxPasses = 500;
         for (int k = 1; k <= maxPasses; k++)
         {
-            double laneCenter = tramWidth * k;
+            // The boundary tram track is the first lane, half a width in (GenerateBoundaryTramTracks): these follow
+            // it a width apart. At whole widths they lay on the seam between two sprayer passes (#1346).
+            double laneCenter = tramWidth * (k + 0.5);
 
             var outer = offsetService.GenerateClipperOffsetPublic(fence, laneCenter - halfWheelTrack);
             var inner = offsetService.GenerateClipperOffsetPublic(fence, laneCenter + halfWheelTrack);
@@ -276,21 +281,22 @@ public class TramLineService(
         int numLines = (int)(fieldWidth / tramWidth) + 2;
         int startPass = config.Tram.StartPass;
         List<Vec3>? fenceLine = TramLineClip; // generate the boundary tram first (#1262)
+        var curve = referenceTrack.Points.Count > 2 && !referenceTrack.IsPivot ? new CurveOffsets(referenceTrack, fenceLine) : null;
 
         for (int i = startPass; i < numLines + startPass; i++)
         {
             double baseOffset = (tramWidth * 0.5) + (tramWidth * i);
 
             // Positive side: outer and inner wheel tracks (split at boundary crossings)
-            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, baseOffset - halfWheelTrack, fenceLine))
+            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, baseOffset - halfWheelTrack, fenceLine, curve))
                 if (seg.Count > 1) lines.Add(seg);
-            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, baseOffset + halfWheelTrack, fenceLine))
+            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, baseOffset + halfWheelTrack, fenceLine, curve))
                 if (seg.Count > 1) lines.Add(seg);
 
             // Negative side (mirror)
-            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, -(baseOffset - halfWheelTrack), fenceLine))
+            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, -(baseOffset - halfWheelTrack), fenceLine, curve))
                 if (seg.Count > 1) lines.Add(seg);
-            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, -(baseOffset + halfWheelTrack), fenceLine))
+            foreach (var seg in OffsetTrackLaterallySegmented(referenceTrack, -(baseOffset + halfWheelTrack), fenceLine, curve))
                 if (seg.Count > 1) lines.Add(seg);
         }
         _parallelTramLines = lines;
@@ -303,7 +309,7 @@ public class TramLineService(
     /// AB lines (2 points) are densified to 2m spacing before offsetting.
     /// Returns multiple segments when the line exits and re-enters the boundary.
     /// </summary>
-    internal static List<List<Vec2>> OffsetTrackLaterallySegmented(Models.Track.Track track, double offset, List<Vec3>? fence)
+    internal static List<List<Vec2>> OffsetTrackLaterallySegmented(Models.Track.Track track, double offset, List<Vec3>? fence, CurveOffsets? curve = null)
     {
         // An AB line's offset is straight: clip it against the fence where it crosses the
         // edges. Testing each of its 2 m points against the fence instead cost a field's
@@ -313,7 +319,7 @@ public class TramLineService(
             var clipped = ClipOffsetABLine(track.Points[0], track.Points[1], offset, fence, 2.0);
             if (clipped != null) return clipped;
         }
-        return OffsetPointsSegmented(track, offset, fence);
+        return OffsetPointsSegmented(track, offset, fence, curve);
     }
 
     /// <summary>
@@ -379,31 +385,47 @@ public class TramLineService(
         return segments;
     }
 
-    /// <summary>Offset each of the track's points (an AB line densified first) and keep the runs inside the fence.</summary>
-    internal static List<List<Vec2>> OffsetPointsSegmented(Models.Track.Track track, double offset, List<Vec3>? fence)
+    /// <summary>The track's lateral offset (an AB line densified first), the runs of it inside the fence.</summary>
+    internal static List<List<Vec2>> OffsetPointsSegmented(Models.Track.Track track, double offset, List<Vec3>? fence, CurveOffsets? curve = null)
     {
         var segments = new List<List<Vec2>>();
+        foreach (var line in OffsetLines(track, offset, fence, curve))
+            AddInside(segments, line, fence);
+        return segments;
+    }
 
-        // Densify AB lines: convert 2 points to many points along the line
-        var points = track.Points;
-        if (points.Count == 2)
+    private static List<List<Vec2>> OffsetLines(Models.Track.Track track, double offset, List<Vec3>? fence, CurveOffsets? curve)
+    {
+        if (track.IsPivot)
         {
-            points = DensifyLine(points[0], points[1], 2.0);
+            var (center, radius) = track.PivotCircle();
+            return new() { CurveProcessing.PivotPass(center, radius, offset).ConvertAll(p => new Vec2(p.Easting, p.Northing)) };
         }
+        if (track.Points.Count > 2)
+            return (curve ?? new CurveOffsets(track, fence)).At(offset);
 
-        // Build all offset points first
-        var allPoints = new List<(Vec2 point, bool inside)>(points.Count);
-        for (int i = 0; i < points.Count; i++)
+        return new()
         {
-            var point = points[i];
-            double perpHeading = point.Heading + Math.PI / 2.0;
-            var offsetPoint = new Vec2(
-                point.Easting + Math.Sin(perpHeading) * offset,
-                point.Northing + Math.Cos(perpHeading) * offset
-            );
-            bool isInside = fence == null || GeometryMath.IsPointInPolygon(fence, offsetPoint);
-            allPoints.Add((offsetPoint, isInside));
+            DensifyLine(track.Points[0], track.Points[1], 2.0).ConvertAll(p => new Vec2(
+                p.Easting + Math.Sin(p.Heading + Math.PI / 2.0) * offset,
+                p.Northing + Math.Cos(p.Heading + Math.PI / 2.0) * offset))
+        };
+    }
+
+    // The runs of a line inside the fence, each ending on it.
+    private static void AddInside(List<List<Vec2>> segments, List<Vec2> line, List<Vec3>? fence)
+    {
+        double minE = double.MinValue, maxE = double.MaxValue, minN = double.MinValue, maxN = double.MaxValue;
+        if (fence is { Count: > 0 })
+        {
+            minE = fence.Min(f => f.Easting); maxE = fence.Max(f => f.Easting);
+            minN = fence.Min(f => f.Northing); maxN = fence.Max(f => f.Northing);
         }
+        var allPoints = new List<(Vec2 point, bool inside)>(line.Count);
+        foreach (var p in line)
+            allPoints.Add((p, fence == null
+                || (p.Easting >= minE && p.Easting <= maxE && p.Northing >= minN && p.Northing <= maxN
+                    && GeometryMath.IsPointInPolygon(fence, p))));
 
         // Split into segments at boundary crossings
         var current = new List<Vec2>();
@@ -438,38 +460,6 @@ public class TramLineService(
 
         if (current.Count > 1)
             segments.Add(current);
-
-        return segments;
-    }
-
-    /// <summary>
-    /// Legacy single-segment version for backward compatibility.
-    /// </summary>
-    private static List<Vec2> OffsetTrackLaterally(Models.Track.Track track, double offset, List<Vec3>? fence = null)
-    {
-        if (fence == null)
-        {
-            // No fence: return single line without segmentation
-            var points = track.Points;
-            if (points.Count == 2)
-                points = DensifyLine(points[0], points[1], 2.0);
-
-            var result = new List<Vec2>();
-            for (int i = 0; i < points.Count; i++)
-            {
-                var point = points[i];
-                double perpHeading = point.Heading + Math.PI / 2.0;
-                result.Add(new Vec2(
-                    point.Easting + Math.Sin(perpHeading) * offset,
-                    point.Northing + Math.Cos(perpHeading) * offset));
-            }
-            return result;
-        }
-
-        // With fence: use segmented version, return longest segment
-        var segments = OffsetTrackLaterallySegmented(track, offset, fence);
-        if (segments.Count == 0) return new List<Vec2>();
-        return segments.OrderByDescending(s => s.Count).First();
     }
 
     /// <summary>
