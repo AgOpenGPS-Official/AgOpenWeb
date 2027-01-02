@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using AgOpenWeb.Models;
+using AgOpenWeb.Models.Track;
 using AgOpenWeb.Services.Interfaces;
 using NSubstitute;
 
@@ -76,6 +77,33 @@ public class GpsLostTests
         for (int s = 0; s < 10; s++) vm.UpdateGpsLost(false, T0.AddSeconds(s));
 
         b.SectionControlService.Received(1).SetAllSections(SectionButtonState.Off);
+    }
+
+    /// <summary>#1387: the replay sets the section master as it was recorded at every fix, so the first fix after the loss
+    /// put the sections back in Auto with nobody asking.</summary>
+    [Test]
+    public void A_recorded_path_being_played_ends_with_it_and_the_sections_stay_off_when_data_is_back()
+    {
+        var b = new MainViewModelBuilder();
+        var vm = b.Build();
+        var path = new List<RecPathPoint>();
+        for (int i = 0; i < 12; i++) path.Add(new RecPathPoint(0, 5 * i, 0, 8, autoBtnState: true));
+        vm.State.RecordedPath.RecordedPoints = path;
+        vm.State.RecordedPath.IsDrivingRecordedPath = true;
+        vm.State.RecordedPath.IsFollowingRecPath = true;
+        vm.UpdateRecordedPathPlayback();
+        Assume.That(vm.IsSectionMasterOn, Is.True, "as it was recorded");
+
+        vm.UpdateGpsLost(false, T0);
+        vm.UpdateGpsLost(false, T0.AddMilliseconds(MainViewModel.GpsLostAfterMs - 100));
+        Assert.That(vm.State.RecordedPath.IsDrivingRecordedPath, Is.True, "a short gap ends nothing");
+        vm.UpdateGpsLost(false, T0.AddMilliseconds(MainViewModel.GpsLostAfterMs));
+        vm.UpdateGpsLost(true, T0.AddSeconds(4));
+        vm.UpdateRecordedPathPlayback();
+
+        Assert.That(vm.IsSectionMasterOn, Is.False, "the sections came back on by themselves");
+        Assert.That(vm.State.RecordedPath.IsDrivingRecordedPath, Is.False);
+        Assert.That(vm.State.RecordedPath.RecordedPoints, Has.Count.EqualTo(12), "the path stays loaded, to be played again");
     }
 
     // #316: a section switched on by its own button or hotkey, with neither master on.
