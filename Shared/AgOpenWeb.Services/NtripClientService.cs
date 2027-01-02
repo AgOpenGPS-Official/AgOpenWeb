@@ -67,6 +67,7 @@ public class NtripClientService : INtripClientService, IDisposable
     private bool _unframed;
     private const int UnframedAfterBytes = 4096;
     private long _healthLineSuperseded;
+    private ulong _healthLineBytes;   // TotalBytesReceived at the last health tick
     private Dictionary<int, long> _healthLineCounts = new(); // per-type counts at the last health line
     private readonly SemaphoreSlim _sendSignal = new(0);
 
@@ -82,6 +83,10 @@ public class NtripClientService : INtripClientService, IDisposable
     // itself is NtripSession's to handle (NtripTimeouts.NoData).
     private long _lastRtcmReceivedTimestamp;
     private const double HEALTH_LINE_INTERVAL_MS = 5000.0;
+    // With nothing arriving and nothing sent, the health line once in 10 minutes; the same reason for a retry,
+    // once in 40 tries (10 minutes at the longest wait). Said every time, they were the log (#1362).
+    private readonly RepeatedLine _healthLine = new(every: 120);
+    private readonly RepeatedLine _retryLine = new(every: 40);   // asked under _sessionLock
 
     // Completed by the network watcher when an address changes: the retry waiting out its
     // backoff tries at once instead (#385). The backoff still spaces retries otherwise.
@@ -408,7 +413,8 @@ public class NtripClientService : INtripClientService, IDisposable
 
     private void OnSessionStatus(NtripSession source, NtripSessionStatus status)
     {
-        bool raise, switchNow;
+        bool raise, switchNow, log = true;
+        int leftOut = 0;
         lock (_sessionLock)
         {
             if (!ReferenceEquals(source, _session)) return;
@@ -423,6 +429,14 @@ public class NtripClientService : INtripClientService, IDisposable
                 status.Message, status.FirstLine, status.Version, status.Attempts));
             raise = _reported != (status.IsOpen, status.Message);
             if (raise) _reported = (status.IsOpen, status.Message);
+            // The same reason try after try (no network for hours) is logged now and then: the message differs
+            // only in its wait. The screen is told every time (RaiseStatus).
+            if (status.State == NtripState.Connected) _retryLine.Forget();
+            else if (raise && status.State == NtripState.Waiting)
+            {
+                leftOut = _retryLine.LeftOut;
+                log = _retryLine.Write(string.Create(CultureInfo.InvariantCulture, $"{status.LastError}|{status.FirstLine}"));
+            }
             if (status.State == NtripState.Streaming && _using == NtripService.Main) StopCandidate();   // the main service is back before the fallback was
             switchNow = _using == NtripService.Main && _mainConfig?.Fallback is { } fallback
                 && NtripFailover.IsConfigured(fallback) && NtripFailover.ShouldSwitch(status, fallback);
@@ -433,7 +447,12 @@ public class NtripClientService : INtripClientService, IDisposable
             if (status.State == NtripState.Connected)
                 _logger.LogInformation("[NTRIP] connected and authorized with NTRIP {Version}, receiving RTCM data", status.Version);
             else if (status.State is NtripState.Waiting or NtripState.GaveUp)
-                _logger.LogWarning("[NTRIP] {Category}: {Message} (caster said: {FirstLine})", status.LastError, status.Message, status.FirstLine);
+            {
+                if (log)
+                    _logger.LogWarning("[NTRIP] {Category}: {Message} (caster said: {FirstLine}; try {Attempts}{LeftOut})",
+                        status.LastError, status.Message, status.FirstLine, status.Attempts,
+                        leftOut > 0 ? string.Create(CultureInfo.InvariantCulture, $", the same {leftOut} times since the last line") : "");
+            }
             RaiseStatus(status.IsOpen, status.Message);
         }
         if (switchNow) lock (_sessionLock) { if (ReferenceEquals(source, _session)) StartCandidate(source); }
@@ -449,6 +468,7 @@ public class NtripClientService : INtripClientService, IDisposable
         _chunked = chunked ? new ChunkedDecoder() : null;
         _unframed = false;
         _healthLineCounts = new();
+        _healthLine.Forget();
         TotalBytesReceived = 0;
         if (chunked)
             _logger.LogInformation("[NTRIP] the caster replied with Transfer-Encoding: chunked; decoding it");
@@ -701,14 +721,20 @@ public class NtripClientService : INtripClientService, IDisposable
         long last = Volatile.Read(ref _lastRtcmReceivedTimestamp);
         double secondsSinceData = Clock.Current.ElapsedMs(last, now) / 1000.0;
 
-        // Once per HEALTH_LINE_INTERVAL_MS regardless of state. Operators read this to tell
-        // "caster paused" from "AgOpenWeb broke" without needing the debug log.
+        // Once per HEALTH_LINE_INTERVAL_MS while corrections arrive or are sent, once more when they stop,
+        // then once in 10 minutes. Operators read this to tell "caster paused" from "AgOpenWeb broke"
+        // without needing the debug log.
         var gps = _gpsService.CurrentData;
         var snap = _rtcmStats.Snapshot();
         long superseded = _pacer.SupersededObservations + _pacer.SupersededOther + _pacer.MemoryGuardDrops;
         long newlySuperseded = superseded - _healthLineSuperseded;
         _healthLineSuperseded = superseded;
         var (datagrams, catchUp, maxLateMs) = _pacer.TakePacingStats();
+        ulong bytes = TotalBytesReceived;
+        bool active = bytes != _healthLineBytes || datagrams > 0 || newlySuperseded > 0;
+        _healthLineBytes = bytes;
+        if (active) _healthLine.Forget();
+        else if (!_healthLine.Write("nothing arrived, nothing sent")) return;
         _logger.LogInformation(
             "[NTRIP] last RTCM {Sec:F1}s ago, total {Bytes} bytes; messages since last line: {Messages}; not sent (replaced by newer) {Superseded}; sent {Datagrams} datagrams, {CatchUp} at a catch-up gap, sender late up to {Late:F0} ms; session checksum failures {Crc}, skipped {Skipped} bytes; receiver fix {Fix}, differential age {Age:F1}s",
             secondsSinceData, TotalBytesReceived, DescribeNewMessages(snap), newlySuperseded,
