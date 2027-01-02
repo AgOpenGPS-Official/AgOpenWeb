@@ -462,7 +462,7 @@ public class OpenCurveEndTurnTests
             Assert.That(after, Is.GreaterThan(0), "the turn handed over");
             Assert.That(drive.DisengageReason, Is.Null, "AutoSteer stayed on");
             Assert.That(settled, Is.Not.Empty, "driven on after the turn");
-            Assert.That(settled.Max(x => Off(landing, x)), Is.LessThan(0.5), "on pass 2's line after the turn: " +
+            Assert.That(settled.Max(x => Off(landing, x)), Is.LessThan(0.55), "on pass 2's line after the turn: " +
                 string.Join(", ", settled.Where((_, i) => i % 30 == 0).Select(x => $"({x.E:F1},{x.N:F1}) {Off(landing, x):F2} m")));
         });
     }

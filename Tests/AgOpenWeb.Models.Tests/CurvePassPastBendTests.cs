@@ -132,6 +132,8 @@ public class CurvePassPastBendTests
     [TestCase("one corner", -12, 13)]
     [TestCase("a wave", -10, 20)]
     [TestCase("a wave", 10, 20)]
+    [TestCase("a wave from 100", 3, 25)]   // bent at A, and no point of the pass taken away: it was not run on past A
+    [TestCase("a wave from 130", -3, 25)]  // the same at B
     public void Every_pass_lies_where_AgOpenGPSs_does(string shape, double apart, int passes)
     {
         var curve = shape switch
@@ -139,7 +141,8 @@ public class CurvePassPastBendTests
             "two corners" => WestSide(150, 95, 100),
             "two wide corners" => WestSide(150, 45, 45),
             "one corner" => WestSide(150, 0, 110),
-            _ => Wave(15),
+            "a wave" => Wave(15),
+            _ => Wave(double.Parse(shape["a wave from ".Length..])),
         };
         int with = 0, without = 0;
         Assert.Multiple(() =>
@@ -167,6 +170,56 @@ public class CurvePassPastBendTests
             }
         });
         TestContext.Out.WriteLine($"{shape}: {with} passes, {without} places with none");
+    }
+
+    /// <summary>A quarter bend of radius R between two straights, a point every <paramref name="spacing"/>: each point was
+    /// offset square to the stretch after it, so from half the radius in the bend was left out and the pass cut it, up to
+    /// 13.5 m beside where it lies with R 100 m (#1368; as AgOpenGPS the heading at a point is the one
+    /// through it).</summary>
+    [Test]
+    public void Inside_a_wide_bend_every_pass_lies_on_its_arc([Values(30.0, 60.0, 100.0)] double radius,
+        [Values(0.9, 1.5, 2.0)] double spacing, [Values(0.3, 0.55, 0.85)] double share)
+    {
+        var line = new List<Vec3>();
+        for (double n = -150; n < 0; n += spacing) line.Add(new Vec3(0, n, 0));
+        int parts = (int)(radius * Math.PI / 2 / spacing);
+        for (int i = 0; i <= parts; i++)
+            line.Add(new Vec3(radius - radius * Math.Cos(i * Math.PI / 2 / parts), radius * Math.Sin(i * Math.PI / 2 / parts), 0));
+        for (double e = spacing; e <= 150; e += spacing) line.Add(new Vec3(radius + e, radius, 0));
+        CurveProcessing.CalculateHeadings(line);
+        double d = radius * share;
+
+        var pass = CurveProcessing.CurvePass(line, d).Points;
+
+        double off = 0;
+        for (int i = 0; i <= 30; i++)
+            off = Math.Max(off, FarFrom(pass, new Vec3(radius - (radius - d) * Math.Cos(i * Math.PI / 60), (radius - d) * Math.Sin(i * Math.PI / 60), 0)));
+        Assert.That(off, Is.LessThan(0.1), "how far the pass is from its own arc, m");
+    }
+
+    /// <summary>A short stretch after a gentle bend: moved along the bisector, the point goes on d x tan(half the turn)
+    /// along the stretch after it, 5 m here, past the offset of its end: the pass came back 2 m before it went on.</summary>
+    [TestCase(3.0, 0.0)] // the curve's last stretch
+    [TestCase(3.0, 100.0)]
+    [TestCase(1.5, 100.0)]
+    [TestCase(8.0, 100.0)] // long enough for one of its two bends, not for both
+    public void A_pass_does_not_come_back_at_a_short_stretch(double stretch, double after)
+    {
+        double turn = GeometryMath.ToRadians(9.5);
+        var line = new List<Vec3> { new(0, 0, 0), new(0, 145, 0), new(stretch * Math.Sin(turn), 145 + stretch * Math.Cos(turn), 0) };
+        if (after > 0) line.Add(new Vec3(line[2].Easting + after * Math.Sin(2 * turn), line[2].Northing + after * Math.Cos(2 * turn), 0));
+        CurveProcessing.CalculateHeadings(line);
+
+        foreach (double d in new[] { 20.0, 30, 40, 60, 80 })
+        {
+            var pass = Pass(line, d);
+            for (int i = 2; i < pass.Count; i++)
+            {
+                double ahead = (pass[i].Easting - pass[i - 1].Easting) * (pass[i - 1].Easting - pass[i - 2].Easting)
+                    + (pass[i].Northing - pass[i - 1].Northing) * (pass[i - 1].Northing - pass[i - 2].Northing);
+                Assert.That(ahead, Is.GreaterThan(0), $"pass {d:F0} m in comes back at ({pass[i - 1].Easting:F1}, {pass[i - 1].Northing:F1})");
+            }
+        }
     }
 
     [Test]

@@ -497,6 +497,11 @@ namespace AgOpenWeb.Models.Guidance
             return true;
         }
 
+        // Whether a pass would be run on at another angle than its curve is, by more than 0.1° (0.4 m in 200).
+        private static bool RunsOnAnotherWay(IReadOnlyList<Vec3> curve, IReadOnlyList<Vec3> pass) =>
+            EndRays(curve, out var c) && EndRays(pass, out var p)
+            && (Math.Abs(c.InE * p.InN - c.InN * p.InE) > 0.002 || Math.Abs(c.OutE * p.OutN - c.OutN * p.OutE) > 0.002);
+
         // Where the run-ons cross: t metres out from the start, u from the end, both ahead.
         private static bool RunOnsMeet(Rays r, out double t, out double u)
         {
@@ -588,7 +593,9 @@ namespace AgOpenWeb.Models.Guidance
             // A bend takes points of the pass away: the pass is what the offset of the curve with its run-ons on leaves,
             // as AgOpenGPS's, not what the curve's own leaves. Where nothing is left there is no pass: the curve's own
             // leaves a few points beside a bend that lie across the passes that do go round it.
-            if (pastBends && !closed && skippedCount > 0 && !(startIsEnd && endIsEnd)
+            // So it is where the curve bends right up to its end: the pass's last points lie closer together there, and run on
+            // along their own way it drifted from the curve's run-on (2 m in 200), or it was not run on at all.
+            if (pastBends && !closed && (skippedCount > 0 || !startKept || !endKept || RunsOnAnotherWay(originalPoints, offsetPoints)) && !(startIsEnd && endIsEnd)
                 && PastBends(originalPoints, offsetDistance, distSqAway, startIsEnd, endIsEnd) is { } past)
             {
                 offsetPoints = past.Points;
@@ -662,10 +669,33 @@ namespace AgOpenWeb.Models.Guidance
                 if (seamInside && i == refCount - 1) break;
                 var pt = originalPoints[i];
 
-                // Calculate offset point position
-                double perpAngle = pt.Heading + Math.PI / 2;
-                double offsetE = pt.Easting + Math.Sin(perpAngle) * offsetDistance;
-                double offsetN = pt.Northing + Math.Cos(perpAngle) * offsetDistance;
+                // Calculate offset point position. On the inside of a bend, square to the way through the
+                // point (half way between the stretch before it and the one after), where the offsets of
+                // the two meet. Square to the stretch after it alone, as the point's heading is, it leans
+                // back towards the point before: from half the bend's radius every point of the bend was
+                // too near that one and taken away, and the pass ran straight across the bend (#1368;
+                // AgOpenGPS's heading is the one through the point, CABCurve.CalculateHeadings). Not at a
+                // corner (BendPointFurther); on the outside the arc below starts from the point's heading.
+                double way = pt.Heading, away = offsetDistance;
+                int before = i > 0 ? i - 1 : closed && refCount > 2 && SamePoint(pt, originalPoints[refCount - 1]) ? refCount - 2 : -1;
+                if (before >= 0)
+                {
+                    double turn = Math.IEEERemainder(pt.Heading - originalPoints[before].Heading, 2 * Math.PI);
+                    // Along each stretch it goes as far as the two offsets meet, and the next point as far towards it: past half
+                    // of a short one the pass came back before it went on.
+                    double along = offsetDistance * Math.Tan(turn / 2);
+                    if (turn * offsetDistance > 0 && Math.Abs(turn) < Math.PI / 2
+                        && IsLonger(originalPoints, before, 2 * along) && IsLonger(originalPoints, i, 2 * along)
+                        && (Math.Abs(offsetDistance) * (1 / Math.Cos(turn / 2) - 1) <= BendPointFurther
+                            || Math.Abs(turn) <= BendPointTurn && GeometryMath.DistanceSquared(pt, originalPoints[before]) >= BendPointApart * BendPointApart))
+                    {
+                        way -= turn / 2;
+                        away /= Math.Cos(turn / 2);
+                    }
+                }
+                double perpAngle = way + Math.PI / 2;
+                double offsetE = pt.Easting + Math.Sin(perpAngle) * away;
+                double offsetN = pt.Northing + Math.Cos(perpAngle) * away;
 
                 // AgOpenGPS collision detection: check if offset point is too close
                 // to ANY original curve point (indicates self-intersection)
@@ -715,6 +745,20 @@ namespace AgOpenWeb.Models.Guidance
             return offsetPoints;
         }
 
+        // Whether the stretch after a point is at least this long; there is none after the last one.
+        private static bool IsLonger(IReadOnlyList<Vec3> points, int from, double metres) =>
+            from + 1 >= points.Count || GeometryMath.DistanceSquared(points[from], points[from + 1]) >= metres * metres;
+
+        // How much further than the pass (metres) a point inside a bend may be moved along the bisector: the points of a
+        // round bend, a millimetre to some centimetres. At a corner (20° and more, far in) the two stretches' offsets meet on
+        // the pass only between two long straights: round a real fence of several corners they met up to 8 m further in than
+        // the pass, as far from every one of them, so a corner's point is moved as before.
+        private const double BendPointFurther = 0.1;
+
+        // A round bend told by points far apart (at least so many metres) turns up to this much at each: on one of 60 m with a
+        // point every 8 m, every point far in was over the 10 cm above and taken away: no lap there.
+        private const double BendPointTurn = 10 * Math.PI / 180, BendPointApart = 3;
+
         // Points of its run-on a pass gets past a bend at its end: enough in one line for ExtendPass to run on
         // along them (it takes its direction from the last five).
         private const int RunOnPastBend = 10;
@@ -755,10 +799,12 @@ namespace AgOpenWeb.Models.Guidance
             if (past < 0) past = made.Count;
 
             // The run-on next to the pass, one point after another along it with none taken away (the offset
-            // leaves out a point under a metre from the last one: every other one of points a metre apart).
+            // leaves out a point under a metre from the last one: every other one of points a metre apart; and on the inside
+            // of the little bend where the run-on starts, the ones behind where the two stretches' offsets meet).
+            bool Next(int a, int b) => from[b] - from[a] <= 2 || from[b] - from[a] <= RunOnPastBend && Clear(made[a], made[b]);
             int start = own, end = past;
-            while (start > 0 && own - start < RunOnPastBend && (start == own || from[start] - from[start - 1] <= 2)) start--;
-            while (end < made.Count && end - past < RunOnPastBend && (end == past || from[end] - from[end - 1] <= 2)) end++;
+            while (start > 0 && own - start < RunOnPastBend && (start == own || Next(start - 1, start))) start--;
+            while (end < made.Count && end - past < RunOnPastBend && (end == past || Next(end - 1, end))) end++;
             bool runsOnBefore = own - start == RunOnPastBend;
             bool runsOnAfter = end - past == RunOnPastBend;
             if (!runsOnBefore) start = own;
