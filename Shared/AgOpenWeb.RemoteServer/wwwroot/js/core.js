@@ -297,9 +297,9 @@ const artRearSpr = loadSprite('/icons/ArticulatedRearAoG.png');
 const toolAxleSpr = loadSprite('/icons/ToolAxle.png'); // a TBT tank's axle (AgOpenGPS z_Tool.png)
 
 // ---- background imagery: extent from the Scene, PNG fetched over HTTP. ----
-let imageryRect = null;  // { minE, minN, maxE, maxN, version }
+let imageryRect = null;  // { minE, minN, maxE, maxN, version } of imageryImg
 let imageryImg = null;   // loaded <img> once ready
-let imageryVer = null;   // version currently loaded (cache-bust on change)
+let imageryVer = null;   // version asked for last (cache-bust on change)
 
 // ---- field geo origin (lat/lon at E=0,N=0) — for the satellite-tile underlay. ----
 let originLat = 0, originLon = 0;
@@ -371,12 +371,16 @@ const transport = RemoteTransport.create({
     }
     // Background imagery: (re)load the PNG only when the version changes.
     if (s.imagery) {
-      imageryRect = s.imagery;
       if (s.imagery.version !== imageryVer) {
-        imageryVer = s.imagery.version;
+        const asked = s.imagery;
+        imageryVer = asked.version;
         const img = new Image();
-        img.onload = () => { imageryImg = img; };
-        img.src = '/backpic.png?v=' + s.imagery.version;
+        // The image and its place change together, once it is here: the one before stays where it lies until then (#1378).
+        // One that arrives after a newer one was asked for is not wanted any more.
+        const arrived = ok => { if (imageryVer === asked.version) { imageryImg = ok ? img : null; imageryRect = asked; } };
+        img.onload = () => arrived(true);
+        img.onerror = () => arrived(false);
+        img.src = '/backpic.png?v=' + asked.version;
       }
     } else {
       imageryRect = null; imageryImg = null; imageryVer = null;

@@ -792,7 +792,7 @@ function drawGroundTextureSk(canvas) {
   canvas.drawRect(CK.LTRBRect(-half, -half, half, half), SKP.ground); // camera-relative
   canvas.restore();
 }
-let skImagery = null, skImageryVer = null, skImageryMult = -1;
+let skImagery = null, skImageryOf = null, skImageryMult = -1; // skImageryOf: the <img> it is a copy of
 function drawImagerySk(canvas) {
   if (!imageryImg || !imageryRect) return;
   if (config && config.display && config.display.imageryVisible === false) return; // Screen & Alerts › Aerial Imagery (#500)
@@ -800,7 +800,7 @@ function drawImagerySk(canvas) {
   // degrades with quality. Ultra = full res; lower quality = downsampled (also a
   // real GPU/memory win on the tablet). Downsample via a 2D canvas (reliable browser scaling).
   const mult = (config && config.display && config.display.resolutionMultiplier) || 1;
-  if (skImageryVer !== imageryVer || skImageryMult !== mult || !skImagery) {
+  if (skImageryOf !== imageryImg || skImageryMult !== mult || !skImagery) {
     if (skImagery) skImagery.delete();
     let src = imageryImg;
     if (mult > 1.01 && imageryImg.naturalWidth > 0) {
@@ -814,7 +814,7 @@ function drawImagerySk(canvas) {
       src = cv;
     }
     skImagery = CK.MakeImageFromCanvasImageSource(src);
-    skImageryVer = imageryVer;
+    skImageryOf = imageryImg;
     skImageryMult = mult;
   }
   if (!skImagery) return;
