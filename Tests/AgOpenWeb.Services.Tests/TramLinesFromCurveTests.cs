@@ -173,7 +173,7 @@ public class TramLinesFromCurveTests
     /// round each corner at their distance, a wheel track right beside the curve as well.</summary>
     [Test]
     public void ClosedCurveWithCorners_EachLineIsARing(
-        [Values(0.6, 0.88, 5.1, 6.75, 37.5, -0.88, -22.5)] double offset, [Values(2, 2.5, 90)] double spacing)
+        [Values(0.6, 0.88, 5.1, 6.75, 37.5, -0.88, -2.5, -22.5)] double offset, [Values(2, 2.5, 90)] double spacing)
     {
         var corners = new (double E, double N)[] { (0, 0), (0, 90), (90, 90), (90, 0), (0, 0) };
         var points = new List<Vec3> { new(0, 0, 0) };
@@ -195,7 +195,7 @@ public class TramLinesFromCurveTests
             var along = ring.Zip(ring.Skip(1), (a, b) => Enumerable.Range(0, 10).Select(k =>
                 new Vec2(a.Easting + (b.Easting - a.Easting) * k / 10, a.Northing + (b.Northing - a.Northing) * k / 10))).SelectMany(l => l);
             Assert.That(along.Max(p => Distance(p, points)), Is.LessThan(Math.Abs(offset) + 1.5), "a corner cut by more than the points' spacing");
-            Assert.That(along.Min(p => Distance(p, points)), Is.GreaterThan(Math.Abs(offset) - 0.5));
+            Assert.That(along.Min(p => Distance(p, points)), Is.GreaterThan(Math.Abs(offset) - 0.3));
         });
     }
 

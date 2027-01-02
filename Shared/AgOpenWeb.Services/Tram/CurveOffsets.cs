@@ -94,7 +94,9 @@ internal sealed class CurveOffsets
             // Round the outside of a bend; on the inside where the lines beside the two stretches meet: square to the
             // heading through the point, as AgOpenGPS, but at the offset from both: a wheel track close to the curve hooked
             // at a sharp corner.
-            int steps = turn * offset < 0 ? Math.Max(1, (int)Math.Ceiling(Math.Abs(turn) * away / Spacing)) : 1;
+            double arc = Math.Abs(turn) * away;
+            bool round = turn * offset < 0 && (arc > Spacing || Math.Abs(turn) > Math.PI / 18); // a step every 30° at most
+            int steps = round ? 1 + (int)Math.Ceiling(Math.Max(arc / Spacing, Math.Abs(turn) / (Math.PI / 6))) : 1;
             double beside = turn * offset > 0 && MeetBeside(i, away * Math.Tan(Math.Abs(turn) / 2)) ? offset / Math.Cos(turn / 2) : offset;
             for (int k = 0; k < steps; k++)
             {
