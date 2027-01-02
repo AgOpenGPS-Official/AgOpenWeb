@@ -103,7 +103,7 @@ public class GpsLostTests
 
         Assert.That(vm.IsSectionMasterOn, Is.False, "the sections came back on by themselves");
         Assert.That(vm.State.RecordedPath.IsDrivingRecordedPath, Is.False);
-        Assert.That(path, Has.Count.EqualTo(12), "the path stays loaded, to be played again");
+        Assert.That(vm.State.RecordedPath.RecordedPoints, Has.Count.EqualTo(12), "the path stays loaded, to be played again");
     }
 
     // #316: a section switched on by its own button or hotkey, with neither master on.
