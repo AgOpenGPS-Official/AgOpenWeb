@@ -132,6 +132,12 @@ doesn't exist.
 Every command needs control: an observer (a browser without control) sees everything and
 changes nothing (#397).
 
+## Adding a guided tour
+
+Tours are defined in `TOURS` in `js/tour.js` and started from buttons in the Help panel. How a
+tour runs, the step fields, the rules for advancing on real state and the testing checklist are
+in [TOURS.md](TOURS.md).
+
 ## Checking a change
 
 - `node --check` on the files you changed (CI runs it on all of them).

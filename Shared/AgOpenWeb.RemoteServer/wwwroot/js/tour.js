@@ -74,6 +74,102 @@ const TOURS = {
       },
     ],
   },
+  'new-field': {
+    // No field needs to be open; creating one works from anywhere.
+    needs: () => '',
+    steps: [
+      {
+        target: '#ln-fieldops',
+        title: tr('Open Field Operations'),
+        text: tr('Tap the Field Operations button on the left navigation bar (the steering wheel icon).'),
+        until: () => document.getElementById('fieldops').classList.contains('open'),
+      },
+      {
+        target: '#fo-fields',
+        title: tr('Open Fields and Jobs'),
+        text: tr('Tap Fields and Jobs to see your fields and create a new one.'),
+        until: () => document.getElementById('fieldsandjobs').classList.contains('open'),
+      },
+      {
+        target: '#fj-newfield',
+        title: tr('Start a New Field'),
+        text: tr('Tap New Field to open the creation panel.'),
+        until: () => document.getElementById('newfield').classList.contains('open'),
+      },
+      {
+        target: '#nf-name',
+        title: tr('Name the field'),
+        text: tr('Type a name for your field, then tap Next.'),
+        nextLabel: tr('Next'),
+      },
+      {
+        target: '#nf-create',
+        title: tr('Create the field'),
+        text: tr('Tap Create Field. The field is created at the current GPS position (or a default if no fix).'),
+        until: () => document.getElementById('fieldsandjobs').classList.contains('open')
+          && document.getElementById('fj-fieldlist').querySelector('.fj-frow.sel') !== null,
+      },
+      {
+        target: '#fj-fieldlist',
+        title: tr('Field created'),
+        text: tr('Your new field appears in the list, selected and ready. Tap Open Field Only to start working in it, or choose another tour.'),
+        nextLabel: tr('Done'),
+      },
+    ],
+  },
+  'create-boundary': {
+    // A field must be open to have a boundary.
+    needs: () => (scene && scene.hasField) ? '' : tr('Open a field first'),
+    steps: [
+      {
+        target: '#ln-fieldtools',
+        title: tr('Open Field Tools'),
+        text: tr('Tap the Field Tools button on the left navigation bar (the toolbox icon).'),
+        until: () => document.getElementById('fieldtools').classList.contains('open'),
+      },
+      {
+        target: '#ft-boundary',
+        title: tr('Open the Boundary menu'),
+        text: tr('Tap Boundary to see the field\'s boundaries and the creation options.'),
+        until: () => document.getElementById('boundarymenu').classList.contains('open'),
+      },
+      {
+        target: '#bm-drivearound',
+        title: tr('Drive around the field'),
+        text: tr('Tap Drive round field to record the outer boundary by driving. The Boundary Player opens.'),
+        until: () => document.getElementById('boundaryplayer').classList.contains('open')
+          && document.getElementById('bp-title').textContent.includes('Field Boundary'),
+      },
+      {
+        target: '#bp-record',
+        title: tr('Start recording'),
+        text: tr('Tap Record to begin capturing boundary points as you drive. The button changes to Pause.'),
+        until: () => boundary && boundary.isRecording === true,
+      },
+      {
+        target: '#ck',
+        place: 'top',
+        passThrough: true,
+        title: tr('Drive the boundary'),
+        text: tr('Drive around the field edge. Points are added automatically. Tap Pause if you need to stop temporarily.'),
+        enter: (run) => { run.prevPoints = boundary ? boundary.pointCount : 0; },
+        until: (run) => boundary && boundary.pointCount > run.prevPoints,
+      },
+      {
+        target: '#bp-stop',
+        title: tr('Stop and save'),
+        text: tr('When you have completed the loop, tap Stop and save. The boundary is built and the menu reopens.'),
+        until: () => document.getElementById('boundarymenu').classList.contains('open')
+          && boundary && boundary.boundaries.some(b => b.boundaryType === 'Outer'),
+      },
+      {
+        target: '#bm-list',
+        title: tr('Boundary saved'),
+        text: tr('The outer boundary now appears in the list with its area. You can add inner boundaries (obstacles) the same way, or close the menu.'),
+        nextLabel: tr('Done'),
+      },
+    ],
+  },
 };
 function tracksList() { return (scene && scene.trackList) || []; }
 
