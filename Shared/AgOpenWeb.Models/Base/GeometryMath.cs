@@ -517,20 +517,13 @@ namespace AgOpenWeb.Models.Base
         /// <returns>Point in local coordinates (X = across section, Y = along heading).</returns>
         public static Vec2 ToLocalCoords(Vec2 worldPoint, Vec2 sectionCenter, double sectionHeading)
         {
-            double cos = Math.Cos(-sectionHeading);
-            double sin = Math.Sin(-sectionHeading);
-
-            double dx = worldPoint.Easting - sectionCenter.Easting;
-            double dy = worldPoint.Northing - sectionCenter.Northing;
-
-            return new Vec2(
-                dx * cos - dy * sin,  // X in local coords (across section)
-                dx * sin + dy * cos   // Y in local coords (along heading)
-            );
+            // A heading turns clockwise from north, so this is the turn by +heading.
+            return ToLocalCoords(worldPoint, sectionCenter, Math.Cos(sectionHeading), Math.Sin(sectionHeading));
         }
 
         /// <summary>
-        /// Optimized transform using precomputed sin/cos values.
+        /// Optimized transform using precomputed sin/cos values, of the heading itself (not of -heading, which
+        /// mirrors the section).
         /// Use this when transforming many points with the same heading.
         /// </summary>
         public static Vec2 ToLocalCoords(Vec2 worldPoint, Vec2 sectionCenter, double cos, double sin)
@@ -538,7 +531,9 @@ namespace AgOpenWeb.Models.Base
             double dx = worldPoint.Easting - sectionCenter.Easting;
             double dy = worldPoint.Northing - sectionCenter.Northing;
 
-            return new Vec2(dx * cos - dy * sin, dx * sin + dy * cos);
+            return new Vec2(
+                dx * cos - dy * sin,  // X: across the section, + = right
+                dx * sin + dy * cos); // Y: along the heading
         }
 
         /// <summary>
