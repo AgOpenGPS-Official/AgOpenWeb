@@ -78,7 +78,9 @@ public static class NtripRtcmReport
         try
         {
             var snap = ntrip?.GetRtcmStreamSnapshot();
-            if (ntrip == null || snap == null || (snap.Messages == 0 && !ntrip.IsActive)) return null;
+            // A stream with nothing good in it is what the report is for, also once NTRIP is off (#1392).
+            bool received = snap is { Messages: > 0 } or { ChecksumFailures: > 0 } or { BytesSkipped: > 0 } or { Unframed: true };
+            if (ntrip == null || snap == null || (!received && !ntrip.IsActive)) return null;
             var data = gps?.CurrentData;
             return snap.ToReport(data?.DifferentialAge ?? 0, data?.FixQuality ?? 0);
         }

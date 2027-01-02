@@ -41,6 +41,12 @@ public static class KmlBoundaryFile
             return new StringReader(r.ReadToEnd());
     }
 
+    private const string RingOpen = "<LinearRing", RingClose = "</LinearRing";
+
+    // Whether the last ring opened before this place is still open there.
+    private static bool IsInRing(string text, int at) =>
+        text.LastIndexOf(RingOpen, at, StringComparison.Ordinal) > text.LastIndexOf(RingClose, at, StringComparison.Ordinal);
+
     /// <summary>Every polygon of the file; throws when the file cannot be read.</summary>
     public static KmlBoundaryRead Read(string filePath)
     {
@@ -55,6 +61,10 @@ public static class KmlBoundaryFile
         // every hole.
         const string Open = "<coordinates>", Close = "</coordinates>";
         string text = reader.ReadToEnd();
+        // A polygon's coordinates are in a LinearRing. With one in the file, the blocks outside them
+        // (a fence or a track drawn beside the field) are not boundaries (#1392). Without, a line
+        // drawn round the field is taken for one, as AgOpenGPS does.
+        bool hasRings = text.Contains(RingOpen, StringComparison.Ordinal);
         int at = 0;
         while ((at = text.IndexOf(Open, at, StringComparison.Ordinal)) != -1)
         {
@@ -62,6 +72,7 @@ public static class KmlBoundaryFile
             int end = text.IndexOf(Close, start, StringComparison.Ordinal);
             if (end == -1) break;
             at = end + Close.Length;
+            if (hasRings && !IsInRing(text, start)) continue;
             string coordinates = text.Substring(start, end - start);
 
             // Parse coordinate pairs: format is "lon,lat,alt lon,lat,alt ..."
@@ -82,24 +93,21 @@ public static class KmlBoundaryFile
                         double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lat))
                     {
                         polygonPoints.Add((lat, lon));
-                        sumLat += lat;
-                        sumLon += lon;
-                        totalValidPoints++;
                     }
                 }
 
                 // A KML ring repeats its first point at the end; a boundary doesn't (AgOpenGPS
                 // FixFenceLine drops points that close together), so drop it here.
                 if (polygonPoints.Count >= 4 && polygonPoints[0] == polygonPoints[^1])
-                {
-                    sumLat -= polygonPoints[^1].Latitude;
-                    sumLon -= polygonPoints[^1].Longitude;
-                    totalValidPoints--;
                     polygonPoints.RemoveAt(polygonPoints.Count - 1);
-                }
 
                 if (polygonPoints.Count >= 3)
+                {
                     polygons.Add(polygonPoints);
+                    sumLat += polygonPoints.Sum(p => p.Latitude);
+                    sumLon += polygonPoints.Sum(p => p.Longitude);
+                    totalValidPoints += polygonPoints.Count;
+                }
             }
             // Continue to parse additional coordinate blocks (inner boundaries)
         }

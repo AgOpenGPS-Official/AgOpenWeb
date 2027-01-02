@@ -73,4 +73,35 @@ public class ElevationLogServiceTests
         Assert.That(File.Exists(Path.Combine(_dir, "Elevation.txt")), Is.False);
         Assert.That(File.ReadAllLines(Csv), Has.Length.EqualTo(3));
     }
+
+    private const string Row1 = "32.5000000,-87.1000000,97.000,4,0.000,0.000,0.000,0.000";
+    private const string Row2 = "32.6000000,-87.2000000,98.000,4,10.000,10.000,0.000,0.000";
+    private string Txt => Path.Combine(_dir, "Elevation.txt");
+
+    [Test] // #1391: deleted with nothing imported
+    public void AnElevationTxtWithoutItsHeader_IsImported()
+    {
+        File.WriteAllLines(Txt, new[] { "StartFix", "32.5,-87.1", Row1, Row2 });
+
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+
+        Assert.That(File.ReadAllLines(Csv).Skip(1), Is.EqualTo(new[] { Row1, Row2 }));
+        Assert.That(File.Exists(Txt), Is.False);
+    }
+
+    [TestCase("32,6000000,-87,2000000,98,0,4,10,0")]
+    [TestCase("32.6000000,-87.2000000")] // cut short, as a power cut leaves the last row
+    [TestCase("32.6")]
+    public void AnElevationTxtWithARowThatCannotBeRead_IsSetAside_AndNotImportedTwice(string bad) // #1391
+    {
+        var lines = new[] { "Latitude,Longitude,Elevation,Quality,Easting,Northing,Heading,Roll", Row1, bad };
+        File.WriteAllLines(Txt, lines);
+
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+        ElevationLogService.ImportAgOpenGpsFile(_dir);
+
+        Assert.That(File.ReadAllLines(Csv).Skip(1), Is.EqualTo(new[] { Row1 }));
+        Assert.That(File.Exists(Txt), Is.False);
+        Assert.That(File.ReadAllLines(Txt + ".unread"), Is.EqualTo(lines));
+    }
 }

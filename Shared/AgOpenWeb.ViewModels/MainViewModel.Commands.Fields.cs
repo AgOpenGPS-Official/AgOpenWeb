@@ -595,8 +595,7 @@ public partial class MainViewModel
         // into the open field instead (#111).
         _kmlImportToExistingField = false;
         PopulateAvailableKmlFiles();
-        SelectedKmlFile = AvailableKmlFiles.FirstOrDefault(f =>
-            string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase));
+        SelectedKmlFile = AvailableKmlFiles.FirstOrDefault(f => f.Name == fileName);
         KmlImportFieldName = newName;
         ConfirmKmlImportDialogCommand.Execute(null);
     }

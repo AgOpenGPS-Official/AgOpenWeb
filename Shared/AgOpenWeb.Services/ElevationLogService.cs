@@ -84,22 +84,35 @@ public class ElevationLogService : IElevationLogService
     /// <summary>
     /// Import AgOpenGPS's Elevation.txt (field metadata lines, then a
     /// "Latitude,Longitude,Elevation,Quality,Easting,Northing,Heading,Roll" header and rows in
-    /// that order) into elevation.csv, then delete it.
+    /// that order) into elevation.csv, then delete it. The rows are known by their eight numbers, so
+    /// a file without its header is read too. With a row that can't be read the file is set aside
+    /// (<see cref="Fields.AgOpenGpsFile"/>), not deleted.
     /// </summary>
     public static void ImportAgOpenGpsFile(string fieldDirectory)
     {
         var path = Path.Combine(fieldDirectory, "Elevation.txt");
         if (!File.Exists(path))
             return;
-        var lines = File.ReadAllLines(path);
-        int header = Array.FindIndex(lines, l => l.TrimStart().StartsWith("Latitude,", StringComparison.OrdinalIgnoreCase));
-        var rows = header < 0 ? Enumerable.Empty<string>() : lines.Skip(header + 1)
-            .Select(l => l.Trim())
-            .Where(l => l.Split(',') is { Length: 8 } f &&
-                        f.All(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out _)));
-        var text = string.Concat(rows.Select(r => r + Environment.NewLine));
-        if (text.Length > 0)
-            AppendRows(fieldDirectory, text);
-        File.Delete(path);
+        var rows = new StringBuilder();
+        bool allRead = true, inRows = false;
+        foreach (var line in File.ReadLines(path).Select(l => l.Trim()))
+        {
+            var fields = line.Split(',');
+            bool numbers = fields.All(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out _));
+            if (numbers && fields.Length == 8)
+            {
+                rows.Append(line).Append(Environment.NewLine);
+                inRows = true;
+            }
+            else if (line.StartsWith("Latitude,", StringComparison.OrdinalIgnoreCase))
+                inRows = true;
+            // Before the rows, the metadata: single values, the offsets and the start position (two
+            // numbers). Among the rows, anything else is a row that can't be read, or was cut short.
+            else if (inRows ? line.Length > 0 : fields.Length > 1 && !(numbers && fields.Length == 2))
+                allRead = false;
+        }
+        if (rows.Length > 0)
+            AppendRows(fieldDirectory, rows.ToString());
+        Fields.AgOpenGpsFile.Retire(fieldDirectory, "Elevation.txt", allRead);
     }
 }

@@ -55,6 +55,19 @@ public class ChartDataServiceTests
         Assert.That(_service.IsRunning, Is.True);
     }
 
+    [Test] // #1392
+    public void AStartAfterAStop_BeginsWithEmptySeries()
+    {
+        _service.Start();
+        _service.SetSteerAngle.AddPoint(100, 1);
+        _service.CrossTrackError.AddPoint(100, 1);
+        _service.Stop();
+
+        _service.Start();
+
+        Assert.That(_service.SetSteerAngle.Count + _service.CrossTrackError.Count, Is.Zero);
+    }
+
     [Test]
     public void AllSeriesAreInitialized()
     {

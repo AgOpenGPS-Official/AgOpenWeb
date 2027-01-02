@@ -200,4 +200,37 @@ public class KmlImportTests
         Assert.That(System.IO.Directory.Exists(fieldsDir) && System.IO.Directory.EnumerateFileSystemEntries(fieldsDir).Any(), Is.False);
         b.FieldService.DidNotReceive().SaveField(Arg.Any<Field>());
     }
+
+    private static string Line() =>
+        $"<Placemark><name>Fence</name><LineString><coordinates>{Ring(200, 200, 50, " ", closed: false)}</coordinates></LineString></Placemark>";
+
+    [Test] // #1392: the fence became the field and the field its island
+    public void ALineDrawnBeforeTheField_IsNotABoundary()
+    {
+        var boundary = Import(OneLinePolygon().Replace("<Document>", "<Document>" + Line()));
+
+        Assert.That(Size(boundary.OuterBoundary!).w, Is.EqualTo(100).Within(0.2));
+        Assert.That(boundary.InnerBoundaries, Has.Count.EqualTo(1), "the island only");
+    }
+
+    [Test] // as AgOpenGPS
+    public void AFileWithOnlyALine_IsStillTakenForTheField()
+    {
+        var boundary = Import("<kml><Document>" + Line() + "</Document></kml>");
+
+        Assert.That(Size(boundary.OuterBoundary!).w, Is.EqualTo(50).Within(0.2));
+    }
+
+    [Test] // #1392: the first of the two was imported, whichever was chosen
+    public void OfTwoFilesWithOneName_TheChosenOneIsImported()
+    {
+        var import = System.IO.Path.Combine(AppDataRoot.Documents, "Import");
+        foreach (var d in new[] { "a", "b", "c" }) System.IO.Directory.CreateDirectory(System.IO.Path.Combine(import, d));
+        System.IO.File.WriteAllText(System.IO.Path.Combine(import, "a", "field.kml"), GisExport());
+        System.IO.File.WriteAllText(System.IO.Path.Combine(import, "c", "field.kml"), GisExport());
+
+        var boundary = Import("<kml>" + Line() + "</kml>", "b/field.kml");
+
+        Assert.That(Size(boundary.OuterBoundary!).w, Is.EqualTo(50).Within(0.2));
+    }
 }

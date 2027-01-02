@@ -325,6 +325,8 @@ For reference, the AgOpenGPS files AgOpenWeb imports, and where they go:
 | `Sections.txt` | Coverage tiles |
 | `TramLines.txt` | Dropped (tram lines are regenerated) |
 
+Each is deleted once it is imported. One that holds data the import read nothing of (for `Elevation.txt`: one with a row it could not read) is kept as `<name>.unread` instead, and not read again. Not kept: `BackPic.txt` and `BackPic.png` in another layout than AgOpenGPS's, `TramLines.txt`, and a file the import read in part (other than `Elevation.txt`).
+
 ## 7. Instructions for AgShare's Claude
 
 You are updating AgShare to exchange fields with AgOpenWeb. Treat sections 2 to 6 as the spec, and the AgOpenWeb source files below as the reference implementation when anything is unclear. Ask the developer before changing AgShare's own API or storage.

@@ -3846,15 +3846,12 @@ public partial class MainViewModel : ObservableObject
         }
 
         // Search for .kml and .kmz files
-        var kmlFiles = Directory.GetFiles(importDir, "*.kml", SearchOption.AllDirectories)
-            .Concat(Directory.GetFiles(importDir, "*.kmz", SearchOption.AllDirectories));
-
-        foreach (var filePath in kmlFiles)
+        foreach (var filePath in ImportFolder.KmlFiles(importDir))
         {
             var fileInfo = new FileInfo(filePath);
             AvailableKmlFiles.Add(new KmlFileItem
             {
-                Name = fileInfo.Name,
+                Name = ImportFolder.KmlName(importDir, filePath),
                 FullPath = filePath,
                 ModifiedDate = fileInfo.LastWriteTime,
                 FileSizeBytes = fileInfo.Length

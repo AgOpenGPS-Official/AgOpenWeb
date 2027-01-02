@@ -55,7 +55,7 @@ public class ImportFolderTests
 
         var listing = ImportFolder.Scan(dir);
 
-        Assert.That(listing.Kml, Is.EquivalentTo(new[] { "north.kml", "south.kmz" }));
+        Assert.That(listing.Kml, Is.EquivalentTo(new[] { "north.kml", "2026/south.kmz" }));
         Assert.That(listing.IsoXml, Is.EqualTo(new[] { "Farm" }).AsCollection);
     }
 
@@ -110,5 +110,19 @@ public class ImportFolderTests
         await Task.WhenAll(first, second);
 
         Assert.That(scanner.Latest.Kml, Is.EqualTo(new[] { "north.kml" }).AsCollection);
+    }
+
+    [Test]
+    public void Scan_ListsCapitalExtensions_AndTellsTwoFilesOfOneNameApart()
+    {
+        var dir = ImportFolder.Ensure();
+        foreach (var name in new[] { "a/field.kml", "b/field.kml", "NORTH.KML", "south.Kmz" })
+        {
+            var path = Path.Combine(dir, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "<kml/>");
+        }
+
+        Assert.That(ImportFolder.Scan(dir).Kml, Is.EquivalentTo(new[] { "a/field.kml", "b/field.kml", "NORTH.KML", "south.Kmz" }));
     }
 }

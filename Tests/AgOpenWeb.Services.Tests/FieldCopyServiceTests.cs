@@ -118,4 +118,17 @@ public class FieldCopyServiceTests
             Assert.That(File.Exists(Path.Combine(NewDir, "jobs", "job1", "coverage.bin")), "applied area");
         });
     }
+
+    [Test] // #1391: only Sections.txt was copied
+    public void Mapping_OfAFieldFromBeforeJobs_IsCopiedWhole()
+    {
+        Directory.Delete(Path.Combine(_src, "jobs"), true);
+        var files = new[] { "coverage_detect.bin", "coverage_disp.bin", "Sections.txt" };
+        foreach (var f in files) File.WriteAllText(Path.Combine(_src, f), f);
+
+        FieldCopyService.CreateFromExisting(_fields, _src, NewDir, "Copy", false, true, false, false);
+
+        foreach (var f in files)
+            Assert.That(File.Exists(Path.Combine(NewDir, f)), Is.True, f);
+    }
 }

@@ -4,7 +4,11 @@
 
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using AgOpenWeb.Models.Job;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services.Fields;
 
@@ -14,8 +18,9 @@ namespace AgOpenWeb.Services.Fields;
 /// to put data that pre-dates the Field/Job split.
 /// </summary>
 /// <remarks>
-/// Idempotent: skips if <c>&lt;field&gt;/jobs/</c> already exists. Run
-/// once on first open of a legacy field; safe to call repeatedly.
+/// Idempotent: skips if <c>&lt;field&gt;/jobs/</c> already exists, unless a
+/// move was interrupted (an <c>imported-*</c> job with no job.json): that one
+/// is finished (#1391). Run on every open; safe to call repeatedly.
 /// </remarks>
 public static class LegacyFieldMigrationService
 {
@@ -24,7 +29,7 @@ public static class LegacyFieldMigrationService
     /// pre-#349 world. Migration relocates whichever of these are present
     /// into the imported job folder; absent files are silently skipped.
     /// </summary>
-    private static readonly string[] LegacyCoverageFiles =
+    internal static readonly string[] LegacyCoverageFiles =
     {
         "coverage_detect.bin",   // RLE-compressed detection bits (COVD)
         "coverage_disp.bin",     // section display bitmap
@@ -45,16 +50,21 @@ public static class LegacyFieldMigrationService
             return false;
 
         // Idempotence guard. The presence of jobs/ means this field has
-        // already been through migration (or was created post-#349).
-        if (Directory.Exists(JobJsonService.JobsRoot(fieldDirectory)))
+        // already been through migration (or was created post-#349), unless
+        // the app was stopped in the middle of it.
+        var interrupted = FindInterrupted(fieldDirectory);
+        if (interrupted == null && Directory.Exists(JobJsonService.JobsRoot(fieldDirectory)))
             return false;
 
         var present = FindLegacyCoverageFiles(fieldDirectory);
-        if (present.Length == 0)
+        if (present.Length == 0 && interrupted == null)
             return false;
 
-        var mtime = GetMaxMTime(present, fieldDirectory);
-        var taskName = BuildImportedTaskName(mtime);
+        var moved = interrupted == null
+            ? Array.Empty<string>()
+            : FindLegacyCoverageFiles(JobJsonService.JobDirectory(fieldDirectory, interrupted));
+        var mtime = GetMaxMTime(present.Concat(moved), fieldDirectory);
+        var taskName = interrupted ?? BuildImportedTaskName(mtime);
         var jobDir = JobJsonService.JobDirectory(fieldDirectory, taskName);
 
         Directory.CreateDirectory(jobDir);
@@ -65,11 +75,10 @@ public static class LegacyFieldMigrationService
             File.Move(src, dst);
         }
 
-        // Write job.json LAST. If the process dies mid-move, the field
-        // is in a degraded but recoverable state (some coverage in
-        // jobs/, no job.json yet); a manual cleanup can finish the job
-        // record. Writing job.json first would mark the job as "done"
-        // before its coverage was actually relocated.
+        // Write job.json LAST. If the process dies mid-move (some coverage
+        // in jobs/, no job.json yet), the next open finds the job without
+        // its record and finishes it. Writing job.json first would mark the
+        // job as "done" before its coverage was actually relocated.
         var fieldName = Path.GetFileName(fieldDirectory.TrimEnd(Path.DirectorySeparatorChar))
                         ?? string.Empty;
         var job = new Job
@@ -88,6 +97,19 @@ public static class LegacyFieldMigrationService
         return true;
     }
 
+    // The imported job whose move was not finished: its job.json, written last, was never there. A job
+    // whose job.json was damaged or cut off has its backup, or the damaged file set aside: not this.
+    private static string? FindInterrupted(string fieldDirectory)
+    {
+        var root = JobJsonService.JobsRoot(fieldDirectory);
+        if (!Directory.Exists(root)) return null;
+        return Directory.EnumerateDirectories(root, ImportedPrefix + "*")
+            .Select(d => Path.GetFileName(d))
+            .FirstOrDefault(task => !Directory.EnumerateFiles(JobJsonService.JobDirectory(fieldDirectory, task),
+                Path.GetFileName(JobJsonService.JobFilePath(fieldDirectory, task)) + "*")
+                .Any(f => !f.EndsWith(AtomicJsonFile.TempSuffix, StringComparison.OrdinalIgnoreCase)));   // stopped while writing it: unfinished too
+    }
+
     private static string[] FindLegacyCoverageFiles(string fieldDirectory)
     {
         var found = new System.Collections.Generic.List<string>();
@@ -99,7 +121,7 @@ public static class LegacyFieldMigrationService
         return found.ToArray();
     }
 
-    private static DateTime GetMaxMTime(string[] files, string fieldDirectory)
+    private static DateTime GetMaxMTime(IEnumerable<string> files, string fieldDirectory)
     {
         var max = DateTime.MinValue;
         foreach (var f in files)
@@ -113,5 +135,7 @@ public static class LegacyFieldMigrationService
     }
 
     private static string BuildImportedTaskName(DateTime mtime) =>
-        $"imported-{mtime:yyyy-MM-dd_HHmmss}";
+        ImportedPrefix + mtime.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture);
+
+    private const string ImportedPrefix = "imported-";
 }

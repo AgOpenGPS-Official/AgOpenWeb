@@ -65,6 +65,9 @@ public class ChartDataService : IChartDataService
     {
         if (_isRunning) return;
         _isRunning = true;
+        // Time starts again at zero: points of a run before are in another time.
+        foreach (var series in new[] { SetSteerAngle, ActualSteerAngle, PwmOutput, HeadingError, ImuHeading, GpsHeading, CrossTrackError })
+            series.Clear();
         _startTimestamp = Clock.Current.GetTimestamp();
         _autoSteerService.StateUpdated += OnStateUpdated;
     }
