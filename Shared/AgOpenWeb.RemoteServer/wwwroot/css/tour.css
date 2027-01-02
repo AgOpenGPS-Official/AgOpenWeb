@@ -1,0 +1,29 @@
+/* Guided tours (js/tour.js): the dimmed screen, the ring around the control to use, the step card. */
+
+/* Above dialogs (50) and host prompts (60), below the on-screen keyboard (90): a tour that
+   types into a field keeps its keyboard usable. The layer itself fills the viewport (and is
+   zoomed like every other body child); its parts are placed in its own pixels. */
+#tour { position: fixed; inset: 0; z-index: 75; pointer-events: none; }
+#tour[hidden] { display: none; }
+#tour .tour-dim { position: absolute; z-index: 1; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
+#tour:not(.tour-through) .tour-dim { pointer-events: auto; }
+#tour-ring { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 3px solid #4A90D9; border-radius: 10px;
+  box-shadow: 0 0 0 3px rgba(74, 144, 217, 0.35), 0 0 18px rgba(74, 144, 217, 0.55); }
+#tour-ring[hidden] { display: none; }
+#tour-card { position: absolute; z-index: 3; pointer-events: auto; box-sizing: border-box;
+  width: 360px; max-width: calc(100 * var(--vw) - 24px); padding: 14px 16px 12px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); color: var(--text); }
+#tour-step { color: var(--text-muted); font: 600 11px system-ui, sans-serif;
+  letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 4px; }
+#tour-title { color: var(--text); font: 700 17px system-ui, sans-serif; margin-bottom: 6px; }
+#tour-text { color: var(--text-2); font: 500 14px/1.45 system-ui, sans-serif; }
+#tour-note { color: #ffd27a; font: 600 13px/1.35 system-ui, sans-serif; margin-top: 8px; }
+#tour-note[hidden] { display: none; }
+#tour-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+.tour-btn { min-height: 44px; padding: 0 18px; border-radius: 8px; border: 0; cursor: pointer;
+  background: rgba(var(--ov), 0.10); color: var(--text-2); font: 700 14px system-ui, sans-serif; }
+.tour-btn:active { background: rgba(var(--ov), 0.22); }
+.tour-btn.tour-primary { background: #1f6fb2; color: #fff; }
+.tour-btn[hidden] { display: none; }

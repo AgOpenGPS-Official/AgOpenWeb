@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/css/map-side.css">
   <link rel="stylesheet" href="/css/cards.css">
   <link rel="stylesheet" href="/css/tool-panels.css">
+  <link rel="stylesheet" href="/css/tour.css">
 </head>
 <body class="fs-no-vt fs-no-webcards fs-no-agshare fs-no-oldturn"><!-- features switched off (FeatureSwitches): cleared by the Hello frame (onHello) for those the host runs -->
   <!-- Contents, top to bottom (each panel's look is in css/, its code in js/):
@@ -30,6 +31,7 @@
        - the steer wizard, right nav, lower-right cluster, clock, bottom stack (simulator bar,
          section bar, bottom nav);
        - host prompt, toast, GPS lost, on-screen keyboard, the dialog host and its cards;
+       - guided tours (#tour, a spotlight overlay near the toast);
        - the scripts: CanvasKit, transport, i18n, then js/ in load order. -->
   <canvas id="ck"></canvas>
   <!-- The letters on the track's points: on the map, under everything else (#522). -->
@@ -1598,6 +1600,9 @@
   <!-- Help. -->
   <div id="help" class="ln-panel fm-panel">
     <div class="ln-hdr"><button class="ln-x fm-back" title="Back">←</button><span class="ln-hdr-title">Help</span><button class="ln-x ln-closex" title="Close">✕</button></div>
+    <div class="cfg-label">Guided Tours</div>
+    <button class="fo-btn tour-start" data-tour="ab-line">Create a straight AB line</button>
+    <div class="cfg-label" style="margin-top:10px">More Help</div>
     <button class="fo-btn help-link" data-url="https://docs.agopenweb.org/">Documentation</button>
     <button class="fo-btn help-link" data-url="https://github.com/AgOpenGPS-Official/AgOpenWeb">GitHub Repository</button>
     <button class="fo-btn help-link" data-url="https://github.com/AgOpenGPS-Official/AgOpenWeb/discussions">Discussions / Forum</button>
@@ -1857,6 +1862,25 @@
     </div>
   </div>
   <div id="toast"></div>
+  <!-- Guided tours (js/tour.js): four shields leave a hole around the control to use, a ring
+       marks it, and the card says what to do. The card is rebuilt per step. -->
+  <div id="tour" hidden>
+    <div class="tour-dim" id="tour-dim-t"></div>
+    <div class="tour-dim" id="tour-dim-b"></div>
+    <div class="tour-dim" id="tour-dim-l"></div>
+    <div class="tour-dim" id="tour-dim-r"></div>
+    <div id="tour-ring" hidden></div>
+    <div id="tour-card">
+      <div id="tour-step"></div>
+      <div id="tour-title"></div>
+      <div id="tour-text"></div>
+      <div id="tour-note" hidden></div>
+      <div id="tour-actions">
+        <button id="tour-skip" class="tour-btn"></button>
+        <button id="tour-next" class="tour-btn tour-primary" hidden></button>
+      </div>
+    </div>
+  </div>
   <!-- The link to the host is down: what the screen shows is out of date (the quiet-link
        watchdog in transport.js, or the socket closed). -->
   <div id="linklost"><div class="gl-title">No connection to AgOpenWeb</div><div class="gl-body">This screen is out of date. Reconnecting…<br>If it had control, AutoSteer and the sections were turned off.</div></div>
@@ -2056,6 +2080,7 @@
   <script src="/js/web-cards.js"></script>
   <script src="/js/map-draw.js"></script>
   <script src="/js/map-layers.js"></script>
+  <script src="/js/tour.js"></script>
   <script src="/js/frame.js"></script>
 </body>
 </html>

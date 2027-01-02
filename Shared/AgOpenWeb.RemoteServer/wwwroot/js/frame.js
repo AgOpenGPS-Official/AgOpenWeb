@@ -137,6 +137,7 @@ function skFrame(ts) {
     renderCharts();
     renderRollCorr();
     renderOffsetFix();
+    tourFrame(); // guided tour spotlight follows its target (js/tour.js)
   } catch (e) {
     const msg = String(e && e.message || e);
     if (msg !== _overlayError) { _overlayError = msg; console.error('[frame] overlay error', e); }
