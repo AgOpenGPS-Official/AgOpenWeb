@@ -40,8 +40,6 @@
 .cp-center { grid-row: 2; grid-column: 2; background: #4A90D9; color: #fff; font-size: 15px; font-weight: 700; }
 .cp-center.free { background: var(--chip-bg); }
 .cp-right { grid-row: 2; grid-column: 3; } .cp-down { grid-row: 3; grid-column: 2; }
-#clock { position: fixed; right: calc(16px + var(--sar)); bottom: calc(16px + var(--sab)); color: var(--text-2);
-  font: 700 18px ui-monospace, monospace; text-shadow: 0 1px 2px #000; pointer-events: none; }
 /* Diagnostic chart cards (Tools panel). Floating, independently draggable
    overlays; sit above the map HUD but below the left-nav chain/scrim so an
    opened config panel covers them. */

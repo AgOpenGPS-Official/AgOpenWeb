@@ -65,29 +65,20 @@ function zoomRect(el) {
   if (k === 1) return r;
   return { left: r.left * k, right: r.right * k, top: r.top * k, bottom: r.bottom * k, width: r.width * k, height: r.height * k };
 }
-// The right nav grows down from the top, the bottom bar up from the bottom, and the gauge
-// + camera pad and the clock sit in the bottom-right corner between them. When they meet
-// (a big UI size, a short screen, many buttons) the corner moves rather than being
-// covered: the gauge + pad beside the nav, and the clock and gauge + pad above the bar.
+// Keep the gauge and camera pad clear of the right nav and bottom bar.
 function placeCorner() {
   const rn = document.getElementById('rightnav'), lr = document.getElementById('lowerright');
-  const clock = document.getElementById('clock'), bar = document.getElementById('bottomstack');
-  if (!rn || !lr || !clock || !bar) return;
-  lr.style.right = ''; lr.style.bottom = ''; clock.style.bottom = '';
+  const bar = document.getElementById('bottomstack');
+  if (!rn || !lr || !bar) return;
+  lr.style.right = ''; lr.style.bottom = '';
   const b = zoomRect(bar);
   // Screen pixels from the bottom edge to y, in the zoomed pixels bottom is set in.
   const above = (y, gap) => `${(innerHeight - y) / uiZoom + gap}px`;
   const meets = q => b.height > 0 && q.left < b.right && q.right > b.left && q.bottom > b.top;
-  if (meets(zoomRect(clock))) clock.style.bottom = above(b.top, 8);
-  // Lift the gauge + pad clear of the bar and the clock; lifting can carry it into the
-  // nav, and moving it beside the nav can bring it over the bar, so lift again after.
+  // Moving beside the nav can bring the pad over the bar, so lift again after.
   const lift = () => {
     lr.style.bottom = '';
-    const r = zoomRect(lr), c = zoomRect(clock);
-    let top = Infinity;
-    if (meets(r)) top = b.top;
-    if (r.left < c.right && r.right > c.left && r.bottom > c.top) top = Math.min(top, c.top);
-    if (top < Infinity) lr.style.bottom = above(top, 10);
+    if (meets(zoomRect(lr))) lr.style.bottom = above(b.top, 10);
   };
   lift();
   const nav = zoomRect(rn), r = zoomRect(lr);
