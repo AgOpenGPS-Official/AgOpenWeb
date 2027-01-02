@@ -1,5 +1,5 @@
 // AgOpenWeb
-// Copyright (C) 2027 AgOpenWeb Contributors
+// Copyright (C) 2024-2026 AgOpenWeb Contributors
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
@@ -29,7 +29,7 @@ public class PanelSmallFaultsPageTests
     [TestCase("track")]
     [TestCase("headland")]
     public void The_Rename_button_leaves_the_focus_in_the_name_box(string what) =>
-        Assert.That(Rename(what, "sent.push(String(press.prevented));"), Is.EqualTo("true"), "with a mouse the button took it, and the box closed");
+        Assert.That(Rename(what, "sent.push(press.prevented + ' ' + (document.activeElement === box));"), Is.EqualTo("true true"), "with a mouse the button took it, and the box closed");
 
     [TestCase(-1, "edit A")]
     [TestCase(0, "edit A")]

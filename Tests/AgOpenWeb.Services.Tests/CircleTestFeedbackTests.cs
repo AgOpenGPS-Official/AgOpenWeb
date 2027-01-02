@@ -242,6 +242,25 @@ public class CircleTestFeedbackTests
     }
 
     [Test]
+    public void Ackermann_typed_during_the_circle_is_kept_when_the_step_is_left()
+    {
+        // #1384: Next sends the number still being typed before the step is left.
+        _store.AutoSteer.Ackermann = 120;
+        _autoSteer.LatestSnapshot.Returns(new VehicleStateSnapshot { FixQuality = 4, Speed = 1.5 });
+        var step = new AckermannTestStepViewModel(_configService, _autoSteer);
+        SetActive(step, true);
+        Publish(fixQuality: 4, speedMs: 1.5);
+        step.StartRecordingCommand.Execute(null);
+        Assume.That(_store.AutoSteer.Ackermann, Is.EqualTo(100));
+
+        _store.AutoSteer.Ackermann = 130;
+        SetActive(step, false);
+
+        Assert.That(_store.AutoSteer.Ackermann, Is.EqualTo(130));
+        Assert.That(step.IsRecording, Is.False);
+    }
+
+    [Test]
     public void Ackermann_rtk_check_is_fixed_only_and_seeded_on_entry()
     {
         _autoSteer.LatestSnapshot.Returns(new VehicleStateSnapshot { FixQuality = 5, Speed = 1.5 });

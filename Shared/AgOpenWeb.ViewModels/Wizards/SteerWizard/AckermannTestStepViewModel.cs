@@ -269,6 +269,8 @@ public class AckermannTestStepViewModel : WizardStepViewModel
         _isSettling = false;
         if (_ackermannBeforeTest is not { } previous) return;
         _ackermannBeforeTest = null;
+        // Another value than the 100 Record set was typed during the circle: that one is the operator's.
+        if (_configService.Store.AutoSteer.Ackermann != 100) return;
         _configService.Store.AutoSteer.Ackermann = previous;
         SetUntouched(() => Ackermann = previous);
     }
