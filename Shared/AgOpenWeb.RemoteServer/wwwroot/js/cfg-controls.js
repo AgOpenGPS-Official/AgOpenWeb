@@ -24,12 +24,15 @@ function cfgGet(key) {
 // change was lost when the key went off before the exit save (POWERCUT-UNSAVED-PROFILE-EDIT-LOST).
 let cfgEditedSinceOpen = false;
 function cfgSend(key, val) { cfgEditedSinceOpen = true; transport.send('config.set|' + key + ':' + val); }
-// Save Profile acts on press, but the box still being typed in sends its value only when it loses
+// Save Profile acts on press (the steer wizard's buttons too), but the box still being typed in sends its value only when it loses
 // focus, which comes after the press: the save went out first and missed the last edit. Blur it
 // before saving so its 'change' reaches the host ahead of the save.
-function saveProfile() {
+function leaveField() {
   const a = document.activeElement;
   if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) a.blur();
+}
+function saveProfile() {
+  leaveField();
   transport.send('profile.save');
   cfgEditedSinceOpen = false;
 }

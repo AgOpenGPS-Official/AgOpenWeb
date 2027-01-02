@@ -567,8 +567,8 @@ function findMounts(fb) {
     // pass is the host's mask for a stored password; the id lets the host use that one (#397)
     transport.send('ntrip.mountpoints|' + [host, port, user, pass, (nteBuf && nteBuf.id) || '', fb ? '1' : '0'].join('\t'));
   }
+  openDialog('dlg-ntmounts'); // first: nothing is rendered in a closed dialog
   renderNtripMounts();
-  openDialog('dlg-ntmounts');
 }
 function renderNtripMounts() {
   const card = document.getElementById('dlg-ntmounts');
