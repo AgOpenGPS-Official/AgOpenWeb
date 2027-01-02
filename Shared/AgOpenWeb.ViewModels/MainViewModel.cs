@@ -754,6 +754,7 @@ public partial class MainViewModel : ObservableObject
                 var gpsOk = _gpsService.IsGpsDataOk();
 
                 DropBenchChoiceWhenSteerModuleGoesSilent(steerOk);
+                if (_gpsService.IsPositionStale) UpdateModuleSwitches(); // no cycle does (#1353)
                 UpdateMachineModuleLost(machineOk);
                 if (_isobus != null)
                 {
@@ -1098,7 +1099,7 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// Module switches (#106): feed PGN 253's switch bits to the module communication service
-    /// each GPS cycle, as AgOpenGPS does each frame (CModuleComm.CheckWorkAndSteerSwitch).
+    /// each GPS cycle, as AgOpenGPS does each frame (CModuleComm.CheckWorkAndSteerSwitch). With no position: the steer switch only.
     /// <list type="bullet">
     /// <item>Work / steer switch → section buttons (Tool config switches).</item>
     /// <item>Steer switch / button engages and disengages AutoSteer when AutoSteer config →
@@ -1106,7 +1107,6 @@ public partial class MainViewModel : ObservableObject
     /// state in the steer-switch bit — set on tablet engage, cleared by the physical switch,
     /// the button, or a sensor kickout — so the UI follows it both ways.</item>
     /// </list>
-    /// Nothing called this before, so all of it was inert.
     /// </summary>
     private void UpdateModuleSwitches()
     {
@@ -1114,7 +1114,7 @@ public partial class MainViewModel : ObservableObject
         UpdateModuleSteeringState();
         var tool = ConfigStore.Tool;
         var mc = _moduleCommunicationService;
-        mc.IsRemoteWorkSystemOn = tool.IsWorkSwitchEnabled || tool.IsSteerSwitchEnabled;
+        mc.IsRemoteWorkSystemOn = !_gpsService.IsPositionStale && (tool.IsWorkSwitchEnabled || tool.IsSteerSwitchEnabled);
         bool moduleEngage = ConfigStore.AutoSteer.ExternalEnable != 0;
         if (!mc.IsRemoteWorkSystemOn && !moduleEngage) return;
 

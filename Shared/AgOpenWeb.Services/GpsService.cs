@@ -22,6 +22,7 @@ public class GpsService : IGpsService
     public bool IsConnected { get; private set; }
 
     private DateTime _lastGpsDataReceived = DateTime.MinValue;
+    private long _lastPositionTicks = long.MinValue; // the last position by the monotonic clock: a clock set back never makes it newer
     private DateTime _lastImuDataReceived = DateTime.MinValue;
     private const int GPS_TIMEOUT_MS = 300; // 10Hz data = 100ms cycle, allow 300ms
     private const int IMU_TIMEOUT_MS = 300; // 10Hz data = 100ms cycle, allow 300ms
@@ -90,7 +91,11 @@ public class GpsService : IGpsService
     {
         CurrentData = newData;
         // With no position in it, it is no fix: "GPS data lost" comes as with nothing heard.
-        if (newData.HasPosition) _lastGpsDataReceived = Clock.Current.Now;
+        if (newData.HasPosition)
+        {
+            _lastGpsDataReceived = Clock.Current.Now;
+            Interlocked.Exchange(ref _lastPositionTicks, Clock.Current.GetTimestamp());
+        }
         else _lastWithoutPosition = Clock.Current.Now;
         IsConnected = newData.IsValid;
         GpsDataUpdated?.Invoke(this, CurrentData);
@@ -112,6 +117,11 @@ public class GpsService : IGpsService
         _lastGpsDataReceived = Clock.Current.Now;
         IsConnected = true;
     }
+
+    /// <inheritdoc/>
+    public bool IsPositionStale => Interlocked.Read(ref _lastPositionTicks) is var last
+        && (last == long.MinValue
+            || Clock.Current.ElapsedSeconds(last, Clock.Current.GetTimestamp()) > AutoSteer.AutoSteerService.GuidanceStaleLimit.TotalSeconds);
 
     public bool IsGpsDataOk()
     {

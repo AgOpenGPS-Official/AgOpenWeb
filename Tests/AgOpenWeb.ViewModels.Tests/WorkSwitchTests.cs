@@ -41,11 +41,27 @@ public class WorkSwitchTests
 
     private void Module(bool workClosed, bool moduleSteering)
     {
+        Reports(workClosed, moduleSteering);
+        typeof(MainViewModel).GetMethod("UpdateModuleSwitches", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(_vm, null);
+    }
+
+    private void Reports(bool workClosed, bool moduleSteering) =>
         _builder.AutoSteerService.LastSteerData.Returns(new SteerModuleData(
             ActualSteerAngle: 0, ImuHeading: 0, ImuRoll: 0, WorkSwitchActive: workClosed,
             SteerSwitchActive: !moduleSteering, RemoteButtonPressed: false, VwasFusionActive: false, PwmDisplay: 0));
-        typeof(MainViewModel).GetMethod("UpdateModuleSwitches", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(_vm, null);
+
+    /// <summary>The module status loop (every 100 ms) runs for half a second, with no position from the receiver.</summary>
+    private void HalfASecondWithNoPosition()
+    {
+        _builder.GpsService.IsPositionStale.Returns(true);
+        _builder.UdpService.IsConnected.Returns(true);
+        var loop = (Task)typeof(MainViewModel).GetMethod("StartHelloTimerAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(_vm, null)!;
+        Thread.Sleep(500);
+        _builder.UdpService.IsConnected.Returns(false);
+        Assert.That(loop.Wait(5000), Is.True);
+        _builder.GpsService.IsPositionStale.Returns(false);
     }
 
     private void WithTrack() => _vm.SelectedTrack = new AgOpenWeb.Models.Track.Track
@@ -70,6 +86,46 @@ public class WorkSwitchTests
 
         WorkSwitch(closed: false);
         Assert.That(_vm.IsSectionMasterOn, Is.False, "opening it turns them off");
+    }
+
+    /// <summary>The switches were looked at with each GPS cycle only: one put on with no position coming did nothing, and
+    /// AutoSteer went on by itself as the GPS came back, however long after (#1353).</summary>
+    [Test]
+    public void A_steer_switch_put_on_with_no_position_is_refused_then_and_not_taken_as_the_GPS_comes_back()
+    {
+        ConfigurationStore.Instance.AutoSteer.ExternalEnable = 1;
+        _vm.IsAutoSteerAvailable = true;
+        _builder.GpsService.WhyNoFix(Arg.Any<string>()).Returns(c => c.Arg<string>());
+        var told = new List<string>();
+        _vm.FailureReported += told.Add;
+        ModuleSteering(false);
+
+        Reports(workClosed: false, moduleSteering: true);
+        HalfASecondWithNoPosition();
+        Assert.That(_vm.IsAutoSteerEngaged, Is.False);
+        Assert.That(told.Where(t => t.StartsWith("AutoSteer")), Is.EqualTo(new[] { "AutoSteer not available - no position from the receiver" }), "at once, and once");
+
+        ModuleSteering(true);
+        Assert.That(_vm.IsAutoSteerEngaged, Is.False, "the GPS is back: not by itself");
+        ModuleSteering(false);
+        ModuleSteering(true);
+        Assert.That(_vm.IsAutoSteerEngaged, Is.True, "off and on again: the driver's");
+    }
+
+    [Test]
+    public void The_work_switch_moved_with_no_position_is_taken_as_the_GPS_comes_back()
+    {
+        var tool = ConfigurationStore.Instance.Tool;
+        tool.IsWorkSwitchEnabled = true;
+        tool.IsWorkSwitchActiveLow = true;
+        WorkSwitch(closed: false);
+
+        Reports(workClosed: true, moduleSteering: false);
+        HalfASecondWithNoPosition();
+        Assert.That(_vm.IsSectionMasterOn, Is.False, "no sections where nobody knows where the implement is");
+
+        WorkSwitch(closed: true);
+        Assert.That(_vm.IsSectionMasterOn, Is.True);
     }
 
     [Test]
