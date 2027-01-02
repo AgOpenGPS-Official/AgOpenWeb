@@ -7,88 +7,41 @@ using System;
 namespace AgOpenWeb.Services;
 
 /// <summary>
-/// Computes sunrise and sunset times from GPS latitude/longitude and current date.
-/// Based on NOAA simplified solar position algorithms.
+/// Whether the sun is up, from the position and the time. Low-precision solar position (the
+/// Astronomical Almanac's, good to about 0.01 degrees): the sun's height is worked out for the
+/// moment itself. Sunrise and sunset are not compared: they fall on two UTC dates wherever the sun
+/// sets after midnight UTC (Australia, New Zealand, much of North America, #1390), and near the
+/// poles there are days without one of them.
 /// </summary>
 public static class SolarCalculator
 {
-    /// <summary>
-    /// Returns true if the sun is up at the given lat/lon/time.
-    /// dateTime should be in UTC not local time
-    /// </summary>
-    public static bool IsDay(double latitude, double longitude, DateTime dateTime)
+    /// <summary>The height of the sun's centre at sunrise and sunset: its radius and the air's refraction.</summary>
+    private const double HorizonDegrees = -0.833;
+
+    /// <summary>True if the sun is up at the position (degrees) at <paramref name="utc"/>.</summary>
+    public static bool IsDay(double latitude, double longitude, DateTime utc) =>
+        ElevationDegrees(latitude, longitude, utc) > HorizonDegrees;
+
+    /// <summary>The height of the sun's centre above the horizon, in degrees (refraction left out).</summary>
+    public static double ElevationDegrees(double latitude, double longitude, DateTime utc)
     {
-        var (sunrise, sunset) = GetSunTimes(latitude, longitude, dateTime.Date);
-        return dateTime >= sunrise && dateTime <= sunset;
+        // Days since noon UTC on 1 January 2000.
+        double d = (utc - new DateTime(2000, 1, 1, 12, 0, 0, DateTimeKind.Utc)).TotalDays;
+        double meanLongitude = 280.460 + 0.9856474 * d;
+        double meanAnomaly = Rad(357.528 + 0.9856003 * d);
+        double eclipticLongitude = Rad(meanLongitude + 1.915 * Math.Sin(meanAnomaly) + 0.020 * Math.Sin(2 * meanAnomaly));
+        double obliquity = Rad(23.439 - 0.0000004 * d);
+
+        double declination = Math.Asin(Math.Sin(obliquity) * Math.Sin(eclipticLongitude));
+        double rightAscension = Math.Atan2(Math.Cos(obliquity) * Math.Sin(eclipticLongitude), Math.Cos(eclipticLongitude));
+        double siderealTime = Rad((280.46062 + 360.98564737 * d) % 360 + longitude);
+        double hourAngle = siderealTime - rightAscension;
+
+        double lat = Rad(latitude);
+        double sinElevation = Math.Sin(lat) * Math.Sin(declination)
+            + Math.Cos(lat) * Math.Cos(declination) * Math.Cos(hourAngle);
+        return Math.Asin(Math.Clamp(sinElevation, -1.0, 1.0)) * 180.0 / Math.PI;
     }
 
-    /// <summary>
-    /// Returns sunrise and sunset in local time for a given date.
-    /// </summary>
-    /// <returns>
-    /// DateTime.MaxValue for both if sun never rises (polar night).
-    /// DateTime.MinValue for both if sun never sets (midnight sun).
-    /// </returns>
-    public static (DateTime sunriseUtc, DateTime sunsetUtc) GetSunTimes(double latitude, double longitude, DateTime dateUtc)
-    {
-        double lngHour = longitude / 15.0;
-        int N = dateUtc.DayOfYear;
-
-        double tRise = N + ((6 - lngHour) / 24.0);
-        double tSet  = tRise + 0.5;
-
-        double MRise = (0.9856 * tRise) - 3.289;
-        double MSet  = MRise + 0.4928;
-
-        double LRise = MRise + 1.916 * Math.Sin(DegToRad(MRise)) + 0.020 * Math.Sin(DegToRad(2 * MRise)) + 282.634;
-        double LSet  = MSet  + 1.916 * Math.Sin(DegToRad(MSet))  + 0.020 * Math.Sin(DegToRad(2 * MSet))  + 282.634;
-        LRise = NormalizeAngle(LRise);
-        LSet  = NormalizeAngle(LSet);
-
-        double RARise = RadToDeg(Math.Atan(0.91764 * Math.Tan(DegToRad(LRise))));
-        double RASet  = RadToDeg(Math.Atan(0.91764 * Math.Tan(DegToRad(LSet))));
-        RARise = NormalizeAngle(RARise);
-        RASet  = NormalizeAngle(RASet);
-
-        RARise += Math.Floor(LRise / 90.0) * 90.0 - Math.Floor(RARise / 90.0) * 90.0;
-        RASet  += Math.Floor(LSet / 90.0)  * 90.0 - Math.Floor(RASet / 90.0)  * 90.0;
-
-        RARise /= 15.0;
-        RASet  /= 15.0;
-
-        double sinDecRise = 0.39782 * Math.Sin(DegToRad(LRise));
-        double cosDecRise = Math.Sqrt(1.0 - sinDecRise * sinDecRise);
-        double sinDecSet  = 0.39782 * Math.Sin(DegToRad(LSet));
-        double cosDecSet  = Math.Sqrt(1.0 - sinDecSet * sinDecSet);
-        
-        double sinLat = Math.Sin(DegToRad(latitude));
-        double cosLat = Math.Cos(DegToRad(latitude));
-
-        double cosHRise = (-0.01453808 - (sinDecRise * sinLat)) / (cosDecRise * cosLat);
-        double cosHSet  = (-0.01453808 - (sinDecSet  * sinLat)) / (cosDecSet  * cosLat);
-        
-        if (cosHRise > 1) return (DateTime.MaxValue, DateTime.MinValue); // sun never rises
-        if (cosHSet < -1) return (DateTime.MinValue, DateTime.MaxValue);  // sun never sets
-        
-        double HRise = 360 - RadToDeg(Math.Acos(cosHRise));
-        double HSet  = RadToDeg(Math.Acos(cosHSet));
-        HRise /= 15.0;
-        HSet  /= 15.0;
-
-        double TRise = HRise + RARise - (0.06571 * tRise) - 6.622;
-        double TSet  = HSet  + RASet  - (0.06571 * tSet)  - 6.622;
-
-        double UTCRise = NormalizeTime(TRise - lngHour);
-        double UTCSet  = NormalizeTime(TSet  - lngHour);
-
-        DateTime sunriseUtc = DateTime.SpecifyKind(new DateTime(dateUtc.Year, dateUtc.Month, dateUtc.Day), DateTimeKind.Utc).AddHours(UTCRise);
-        DateTime sunsetUtc  = DateTime.SpecifyKind(new DateTime(dateUtc.Year, dateUtc.Month, dateUtc.Day), DateTimeKind.Utc).AddHours(UTCSet);
-
-        return (sunriseUtc, sunsetUtc);
-    }
-
-    private static double DegToRad(double angle) => angle * Math.PI / 180.0;
-    private static double RadToDeg(double angle) => angle * 180.0 / Math.PI;
-    private static double NormalizeAngle(double angle) => (angle % 360 + 360) % 360;
-    private static double NormalizeTime(double t) => (t % 24 + 24) % 24;
+    private static double Rad(double degrees) => degrees * Math.PI / 180.0;
 }
