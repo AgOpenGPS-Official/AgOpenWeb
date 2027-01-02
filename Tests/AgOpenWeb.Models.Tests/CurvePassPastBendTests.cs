@@ -197,6 +197,31 @@ public class CurvePassPastBendTests
         Assert.That(off, Is.LessThan(0.1), "how far the pass is from its own arc, m");
     }
 
+    /// <summary>A short stretch after a gentle bend: moved along the bisector, the point goes on d x tan(half the turn)
+    /// along the stretch after it, 5 m here, past the offset of its end: the pass came back 2 m before it went on.</summary>
+    [TestCase(3.0, 0.0)] // the curve's last stretch
+    [TestCase(3.0, 100.0)]
+    [TestCase(1.5, 100.0)]
+    [TestCase(8.0, 100.0)] // long enough for one of its two bends, not for both
+    public void A_pass_does_not_come_back_at_a_short_stretch(double stretch, double after)
+    {
+        double turn = GeometryMath.ToRadians(9.5);
+        var line = new List<Vec3> { new(0, 0, 0), new(0, 145, 0), new(stretch * Math.Sin(turn), 145 + stretch * Math.Cos(turn), 0) };
+        if (after > 0) line.Add(new Vec3(line[2].Easting + after * Math.Sin(2 * turn), line[2].Northing + after * Math.Cos(2 * turn), 0));
+        CurveProcessing.CalculateHeadings(line);
+
+        foreach (double d in new[] { 20.0, 30, 40, 60, 80 })
+        {
+            var pass = Pass(line, d);
+            for (int i = 2; i < pass.Count; i++)
+            {
+                double ahead = (pass[i].Easting - pass[i - 1].Easting) * (pass[i - 1].Easting - pass[i - 2].Easting)
+                    + (pass[i].Northing - pass[i - 1].Northing) * (pass[i - 1].Northing - pass[i - 2].Northing);
+                Assert.That(ahead, Is.GreaterThan(0), $"pass {d:F0} m in comes back at ({pass[i - 1].Easting:F1}, {pass[i - 1].Northing:F1})");
+            }
+        }
+    }
+
     [Test]
     public void Inside_a_corner_past_the_end_of_Bs_run_on_the_pass_is_As_run_on_alone()
     {

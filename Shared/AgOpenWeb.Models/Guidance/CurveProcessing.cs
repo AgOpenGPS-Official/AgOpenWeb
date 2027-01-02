@@ -681,7 +681,11 @@ namespace AgOpenWeb.Models.Guidance
                 if (before >= 0)
                 {
                     double turn = Math.IEEERemainder(pt.Heading - originalPoints[before].Heading, 2 * Math.PI);
+                    // Along each stretch it goes as far as the two offsets meet, and the next point as far towards it: past half
+                    // of a short one the pass came back before it went on.
+                    double along = offsetDistance * Math.Tan(turn / 2);
                     if (turn * offsetDistance > 0 && Math.Abs(turn) < Math.PI / 2
+                        && IsLonger(originalPoints, before, 2 * along) && IsLonger(originalPoints, i, 2 * along)
                         && (Math.Abs(offsetDistance) * (1 / Math.Cos(turn / 2) - 1) <= BendPointFurther
                             || Math.Abs(turn) <= BendPointTurn && GeometryMath.DistanceSquared(pt, originalPoints[before]) >= BendPointApart * BendPointApart))
                     {
@@ -740,6 +744,10 @@ namespace AgOpenWeb.Models.Guidance
             }
             return offsetPoints;
         }
+
+        // Whether the stretch after a point is at least this long; there is none after the last one.
+        private static bool IsLonger(IReadOnlyList<Vec3> points, int from, double metres) =>
+            from + 1 >= points.Count || GeometryMath.DistanceSquared(points[from], points[from + 1]) >= metres * metres;
 
         // How much further than the pass (metres) a point inside a bend may be moved along the bisector: the points of a
         // round bend, a millimetre to some centimetres. At a corner (20° and more, far in) the two stretches' offsets meet on
