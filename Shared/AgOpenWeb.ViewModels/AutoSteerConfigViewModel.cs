@@ -446,7 +446,9 @@ public partial class AutoSteerConfigViewModel : ObservableObject
                 _autoSteerService?.DisableFreeDrive();
                 FreeDriveSteerAngle = 0;
             }
-        });
+        },
+        // Not put on with AutoSteer on: what takes AutoSteer off (a runaway, a sensor) left Free Drive turning the wheels.
+        () => IsFreeDriveMode || _autoSteerService?.IsEngaged != true);
 
         SteerLeftCommand = new RelayCommand(() =>
         {
