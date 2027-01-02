@@ -65,11 +65,12 @@ Boundary frame's last byte). Test: `BoundaryRecorderPageTests`.
 | `js/web-cards.js` | Web cards |
 | `js/map-draw.js` | Skia map layers: lines and tracks, previews, flags, grid, hitch, vehicle, ground, imagery |
 | `js/map-layers.js` | Satellite tiles, coverage, tool footprint, light bar and steer bar |
+| `js/tour.js` | Guided tours: the Help panel's steps, the spotlight and the card (`TOURS`); called each frame from `js/frame.js` |
 | `js/frame.js` | `renderSkia`, the frame loop and its DOM updates; the start |
 
 The styles follow the same areas: `css/base.css` (safe areas, the map's area, the theme
 palette), `map-hud.css`, `panels.css`, `dialogs.css`, `map-side.css`, `cards.css`,
-`tool-panels.css`. `index.html` starts with a contents comment for the markup.
+`tool-panels.css`, `tour.css`. `index.html` starts with a contents comment for the markup.
 
 Each file starts with a line saying what it holds. To find where something is handled, search
 for the element's `id` or the command id (`transport.send('…`) across `js/`.
@@ -130,6 +131,12 @@ doesn't exist.
 
 Every command needs control: an observer (a browser without control) sees everything and
 changes nothing (#397).
+
+## Adding a guided tour
+
+Tours are defined in `TOURS` in `js/tour.js` and started from buttons in the Help panel. How a
+tour runs, the step fields, the rules for advancing on real state and the testing checklist are
+in [TOURS.md](TOURS.md).
 
 ## Checking a change
 
