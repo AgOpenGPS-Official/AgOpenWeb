@@ -69,7 +69,8 @@ internal static class LauncherEntry
     /// letting the window go. The stop is waited for here rather than cancelling the close and
     /// closing again afterwards: on macOS the window closes (and the app quits) even when the
     /// handler cancels, which cut the stop short and left the VT stack's native thread running
-    /// as the process exited. The stop runs off the UI thread; a stuck one gets 5 s.</summary>
+    /// as the process exited. The stop runs off the UI thread; the save in it gets the time it may
+    /// take, what comes after it 5 s (<see cref="AgOpenWeb.RemoteWiring.ExitSave"/>).</summary>
     public static bool StopThenClose(PhotinoWindow window, BackendHost? backend, ref bool closing)
     {
         if (backend is not { IsRunning: true } || closing) return false; // let it close
@@ -82,8 +83,8 @@ internal static class LauncherEntry
         {
             try { await backend.StopAsync(); } catch (Exception ex) { Console.WriteLine($"[launcher] backend stop failed: {ex.Message}"); }
         });
-        if (!stop.Wait(TimeSpan.FromSeconds(5)))
-            Console.WriteLine("[launcher] backend still stopping after 5 s; closing anyway");
+        if (!backend.ExitSave.WaitToClose(stop))
+            Console.WriteLine("[launcher] backend still stopping; closing anyway");
         return false; // now let it close
     }
 
