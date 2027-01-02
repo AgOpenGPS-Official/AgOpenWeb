@@ -13,17 +13,17 @@
 // hides and shows cards.
 //
 // The pane is a drawer (§3): Closed (its handle on the window's edge, with the count of the open
-// cards), Split (a third to a half of the window) or Full (over the map, which stops drawing; a
+// cards), Split (15% to half of the window) or Full (over the map, which stops drawing; a
 // guidance strip along the top keeps the speed, the distance from the line, the sections and the
 // steer state, and above walking pace the light bar or steer bar too). Only the operator moves
-// it: a drag of the handle moves the edge freely and snaps on release (under a third → Closed,
+// it: a drag of the handle moves the edge freely and snaps on release (under the minimum → Closed,
 // past a half → Full), a tap toggles Closed and the last open position. Above walking pace it
 // can't be pulled to Full. It appears Closed when the first card opens (nothing flies out
 // unasked) and never closes by itself.
 const CardPane = (() => {
-  const KEY = 'cards.pane', MIN = 1 / 3, MAX = 1 / 2, GAP = 6, DIV = 16; // DIV: the handle strip
+  const KEY = 'cards.pane', MIN = 0.15, MAX = 1 / 2, GAP = 6, DIV = 16; // DIV: the handle strip
   const WALKING_KMH = 2;
-  let layout = 'float', frac = MIN, pos = 'closed', openPos = 'split', tab = 0;
+  let layout = 'float', frac = 1 / 3, pos = 'closed', openPos = 'split', tab = 0;
   try {
     const st = JSON.parse(localStorage.getItem(KEY) || '{}');
     if (st.layout === 'left' || st.layout === 'right') layout = st.layout;
@@ -58,7 +58,29 @@ const CardPane = (() => {
   const pads = () => { const s = getComputedStyle(pane); return { l: parseFloat(s.paddingLeft) || 0, r: parseFloat(s.paddingRight) || 0, t: parseFloat(s.paddingTop) || 0, b: parseFloat(s.paddingBottom) || 0 }; };
   const handleW = () => { const p = pads(); return Math.round((layout === 'left' ? p.l + DIV : p.r + DIV) * uiZoom); };
   // The pane's width in window px for its position; a live drag passes its own.
-  const widthFor = () => pos === 'closed' ? handleW() : pos === 'full' ? innerWidth : Math.round(innerWidth * frac);
+  const minSplit = () => Math.min(MAX, Math.max(MIN, 204 * uiZoom / innerWidth));
+  const widthFor = () => pos === 'closed' ? handleW() : pos === 'full' ? innerWidth : Math.ceil(innerWidth * Math.max(frac, minSplit()));
+
+  const leftNav = document.getElementById('leftnav');
+  const rightNav = document.getElementById('rightnav');
+  function placeGrab() {
+    if (!open.length) return;
+    const left = leftNav.getBoundingClientRect();
+    const right = rightNav.getBoundingClientRect();
+    const under = (layout === 'left' ? left.bottom : right.height ? right.bottom : left.top) / uiZoom + 8;
+    const bottom = innerHeight / uiZoom - pads().b - 8;
+    const room = bottom - under;
+    const height = Math.max(64, Math.min(120, room));
+    grab.style.height = height + 'px';
+    grab.style.top = Math.round(room >= 64 ? under : Math.max(0, bottom - height)) + 'px';
+    // On a short screen put the tab alongside the toolbar if it cannot fit below.
+    const nav = layout === 'left' ? left : right;
+    const shift = room < 64 && !pane.classList.contains('full') ? nav.width / uiZoom + 8 : 0;
+    grab.style.transform = shift ? `translateX(${layout === 'left' ? shift : -shift}px)` : '';
+  }
+  const navObserver = new ResizeObserver(placeGrab);
+  navObserver.observe(leftNav);
+  navObserver.observe(rightNav);
 
   function layoutNow(liveW) {
     order = order.filter(c => cards.includes(c) && c.isOpen());
@@ -93,14 +115,7 @@ const CardPane = (() => {
     const inTab = open.slice(tab * 2, tab * 2 + 2), n = inTab.length;
     const p = pads();
     // The tab under the side nav (the left nav's top row when the right nav isn't shown).
-    const ln = document.getElementById('leftnav').getBoundingClientRect();
-    const rn = document.getElementById('rightnav').getBoundingClientRect();
-    const under = (layout === 'left' ? ln.bottom : rn.height ? rn.bottom : ln.top) / uiZoom + 8;
-    // Shorter when the screen leaves less room under the nav (a 10" tablet), never under 64 px;
-    // with no room at all (a big UI size, where the nav itself scrolls) it sits at the bottom.
-    const room = innerHeight / uiZoom - p.b - 8 - under, gh = Math.max(64, Math.min(120, room));
-    grab.style.height = gh + 'px';
-    grab.style.top = Math.round(room >= 64 ? under : innerHeight / uiZoom - p.b - 8 - gh) + 'px';
+    placeGrab();
     // The chevron points the way a tap moves the drawer: open it from Closed, else close it.
     grab.classList.toggle('flip', (layout === 'right') === closed);
     const iw = w / uiZoom - p.l - p.r, ih = innerHeight / uiZoom - p.t - p.b
@@ -115,7 +130,7 @@ const CardPane = (() => {
   }
 
   // While the handle is dragged: where it will snap. Two guide lines across the window at a
-  // third and a half (the Full one only when it can be reached), the one for the zone the edge
+  // minimum and a half (the Full one only when it can be reached), the one for the zone the edge
   // is in lit with its label, and a halo round the tab in the zone's colour, since a finger
   // covers the tab itself; a short buzz on entering a zone where the device has one.
   const guides = document.createElement('div'); guides.id = 'cp-guides';
@@ -129,14 +144,14 @@ const CardPane = (() => {
     gSplit.querySelector('span').textContent = tr('Split');
     gFull.querySelector('span').textContent = tr('Full');
     const side = layout === 'left' ? 'left' : 'right';
-    for (const [g, f] of [[gSplit, MIN], [gFull, MAX]]) {
+    for (const [g, f] of [[gSplit, minSplit()], [gFull, MAX]]) {
       g.style.left = g.style.right = '';
       g.style[side] = (innerWidth * f / uiZoom) + 'px';
     }
     gFull.style.display = moving() ? 'none' : '';
   }
   function dragZone(w) {
-    const f = w / innerWidth, z = f < MIN ? 'closed' : f > MAX ? 'full' : 'split';
+    const f = w / innerWidth, z = f < minSplit() ? 'closed' : f > MAX ? 'full' : 'split';
     if (z === zone) return;
     if (zone && navigator.vibrate) navigator.vibrate(12);
     zone = z;
@@ -169,7 +184,7 @@ const CardPane = (() => {
     if (!d.moved) toggle();
     else {
       const f = curW / innerWidth;
-      if (f < MIN) pos = 'closed';
+      if (f < minSplit()) pos = 'closed';
       else if (f > MAX) pos = openPos = 'full';
       else { pos = openPos = 'split'; frac = f; }
     }
