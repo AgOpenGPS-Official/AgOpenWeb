@@ -354,12 +354,16 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                     // subscription, which re-issues PGN 252 with the new
                     // Kp. The module's PID picks up the new gain on the
                     // next firmware tick and the duty cycle climbs.
+                    DateTime answered = default;
+                    IsNewAnswer(ref answered); // the one before this gain
                     autoSteerConfig.ProportionalGain = kp;
                     CurrentKp = kp;
                     Progress = (double)(kp - KpRampStartInclusive)
                                / (KpRampEndInclusive - KpRampStartInclusive);
 
-                    await WaitAsync(KpRampSettleMs, token);
+                    // No higher, and nothing counted, until the module has said what this gain does.
+                    do await WaitAsync(KpRampSettleMs, token);
+                    while (!IsNewAnswer(ref answered));
 
                     var module = GetCurrentModuleData();
                     LiveSteerAngle = Math.Round(module.ActualSteerAngle, 1);

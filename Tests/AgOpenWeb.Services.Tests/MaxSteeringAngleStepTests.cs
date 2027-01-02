@@ -41,6 +41,7 @@ public class MaxSteeringAngleStepTests
 
         _autoSteer = Substitute.For<IAutoSteerService>();
         _autoSteer.LastSteerData.Returns(SteerModuleData.Empty);
+        _autoSteer.LastSteerDataUtc.Returns(_ => System.DateTime.UtcNow);
     }
 
     [Test]

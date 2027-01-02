@@ -37,6 +37,7 @@ public class AutoMotorCalKpRampTests
         _configService.Store.Returns(_store);
 
         _autoSteer = Substitute.For<IAutoSteerService>();
+        _autoSteer.LastSteerDataUtc.Returns(_ => System.DateTime.UtcNow);
     }
 
     /// <summary>

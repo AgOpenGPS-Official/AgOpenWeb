@@ -93,20 +93,22 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
     /// <summary>Live WAS angle; steps with an injectable reader override this.</summary>
     protected virtual double CurrentWasAngle => CurrentModuleData.ActualSteerAngle;
 
-    /// <summary>When the module's last answer (PGN 253) came; MinValue when nothing says.</summary>
+    /// <summary>When the module's last answer (PGN 253) came; MinValue before its first.</summary>
     private DateTime AnsweredAt => AutoSteerService?.LastSteerDataUtc ?? DateTime.MinValue;
 
-    private bool ModuleSilent =>
-        AnsweredAt is var at && at != DateTime.MinValue && (DateTime.UtcNow - at).TotalMilliseconds > ModuleSilentMs;
+    /// <summary>The time now; the tests' own goes on with their delays.</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    private bool ModuleSilent => AutoSteerService != null && (UtcNow() - AnsweredAt).TotalMilliseconds > ModuleSilentMs;
 
     /// <summary>
     /// Whether the module has answered again since <paramref name="seen"/>, which then is this answer: the same one read
-    /// again says nothing of wheels standing still. True when nothing says.
+    /// again says nothing of wheels standing still. True with no service to say.
     /// </summary>
     protected bool IsNewAnswer(ref DateTime seen)
     {
         var at = AnsweredAt;
-        bool isNew = at != seen || at == DateTime.MinValue;
+        bool isNew = at != seen || AutoSteerService == null;
         seen = at;
         return isNew;
     }
@@ -142,11 +144,14 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
     /// Free Drive is dropped for <see cref="ArmRetryGapMs"/> and raised once more: a module
     /// that armed only on the second press of Start made the first press fail with "turn on
     /// the steer switch" although nothing needed turning on (#240). Returns false (Free Drive
-    /// already released) when it never arms — the caller reports <see cref="NotArmedText"/>.
+    /// already released) when it never arms — the caller reports <see cref="NotArmedText"/>. Not turned on at all for a
+    /// module that does not answer: before its first answer "steering" was read from none.
     /// Callers must run this inside the try whose finally calls <see cref="EndFreeDriveAsync"/>.
     /// </summary>
     protected async Task<bool> BeginFreeDriveAsync(CancellationToken token)
     {
+        if (ModuleSilent)
+            throw new ModuleSilentException();
         for (int attempt = 0; attempt < 2; attempt++)
         {
             _armSettled = false;
