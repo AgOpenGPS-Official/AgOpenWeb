@@ -249,8 +249,8 @@ public class BoundaryPolygon
         }
 
         // Precompute transform
-        double cos = Math.Cos(-heading);
-        double sin = Math.Sin(-heading);
+        double cos = Math.Cos(heading);
+        double sin = Math.Sin(heading);
 
         // Find where boundary edges cross Y=0 (the section line) in local coords
         var crossings = new List<double>();
