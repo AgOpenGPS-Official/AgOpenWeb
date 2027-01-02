@@ -354,12 +354,16 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
                     // subscription, which re-issues PGN 252 with the new
                     // Kp. The module's PID picks up the new gain on the
                     // next firmware tick and the duty cycle climbs.
+                    DateTime answered = default;
+                    IsNewAnswer(ref answered); // the one before this gain
                     autoSteerConfig.ProportionalGain = kp;
                     CurrentKp = kp;
                     Progress = (double)(kp - KpRampStartInclusive)
                                / (KpRampEndInclusive - KpRampStartInclusive);
 
-                    await DelayFunc(KpRampSettleMs, token);
+                    // No higher, and nothing counted, until the module has said what this gain does.
+                    do await WaitAsync(KpRampSettleMs, token);
+                    while (!IsNewAnswer(ref answered));
 
                     var module = GetCurrentModuleData();
                     LiveSteerAngle = Math.Round(module.ActualSteerAngle, 1);
@@ -496,6 +500,11 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
             // Cooperative cancel; the finally block restores Kp and
             // disables free drive.
         }
+        catch (ModuleSilentException)
+        {
+            Phase = CalibrationPhase.WaitingToStart;
+            PhaseResult = ModuleSilentText;
+        }
         finally
         {
             // Operator's Kp and minimum PWM back first, so the return to centre isn't at the
@@ -574,9 +583,13 @@ public class AutoMotorCalibrationStepViewModel : SwitchGatedWizardStep
     private async Task<SteerModuleData> AtRestAsync(SteerModuleData moving, CancellationToken token)
     {
         var last = moving;
+        DateTime answer = default;
+        IsNewAnswer(ref answer); // the one they were seen moving in
         for (int waited = 0; waited < RestMaxMs; waited += RestSampleMs)
         {
-            await DelayFunc(RestSampleMs, token);
+            await WaitAsync(RestSampleMs, token);
+            if (!IsNewAnswer(ref answer))
+                continue;
             var now = GetCurrentModuleData();
             LiveSteerAngle = Math.Round(now.ActualSteerAngle, 1);
             ReportedModulePwm = now.PwmDisplay;

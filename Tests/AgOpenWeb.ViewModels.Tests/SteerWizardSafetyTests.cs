@@ -32,6 +32,14 @@ public class SteerWizardSafetyTests
     private static SteerModuleData Module(bool steering, double was = 0) =>
         SteerModuleData.Empty with { ActualSteerAngle = was, SteerSwitchActive = !steering };
 
+    /// <summary>A service whose module goes on answering.</summary>
+    private static IAutoSteerService Answering()
+    {
+        var autoSteer = Substitute.For<IAutoSteerService>();
+        autoSteer.LastSteerDataUtc.Returns(_ => DateTime.UtcNow);
+        return autoSteer;
+    }
+
     // ── MainViewModel: AutoSteer lockout while the wizard is open ─────────
 
     [Test]
@@ -307,7 +315,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Start_runs_with_the_module_armed_and_AgOpenWeb_AutoSteer_off()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.IsEngaged.Returns(false);
         autoSteer.LastSteerData.Returns(Module(steering: true));
         ConfigurationStore.Instance.Tool.IsSteerSwitchEnabled = true;
@@ -325,7 +333,7 @@ public class SteerWizardSafetyTests
     {
         // AIO v4 reports "not steering" while the app sends status 0; it arms once Free Drive
         // sends status 1. Arming is judged after the settle, not before Start.
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         bool freeDrive = false;
         autoSteer.When(a => a.EnableFreeDrive()).Do(_ => freeDrive = true);
         autoSteer.LastSteerData.Returns(_ => Module(steering: freeDrive));
@@ -341,7 +349,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Module_not_armed_after_Free_Drive_stops_before_moving_and_says_why()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: false));
         var step = MaxStep(autoSteer);
 
@@ -358,7 +366,7 @@ public class SteerWizardSafetyTests
     {
         // #240: armed 900 ms after Free Drive came on; the single check at 500 ms failed
         // the first press with "turn on the steer switch".
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         int waited = 0; bool freeDrive = false;
         autoSteer.When(a => a.EnableFreeDrive()).Do(_ => { freeDrive = true; waited = 0; });
         autoSteer.LastSteerData.Returns(_ => Module(steering: freeDrive && waited >= 900));
@@ -376,7 +384,7 @@ public class SteerWizardSafetyTests
     public async Task Module_that_arms_only_on_the_second_edge_starts_without_a_second_press()
     {
         // #240: nothing changed between the reporter's two presses; the second one worked.
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         int edges = 0; bool freeDrive = false;
         autoSteer.When(a => a.EnableFreeDrive()).Do(_ => { freeDrive = true; edges++; });
         autoSteer.When(a => a.DisableFreeDrive()).Do(_ => freeDrive = false);
@@ -395,7 +403,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Module_never_armed_gives_up_after_one_retry_within_about_three_seconds()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: false));
         var delays = new List<int>();
         var step = MaxStep(autoSteer, delays);
@@ -412,7 +420,7 @@ public class SteerWizardSafetyTests
     public async Task Not_armed_after_an_earlier_capture_does_not_leave_the_captured_line()
     {
         // #240 first screenshot: "Maximum steering angle captured." above the error.
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         bool armed = true;
         autoSteer.LastSteerData.Returns(_ => Module(steering: armed));
         var step = MaxStep(autoSteer);
@@ -430,7 +438,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Motor_test_not_armed_stops_and_says_why()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: false));
         var step = new AutoMotorCalibrationStepViewModel(Config(), new InlineUiDispatcher(), autoSteer);
         step.DelayFunc = (_, _) => Task.CompletedTask;
@@ -445,7 +453,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task End_of_test_holds_centre_until_the_WAS_is_back_then_releases()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: true));
         var step = new Probe(autoSteer);
         double was = 20;
@@ -468,7 +476,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task End_of_test_gives_up_waiting_for_centre_after_the_timeout()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: true));
         var step = new Probe(autoSteer) { Was = () => 12 }; // stuck
         int waited = 0;
@@ -485,7 +493,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Hand_back_turns_an_engaged_AutoSteer_off_first()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: true));
         autoSteer.IsEngaged.Returns(true);
         var step = new Probe(autoSteer);
@@ -503,7 +511,7 @@ public class SteerWizardSafetyTests
     [Test]
     public async Task Hint_shows_only_when_the_module_stops_steering_during_a_test()
     {
-        var autoSteer = Substitute.For<IAutoSteerService>();
+        var autoSteer = Answering();
         autoSteer.LastSteerData.Returns(Module(steering: false));
         var step = new Probe(autoSteer);
         Assert.That(step.RecordHint, Is.Empty, "before Start the bit says nothing on AIO v4");

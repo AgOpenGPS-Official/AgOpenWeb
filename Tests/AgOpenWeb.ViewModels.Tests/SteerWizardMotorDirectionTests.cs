@@ -228,6 +228,7 @@ internal sealed class SimulatedSteer
         });
         Service.IsInFreeDriveMode.Returns(_ => FreeDrive);
         Service.LastSteerData.Returns(_ => Data);
+        Service.LastSteerDataUtc.Returns(_ => DateTime.UtcNow);
         var a = ConfigurationStore.Instance.AutoSteer;
         _sent.Add((-1000, a.ProportionalGain, a.MinPwm, a.MaxPwm, a.InvertMotor)); // the module's settings at the start
     }
