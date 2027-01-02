@@ -6,7 +6,7 @@
    left stack (Fix/Age over a rotating Field/Stats/AB line), aggregate Modules
    (with per-module popup), and big Speed on the right. */
 #statusbar {
-  position: fixed; top: var(--sat); left: var(--map-l); right: var(--map-r); height: 46px; display: none;
+  position: fixed; top: var(--sat); left: var(--win-sal); right: var(--win-sar); height: 46px; display: none;
   z-index: 33; /* above #leftnav (32) so the Modules / GPS popups aren't clipped under it (#94) */
   align-items: center; gap: 10px; padding: 0 12px; box-sizing: border-box;
   background: var(--float-bg); border-bottom: 1px solid var(--border-2);
@@ -299,7 +299,7 @@ body.maptap #ck { cursor: crosshair; }
 #uturn-indicator.none .uti-arrow path { fill: #F0A030; }
 #uti-distval { color: #EDF7E8; font: 700 16px ui-monospace, monospace; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 .uti-type { width: 40px; height: 40px; display: block; }
-/* Bottom-centre stack — a vertical column (sim bar / section bar / bottom nav). Bottom-anchored; rows toggle
+/* Bottom-centre stack — a vertical column (section bar / sim bar / bottom nav). Bottom-anchored; rows toggle
    independently and the column re-flows. */
 #bottomstack { position: fixed; bottom: var(--sab); left: calc(50% + var(--map-dx)); transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -342,10 +342,11 @@ body.maptap #ck { cursor: crosshair; }
 #sectionbar .sec-btn { width: 46px; height: 40px; border: 2px solid var(--bg-sunken); border-radius: 0;
   color: #202020; font: 700 13px system-ui, sans-serif; cursor: pointer; padding: 0; }
 /* What the ISOBUS implement reports for its own sections, under the buttons (#312). */
-#sectionbar .sec-iso { display: flex; align-items: center; gap: 6px; align-self: stretch; }
+#sectionbar .sec-iso { display: flex; flex-direction: column; gap: 3px; align-self: stretch; }
 #sectionbar .sec-iso-label { color: var(--text-muted); font: 600 10px system-ui, sans-serif; }
-#sectionbar .sec-iso-cells { display: flex; gap: 2px; flex: 1; }
+#sectionbar .sec-iso-cells { display: flex; justify-content: center; gap: 3px; }
 #sectionbar .sec-iso-cell { flex: 1 1 0; min-width: 3px; height: 8px; background: #5a5a5a; }
+#sectionbar .sec-iso.aligned .sec-iso-cell { flex: 0 0 46px; }
 #sectionbar .sec-iso-cell.on { background: #39FF6A; }
 /* Bottom nav — field-tools toolbar + Flags/AB-line flyouts. */
 #bottomnav { position: relative; display: none; pointer-events: auto;
