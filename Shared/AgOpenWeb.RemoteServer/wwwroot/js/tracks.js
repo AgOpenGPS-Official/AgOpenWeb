@@ -74,8 +74,9 @@ function editFlagName(nameEl, idx) {
   const input = document.createElement('input');
   input.className = 'flg-nameedit'; input.value = cur;
   nameEl.replaceWith(input); input.focus(); input.select();
-  const commit = () => { const v = input.value.trim(); if (v && v !== cur) transport.send('flag.rename|' + idx + ',' + v); renderFlagList(); };
-  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') renderFlagList(); });
+  let done = false;
+  const commit = () => { if (done) return; done = true; const v = input.value.trim(); if (v && v !== cur) transport.send('flag.rename|' + idx + ',' + v); renderFlagList(); };
+  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') { done = true; renderFlagList(); } });
   input.addEventListener('blur', commit);
 }
 document.getElementById('flag-placehere').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); transport.send('flag.placeHere'); });
@@ -584,6 +585,10 @@ let editSession = null;  // { kind:'track'|'headland', index, points:[{e,n}] }
 let editDragIdx = -1;
 function flashHint(t) { const h = document.getElementById('maptap-hint'); h.textContent = t; h.classList.add('show'); setTimeout(() => h.classList.remove('show'), 1800); }
 function startTrackEdit() {
+  // The host sends the active track's points only: with another one selected, those were opened in its place.
+  const sel = (scene && scene.trackList || [])[fbSel];
+  if (sel && !sel.visible) { showToast(tr('Hidden track: tick it in Tracks to use it')); return; }
+  if (sel && !sel.active) { flashHint(tr('Select/activate a track to edit')); return; }
   const active = (scene && scene.trackList || []).find(t => t.active);
   const at = scene && scene.tracks && scene.tracks[0];
   if (!active || !at || !at.points || at.points.length < 2) { flashHint(tr('Select/activate a track to edit')); return; }

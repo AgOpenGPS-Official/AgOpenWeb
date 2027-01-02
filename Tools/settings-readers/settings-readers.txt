@@ -8,6 +8,7 @@
 autosteer.ackermann
   writes   AutoSteerConfig.Ackermann
   app      AckermannTestStepViewModel.OnEntering
+  app      AckermannTestStepViewModel.RestoreAckermann
   app      AckermannTestStepViewModel.StartRecording
   app      PgnBuilder.BuildSteerSettingsPgn
   app      SmartWasCalibrationService.SetupNow

@@ -85,9 +85,10 @@ const OSK = (() => {
   }
   function insert(s) {
     const el = target; if (!el) return;
+    const whole = fresh;
     if (fresh) { fresh = false; selectAll(el); }  // the first key replaces the whole value
     const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
-    try { el.setRangeText(s, a, b, 'end'); } catch (_) { el.value += s; }
+    try { el.setRangeText(s, a, b, 'end'); } catch (_) { el.value = whole ? s : el.value + s; } // an email box has no selection
     edited = true;
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }

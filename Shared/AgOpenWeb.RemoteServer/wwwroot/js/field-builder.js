@@ -40,7 +40,7 @@ function renderFbTracks() {
     row.innerHTML = '<span class="fb-dot"></span><span class="fb-tname"></span>';
     row.querySelector('.fb-tname').textContent = t.name;
     // A hidden track (unticked in Tracks) can't be the active one, as in AgOpenGPS: it is
-    // dimmed, and a tap says so (#695). It is still selected, for Rename, Edit and Delete.
+    // dimmed, and a tap says so (#695). It is still selected, for Rename and Delete.
     row.addEventListener('pointerdown', ev => {
       ev.stopPropagation(); fbSel = i;
       if (!t.visible) showToast(tr('Hidden track: tick it in Tracks to use it'));
@@ -95,8 +95,9 @@ document.getElementById('fb-trk-rename').addEventListener('pointerdown', e => {
   const nameEl = row.querySelector('.fb-tname');
   const input = document.createElement('input'); input.className = 'flg-nameedit'; input.value = t.name;
   nameEl.replaceWith(input); input.focus(); input.select();
-  const commit = () => { const v = input.value.trim(); if (v && v !== t.name) transport.send('track.rename|' + t.index + ',' + v); renderFbTracks(); };
-  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') renderFbTracks(); });
+  let done = false; // the box taken away is a blur too: after Escape it sent the new name
+  const commit = () => { if (done) return; done = true; const v = input.value.trim(); if (v && v !== t.name) transport.send('track.rename|' + t.index + ',' + v); renderFbTracks(); };
+  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') { done = true; renderFbTracks(); } });
   input.addEventListener('blur', commit);
 });
 // ---- Field Builder Headland tab (stage 2) — segment list + build ----------------------
@@ -193,7 +194,7 @@ document.getElementById('fb-hl-deleteall').addEventListener('pointerdown', e => 
     () => { transport.send('headland.deleteAll'); fbHlSel = -1; });
 });
 document.getElementById('fb-hl-rename').addEventListener('pointerdown', e => {
-  e.stopPropagation();
+  e.preventDefault(); e.stopPropagation(); // the focus stays in the name box, as for a track above
   const hs = scene && scene.headlandSegs; if (fbHlSel < 0 || !hs || !hs[fbHlSel]) return;
   const s = hs[fbHlSel];
   renderFbHeadland();
@@ -201,8 +202,9 @@ document.getElementById('fb-hl-rename').addEventListener('pointerdown', e => {
   const nameEl = row.querySelector('.fb-hlname');
   const input = document.createElement('input'); input.className = 'flg-nameedit'; input.value = s.name;
   nameEl.replaceWith(input); input.focus(); input.select();
-  const commit = () => { const v = input.value.trim(); if (v && v !== s.name) transport.send('headland.rename|' + s.index + ',' + v); renderFbHeadland(); };
-  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') renderFbHeadland(); });
+  let done = false;
+  const commit = () => { if (done) return; done = true; const v = input.value.trim(); if (v && v !== s.name) transport.send('headland.rename|' + s.index + ',' + v); renderFbHeadland(); };
+  input.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') commit(); else if (ev.key === 'Escape') { done = true; renderFbHeadland(); } });
   input.addEventListener('blur', commit);
 });
 // ---- Field Builder Tram tab (stage 3) — system list + per-system editor --------------

@@ -54,10 +54,11 @@ function wzShowGone() {
     el('wz-desc', tr('What the finished steps set is saved. Close this and open the wizard again to go on.')));
 }
 document.getElementById('wz-cancel').addEventListener('pointerdown', e => { e.stopPropagation(); wzClose(true); });
-document.getElementById('wz-skip').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('wizard.skip'); });
-document.getElementById('wz-back').addEventListener('pointerdown', e => { e.stopPropagation(); transport.send('wizard.back'); });
+document.getElementById('wz-skip').addEventListener('pointerdown', e => { e.stopPropagation(); leaveField(); transport.send('wizard.skip'); });
+document.getElementById('wz-back').addEventListener('pointerdown', e => { e.stopPropagation(); leaveField(); transport.send('wizard.back'); });
 document.getElementById('wz-next').addEventListener('pointerdown', e => {
   e.stopPropagation();
+  leaveField(); // the number still being typed goes first: the host checked the step on the old one
   if (wizard && wizard.isLast) { transport.send('wizard.finish'); wzClose(false); }
   else transport.send('wizard.next');
 });
