@@ -281,7 +281,7 @@ public class RemoteSwitchLoopbackPortTests
             using var sender = new UdpClient();
             var to = new IPEndPoint(IPAddress.Loopback, UdpCommunicationService.AgOpenGpsLoopbackPort);
             var gpsData = new byte[] { 0x80, 0x81, 0x7C, 0xD6, 1, 0, 0 };
-            var switches = new byte[] { 0x80, 0x81, 0x7F, 234, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var switches = new byte[] { 0x80, 0x81, 0x7F, 234, 8, 1, 0, 0, 0, 0, 0, 0, 0, 114 };
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 sender.Send(gpsData, gpsData.Length, to);

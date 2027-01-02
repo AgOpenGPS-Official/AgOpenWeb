@@ -137,11 +137,13 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
     private readonly DataQuality.StreamQualityMonitor _machineStream = new("Machine module data (PGN 237)", warns: false);
     private readonly DataQuality.StreamQualityMonitor _imuStream = new("IMU data (PGN 211)");
     private readonly DataQuality.StreamQualityMonitor _isobusStream = new("ISOBUS task controller data (PGN 240)");
+    // Whether the modules' messages arrive whole; one that does not is not used.
+    private readonly DataQuality.RefusedMessageSensor _messages = new("Module messages");
     private DataQuality.IDataSensor[]? _dataSensors;
 
     /// <inheritdoc />
     public IReadOnlyList<DataQuality.IDataSensor> DataSensors
-        => _dataSensors ??= new DataQuality.IDataSensor[] { _steerStream, _machineStream, _imuStream, _isobusStream };
+        => _dataSensors ??= new DataQuality.IDataSensor[] { _steerStream, _machineStream, _imuStream, _isobusStream, _messages };
     private readonly ILogger<UdpCommunicationService> _logger;
 
     public bool IsConnected { get; private set; }
@@ -156,6 +158,8 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
             ?? throw new ArgumentNullException(nameof(localNetworkInfoProvider));
         _logger = logger ?? NullLogger<UdpCommunicationService>.Instance;
         networkWatcher?.Subscribe(NetworkStage.Modules, _ => RequestDiscoveryRefresh());
+        // A damaged message is also one that did not arrive: one message, from the sensor that knows why.
+        foreach (var stream in new[] { _steerStream, _machineStream, _imuStream, _isobusStream }) stream.ExplainedBy = _messages;
     }
 
     /// <summary>
@@ -508,7 +512,7 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
             BeginReceive(l);
     }
 
-    private void ProcessReceivedData(byte[] data, IPEndPoint remoteEndPoint)
+    internal void ProcessReceivedData(byte[] data, IPEndPoint remoteEndPoint)
     {
         // PERF-05 #6 (UDP RX). Cycle = one inbound packet processed.
         // Captures DataReceived subscriber cost (NMEA parse, GpsData alloc,
@@ -525,6 +529,15 @@ public class UdpCommunicationService : IUdpCommunicationService, IDisposable
                 if (data.Length < 6) return;
 
                 byte pgn = data[3];
+
+                // A message damaged on the way is not used: one bit of a PGN 253 is the operator's
+                // steer switch, and it put AutoSteer on by itself (#1355).
+                if (PgnBuilder.AsksChecksum(pgn))
+                {
+                    bool whole = PgnBuilder.IsWhole(data);
+                    _messages.Record(whole, pgn, remoteEndPoint.Address, System.Diagnostics.Stopwatch.GetTimestamp());
+                    if (!whole) return;
+                }
 
                 // Track module connections based on hello messages
                 UpdateModuleConnection(data, remoteEndPoint);

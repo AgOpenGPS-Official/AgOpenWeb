@@ -32,7 +32,8 @@ An AOG message of length `n` has the following general format:
 - **PGN**: The message identifier (Parameter Group Number) listed below.
 - **Len**: The length of the message (only counting **Data** in bytes).
 - **Data**: The actual data corresponding to the respective **PGN**.
-- **CRC**: Checksum of the message (sum of byte 2 - n-2).
+- **CRC**: Checksum of the message (sum of byte 2 - n-2). A module's message with a wrong one is not used, as in
+  AgOpenGPS; the hellos (126, 123, 121) and the scan reply (203) are taken whatever theirs is.
 
 # PGN list
 
