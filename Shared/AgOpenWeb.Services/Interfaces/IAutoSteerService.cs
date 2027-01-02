@@ -199,8 +199,8 @@ public interface IAutoSteerService
     bool IsInFreeDriveMode { get; }
 
     /// <summary>
-    /// Whether the module's "steering" may be its answer to Free Drive: while that is on, and for a second after it ended,
-    /// as the last answer is read after the end. It is no one's press of the steer switch or button.
+    /// Whether the module's "steering" may be its answer to Free Drive: while that is on, and after its end until the module
+    /// has said that it stopped. It is no one's press of the steer switch or button.
     /// </summary>
     bool IsAnsweringFreeDrive { get; }
 

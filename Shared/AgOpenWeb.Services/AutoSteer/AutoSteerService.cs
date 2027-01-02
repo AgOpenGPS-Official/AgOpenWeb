@@ -504,6 +504,11 @@ public class AutoSteerService : IAutoSteerService
         _lastSteerData = steerData;
         _lastSteerDataUtc = DateTime.UtcNow;
 
+        // The module let go after Free Drive. In the first second that may be its answer from before Free Drive, the one to it still to come.
+        if (_freeDriveAnswerDue && steerData.SteerSwitchActive && !_state.IsInFreeDriveMode
+            && Stopwatch.GetElapsedTime(Volatile.Read(ref _freeDriveEndedTicks), FreeDriveTicks()) >= FreeDriveAnswerLimit)
+            _freeDriveAnswerDue = false;
+
         // Update vehicle state with actual angle from WAS
         _state.ActualSteerAngle = steerData.ActualSteerAngle;
         _state.SteerSwitchActive = steerData.SteerSwitchActive;
@@ -725,20 +730,23 @@ public class AutoSteerService : IAutoSteerService
         _state.FreeDriveSteerAngle = 0;
     }
 
-    /// <summary>How long after Free Drive ended the module's answers to it may still come.</summary>
+    /// <summary>How long after Free Drive ended the module's "not steering" may still be from before it answered to it.</summary>
     internal static readonly TimeSpan FreeDriveAnswerLimit = TimeSpan.FromSeconds(1);
-    private long _freeDriveEndedTicks; // Stopwatch; 0 before the first time
+    private long _freeDriveEndedTicks; // Stopwatch
+    private volatile bool _freeDriveAnswerDue; // from the end of Free Drive until the module says it stopped (ProcessSteerData)
 
     /// <summary>The time now (Stopwatch ticks) the answers to Free Drive are judged by; the tests move it on.</summary>
     internal Func<long> FreeDriveTicks { get; set; } = Stopwatch.GetTimestamp;
 
-    public bool IsAnsweringFreeDrive => _state.IsInFreeDriveMode
-        || Volatile.Read(ref _freeDriveEndedTicks) is var ended && ended != 0
-            && Stopwatch.GetElapsedTime(ended, FreeDriveTicks()) < FreeDriveAnswerLimit;
+    public bool IsAnsweringFreeDrive => _state.IsInFreeDriveMode || _freeDriveAnswerDue;
 
     public void DisableFreeDrive()
     {
-        if (_state.IsInFreeDriveMode) Volatile.Write(ref _freeDriveEndedTicks, FreeDriveTicks()); // before the mode goes: no moment between the two
+        if (_state.IsInFreeDriveMode)
+        {
+            Volatile.Write(ref _freeDriveEndedTicks, FreeDriveTicks());
+            _freeDriveAnswerDue = true; // before the mode goes: no moment between the two
+        }
         _state.IsInFreeDriveMode = false;
         _state.FreeDriveSteerAngle = 0;
     }
