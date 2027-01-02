@@ -178,6 +178,20 @@ public class ControlLossGraceTests
     }
 
     [Test]
+    public void A_recorded_path_played_with_AutoSteer_and_the_sections_off_goes_on_through_the_grace_too()
+    {
+        _vm.State.RecordedPath.IsDrivingRecordedPath = true;
+
+        _grace.Ended(Disconnected, involuntary: true, nowMs: 0);
+        _grace.Check(ControlLossGrace.GraceMs - 1);
+        Assert.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.True, "within the grace");
+
+        _grace.Check(ControlLossGrace.GraceMs);
+        Assert.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.False);
+        Assert.That(_vm.TakeControlLostNotice(), Does.Contain("the recorded path"));
+    }
+
+    [Test]
     public void With_nothing_on_there_is_no_grace()
     {
         _grace.Ended(Disconnected, involuntary: true, nowMs: 0);

@@ -86,7 +86,7 @@ public partial class MainViewModel
 
     /// <summary>
     /// The browser that held control is gone (released, disconnected, or the deadman ran
-    /// out). Nothing may keep actuating with no screen and no Stop button: AutoSteer off,
+    /// out). Nothing may keep actuating with no screen and no Stop button: AutoSteer off, a recorded path stopped,
     /// Free Drive off (it steers to its angle at a made-up speed), sections off (a section
     /// switched On or Auto by its own button too: the master does not reach it), and the steer
     /// wizard closed. Closing the wizard stops a motor test that would otherwise go on turning the wheels lock
@@ -102,16 +102,16 @@ public partial class MainViewModel
             ToggleAutoSteerCommand.Execute(offReason);
             off.Add("AutoSteer");
         }
+        // A recorded path being played sets the section master as it was recorded at every fix: back on, after the end below.
+        if (work && State.RecordedPath.IsDrivingRecordedPath) { StopDrivingRecordedPath(); off.Add("the recorded path"); }
         bool sections = work && (IsManualSectionMode || IsSectionMasterOn);
         if (work && IsManualSectionMode && ToggleManualModeCommand?.CanExecute(null) == true)
             ToggleManualModeCommand.Execute(null);
         if (work && IsSectionMasterOn && ToggleSectionMasterCommand?.CanExecute(null) == true)
             ToggleSectionMasterCommand.Execute(null);
-        // Every section whose own button is not Off, whatever the masters say: one section put in
-        // Auto by its own button with neither master on works by itself (SectionControlService runs
-        // each section by its button), and went on working with nobody at the screen. Every state
-        // the service holds, not only the count configured now: one beyond it keeps its button and
-        // comes back with it when the count goes up again.
+        // Every section whose own button is not Off, whatever the masters say: one put in Auto by its own button works with
+        // neither master on (SectionControlService runs each by its button), and went on with nobody at the screen. Every state
+        // the service holds, not only the count configured now: one beyond it comes back with its button when the count goes up.
         var sectionStates = _sectionControlService.SectionStates;
         for (int i = 0; work && i < sectionStates.Count; i++)
             if (sectionStates[i].ButtonState != Services.Interfaces.SectionButtonState.Off)
