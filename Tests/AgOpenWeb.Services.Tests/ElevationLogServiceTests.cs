@@ -89,10 +89,12 @@ public class ElevationLogServiceTests
         Assert.That(File.Exists(Txt), Is.False);
     }
 
-    [Test] // #1391: the row was dropped and the file deleted
-    public void AnElevationTxtWithARowThatCannotBeRead_IsSetAside_AndNotImportedTwice()
+    [TestCase("32,6000000,-87,2000000,98,0,4,10,0")]
+    [TestCase("32.6000000,-87.2000000")] // cut short, as a power cut leaves the last row
+    [TestCase("32.6")]
+    public void AnElevationTxtWithARowThatCannotBeRead_IsSetAside_AndNotImportedTwice(string bad) // #1391
     {
-        var lines = new[] { "Latitude,Longitude,Elevation,Quality,Easting,Northing,Heading,Roll", Row1, "32,6000000,-87,2000000,98,0,4,10,0" };
+        var lines = new[] { "Latitude,Longitude,Elevation,Quality,Easting,Northing,Heading,Roll", Row1, bad };
         File.WriteAllLines(Txt, lines);
 
         ElevationLogService.ImportAgOpenGpsFile(_dir);

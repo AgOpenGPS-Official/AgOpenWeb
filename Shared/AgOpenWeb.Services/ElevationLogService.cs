@@ -94,16 +94,21 @@ public class ElevationLogService : IElevationLogService
         if (!File.Exists(path))
             return;
         var rows = new StringBuilder();
-        bool allRead = true;
+        bool allRead = true, inRows = false;
         foreach (var line in File.ReadLines(path).Select(l => l.Trim()))
         {
             var fields = line.Split(',');
             bool numbers = fields.All(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out _));
             if (numbers && fields.Length == 8)
+            {
                 rows.Append(line).Append(Environment.NewLine);
-            // The metadata: single values, the offsets and the start position (two numbers), the header.
-            else if (fields.Length > 1 && !(numbers && fields.Length == 2)
-                     && !line.StartsWith("Latitude,", StringComparison.OrdinalIgnoreCase))
+                inRows = true;
+            }
+            else if (line.StartsWith("Latitude,", StringComparison.OrdinalIgnoreCase))
+                inRows = true;
+            // Before the rows, the metadata: single values, the offsets and the start position (two
+            // numbers). Among the rows, anything else is a row that can't be read, or was cut short.
+            else if (inRows ? line.Length > 0 : fields.Length > 1 && !(numbers && fields.Length == 2))
                 allRead = false;
         }
         if (rows.Length > 0)
