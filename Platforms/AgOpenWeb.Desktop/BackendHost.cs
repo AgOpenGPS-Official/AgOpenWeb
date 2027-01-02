@@ -37,6 +37,9 @@ internal sealed class BackendHost
     private IHost? _host;
     private AgOpenWeb.RemoteServer.RemoteServerHost? _remoteServer;
 
+    /// <summary>Done when a stop has saved everything; an app that closes waits for it.</summary>
+    public AgOpenWeb.RemoteWiring.ExitSave ExitSave { get; } = new();
+
     /// <summary>True once <see cref="StartAsync"/> has completed and before <see cref="StopAsync"/>.</summary>
     public bool IsRunning { get; private set; }
 
@@ -115,10 +118,11 @@ internal sealed class BackendHost
             Step("VT stack stop", () => virtualTerminal?.Dispose());
             // The open field first, as a close would save it (coverage to its job; worked with
             // no job, to a new one), while the host loop is still running.
-            Step("save profiles + field", () => backend.ViewModel.SaveOpenFieldForExit(TimeSpan.FromSeconds(10)));
+            Step("save profiles + field", () => backend.ViewModel.SaveOpenFieldForExit(AgOpenWeb.RemoteWiring.ExitSave.FieldLimit));
             Step("save config", configService.SaveAppSettings);
             Step("save state", () => persistentState.Save());
-            Step("settings written", () => settingsService.FlushWrites(TimeSpan.FromSeconds(5))); // saved off the host loop (#1245)
+            Step("settings written", () => settingsService.FlushWrites(AgOpenWeb.RemoteWiring.ExitSave.SettingsLimit)); // saved off the host loop (#1245)
+            ExitSave.Done();
             Step("web server stop", () => remoteServer.StopAsync().GetAwaiter().GetResult());
             Console.WriteLine("[backend] stopped.");
         });
