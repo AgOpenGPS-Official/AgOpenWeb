@@ -119,4 +119,28 @@ public class CloseFieldEndsRecordedPathTests
         Assert.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.False);
         _b.SectionControlService.DidNotReceive().SetAllSections(Arg.Any<SectionButtonState>());
     }
+
+    /// <summary>The same when control ends with the field open (#1366): the sections went off, and at the next fix the replay
+    /// put the Auto master back on as it was recorded. The tractor went on applying with no screen.</summary>
+    [Test]
+    public void Control_ended_stops_the_replay_so_the_next_fix_leaves_the_sections_off()
+    {
+        _vm.State.RecordedPath.RecordedPoints = PathRecordedWithAutoOn();
+        _vm.PlayRecordedPathCommand!.Execute(null);
+        Assume.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.True);
+        _vm.State.RecordedPath.IsFollowingDubinsToPath = false; // on the path itself
+        _vm.State.RecordedPath.IsFollowingRecPath = true;
+        _b.SectionControlService.SectionStates.Returns(new[] { new SectionControlState { Index = 0 } });
+
+        _vm.OnBrowserControlEnded("browser control ended: presence lost (deadman)", involuntary: true, work: false);
+        Assert.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.True, "through the grace the work goes on");
+
+        _vm.OnBrowserControlEnded("browser control ended: presence lost (deadman)", involuntary: true);
+        _vm.UpdateRecordedPathPlayback();
+
+        Assert.That(_vm.State.RecordedPath.IsDrivingRecordedPath, Is.False);
+        Assert.That(_vm.IsSectionMasterOn, Is.False, "the replay put the Auto master back on");
+        _b.SectionControlService.DidNotReceive().SetAllSections(SectionButtonState.Auto);
+        Assert.That(_vm.ControlLostNotice, Does.Contain("the recorded path"));
+    }
 }
