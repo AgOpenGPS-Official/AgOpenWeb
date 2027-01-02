@@ -19,6 +19,12 @@ public interface IFieldService
     event EventHandler<Field?>? ActiveFieldChanged;
 
     /// <summary>
+    /// Raised by <see cref="SaveField"/> with the wording for the operator when the boundary it
+    /// saved crosses itself or an inner one sticks out; once per change, the boundary is kept.
+    /// </summary>
+    event Action<string>? BoundaryProblemFound;
+
+    /// <summary>
     /// Currently active field
     /// </summary>
     Field? ActiveField { get; }
