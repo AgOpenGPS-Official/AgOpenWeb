@@ -63,7 +63,9 @@ internal sealed class ControlLossGrace
             bool sections = vm.IsSectionMasterOn || vm.IsManualSectionMode
                 || sectionControl.SectionStates.Any(st => st.ButtonState != SectionButtonState.Off);
             return vm.IsAutoSteerEngaged ? (sections ? "AutoSteer and the sections" : "AutoSteer")
-                : sections ? "the sections" : null;
+                : sections ? "the sections"
+                // Played with both off (a stretch recorded so), it turns the sections on again further on.
+                : vm.State.RecordedPath.IsDrivingRecordedPath ? "the recorded path" : null;
         },
         turning: () => vm.State.YouTurn.IsExecuting,
         end: (reason, involuntary, work) => vm.OnBrowserControlEnded(reason, involuntary, work),
