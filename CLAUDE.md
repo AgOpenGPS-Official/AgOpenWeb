@@ -210,12 +210,21 @@ The sensors:
 - `RefusedSentenceSensor`: do the sentences arrive whole? A sentence the app decodes that fails its checksum
   or whose fields do not read was damaged between receiver and module. 5 in a minute is a fault (the rule
   the counting sensors share, `RecentEvents`). A kind the app does not decode is not counted.
+- `RefusedMessageSensor`: do the modules' messages arrive whole? A message the app reads (PGN 253, 250, 211,
+  212, 234, 237, 240, 221, and 251, 252, 254 from another program) whose checksum is wrong, or that is shorter
+  than its length says, is not used and does not count as the module heard (#1355: one changed bit of a
+  PGN 253 is the steer switch, and it put AutoSteer on), as AgOpenGPS (`ReceiveFromAgIO`). 5 in a minute is a
+  fault; it names the last one's PGN and address. Not asked (`PgnBuilder.AsksChecksum`): the hellos (126, 123,
+  121; most firmwares send a fixed last byte), the scan reply (203; two official modules send it wrong) and a
+  message nothing in the app reads. A PGN the app starts to read goes in that list.
 
 One message per cause: a sensor may name another that sees the cause of what it sees (`ExplainedBy`), and
 is not reported while that one is faulty. A damaged sentence is also a position that did not arrive, so the
-GPS arrival sensor yields to `RefusedSentenceSensor`.
+GPS arrival sensor yields to `RefusedSentenceSensor`, and the arrival sensors of PGN 253, 237, 211 and 240 to
+`RefusedMessageSensor`.
 
-**A warning only for now**: nothing is switched off, and nothing is repaired. Faulty data is put right where
+**A warning only for now**: nothing is switched off, and nothing is repaired (a damaged module
+message is not used, that is all). Faulty data is put right where
 it comes from (the cable, the set-up), never filtered or smoothed in the app.
 
 ### The simulator never steers the module
