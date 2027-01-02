@@ -87,8 +87,10 @@ vcHitchSel.addEventListener('change', () => cfgSend('vehicle.hitchType', vcHitch
 let vcHitchKey = null;
 for (const k of ['vehicle.threePointHitchLength', 'vehicle.hitchLength', 'vehicle.frontHitchLength']) {
   const el = vcPanel.querySelector('.cfg-num[data-key="' + k + '"]');
-  el.addEventListener('focus', () => { vcHitchKey = k; populateVehicleCfg(false); });
-  el.addEventListener('blur', () => { if (vcHitchKey === k) vcHitchKey = null; populateVehicleCfg(false); });
+  // The picture alone: filling the panel from the settings here put the old length back before the on-screen
+  // keyboard, which hands its value over just after the blur, had read the new one.
+  el.addEventListener('focus', () => { vcHitchKey = k; showHitchPicture(); });
+  el.addEventListener('blur', () => { if (vcHitchKey === k) vcHitchKey = null; showHitchPicture(); });
 }
 // Heading fusion = GPS share (0–1), shown like AgOpenGPS: "GPS 30% · IMU 70%" (#112).
 const fusionLabel = w => tr('GPS {gps}% · IMU {imu}%', { gps: Math.round(w * 100), imu: 100 - Math.round(w * 100) });
@@ -103,25 +105,27 @@ document.getElementById('vc-rollremove').addEventListener('click', e => {
     tr('The zero goes from {was}° back to 0°, as if it had never been measured.', { was: (Number(cfgGet('roll.rollZero')) || 0).toFixed(2) }),
     () => cfgSend('roll.setZero', '1'));
 });
+// A measurement's picture for the vehicle's type (index by VehicleType 0 Tractor / 1 Harvester / 2 FourWD; '' = no image).
+function setImg(id, names) {
+  const el = document.getElementById(id), n = names[Math.max(0, Math.min(2, cfgGet('vehicle.type') | 0))];
+  if (!el) return;
+  if (n) { const p = '/icons/' + n + '.png'; if (!el.src.endsWith(p)) el.src = p; el.style.display = ''; }
+  else el.style.display = 'none';
+}
+// The hitch picture shows the field being typed in, else the hitch the tool hangs on (#547).
+function showHitchPicture() {
+  const hk = vcHitchKey || ({ 0: 'vehicle.frontHitchLength', 2: 'vehicle.hitchLength', 3: 'vehicle.hitchLength' }[cfgGet('tool.type')] || 'vehicle.threePointHitchLength');
+  setImg('vc-img-hitch', hk === 'vehicle.hitchLength' ? ['Hitch', '', 'HitchArticulated']
+    : hk === 'vehicle.frontHitchLength' ? ['VehicleHitch3ptFront', '', 'VehicleHitch3ptFront']
+    : ['VehicleHitch3ptRear', '', 'VehicleHitch3ptRear']);
+}
 // Populate every control from the config frame. force (on open) fills all; otherwise
 // skip the focused number input so we don't clobber what the user is typing.
 function populateVehicleCfg(force) {
   if (!config || !config.vehicle) return;
   vcName.textContent = config.vehicle.name || '—';
   populateCfgControls(vcPanel, force);
-  // Type-dependent measurement diagrams (index by VehicleType 0 Tractor / 1 Harvester / 2 FourWD; '' = no image).
-  const ty = Math.max(0, Math.min(2, cfgGet('vehicle.type') | 0));
-  const setImg = (id, names) => {
-    const el = document.getElementById(id), n = names[ty];
-    if (!el) return;
-    if (n) { const p = '/icons/' + n + '.png'; if (!el.src.endsWith(p)) el.src = p; el.style.display = ''; }
-    else el.style.display = 'none';
-  };
-  // The hitch picture shows the field being typed in, else the hitch the tool hangs on (#547).
-  const hk = vcHitchKey || ({ 0: 'vehicle.frontHitchLength', 2: 'vehicle.hitchLength', 3: 'vehicle.hitchLength' }[cfgGet('tool.type')] || 'vehicle.threePointHitchLength');
-  setImg('vc-img-hitch', hk === 'vehicle.hitchLength' ? ['Hitch', '', 'HitchArticulated']
-    : hk === 'vehicle.frontHitchLength' ? ['VehicleHitch3ptFront', '', 'VehicleHitch3ptFront']
-    : ['VehicleHitch3ptRear', '', 'VehicleHitch3ptRear']);
+  showHitchPicture();
   setImg('vc-img-wheelbase', ['WheelbaseTractor', 'WheelbaseHarvester', 'WheelbaseArticulated']);
   setImg('vc-img-track', ['TrackWidthTractor', 'TrackWidthHarvester', 'TrackWidthArticulated']);
   setImg('vc-img-antside', ['AntennaTractorTop', 'AntennaHarvesterTop', 'AntennaArticulatedTop']);
