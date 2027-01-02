@@ -132,6 +132,8 @@ public class CurvePassPastBendTests
     [TestCase("one corner", -12, 13)]
     [TestCase("a wave", -10, 20)]
     [TestCase("a wave", 10, 20)]
+    [TestCase("a wave from 100", 3, 25)]   // bent at A, and no point of the pass taken away: it was not run on past A
+    [TestCase("a wave from 130", -3, 25)]  // the same at B
     public void Every_pass_lies_where_AgOpenGPSs_does(string shape, double apart, int passes)
     {
         var curve = shape switch
@@ -139,7 +141,8 @@ public class CurvePassPastBendTests
             "two corners" => WestSide(150, 95, 100),
             "two wide corners" => WestSide(150, 45, 45),
             "one corner" => WestSide(150, 0, 110),
-            _ => Wave(15),
+            "a wave" => Wave(15),
+            _ => Wave(double.Parse(shape["a wave from ".Length..])),
         };
         int with = 0, without = 0;
         Assert.Multiple(() =>

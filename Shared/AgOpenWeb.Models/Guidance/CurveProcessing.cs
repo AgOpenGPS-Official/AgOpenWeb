@@ -594,8 +594,8 @@ namespace AgOpenWeb.Models.Guidance
             // as AgOpenGPS's, not what the curve's own leaves. Where nothing is left there is no pass: the curve's own
             // leaves a few points beside a bend that lie across the passes that do go round it.
             // So it is where the curve bends right up to its end: the pass's last points lie closer together there, and run on
-            // along their own way it drifted from the curve's run-on (2 m in 200).
-            if (pastBends && !closed && (skippedCount > 0 || RunsOnAnotherWay(originalPoints, offsetPoints)) && !(startIsEnd && endIsEnd)
+            // along their own way it drifted from the curve's run-on (2 m in 200), or it was not run on at all.
+            if (pastBends && !closed && (skippedCount > 0 || !startKept || !endKept || RunsOnAnotherWay(originalPoints, offsetPoints)) && !(startIsEnd && endIsEnd)
                 && PastBends(originalPoints, offsetDistance, distSqAway, startIsEnd, endIsEnd) is { } past)
             {
                 offsetPoints = past.Points;
