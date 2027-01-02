@@ -156,8 +156,3 @@ tracks, `tracksList()` returns `scene.trackList`.
    - the browser console has no load/runtime errors and no failed requests.
 4. **Clean up** by closing the browser session and stopping the headless process when done.
 
-## Current tours
-
-| Id | Help label | Steps |
-|---|---|---|
-| `ab-line` | Create a straight AB line | Open AB menu → Quick AB → Drive AB → Set Point A → Drive to Point B → "Your line is active" (Done). Requires an open field. |
