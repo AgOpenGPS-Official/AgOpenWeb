@@ -193,6 +193,17 @@ public static partial class RemoteServerWiring
                                         vt.Activate(at, wsName);
                                     return;
                                 }
+                                case "vt.aux":
+                                {
+                                    var aux = arg.Split(',', 4);
+                                    if (vt is not null && aux.Length == 4 &&
+                                        ulong.TryParse(aux[0], System.Globalization.NumberStyles.HexNumber, inv, out var functionName) &&
+                                        ushort.TryParse(aux[1], out var functionId) &&
+                                        ulong.TryParse(aux[2], System.Globalization.NumberStyles.HexNumber, inv, out var inputName) &&
+                                        ushort.TryParse(aux[3], out var inputId))
+                                        vt.AssignAux(functionName, functionId, inputName, inputId);
+                                    return;
+                                }
                                 case "vt.gateway": // arg = "host" or "host:port", then a tab and the name of a gateway picked from the list; "" turns the terminal off
                                 {
                                     int tab = arg.IndexOf('\t');
@@ -205,10 +216,16 @@ public static partial class RemoteServerWiring
                                 case "vt.ports": // look for serial ports and gateways again (the gear's lists)
                                     vt?.RefreshPorts();
                                     return;
-                                case "vt.count": // arg = how many terminals, 1 to 4
-                                    if (vt is not null && int.TryParse(arg, System.Globalization.NumberStyles.Integer, inv, out var vc))
-                                        vt.SetCount(vc);
+                                case "vt.count": // count (1–4), optional soft key and mask sizes
+                                {
+                                    var vtOptions = arg.Split(',', 4);
+                                    if (vt is not null && int.TryParse(vtOptions[0], out var count))
+                                        vt.SetCount(count,
+                                            vtOptions.Length >= 2 && int.TryParse(vtOptions[1], out var size) ? size : null,
+                                            vtOptions.Length >= 3 && int.TryParse(vtOptions[2], out var mask) ? mask : null,
+                                            vtOptions.Length == 4 ? vtOptions[3] : null);
                                     return;
+                                }
                                 case "section.toggle": // Tier-2 (gated); cycle one section
                                     if (int.TryParse(arg, System.Globalization.NumberStyles.Integer, inv, out var si)
                                         && vm.ToggleSectionCommand?.CanExecute(si) == true)

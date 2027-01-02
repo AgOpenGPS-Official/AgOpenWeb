@@ -1,0 +1,405 @@
+diff --git a/docs/API.md b/docs/API.md
+index 4aea30d..15ddfeb 100644
+--- a/docs/API.md
++++ b/docs/API.md
+@@ -307,7 +307,9 @@ the implement's ESC command. Macros run on selection, deselection, entry, a new
+ 
+ `active` null: none shown. `state`: `waiting`, `transferring` (with `progress` in percent),
+ `parsing`, `ready`, `failed`. `objects` once parsed; `selectable` once its working set object is
+-known. Sent when the list, a state, the shown implement, or the progress in whole percent changes.
++known. A selectable working set with artwork includes a `designator` object with `w`, `h`, `bg`, and
++an `items` draw list in the same format as a screen mask. Pictures arrive before the list.
++Sent when the list, a state, the shown implement, or the progress in whole percent changes.
+ 
+ ### `alarms`, `audio`, `volume`
+ 
+diff --git a/dotnet/IsoShimSpike.cs b/dotnet/IsoShimSpike.cs
+index 11d045a..af6c41d 100644
+--- a/dotnet/IsoShimSpike.cs
++++ b/dotnet/IsoShimSpike.cs
+@@ -572,6 +572,7 @@ public static unsafe class IsoShimSpike
+         }
+         bool NotSelectable() => poolObjects >= 0 && workingSets?.Contains("\"selectable\":false") == true;
+         StepFor(15000, () => (poolObjects >= 0 && mask >= 0 && mask != 0xFFFF) || poolBad >= 0 || NotSelectable());
++        if (workingSets is not null) log($"working sets: {workingSets}");
+         if (NotSelectable())
+         {
+             log($"{Path.GetFileName(poolPath)}: {poolObjects} objects, the working set is not selectable: nothing to show");
+diff --git a/dotnet/SharpIsoTerm/IsoShim.cs b/dotnet/SharpIsoTerm/IsoShim.cs
+index dfe3825..936f185 100644
+--- a/dotnet/SharpIsoTerm/IsoShim.cs
++++ b/dotnet/SharpIsoTerm/IsoShim.cs
+@@ -66,6 +66,8 @@ public static unsafe class IsoShim
+     [DllImport(Lib)] public static extern int isoshim_soft_key(int terminal, ushort objectId, int state);
+     [DllImport(Lib)] public static extern int isoshim_button(int terminal, ushort objectId, int state);
+     [DllImport(Lib)] public static extern int isoshim_activate(int terminal, ulong name);
++    [DllImport(Lib)] public static extern void isoshim_set_language(int terminal, byte first, byte second);
++    [DllImport(Lib)] public static extern int isoshim_aux_assign(int terminal, ulong functionName, ushort functionId, ulong inputName, ushort inputId);
+     [DllImport(Lib)] public static extern int isoshim_select(int terminal, ushort objectId, int open);
+     [DllImport(Lib)] public static extern int isoshim_set_number(int terminal, ushort objectId, uint value);
+     [DllImport(Lib)] public static extern int isoshim_set_string(int terminal, ushort objectId, byte* utf8, int len);
+diff --git a/dotnet/SharpIsoTerm/Models.cs b/dotnet/SharpIsoTerm/Models.cs
+index 9dc968f..edc6419 100644
+--- a/dotnet/SharpIsoTerm/Models.cs
++++ b/dotnet/SharpIsoTerm/Models.cs
+@@ -37,6 +37,8 @@ public sealed class VirtualTerminalOptions
+     public ushort MaskHeight { get; init; }
+     /// <summary>A soft key in pixels (80 x 80); physical keys (12), keys a mask may hold (64), navigation keys (0).</summary>
+     public byte KeyWidth { get; init; }
++    public string? LanguageCode { get; init; }
++
+     public byte KeyHeight { get; init; }
+     public byte PhysicalKeys { get; init; }
+     public byte VirtualKeys { get; init; }
+diff --git a/dotnet/SharpIsoTerm/VirtualTerminal.cs b/dotnet/SharpIsoTerm/VirtualTerminal.cs
+index 24940bd..a1fd5d4 100644
+--- a/dotnet/SharpIsoTerm/VirtualTerminal.cs
++++ b/dotnet/SharpIsoTerm/VirtualTerminal.cs
+@@ -93,6 +93,8 @@ public sealed unsafe class VirtualTerminal
+     /// <summary>Shows this implement (one connected to this terminal), by its NAME. True: it is
+     /// now the one shown.</summary>
+     public Task<bool> ActivateAsync(ulong name) => InvokeAsync(() => isoshim_activate(Index, name) == 1);
++    public Task<int> AssignAuxAsync(ulong functionName, ushort functionId, ulong inputName, ushort inputId) =>
++        InvokeAsync(() => isoshim_aux_assign(Index, functionName, functionId, inputName, inputId));
+ 
+     /// <summary>Selects an input field or a button on the screen (open: an editor is up for it;
+     /// an edit message follows). True: done.</summary>
+diff --git a/dotnet/SharpIsoTerm/VirtualTerminalStack.cs b/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
+index 3a1caad..2ec76e7 100644
+--- a/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
++++ b/dotnet/SharpIsoTerm/VirtualTerminalStack.cs
+@@ -142,6 +142,12 @@ public sealed unsafe class VirtualTerminalStack : IDisposable
+             started.SetResult(rc);
+             return;
+         }
++        if (options.LanguageCode is { Length: 2 } language &&
++            language[0] is >= 'a' and <= 'z' && language[1] is >= 'a' and <= 'z')
++        {
++            for (int i = 0; i < configs.Length; i++)
++                isoshim_set_language(i, (byte)language[0], (byte)language[1]);
++        }
+         started.SetResult(rc);
+         int interval = options.StepMilliseconds > 0 ? options.StepMilliseconds : 5;
+         while (!stopping)
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+index 4442ea3..d95cce4 100644
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -37,6 +37,10 @@ else()
+   add_library(isoshim SHARED isoshim.cpp render.cpp)
+ endif()
+ target_link_libraries(isoshim PRIVATE isobus::Isobus isobus::Utility)
++option(ISOSHIM_ENABLE_AUX "Enable AUX-N VT assignment with a compatible AgIsoStack++ checkout" OFF)
++if(ISOSHIM_ENABLE_AUX)
++  target_compile_definitions(isoshim PRIVATE ISOSHIM_ENABLE_AUX)
++endif()
+ if(WIN32)
+   set_target_properties(isoshim PROPERTIES PREFIX "")  # isoshim.dll, not libisoshim.dll (MinGW)
+   if(MINGW)
+diff --git a/native/isoshim.cpp b/native/isoshim.cpp
+index e879a6c..98aeba1 100644
+--- a/native/isoshim.cpp
++++ b/native/isoshim.cpp
+@@ -94,6 +94,10 @@ class Terminal : public isobus::VirtualTerminalServer {
+ public:
+ 	Terminal(std::shared_ptr<isobus::InternalControlFunction> cf, std::int32_t index, const isoshim_vt_config &config)
+ 	    : VirtualTerminalServer(std::move(cf)), index_(index), config_(config) {
++#ifdef ISOSHIM_ENABLE_AUX
++		get_on_auxiliary_assignment_event_dispatcher().add_listener(
++		    [this](const AuxiliaryAssignment &, AuxiliaryAssignmentEvent) { listChanged_ = true; });
++#endif
+ 		if (g_host.image)
+ 			image_ = [index](std::uint32_t id, std::int32_t w, std::int32_t h, const std::uint8_t *rgba) { g_host.image(index, id, w, h, rgba); };
+ 		repaintHandle_ = get_on_repaint_event_dispatcher().add_listener([this](std::shared_ptr<WorkingSet> ws) {
+@@ -152,7 +156,11 @@ public:
+ 	std::uint16_t get_data_mask_area_size_y_pixels() const override { return config_.mask_height; }
+ 	std::uint8_t get_supported_small_fonts_bitfield() const override { return config_.small_fonts; }
+ 	std::uint8_t get_supported_large_fonts_bitfield() const override { return config_.large_fonts; }
++#ifdef ISOSHIM_ENABLE_AUX
++	void suspend_working_set(std::shared_ptr<WorkingSet>, std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t) override {}
++#else
+ 	void suspend_working_set(std::shared_ptr<WorkingSet>) override {}
++#endif
+ 	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t &ranges,
+ 	                                                     std::vector<std::uint8_t> &) override {
+ 		ranges = 0;
+@@ -244,6 +252,30 @@ public:
+ 		}
+ 	}
+ 
++	int changeAux(std::uint64_t functionName, std::uint16_t functionId, std::uint64_t inputName, std::uint16_t inputId) {
++#ifdef ISOSHIM_ENABLE_AUX
++		const auto find = [this](std::uint64_t name) -> std::shared_ptr<WorkingSet> {
++			for (const auto &ws : managedWorkingSetList)
++				if (nameOf(ws) == name && workingSetObject(ws)) return ws;
++			return nullptr;
++		};
++		const auto function = find(functionName);
++		if (!function) return static_cast<int>(AuxiliaryAssignmentResult::InvalidFunction);
++		if (!inputName) {
++			const auto result = unassign_auxiliary_function(function, functionId);
++			listChanged_ = true;
++			return static_cast<int>(result);
++		}
++		const auto input = find(inputName);
++		if (!input) return static_cast<int>(AuxiliaryAssignmentResult::InvalidInput);
++		const auto result = assign_auxiliary_function(function, functionId, input, inputId);
++		listChanged_ = true;
++		return static_cast<int>(result);
++#else
++		return -1;
++#endif
++	}
++
+ 	bool activate(std::uint64_t name) {
+ 		for (const auto &ws : managedWorkingSetList) {
+ 			if (nameOf(ws) != name || !workingSetObject(ws)) continue;
+@@ -366,11 +398,14 @@ public:
+ 		const auto variable = found && found->get_object_type() == Type::StringVariable ? std::static_pointer_cast<isobus::StringVariable>(found) : nullptr;
+ 		const std::string current = variable ? variable->get_value() : field->get_value();
+ 		std::string value;
+-		if (!isoshim::poolText(text, current, value)) return -1;
++		const auto font = find(ws, field->get_font_attributes());
++		const bool latin2 = font && font->get_object_type() == Type::FontAttributes &&
++		  std::static_pointer_cast<isobus::FontAttributes>(font)->get_type() == isobus::FontAttributes::FontType::ISO8859_2;
++		if (!isoshim::poolText(text, current, value, latin2)) return -1;
+ 		const auto attributes = find(ws, field->get_input_attributes());
+ 		if (attributes && attributes->get_object_type() == Type::InputAttributes) {
+ 			const auto a = std::static_pointer_cast<isobus::InputAttributes>(attributes);
+-			const auto listed = isoshim::codePoints(isoshim::utf8(a->get_validation_string()));
++			const auto listed = isoshim::codePoints(isoshim::utf8(a->get_validation_string(), latin2));
+ 			const bool only = a->get_validation_type() == isobus::InputAttributes::ValidationType::ValidCharactersAreListed;
+ 			for (const auto c : isoshim::codePoints(text))
+ 				if ((std::find(listed.begin(), listed.end(), c) != listed.end()) != only) return -1;
+@@ -640,11 +675,52 @@ private:
+ 				else if (ws->is_object_pool_transfer_in_progress())
+ 					text = "transferring";
+ 				json.key("state").value(text).key("progress").value(static_cast<int>(ws->iop_load_percentage()));
+-				if (state == State::Joined) json.key("objects").value(static_cast<int>(ws->get_object_tree().size()));
+-				if (const auto object = workingSetObject(ws)) json.key("selectable").value(object->get_selectable());
++				if (state == State::Joined) {
++					const auto &tree = ws->get_object_tree();
++					json.key("objects").value(static_cast<int>(tree.size()));
++					int inputs = 0, functions = 0;
++					for (const auto &entry : tree) {
++						const auto type = entry.second->get_object_type();
++						if (type == isobus::VirtualTerminalObjectType::AuxiliaryInputType2) ++inputs;
++						if (type == isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2) ++functions;
++					}
++					json.key("auxInputs").value(inputs).key("auxFunctions").value(functions);
++#ifdef ISOSHIM_ENABLE_AUX
++					json.key("auxObjects").begin_array();
++					for (const auto &entry : tree) {
++						const auto type = entry.second->get_object_type();
++						const bool input = type == isobus::VirtualTerminalObjectType::AuxiliaryInputType2;
++						if (!input && type != isobus::VirtualTerminalObjectType::AuxiliaryFunctionType2) continue;
++						json.begin_object().key("id").value(static_cast<int>(entry.first)).key("input").value(input);
++						renderer_.designator(json, *ws, *entry.second, config_.key_width, config_.key_height, image_);
++						json.end_object();
++					}
++					json.end_array();
++#endif
++				}
++				if (const auto object = workingSetObject(ws)) {
++					json.key("selectable").value(object->get_selectable());
++					if (object->get_selectable())
++						renderer_.designator(json, *ws, *object, config_.key_width, config_.key_height, image_);
++				}
+ 				json.end_object();
+ 			}
+-			json.end_array().end_object();
++			json.end_array();
++#ifdef ISOSHIM_ENABLE_AUX
++			if (index_ == 0) {
++				json.key("auxAssignments").begin_array();
++				for (const auto &a : get_auxiliary_assignments()) {
++					if (!a.functionWorkingSet) continue;
++					json.begin_object().key("function").value(isoshim::hexName(nameOf(a.functionWorkingSet)));
++					json.key("functionId").value(static_cast<int>(a.functionObjectID));
++					if (a.inputWorkingSet) json.key("input").value(isoshim::hexName(nameOf(a.inputWorkingSet)));
++					json.key("inputId").value(static_cast<int>(a.inputObjectID));
++					json.key("acknowledged").value(a.isAcknowledged).key("failed").value(a.hasFailed).end_object();
++				}
++				json.end_array();
++			}
++#endif
++			json.end_object();
+ 			message(json.str());
+ 		}
+ 	}
+@@ -1021,6 +1097,22 @@ int32_t isoshim_escape(int32_t terminal) {
+ 	return done ? 1 : 0;
+ }
+ 
++int32_t isoshim_aux_assign(int32_t terminal, uint64_t functionName, uint16_t functionId, uint64_t inputName, uint16_t inputId) {
++	const auto t = terminalAt(terminal);
++	if (!t) return -1;
++	const auto result = t->changeAux(functionName, functionId, inputName, inputId);
++	flushTransmit();
++	return result;
++}
++
++void isoshim_set_language(int32_t terminal, uint8_t first, uint8_t second) {
++	const auto t = terminalAt(terminal);
++	if (!t || first < 'a' || first > 'z' || second < 'a' || second > 'z') return;
++	auto &language = t->get_language_command_interface();
++	language.set_language_code({static_cast<char>(first), static_cast<char>(second)});
++	language.initialize();
++}
++
+ int32_t isoshim_activate(int32_t terminal, uint64_t name) {
+ 	const auto t = terminalAt(terminal);
+ 	if (!t) return 0;
+diff --git a/native/isoshim.h b/native/isoshim.h
+index bd46e2f..34c8e2b 100644
+--- a/native/isoshim.h
++++ b/native/isoshim.h
+@@ -136,6 +136,8 @@ ISOSHIM_API int32_t isoshim_soft_key(int32_t terminal, uint16_t objectId, int32_
+ ISOSHIM_API int32_t isoshim_button(int32_t terminal, uint16_t objectId, int32_t state);
+ // Which implement the terminal shows, by its NAME (one connected to that terminal). 1: it is now active.
+ ISOSHIM_API int32_t isoshim_activate(int32_t terminal, uint64_t name);
++ISOSHIM_API void isoshim_set_language(int32_t terminal, uint8_t first, uint8_t second);
++ISOSHIM_API int32_t isoshim_aux_assign(int32_t terminal, uint64_t functionName, uint16_t functionId, uint64_t inputName, uint16_t inputId);
+ 
+ // Input fields, in the active implement's pool and on its screen, enabled (a hit with kind input).
+ // Select one, or a button, or nothing (0xFFFF). open: an editor is up for it; the host gets an
+diff --git a/native/render.cpp b/native/render.cpp
+index 4c04836..f5a4a92 100644
+--- a/native/render.cpp
++++ b/native/render.cpp
+@@ -137,8 +137,17 @@ constexpr double Pi = 3.14159265358979323846;
+ 
+ } // namespace
+ 
+-// Text in a pool is ISO 8859-1, or UTF-16 little endian after a 0xFF 0xFE mark: UTF-8 out.
+-std::string utf8(const std::string &in) {
++// ISO 8859-2 differs from Latin-1 in the range 0xA0..0xFF.
++static constexpr std::uint16_t latin2Table[] = {
++	0x00A0,0x0104,0x02D8,0x0141,0x00A4,0x013D,0x015A,0x00A7,0x00A8,0x0160,0x015E,0x0164,0x0179,0x00AD,0x017D,0x017B,
++	0x00B0,0x0105,0x02DB,0x0142,0x00B4,0x013E,0x015B,0x02C7,0x00B8,0x0161,0x015F,0x0165,0x017A,0x02DD,0x017E,0x017C,
++	0x0154,0x00C1,0x00C2,0x0102,0x00C4,0x0139,0x0106,0x00C7,0x010C,0x00C9,0x0118,0x00CB,0x011A,0x00CD,0x00CE,0x010E,
++	0x0110,0x0143,0x0147,0x00D3,0x00D4,0x0150,0x00D6,0x00D7,0x0158,0x016E,0x00DA,0x0170,0x00DC,0x00DD,0x0162,0x00DF,
++	0x0155,0x00E1,0x00E2,0x0103,0x00E4,0x013A,0x0107,0x00E7,0x010D,0x00E9,0x0119,0x00EB,0x011B,0x00ED,0x00EE,0x010F,
++	0x0111,0x0144,0x0148,0x00F3,0x00F4,0x0151,0x00F6,0x00F7,0x0159,0x016F,0x00FA,0x0171,0x00FC,0x00FD,0x0163,0x02D9
++};
++
++std::string utf8(const std::string &in, bool latin2) {
+ 	std::string out;
+ 	auto put = [&out](std::uint32_t c) {
+ 		if (c < 0x80) {
+@@ -160,7 +169,7 @@ std::string utf8(const std::string &in) {
+ 	} else {
+ 		for (const unsigned char c : in) {
+ 			if (c == 0) break;
+-			put(c);
++			put(latin2 && c >= 0xA0 ? latin2Table[c - 0xA0] : c);
+ 		}
+ 	}
+ 	return out;
+@@ -191,7 +200,7 @@ std::vector<std::uint32_t> codePoints(const std::string &text) {
+ 	return out;
+ }
+ 
+-bool poolText(const std::string &text, const std::string &current, std::string &out) {
++bool poolText(const std::string &text, const std::string &current, std::string &out, bool latin2) {
+ 	const bool wide = current.size() >= 2 && static_cast<unsigned char>(current[0]) == 0xFF && static_cast<unsigned char>(current[1]) == 0xFE;
+ 	const std::size_t length = textLength(current);
+ 	const auto cps = codePoints(text);
+@@ -204,6 +213,10 @@ bool poolText(const std::string &text, const std::string &current, std::string &
+ 			if (c > 0xFFFF || (c >= 0xD800 && c < 0xE000)) return false;
+ 			out += static_cast<char>(c & 0xFF);
+ 			out += static_cast<char>(c >> 8);
++		} else if (latin2 && c >= 0xA0) {
++			const auto pos = std::find(std::begin(latin2Table), std::end(latin2Table), c);
++			if (pos == std::end(latin2Table)) return false;
++			out += static_cast<char>(0xA0 + (pos - latin2Table));
+ 		} else {
+ 			if (c > 0xFF) return false;
+ 			out += static_cast<char>(c);
+@@ -269,9 +282,13 @@ struct Renderer::Pass {
+ 		const auto v = find<NumberVariable>(variable, Type::NumberVariable);
+ 		return v ? v->get_value() : own;
+ 	}
+-	std::string text(std::uint16_t variable, const std::string &own) const {
+-		const auto v = find<StringVariable>(variable, Type::StringVariable);
+-		return utf8(v ? v->get_value() : own);
++	bool usesLatin2(const TextualVTObject &field) const {
++		const auto font = find<FontAttributes>(field.get_font_attributes(), Type::FontAttributes);
++		return font && font->get_type() == FontAttributes::FontType::ISO8859_2;
++	}
++	std::string text(const StringVTObject &field) const {
++		const auto v = find<StringVariable>(field.get_variable_reference(), Type::StringVariable);
++		return utf8(v ? v->get_value() : field.get_value(), usesLatin2(field));
+ 	}
+ 
+ 	void item(const char *t, std::uint16_t id) { json.begin_object().key("t").value(t).key("o").value(static_cast<int>(id)); }
+@@ -413,6 +430,16 @@ std::string Renderer::screen(WS &ws, std::uint64_t name, std::uint16_t maskWidth
+ }
+ 
+ // The editor for one input field (docs/API.md, the edit message).
++void Renderer::designator(Json &json, WS &ws, const VTObject &object, int width, int height, const ImageSink &image) {
++	if (!object.get_number_children()) return;
++	Pass pass{ws, json, image, ws.get_object_tree()};
++	json.key("designator").begin_object().key("w").value(width).key("h").value(height);
++	json.key("bg").value(pass.colour(object.get_background_color())).key("items").begin_array();
++	for (std::uint16_t i = 0; i < object.get_number_children(); ++i)
++		draw(pass, object.get_child_id(i), object.get_child_x(i), object.get_child_y(i), 1);
++	json.end_array().end_object();
++}
++
+ std::string Renderer::edit(WS &ws, std::uint64_t name, std::uint16_t id, const ImageSink &image) {
+ 	Json json;
+ 	Pass pass{ ws, json, image, ws.get_object_tree() };
+@@ -443,11 +470,11 @@ std::string Renderer::edit(WS &ws, std::uint64_t name, std::uint16_t id, const I
+ 			const auto s = std::static_pointer_cast<InputString>(object);
+ 			const auto variable = pass.find<StringVariable>(s->get_variable_reference(), Type::StringVariable);
+ 			const std::string raw = variable ? variable->get_value() : s->get_value();
+-			std::string value = utf8(raw);
++			std::string value = utf8(raw, pass.usesLatin2(*s));
+ 			while (!value.empty() && value.back() == ' ') value.pop_back();
+ 			json.key("kind").value("string").key("value").value(value).key("length").value(static_cast<int>(textLength(raw)));
+ 			if (const auto a = pass.find<InputAttributes>(s->get_input_attributes(), Type::InputAttributes)) {
+-				json.key("chars").value(utf8(a->get_validation_string()));
++				json.key("chars").value(utf8(a->get_validation_string(), pass.usesLatin2(*s)));
+ 				json.key("only").value(a->get_validation_type() == InputAttributes::ValidationType::ValidCharactersAreListed);
+ 			}
+ 			break;
+@@ -571,7 +598,7 @@ void Renderer::draw(Pass &pass, std::uint16_t id, int x, int y, int depth) {
+ 		case Type::OutputString:
+ 		case Type::InputString: {
+ 			const auto s = std::static_pointer_cast<StringVTObject>(object);
+-			text(pass.text(s->get_variable_reference(), s->get_value()), *s, s->get_option(StringVTObject::Options::Transparent),
++			text(pass.text(*s), *s, s->get_option(StringVTObject::Options::Transparent),
+ 			     s->get_option(StringVTObject::Options::AutoWrap));
+ 			if (object->get_object_type() == Type::InputString)
+ 				pass.hit(id, x, y, w, h, "input", std::static_pointer_cast<InputString>(object)->get_enabled());
+diff --git a/native/render.hpp b/native/render.hpp
+index 34cc0a4..f457eef 100644
+--- a/native/render.hpp
++++ b/native/render.hpp
+@@ -48,20 +48,22 @@ private:
+ // A NAME as 16 hex digits, the form the host sees it in.
+ std::string hexName(std::uint64_t name);
+ 
+-// Pool text (ISO 8859-1, or UTF-16 little endian after 0xFF 0xFE) as UTF-8.
+-std::string utf8(const std::string &raw);
++// The field font selects Latin-1 or Latin-2. A UTF-16LE BOM takes precedence.
++std::string utf8(const std::string &raw, bool latin2 = false);
+ // The characters pool text holds.
+ std::size_t textLength(const std::string &raw);
+ std::vector<std::uint32_t> codePoints(const std::string &utf8Text);
+ // UTF-8 text as a new value for a pool string that now holds current: the same encoding and
+ // length, padded with spaces. False if it is longer or has a character the encoding lacks.
+-bool poolText(const std::string &utf8Text, const std::string &current, std::string &out);
++bool poolText(const std::string &utf8Text, const std::string &current, std::string &out, bool latin2 = false);
+ 
+ // Where a picture goes: id, width, height, RGBA rows top first.
+ using ImageSink = std::function<void(std::uint32_t, std::int32_t, std::int32_t, const std::uint8_t *)>;
+ 
+ class Renderer {
+ public:
++	void designator(Json &json, isobus::VirtualTerminalServerManagedWorkingSet &ws, const isobus::VTObject &object,
++	                int width, int height, const ImageSink &image);
+ 	// The screen message for one implement: its active data or alarm mask, its soft key mask.
+ 	// Pictures not sent before go to image first.
+ 	// The focused input's hit is marked selected, and open when it is open for input.

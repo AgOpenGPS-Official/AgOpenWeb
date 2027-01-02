@@ -5,6 +5,19 @@
    draggable like the chart cards; shown only when the host has a terminal. */
 .vt-card { top: calc(var(--bar-bottom) + 24px); width: auto; --vt: 400px; }
 .vt-card .vt-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vt-implements { display: flex; align-items: center; gap: 5px; min-height: 56px; padding: 4px;
+  box-sizing: border-box; contain: inline-size; overflow-x: auto; }
+.vt-implement { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 48px; height: 48px; padding: 3px;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--bg-sunken); color: var(--text-2); cursor: pointer; }
+.vt-implement[aria-pressed="true"] { border-color: #2ecc71; }
+.vt-implement:disabled:not([aria-pressed="true"]) { opacity: .5; cursor: default; }
+.vt-implement img, .vt-implement canvas { width: 40px; height: 40px; object-fit: contain; }
+.vt-implement canvas { image-rendering: pixelated; }
+.vt-aux-panel { display: grid; gap: 8px; max-width: 100%; max-height: 100%; overflow: auto; padding: 8px; }
+.vt-aux-panel [role="status"] { max-width: 34ch; justify-self: center; white-space: normal; line-height: 1.35; }
+.vt-aux-panel label { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 5px; }
+.vt-aux-panel label > span { grid-column: 1 / -1; }
+.vt-aux-panel canvas { width: 40px; height: 40px; image-rendering: pixelated; }
 .vt-dot { width: 10px; height: 10px; border-radius: 50%; background: #888; flex: none; }
 .vt-dot.ok { background: #2ecc71; } .vt-dot.wait { background: #f1c40f; } .vt-dot.bad { background: #e74c3c; }
 .vt-hbtn { background: none; border: 0; color: var(--text-dim); font-size: 14px; cursor: pointer; padding: 0 4px; }
@@ -131,7 +144,8 @@
 .vt-mask { display: block; width: var(--vt); height: var(--vt); background: #000; touch-action: none; }
 .vt-keys { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, auto); grid-auto-flow: column;
   gap: 4px; align-content: start; width: calc(var(--vt) / 3 - 4px); }
-.vt-keys canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; border-radius: 3px; }
+.vt-keys canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; border-radius: 3px;
+  image-rendering: pixelated; }
 .vt-keys button { grid-column: 1 / -1; grid-row: 7; height: 28px; border: 1px solid var(--border); border-radius: 4px;
   background: rgba(var(--ov),0.06); color: var(--text-2); cursor: pointer; }
 .vt-msg { position: absolute; inset: 4px; display: flex; flex-direction: column; align-items: center;
