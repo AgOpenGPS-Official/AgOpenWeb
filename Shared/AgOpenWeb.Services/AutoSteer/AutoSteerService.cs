@@ -725,8 +725,20 @@ public class AutoSteerService : IAutoSteerService
         _state.FreeDriveSteerAngle = 0;
     }
 
+    /// <summary>How long after Free Drive ended the module's answers to it may still come.</summary>
+    internal static readonly TimeSpan FreeDriveAnswerLimit = TimeSpan.FromSeconds(1);
+    private long _freeDriveEndedTicks; // Stopwatch; 0 before the first time
+
+    /// <summary>The time now (Stopwatch ticks) the answers to Free Drive are judged by; the tests move it on.</summary>
+    internal Func<long> FreeDriveTicks { get; set; } = Stopwatch.GetTimestamp;
+
+    public bool IsAnsweringFreeDrive => _state.IsInFreeDriveMode
+        || Volatile.Read(ref _freeDriveEndedTicks) is var ended && ended != 0
+            && Stopwatch.GetElapsedTime(ended, FreeDriveTicks()) < FreeDriveAnswerLimit;
+
     public void DisableFreeDrive()
     {
+        if (_state.IsInFreeDriveMode) Volatile.Write(ref _freeDriveEndedTicks, FreeDriveTicks()); // before the mode goes: no moment between the two
         _state.IsInFreeDriveMode = false;
         _state.FreeDriveSteerAngle = 0;
     }

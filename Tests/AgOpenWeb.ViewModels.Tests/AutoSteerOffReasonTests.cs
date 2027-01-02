@@ -186,6 +186,7 @@ public class AutoSteerOffReasonTests
     public void Free_Drive_never_puts_AutoSteer_on()
     {
         _b.AutoSteerService.IsInFreeDriveMode.Returns(true);
+        _b.AutoSteerService.IsAnsweringFreeDrive.Returns(true);
         string? msg = null; _vm.FailureReported += m => msg = m;
         void Answer() => typeof(MainViewModel).GetMethod("UpdateModuleSwitches", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(_vm, null);
         ConfigurationStore.Instance.AutoSteer.ExternalEnable = 2; // the module's button
@@ -201,8 +202,16 @@ public class AutoSteerOffReasonTests
         Assert.That(_vm.IsAutoSteerEngaged, Is.False);
         Assert.That(msg, Is.EqualTo("AutoSteer is off while Free Drive is on"));
 
-        // the same press with Free Drive over: it does reach AutoSteer
+        // Free Drive just ended, and only now the module's last answer to it is read
         _b.AutoSteerService.IsInFreeDriveMode.Returns(false);
+        _b.AutoSteerService.LastSteerData.Returns(new SteerModuleData { SteerSwitchActive = true });
+        Answer();
+        _b.AutoSteerService.LastSteerData.Returns(new SteerModuleData { SteerSwitchActive = false });
+        Answer();
+        Assert.That(_vm.IsAutoSteerEngaged, Is.False);
+
+        // the same press with Free Drive over: it does reach AutoSteer
+        _b.AutoSteerService.IsAnsweringFreeDrive.Returns(false);
         _b.AutoSteerService.LastSteerData.Returns(new SteerModuleData { SteerSwitchActive = true });
         Answer();
         _b.AutoSteerService.LastSteerData.Returns(new SteerModuleData { SteerSwitchActive = false });

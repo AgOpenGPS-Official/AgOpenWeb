@@ -199,6 +199,12 @@ public interface IAutoSteerService
     bool IsInFreeDriveMode { get; }
 
     /// <summary>
+    /// Whether the module's "steering" may be its answer to Free Drive: while that is on, and for a second after it ended,
+    /// as the last answer is read after the end. It is no one's press of the steer switch or button.
+    /// </summary>
+    bool IsAnsweringFreeDrive { get; }
+
+    /// <summary>
     /// Current free drive steer angle in degrees (within ±<see cref="FreeDriveLimitDeg"/>).
     /// </summary>
     double FreeDriveSteerAngle { get; }
