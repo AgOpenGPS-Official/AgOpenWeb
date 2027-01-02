@@ -169,6 +169,7 @@ public class LegacyFieldMigrationServiceTests
         var job = JobJsonService.JobDirectory(_tempDir, "imported-2025-06-15_103000");
         Directory.CreateDirectory(job);
         File.WriteAllText(Path.Combine(job, "coverage_detect.bin"), "DETECT");
+        File.WriteAllText(Path.Combine(job, "job.json.tmp"), "{");
         WriteFakeFile("Sections.txt", "SECTIONS");
 
         Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.True);
@@ -179,6 +180,18 @@ public class LegacyFieldMigrationServiceTests
         Assert.That(File.Exists(Path.Combine(_tempDir, "Sections.txt")), Is.False);
         Assert.That(JobJsonService.Load(_tempDir, "imported-2025-06-15_103000")?.Status, Is.EqualTo(JobStatus.Done));
         Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.False, "done now");
+    }
+
+    [TestCase("job.json.bak")]
+    [TestCase("job.json.corrupt.20250615_103000")]
+    public void AnImportedJobWithoutItsRecordButWithWhatIsLeftOfIt_IsNotTakenForInterrupted(string left)
+    {
+        var job = JobJsonService.JobDirectory(_tempDir, "imported-2025-06-15_103000");
+        Directory.CreateDirectory(job);
+        File.WriteAllText(Path.Combine(job, left), "{}");
+
+        Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.False);
+        Assert.That(File.Exists(Path.Combine(job, "job.json")), Is.False, "no new record over the old one");
     }
 
     [Test]

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using AgOpenWeb.Models.Job;
+using AgOpenWeb.Services.Storage;
 
 namespace AgOpenWeb.Services.Fields;
 
@@ -96,14 +97,17 @@ public static class LegacyFieldMigrationService
         return true;
     }
 
-    // The imported job whose move was not finished: its job.json, written last, is missing.
+    // The imported job whose move was not finished: its job.json, written last, was never there. A job
+    // whose job.json was damaged or cut off has its backup, or the damaged file set aside: not this.
     private static string? FindInterrupted(string fieldDirectory)
     {
         var root = JobJsonService.JobsRoot(fieldDirectory);
         if (!Directory.Exists(root)) return null;
         return Directory.EnumerateDirectories(root, ImportedPrefix + "*")
             .Select(d => Path.GetFileName(d))
-            .FirstOrDefault(task => !File.Exists(JobJsonService.JobFilePath(fieldDirectory, task)));
+            .FirstOrDefault(task => !Directory.EnumerateFiles(JobJsonService.JobDirectory(fieldDirectory, task),
+                Path.GetFileName(JobJsonService.JobFilePath(fieldDirectory, task)) + "*")
+                .Any(f => !f.EndsWith(AtomicJsonFile.TempSuffix, StringComparison.OrdinalIgnoreCase)));   // stopped while writing it: unfinished too
     }
 
     private static string[] FindLegacyCoverageFiles(string fieldDirectory)
