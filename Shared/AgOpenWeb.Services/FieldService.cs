@@ -65,7 +65,8 @@ public class FieldService : IFieldService
     // once and they are deleted: one-way, AgOpenWeb never writes them back. Headland.Txt is
     // AgOpenGPS's headland polygon; Headlines.txt (the headland line) is imported with the
     // tracks and flags below.
-    private static readonly string[] AgOpenGpsFieldFiles = { "Field.txt", "Boundary.txt", "Headland.Txt", "Headland.txt" };
+    // One the import could not read is set aside, not deleted (AgOpenGpsFile).
+    private static readonly string[] AgOpenGpsHeadlandFiles = { "Headland.Txt", "Headland.txt" };
 
     /// <summary>
     /// Load a complete field from field.geojson, first importing any AgOpenGPS files in the
@@ -79,34 +80,40 @@ public class FieldService : IFieldService
         {
             var imported = ReadAgOpenGpsField(fieldDirectory);
             GeoJsonFieldService.Save(imported, tracks: null);
-            foreach (var name in AgOpenGpsFieldFiles)
-                DeleteIfPresent(fieldDirectory, name);
+            DeleteIfPresent(fieldDirectory, "Field.txt");
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, "Boundary.txt", imported.Boundary?.OuterBoundary != null);
+            foreach (var name in AgOpenGpsHeadlandFiles)
+                Fields.AgOpenGpsFile.Retire(fieldDirectory, name, imported.Boundary?.HeadlandPolygon != null);
         }
         var field = ReadGeoJsonField(fieldDirectory);
 
         // The field's other AgOpenGPS files, now that field.geojson exists to take them.
         if (File.Exists(Path.Combine(fieldDirectory, TrackFilesService.FileName)))
         {
-            GeoJsonFieldService.SaveTracks(fieldDirectory, TrackFilesService.Load(fieldDirectory));
-            DeleteIfPresent(fieldDirectory, TrackFilesService.FileName);
+            var tracks = TrackFilesService.Load(fieldDirectory);
+            GeoJsonFieldService.SaveTracks(fieldDirectory, tracks);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, TrackFilesService.FileName, tracks.Count > 0);
         }
         if (File.Exists(Path.Combine(fieldDirectory, TrackFilesService.AbLinesFileName)))
         {
             // AgOpenGPS's older AB-line file: added to whatever tracks the field has.
             var tracks = GeoJsonFieldService.LoadTracks(fieldDirectory);
-            tracks.AddRange(TrackFilesService.LoadAbLines(fieldDirectory));
+            var abLines = TrackFilesService.LoadAbLines(fieldDirectory);
+            tracks.AddRange(abLines);
             GeoJsonFieldService.SaveTracks(fieldDirectory, tracks);
-            DeleteIfPresent(fieldDirectory, TrackFilesService.AbLinesFileName);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, TrackFilesService.AbLinesFileName, abLines.Count > 0);
         }
         if (File.Exists(Path.Combine(fieldDirectory, FlagFilesService.FileName)))
         {
-            GeoJsonFieldService.SaveFlags(fieldDirectory, FlagFilesService.Load(fieldDirectory));
-            DeleteIfPresent(fieldDirectory, FlagFilesService.FileName);
+            var flags = FlagFilesService.Load(fieldDirectory);
+            GeoJsonFieldService.SaveFlags(fieldDirectory, flags);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, FlagFilesService.FileName, flags.Count > 0);
         }
         if (File.Exists(Path.Combine(fieldDirectory, HeadlandLineSerializer.FileName)))
         {
-            GeoJsonFieldService.SaveHeadlandLine(fieldDirectory, HeadlandLineSerializer.Load(fieldDirectory));
-            DeleteIfPresent(fieldDirectory, HeadlandLineSerializer.FileName);
+            var headlandLine = HeadlandLineSerializer.Load(fieldDirectory);
+            GeoJsonFieldService.SaveHeadlandLine(fieldDirectory, headlandLine);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, HeadlandLineSerializer.FileName, headlandLine.Tracks.Count > 0);
         }
         ImportBackPic(fieldDirectory, field.Origin);
         ImportRecordedData(fieldDirectory);
@@ -123,17 +130,20 @@ public class FieldService : IFieldService
     {
         if (File.Exists(Path.Combine(fieldDirectory, Contour.ContourFilesService.FileName)))
         {
-            GeoJsonFieldService.AppendContours(fieldDirectory, Contour.ContourFilesService.Load(fieldDirectory));
-            DeleteIfPresent(fieldDirectory, Contour.ContourFilesService.FileName);
+            var strips = Contour.ContourFilesService.Load(fieldDirectory);
+            GeoJsonFieldService.AppendContours(fieldDirectory, strips);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, Contour.ContourFilesService.FileName, strips.Count > 0);
         }
-        if (RecPathFileService.LoadRecPathPoints(fieldDirectory) is { Count: > 0 } current)
+        var current = RecPathFileService.LoadRecPathPoints(fieldDirectory);
+        if (current is { Count: > 0 })
             GeoJsonFieldService.SaveCurrentRecordedPath(fieldDirectory, current);
-        DeleteIfPresent(fieldDirectory, RecPathFileService.FileName);
+        Fields.AgOpenGpsFile.Retire(fieldDirectory, RecPathFileService.FileName, current is { Count: > 0 });
         foreach (var rec in Directory.EnumerateFiles(fieldDirectory, "*.rec").ToList())
         {
-            if (RecPathFileService.LoadRecPathPointsFromFile(rec) is { Count: > 0 } points)
+            var points = RecPathFileService.LoadRecPathPointsFromFile(rec);
+            if (points is { Count: > 0 })
                 GeoJsonFieldService.SaveRecordedPath(fieldDirectory, Path.GetFileNameWithoutExtension(rec), points);
-            File.Delete(rec);
+            Fields.AgOpenGpsFile.Retire(fieldDirectory, Path.GetFileName(rec), points is { Count: > 0 });
         }
         ElevationLogService.ImportAgOpenGpsFile(fieldDirectory);
     }

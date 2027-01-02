@@ -257,4 +257,63 @@ public class NtripSourcetableTests
         Assert.That(result.Mountpoints, Is.Empty);
         Assert.That(result.Error, Does.Contain("Cannot reach"));
     }
+
+    // #1392
+    [Test]
+    public async Task AListCutOffInItsFirstLine_HasNoMountPoints()
+    {
+        using var caster = new NtripFakeCaster((_, _, s) => NtripFakeCaster.SendAsync(s, Table[..Table.IndexOf("CAS;")] + "STR;MOUNT;Sta"));
+
+        SourcetableResult result = await NtripSourcetable.FetchAsync("127.0.0.1", caster.Port, "", "", null, new NtripTimeouts(), default);
+
+        Assert.That(result.Mountpoints, Is.Empty);
+        Assert.That(result.Error, Is.EqualTo("The caster sent no mount points."));
+    }
+
+    [Test]
+    public async Task ACasterThatStaysSilentAfterItsHeader_TookTooLong()
+    {
+        using var caster = new NtripFakeCaster(async (_, _, s) =>
+        {
+            await NtripFakeCaster.SendAsync(s, Table[..Table.IndexOf("CAS;")]);
+            await Task.Delay(5000);
+        });
+        var timeouts = new NtripTimeouts { Header = TimeSpan.FromMilliseconds(400) };
+
+        SourcetableResult result = await NtripSourcetable.FetchAsync("127.0.0.1", caster.Port, "", "", null, timeouts, default);
+
+        Assert.That(result.Error, Is.EqualTo("The caster took too long to send its list."));
+    }
+
+    [Test]
+    public async Task AStationWithTheEndMarkInItsName_DoesNotEndTheList()
+    {
+        int next = Table.IndexOf("STR;NEAR");
+        using var caster = new NtripFakeCaster(async (_, _, s) =>
+        {
+            await NtripFakeCaster.SendAsync(s, Table[..next].Replace("Far place", "ENDSOURCETABLE"));
+            await Task.Delay(150);
+            await NtripFakeCaster.SendAsync(s, Table[next..]);
+        });
+
+        SourcetableResult result = await NtripSourcetable.FetchAsync("127.0.0.1", caster.Port, "", "", null, new NtripTimeouts(), default);
+
+        Assert.That(result.Mountpoints, Has.Count.EqualTo(3));
+        Assert.That(result.Partial, Is.False);
+    }
+
+    [Test]
+    public async Task AnEmptyTable_EndsAtItsMark()
+    {
+        using var caster = new NtripFakeCaster(async (_, _, s) =>
+        {
+            await NtripFakeCaster.SendAsync(s, Table[..Table.IndexOf("CAS;")] + "ENDSOURCETABLE\r\n");
+            await Task.Delay(5000);
+        });
+
+        SourcetableResult result = await NtripSourcetable.FetchAsync("127.0.0.1", caster.Port, "", "", null,
+            new NtripTimeouts { Header = TimeSpan.FromMilliseconds(400) }, default);
+
+        Assert.That(result.Error, Is.EqualTo("The caster sent no mount points."));
+    }
 }

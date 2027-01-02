@@ -15,7 +15,8 @@ namespace AgOpenWeb.Services;
 /// </summary>
 public static class ImportFolder
 {
-    /// <summary>What the pickers offer: one entry per ISO-XML partfield, and the KML/KMZ file names.</summary>
+    /// <summary>What the pickers offer: one entry per ISO-XML partfield, and the KML/KMZ files by
+    /// <see cref="KmlName"/>.</summary>
     public sealed record Listing(IReadOnlyList<string> IsoXml, IReadOnlyList<string> Kml)
     {
         public static readonly Listing Empty = new(Array.Empty<string>(), Array.Empty<string>());
@@ -35,6 +36,25 @@ public static class ImportFolder
         return dir;
     }
 
+    // Any case (.KML, .Kmz): by itself the match follows the file system, and Linux leaves those out (#1392).
+    private static readonly EnumerationOptions AnyCase = new()
+    {
+        RecurseSubdirectories = true,
+        MatchCasing = MatchCasing.CaseInsensitive,
+        AttributesToSkip = FileAttributes.None,
+        IgnoreInaccessible = false,
+    };
+
+    /// <summary>The full paths of the .kml files under <paramref name="dir"/>, then the .kmz files.</summary>
+    public static IEnumerable<string> KmlFiles(string dir) =>
+        Directory.GetFiles(dir, "*.kml", AnyCase).Concat(Directory.GetFiles(dir, "*.kmz", AnyCase));
+
+    /// <summary>A file's name in the pickers, and what they send back: its path from
+    /// <paramref name="dir"/> with forward slashes, so two files of one name in different
+    /// subfolders are told apart.</summary>
+    public static string KmlName(string dir, string file) =>
+        System.IO.Path.GetRelativePath(dir, file).Replace('\\', '/');
+
     /// <summary>
     /// The datasets and files under <paramref name="dir"/>, subfolders included: every
     /// TASKDATA.XML's partfields (any case: ISOBUS writes TASKDATA.XML, which File.Exists
@@ -50,9 +70,8 @@ public static class ImportFolder
         {
             foreach (var e in IsoXml.IsoXmlImportCatalog.Scan(dir))
                 iso.Add(e.Name);
-            foreach (var fp in Directory.GetFiles(dir, "*.kml", SearchOption.AllDirectories)
-                .Concat(Directory.GetFiles(dir, "*.kmz", SearchOption.AllDirectories)))
-                kml.Add(System.IO.Path.GetFileName(fp));
+            foreach (var fp in KmlFiles(dir))
+                kml.Add(KmlName(dir, fp));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

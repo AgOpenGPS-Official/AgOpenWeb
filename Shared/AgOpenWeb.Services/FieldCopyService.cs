@@ -85,7 +85,8 @@ namespace AgOpenWeb.Services
                 var jobs = Path.Combine(sourceDirectory, "jobs");
                 if (Directory.Exists(jobs))
                     CopyDirectory(jobs, Path.Combine(newDirectory, "jobs"));
-                Copy(sourceDirectory, newDirectory, "Sections.txt");
+                foreach (var legacy in Fields.LegacyFieldMigrationService.LegacyCoverageFiles)
+                    Copy(sourceDirectory, newDirectory, legacy);
                 Copy(sourceDirectory, newDirectory, GeoJsonFieldService.ContoursFileName);
                 Copy(sourceDirectory, newDirectory, "Contour.txt");
             }

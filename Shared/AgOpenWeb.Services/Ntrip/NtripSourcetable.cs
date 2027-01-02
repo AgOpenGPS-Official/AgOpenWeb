@@ -18,7 +18,8 @@ public sealed record SourcetableResult(IReadOnlyList<NtripMountpoint> Mountpoint
 public static class NtripSourcetable
 {
     private const int MaxBytes = 8 * 1024 * 1024;
-    private static readonly byte[] EndMarker = "ENDSOURCETABLE"u8.ToArray();
+    // A line of its own: a station may have the word in its name.
+    private static readonly byte[] EndMarker = "\nENDSOURCETABLE"u8.ToArray();
 
     /// <summary>
     /// The STR lines of a source table, nearest first when <paramref name="from"/> (latitude, longitude)
@@ -77,7 +78,8 @@ public static class NtripSourcetable
             bytes.Write(data);
             // Only the new bytes and the end of the old ones can hold the marker.
             int length = (int)bytes.Length, tail = Math.Min(length, data.Length + EndMarker.Length);
-            ended |= bytes.GetBuffer().AsSpan(length - tail, tail).IndexOf(EndMarker) >= 0;
+            ended |= bytes.GetBuffer().AsSpan(length - tail, tail).IndexOf(EndMarker) >= 0
+                || bytes.GetBuffer().AsSpan(0, length).StartsWith(EndMarker.AsSpan(1));   // an empty table
         }
         void Add(ReadOnlySpan<byte> data)
         {
@@ -91,6 +93,7 @@ public static class NtripSourcetable
             while (!ended && bytes.Length < MaxBytes)
             {
                 int n = await conn.Reader!.ReadAsync(timeouts.Header, ct).ConfigureAwait(false);
+                timedOut = n < 0;
                 if (n <= 0) break;   // closed, or silent for too long: use what there is
                 Add(conn.Reader.Buffer.AsSpan(0, n));
             }
@@ -106,7 +109,7 @@ public static class NtripSourcetable
 
         string text = Decode(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
         // Without the end marker the last line may be cut in the middle: leave it out.
-        if (!ended && text.LastIndexOf('\n') is int lastLine and >= 0) text = text[..lastLine];
+        if (!ended) text = text[..Math.Max(0, text.LastIndexOf('\n'))];
 
         List<NtripMountpoint> list = Parse(text, from);
         if (list.Count > 0) return new SourcetableResult(list, null, Partial: !ended);

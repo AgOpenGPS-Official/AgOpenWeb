@@ -143,4 +143,27 @@ public class RtcmStreamStatsTests
     [TestCase("", false)]
     public void AChunkedReply_IsDetected(string header, bool expected) =>
         Assert.That(NtripResponse.IsChunked(header), Is.EqualTo(expected));
+
+    [Test] // #1392: a stream with nothing good in it had no report once NTRIP was off
+    public void AStreamOfDamagedMessages_IsReportedAfterNtripIsStopped()
+    {
+        byte[] damaged = Message(1077);
+        damaged[^1] ^= 0xFF;
+        _stats.Feed(damaged);
+        _stats.Feed(new byte[64]);
+        var ntrip = NSubstitute.Substitute.For<AgOpenWeb.Services.Interfaces.INtripClientService>();
+        NSubstitute.SubstituteExtensions.Returns(ntrip.GetRtcmStreamSnapshot(), _stats.Snapshot());
+
+        Assert.That(_stats.Snapshot().Messages, Is.Zero);
+        Assert.That(NtripRtcmReport.Build(ntrip, null), Does.Contain("messages: 0"));
+    }
+
+    [Test]
+    public void NtripNotUsed_HasNoReport()
+    {
+        var ntrip = NSubstitute.Substitute.For<AgOpenWeb.Services.Interfaces.INtripClientService>();
+        NSubstitute.SubstituteExtensions.Returns(ntrip.GetRtcmStreamSnapshot(), RtcmStreamSnapshot.Empty);
+
+        Assert.That(NtripRtcmReport.Build(ntrip, null), Is.Null);
+    }
 }

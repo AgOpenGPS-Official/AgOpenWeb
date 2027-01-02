@@ -162,4 +162,49 @@ public class LegacyFieldMigrationServiceTests
         File.WriteAllText(path, contents);
         return path;
     }
+
+    [Test] // #1391: the jobs folder was there, so the rest was left behind for good
+    public void AMoveInterruptedHalfway_IsFinishedOnTheNextOpen()
+    {
+        var job = JobJsonService.JobDirectory(_tempDir, "imported-2025-06-15_103000");
+        Directory.CreateDirectory(job);
+        File.WriteAllText(Path.Combine(job, "coverage_detect.bin"), "DETECT");
+        WriteFakeFile("Sections.txt", "SECTIONS");
+
+        Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.True);
+
+        Assert.That(JobJsonService.ListTaskNames(_tempDir), Is.EqualTo(new[] { "imported-2025-06-15_103000" }), "the same job");
+        Assert.That(File.ReadAllText(Path.Combine(job, "coverage_detect.bin")), Is.EqualTo("DETECT"));
+        Assert.That(File.ReadAllText(Path.Combine(job, "Sections.txt")), Is.EqualTo("SECTIONS"));
+        Assert.That(File.Exists(Path.Combine(_tempDir, "Sections.txt")), Is.False);
+        Assert.That(JobJsonService.Load(_tempDir, "imported-2025-06-15_103000")?.Status, Is.EqualTo(JobStatus.Done));
+        Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.False, "done now");
+    }
+
+    [Test]
+    public void AFieldWithJobsOfItsOwn_IsLeftAlone()
+    {
+        Directory.CreateDirectory(JobJsonService.JobDirectory(_tempDir, JobJsonService.UnsavedTaskName));
+        WriteFakeFile("Sections.txt", "SECTIONS");
+
+        Assert.That(LegacyFieldMigrationService.MigrateIfNeeded(_tempDir), Is.False);
+        Assert.That(File.Exists(Path.Combine(_tempDir, "Sections.txt")), Is.True);
+    }
+
+    [Test]
+    public void TheJobsName_HasTheSameYearInEveryCulture()
+    {
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
+            WriteFakeFile("Sections.txt", "SECTIONS");
+            File.SetLastWriteTime(Path.Combine(_tempDir, "Sections.txt"), new DateTime(2025, 6, 15, 10, 30, 0));
+
+            LegacyFieldMigrationService.MigrateIfNeeded(_tempDir);
+
+            Assert.That(JobJsonService.ListTaskNames(_tempDir), Is.EqualTo(new[] { "imported-2025-06-15_103000" }));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = old; }
+    }
 }
