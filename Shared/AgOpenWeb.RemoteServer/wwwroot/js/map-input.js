@@ -78,6 +78,9 @@ addEventListener('touchend', e => {
   if (t) noteTouchEnd(e.timeStamp, t.clientX, t.clientY);
 }, true);
 addEventListener('pointerdown', e => {
+  // A press the page makes itself (a menu's hotkey, HOTKEY_UI) is no pointer going down: it has no release, so its
+  // pointer stayed down and the hotkey's next press was dropped as a ghost (#1377).
+  if (e.isTrusted === false) return;
   // Forget a pointer once it is caught pressing twice, so a lost release costs one press at most.
   const ghost = _pointersDown.delete(e.pointerId) || (e.pointerType === 'mouse' && _touchEnd
     && _touchEnd.ownPress && e.timeStamp - _touchEnd.t < GHOST_PRESS_MS
