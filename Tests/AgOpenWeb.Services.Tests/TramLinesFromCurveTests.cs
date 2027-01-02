@@ -58,7 +58,7 @@ public class TramLinesFromCurveTests
         {
             double ae = line[i].Easting - line[i - 1].Easting, an = line[i].Northing - line[i - 1].Northing;
             double be = line[i + 1].Easting - line[i].Easting, bn = line[i + 1].Northing - line[i].Northing;
-            if (ae * be + an * bn < 0) back++;
+            if (ae * be + an * bn < -1e-6) back++; // a square corner is not one
         }
         return back;
     }
@@ -167,6 +167,36 @@ public class TramLinesFromCurveTests
             Assert.That(halfway.Concat(line).Where(p => p.Easting > -50 && p.Northing > 0 && p.Easting < 180).Select(p => Distance(p, points)),
                 Is.All.EqualTo(Math.Abs(offset)).Within(0.2), $"{offset} m from the curve");
         }
+    }
+
+    /// <summary>A curve right round the field: its lines go all the way round, over the curve's own start too, and
+    /// round each corner at their distance, a wheel track right beside the curve as well.</summary>
+    [Test]
+    public void ClosedCurveWithCorners_EachLineIsARing(
+        [Values(0.6, 0.88, 5.1, 6.75, 37.5, -0.88, -22.5)] double offset, [Values(2, 2.5, 90)] double spacing)
+    {
+        var corners = new (double E, double N)[] { (0, 0), (0, 90), (90, 90), (90, 0), (0, 0) };
+        var points = new List<Vec3> { new(0, 0, 0) };
+        for (int c = 0; c < 4; c++)
+        {
+            int steps = (int)Math.Round(90 / spacing);
+            for (int k = 1; k <= steps; k++)
+                points.Add(new Vec3(corners[c].E + (corners[c + 1].E - corners[c].E) * k / steps, corners[c].N + (corners[c + 1].N - corners[c].N) * k / steps, 0));
+        }
+        var curve = Models.Track.Track.FromCurve("Ring", CurveProcessing.CalculateHeadings(points));
+        curve.IsClosed = true;
+
+        var ring = TramLineService.OffsetPointsSegmented(curve, offset, null).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Distance(ring[0], new[] { new Vec3(ring[^1].Easting, ring[^1].Northing, 0), new Vec3(ring[^1].Easting, ring[^1].Northing, 0) }), Is.LessThan(0.01), "the ring is open");
+            Assert.That(TurnsBack(ring), Is.Zero);
+            var along = ring.Zip(ring.Skip(1), (a, b) => Enumerable.Range(0, 10).Select(k =>
+                new Vec2(a.Easting + (b.Easting - a.Easting) * k / 10, a.Northing + (b.Northing - a.Northing) * k / 10))).SelectMany(l => l);
+            Assert.That(along.Max(p => Distance(p, points)), Is.LessThan(Math.Abs(offset) + 1.5), "a corner cut by more than the points' spacing");
+            Assert.That(along.Min(p => Distance(p, points)), Is.GreaterThan(Math.Abs(offset) - 0.5));
+        });
     }
 
     [Test]
