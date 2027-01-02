@@ -45,9 +45,16 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
     /// <summary>End of a test: the wheels count as centred within this many degrees.</summary>
     internal const double CenterToleranceDeg = 1.0;
     private const int CenterPollMs = 100;
+    /// <summary>With no answer (PGN 253) from the module for this long its last one says nothing of the wheels now.</summary>
+    internal const int ModuleSilentMs = 1000;
 
     internal const string NotArmedText =
         "The steer module isn't steering — turn on the steer switch, then try again.";
+    internal const string ModuleSilentText =
+        "The steer module stopped answering, so the test stopped. Check its power and network, then try again.";
+
+    /// <summary>The module stopped answering in the middle of a test.</summary>
+    protected sealed class ModuleSilentException : Exception;
 
     protected IConfigurationService ConfigService { get; }
     protected IAutoSteerService? AutoSteerService { get; }
@@ -86,6 +93,32 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
     /// <summary>Live WAS angle; steps with an injectable reader override this.</summary>
     protected virtual double CurrentWasAngle => CurrentModuleData.ActualSteerAngle;
 
+    /// <summary>When the module's last answer (PGN 253) came; MinValue when nothing says.</summary>
+    private DateTime AnsweredAt => AutoSteerService?.LastSteerDataUtc ?? DateTime.MinValue;
+
+    private bool ModuleSilent =>
+        AnsweredAt is var at && at != DateTime.MinValue && (DateTime.UtcNow - at).TotalMilliseconds > ModuleSilentMs;
+
+    /// <summary>
+    /// Whether the module has answered again since <paramref name="seen"/>, which then is this answer: the same one read
+    /// again says nothing of wheels standing still. True when nothing says.
+    /// </summary>
+    protected bool IsNewAnswer(ref DateTime seen)
+    {
+        var at = AnsweredAt;
+        bool isNew = at != seen || at == DateTime.MinValue;
+        seen = at;
+        return isNew;
+    }
+
+    /// <summary>A wait of a test, which goes no further on the last answer of a module gone silent (#1365).</summary>
+    protected async Task WaitAsync(int ms, CancellationToken token)
+    {
+        await DelayFunc(ms, token);
+        if (ModuleSilent)
+            throw new ModuleSilentException();
+    }
+
     /// <summary>PGN 253 says the module isn't steering (steer switch off / not armed).</summary>
     private bool ModuleNotSteering => CurrentModuleData.SteerSwitchActive;
 
@@ -123,7 +156,7 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
             // wheels left a few degrees off centre back at once, and with the motor wired
             // the other way (unknown before the motor test) drove them into the lock.
             AutoSteerService?.SetFreeDriveAngle(CurrentWasAngle);
-            await DelayFunc(ArmSettleMs, token);
+            await WaitAsync(ArmSettleMs, token);
             for (int elapsed = ArmSettleMs; ; elapsed += ArmPollMs)
             {
                 if (!ModuleNotSteering)
@@ -133,12 +166,12 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
                 }
                 if (elapsed >= ArmTimeoutMs)
                     break;
-                await DelayFunc(ArmPollMs, token);
+                await WaitAsync(ArmPollMs, token);
             }
             if (attempt == 0)
             {
                 AutoSteerService?.DisableFreeDrive(); // status 0: a second rising edge follows
-                await DelayFunc(ArmRetryGapMs, token);
+                await WaitAsync(ArmRetryGapMs, token);
             }
         }
         ReleaseFreeDrive();
@@ -147,8 +180,8 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
 
     /// <summary>
     /// End of a test: command 0° and hold it until the WAS is within
-    /// <see cref="CenterToleranceDeg"/> of centre or <see cref="CenterHoldTimeoutMs"/> passes,
-    /// then release. Not cancellable — it is the cleanup path — but returns at once if
+    /// <see cref="CenterToleranceDeg"/> of centre, <see cref="CenterHoldTimeoutMs"/> passes or the
+    /// module stops answering, then release. Not cancellable — it is the cleanup path — but returns at once if
     /// Free Drive was already released (step left, wizard closed).
     /// With <paramref name="centre"/> false the wheels are released where they are: when the
     /// test saw them turn the wrong way (or never confirmed the motor direction), holding 0°
@@ -166,7 +199,7 @@ public abstract class SwitchGatedWizardStep : WizardStepViewModel
         AutoSteerService?.SetFreeDriveAngle(0);
         for (int elapsed = 0; _freeDriveOn && elapsed < CenterHoldTimeoutMs; elapsed += CenterPollMs)
         {
-            if (Math.Abs(CurrentWasAngle) <= CenterToleranceDeg)
+            if (Math.Abs(CurrentWasAngle) <= CenterToleranceDeg || ModuleSilent)
                 break;
             await DelayFunc(CenterPollMs, CancellationToken.None);
         }

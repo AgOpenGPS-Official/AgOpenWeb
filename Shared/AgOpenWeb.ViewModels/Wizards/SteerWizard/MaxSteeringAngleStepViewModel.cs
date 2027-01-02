@@ -250,7 +250,7 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
             // Return through center with a short settle so the next
             // direction starts from a stable anchor.
             AutoSteerService?.SetFreeDriveAngle(0);
-            await DelayFunc(CenterReturnSettleMs, token);
+            await WaitAsync(CenterReturnSettleMs, token);
 
             Phase = MaxSteeringAnglePhase.MeasuringLeft;
             if (await DriveToPlateauAsync(-CommandedFullLockDeg, token) is not { } leftPush)
@@ -312,6 +312,12 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         {
             // finally restores free-drive state.
         }
+        catch (ModuleSilentException)
+        {
+            Phase = MaxSteeringAnglePhase.WaitingToStart;
+            Progress = 0;
+            PhaseResult = ModuleSilentText + " Max steer angle not changed.";
+        }
         finally
         {
             await EndFreeDriveAsync(centre: !wrongWay);
@@ -336,13 +342,18 @@ public class MaxSteeringAngleStepViewModel : SwitchGatedWizardStep
         double previous = start;
         int stableCount = 0;
         int elapsed = 0;
+        DateTime answer = default;
+        IsNewAnswer(ref answer); // the one the start was read from
         var lastSecond = new Queue<double>();
 
         while (elapsed < PlateauTimeoutMs)
         {
             token.ThrowIfCancellationRequested();
-            await DelayFunc(PollIntervalMs, token);
+            await WaitAsync(PollIntervalMs, token);
             elapsed += PollIntervalMs;
+            // Five looks at the last answer before the module went quiet were taken for the lock (#1365).
+            if (!IsNewAnswer(ref answer))
+                continue;
 
             double sample = CurrentWasAngle;
             LiveSteerAngle = Math.Round(sample, 1);
